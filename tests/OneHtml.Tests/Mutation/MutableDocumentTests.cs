@@ -455,14 +455,23 @@ public class MutableDocumentTests
             d.Commit();
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
         long sink = 0;
-        for (int i = 0; i < 10_000; i++)
+
+        // Measured in a fully optimized method so that tier-up of the loop does not count.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+        long Pass()
         {
-            sink += d.Commit().Version;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10_000; i++)
+            {
+                sink += d.Commit().Version;
+            }
+
+            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Pass();
+        long bytes = Pass();
         Assert.Equal(0, sink);
         Assert.Equal(0, bytes);
     }
@@ -481,14 +490,24 @@ public class MutableDocumentTests
             Touch(s0, s1, p, buf);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
         long sink = 0;
-        for (int i = 0; i < 1000; i++)
+        int[] buffer = new int[s0.Document.NodeCount];
+
+        // Measured in a fully optimized method so that tier-up of the loop does not count.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+        long Pass()
         {
-            sink += Touch(s0, s1, p, buf);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
+            {
+                sink += Touch(s0, s1, p, buffer);
+            }
+
+            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Pass();
+        long bytes = Pass();
         Assert.True(sink > 0);
         Assert.Equal(0, bytes);
     }

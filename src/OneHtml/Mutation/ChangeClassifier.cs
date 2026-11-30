@@ -181,8 +181,40 @@ public sealed partial class MutableDocument
             return known;
         }
 
-        bool result = IsConnectedSlot(slot);
-        memo[slot] = result;
+        // Walk up until a node whose answer is known, then record the answer for the whole path, so a long chain costs one walk, not one per node.
+        var path = new List<int>();
+        int x = slot;
+        bool result;
+        while (true)
+        {
+            if (x == 0)
+            {
+                result = true;
+                break;
+            }
+
+            if (memo.TryGetValue(x, out bool m))
+            {
+                result = m;
+                break;
+            }
+
+            path.Add(x);
+            int p = _parent[x];
+            if (p < 0 || path.Count > _count)
+            {
+                result = false;
+                break;
+            }
+
+            x = p;
+        }
+
+        foreach (int s in path)
+        {
+            memo[s] = result;
+        }
+
         return result;
     }
 

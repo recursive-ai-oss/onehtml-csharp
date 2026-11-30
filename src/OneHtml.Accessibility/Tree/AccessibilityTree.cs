@@ -7,6 +7,7 @@ using RecursiveAI.OneHtml.Accessibility.Tree;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
 using RecursiveAI.OneHtml.Locators;
+using RecursiveAI.OneHtml.Mutation;
 
 namespace RecursiveAI.OneHtml.Accessibility;
 
@@ -226,6 +227,70 @@ public sealed class AccessibilityTree
         }
 
         return UpdateCore(batch.Document ?? Document, batch.Changes, restyle, facts, cancellationToken);
+    }
+
+    /// <summary>
+    /// The tree of the snapshot a commit of a <see cref="MutableDocument"/> produced; see <see cref="Update(EditResult, RestyleResult, CancellationToken)"/>
+    /// for what is carried over and when the tree is built afresh. The commit must lead from the snapshot this tree was built for. A commit with no
+    /// edits (there is nothing to restyle, so <paramref name="restyle"/> is not looked at) returns this tree. Nothing updates the tree on its own: committing, taking snapshots and restyling do no accessibility work.
+    /// <c>AxNode.Node</c> points into the new snapshot; <see cref="WorkingSnapshot.ToMutable"/> gives its stable identity.
+    /// </summary>
+    /// <param name="commit">A commit of the working document whose previous snapshot is <see cref="Document"/>.</param>
+    /// <param name="restyle">The result of restyling <see cref="Styles"/> with the same commit (<c>styles.Restyle(commit)</c>).</param>
+    /// <param name="cancellationToken">Observed periodically.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The commit does not lead from this tree's document, or the restyle is not of the commit's snapshot.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+    public AccessibilityTree Update(DocumentCommit commit, RestyleResult restyle, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+        if (commit.IsEmpty)
+        {
+            return this;
+        }
+
+        ArgumentNullException.ThrowIfNull(restyle);
+
+        WorkingSnapshot? previous = commit.PreviousSnapshot;
+        if (previous is null || !ReferenceEquals(previous.Document, Document))
+        {
+            throw new ArgumentException("The commit does not lead from this tree's document.", nameof(commit));
+        }
+
+        WorkingSnapshot to = commit.GetSnapshot(cancellationToken);
+        return UpdateCore(to.Document, commit.Changes.ToChangeSet(previous, to, cancellationToken), restyle, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// The tree of the snapshot <paramref name="to"/>, over the net changes between two snapshots of a working document: one commit, or several
+    /// merged by <c>MutableDocument.ChangesSince</c>. Exact within the document's journal; when the changes are approximate (<see cref="DocumentChanges.IsApproximate"/>)
+    /// every surviving element counts as changed, which is correct and slower. Equal to <see cref="Build"/> on <paramref name="to"/> with the restyle's styles.
+    /// </summary>
+    /// <param name="changes">The changes from <paramref name="from"/> to <paramref name="to"/>.</param>
+    /// <param name="from">The snapshot this tree was built for.</param>
+    /// <param name="to">The snapshot to build the tree of.</param>
+    /// <param name="restyle">The restyle of the same changes: a restyle of <see cref="Styles"/> into <paramref name="to"/>.</param>
+    /// <param name="cancellationToken">Observed periodically.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The snapshots or changes do not belong together, <paramref name="from"/> is not this tree's document, or the restyle is not of <paramref name="to"/>.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+    public AccessibilityTree Update(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, RestyleResult restyle, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(restyle);
+        if (!ReferenceEquals(from.Document, Document))
+        {
+            throw new ArgumentException("The first snapshot is not this tree's document.", nameof(from));
+        }
+
+        if (ReferenceEquals(from, to) && changes.IsEmpty)
+        {
+            return this;
+        }
+
+        return UpdateCore(to.Document, changes.ToChangeSet(from, to, cancellationToken), restyle, null, cancellationToken);
     }
 
     /// <summary>

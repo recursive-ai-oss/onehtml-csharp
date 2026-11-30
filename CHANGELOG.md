@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `LiveDocumentStyles.Rebase` carries live styles, interaction state and form state over from one snapshot of a `MutableDocument` to the next, without re-running the cascade for unchanged elements. The result equals `LiveDocumentStyles.Create` plus the re-applied state. `RebaseResult.ClearedContexts` reports which of focus, hover, active and target pointed at a removed node.
+- `RestyleResult.ClearedContexts`, set by every restyle.
+- `AccessibilityTree.Update(DocumentCommit, RestyleResult)` and `Update(DocumentChanges, WorkingSnapshot, WorkingSnapshot, RestyleResult)` update the tree after one commit or several merged with `ChangesSince`. The result equals `Build` on the new snapshot. The update runs only when called, so a program that never asks for the tree pays nothing per commit.
+
+### Changed
+
+- A commit that moves or removes nodes in a very deep tree no longer re-walks ancestors for every touched node (a commit on a 100,000-deep chain went from about 46 s to 0.25 s).
+
 ## [1.7.0-preview.1] - 2026-11-30
 
 ### Added

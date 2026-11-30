@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using RecursiveAI.OneHtml.Mutation;
 using System.Collections.Generic;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Selectors;
@@ -225,6 +227,75 @@ public sealed class LiveDocumentStyles
     {
         ArgumentNullException.ThrowIfNull(styles);
         return new LiveDocumentStyles(styles);
+    }
+
+    /// <summary>
+    /// The live styles for the snapshot a commit of a <see cref="MutableDocument"/> produced, from the live styles of the snapshot before it and the
+    /// restyle of that commit. The result equals <see cref="Create"/> on the restyled styles with the previous interaction state (focus, hover, active,
+    /// target and form state) applied through the node map; state that pointed at a node the new snapshot does not have is dropped and reported in
+    /// <see cref="RebaseResult.ClearedContexts"/>. Styles the restyle did not replace are carried over as objects, so the cost is the restyled
+    /// elements plus a pass over the arrays, not a cascade per element. <paramref name="previous"/> is not changed.
+    /// </summary>
+    /// <param name="previous">The live styles of <paramref name="from"/>.</param>
+    /// <param name="restyle">The restyle of the commit (<c>previous.ToSnapshot().Restyle(commit)</c>, or a restyle of any styles of <paramref name="from"/>).</param>
+    /// <param name="from">The snapshot <paramref name="previous"/> was made for.</param>
+    /// <param name="to">The snapshot the restyle is of.</param>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The styles and snapshots do not belong together.</exception>
+    public static RebaseResult Rebase(LiveDocumentStyles previous, RestyleResult restyle, WorkingSnapshot from, WorkingSnapshot to, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(restyle);
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        if (!ReferenceEquals(previous._doc, from.Document))
+        {
+            throw new ArgumentException("The live styles are not of the first snapshot.", nameof(previous));
+        }
+
+        if (!ReferenceEquals(restyle.Styles.Document, to.Document) || !ReferenceEquals(from.Source, to.Source))
+        {
+            throw new ArgumentException("The restyle is not of the second snapshot.", nameof(restyle));
+        }
+
+        StyleContext old = previous.GetContext();
+        int[] oldToNew = from.MapTo(to);
+        Node Map(Node n) => n.IsNull ? default : to.ToNode(from.ToMutable(n));
+        Node focus = Map(old.Focus);
+        Node hover = Map(old.Hover);
+        Node active = Map(old.Active);
+        Node target = Map(old.Target);
+        InteractionContexts cleared = restyle.ClearedContexts;
+        if (!old.Focus.IsNull && focus.IsNull)
+        {
+            cleared |= InteractionContexts.Focus;
+        }
+
+        if (!old.Hover.IsNull && hover.IsNull)
+        {
+            cleared |= InteractionContexts.Hover;
+        }
+
+        if (!old.Active.IsNull && active.IsNull)
+        {
+            cleared |= InteractionContexts.Active;
+        }
+
+        if (!old.Target.IsNull && target.IsNull)
+        {
+            cleared |= InteractionContexts.Target;
+        }
+
+        StyleContext have = restyle.Styles.Context;
+        FormStateOverrides form = old.FormState.Rebind(to.Document, oldToNew);
+        DocumentStyles styles = restyle.Styles;
+        if (!have.Focus.Equals(focus) || !have.Hover.Equals(hover) || !have.Active.Equals(active) || !have.Target.Equals(target) || have.FocusSource != old.FocusSource || !have.FormState.Equals(form))
+        {
+            styles = styles.WithContext(have with { Focus = focus, FocusSource = focus.IsNull ? have.FocusSource : old.FocusSource, Hover = hover, Active = active, Target = target, FormState = form }, cancellationToken);
+        }
+
+        return new RebaseResult(Create(styles), cleared);
     }
 
     /// <summary>The document.</summary>
@@ -941,3 +1012,8 @@ public sealed class LiveDocumentStyles
         _changed.AsSpan(0, _changedCount).Sort();
     }
 }
+
+/// <summary>The outcome of <see cref="LiveDocumentStyles.Rebase"/>.</summary>
+/// <param name="Styles">The live styles of the new snapshot.</param>
+/// <param name="ClearedContexts">The interaction contexts of the previous live styles that pointed at a node the new snapshot does not have, and are now none. Blur and focus events, and what to focus instead, are the caller's.</param>
+public sealed record RebaseResult(LiveDocumentStyles Styles, InteractionContexts ClearedContexts);

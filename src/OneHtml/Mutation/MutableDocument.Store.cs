@@ -1,0 +1,869 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Editing;
+using RecursiveAI.OneHtml.Encodings;
+
+namespace RecursiveAI.OneHtml.Mutation;
+
+/// <summary>
+/// A mutable DOM over the immutable snapshots: nodes are created, inserted, moved and removed with the DOM Standard's
+/// mutation methods, edits batch into transactions that <see cref="Commit"/> closes, and each commit reports its net
+/// effect and can produce an immutable <see cref="Document"/> snapshot.
+/// </summary>
+/// <remarks>
+/// <para>Reads through <see cref="MutableNode"/> see pending edits; snapshots show only committed state. The document and its nodes are
+/// for one writer thread at a time. Commits, change sets and snapshots are immutable and may be read from any thread.</para>
+/// <para>A node keeps its identity (<see cref="MutableNode.Key"/>) from creation until it is released, whatever commits happen.
+/// Its index in a snapshot changes from snapshot to snapshot; <see cref="WorkingSnapshot"/> converts between the two.</para>
+/// </remarks>
+public sealed partial class MutableDocument
+{
+    private struct AttrRec
+    {
+        public int Name;
+        public AttributeNamespace Ns;
+        public int Off;
+        public int Len;
+    }
+
+    private const byte FLive = 1;
+    private const byte FIntegration = 2;
+
+    private readonly MutableDocumentOptions _opt;
+    private readonly NameTable _names;
+    private readonly QuirksMode _mode;
+    private readonly bool _scripting;
+    private readonly string _publicId;
+    private readonly string _systemId;
+    private readonly int _atomStyle;
+    private readonly int _atomLink;
+    private readonly int _atomBase;
+
+    // Node columns, indexed by slot.
+    private byte[] _kind;
+    private byte[] _ns;
+    private byte[] _flags;
+    private int[] _name;
+    private int[] _parent;
+    private int[] _first;
+    private int[] _last;
+    private int[] _next;
+    private int[] _prev;
+    private int[] _attrStart;
+    private int[] _attrCount;
+    private int[] _attrCap;
+    private int[] _dataOff;
+    private int[] _dataLen;
+    private int[] _aux;
+    private int[] _owner;
+    private int[] _gen;
+    private int[] _height;
+    private int _count;
+    private int _live;
+    private readonly Stack<int> _free = new();
+    private readonly List<int> _pendingFree = [];
+    private int _sheetNodes;
+
+    // Attribute rows and the character pool.
+    private AttrRec[] _attrs = new AttrRec[16];
+    private int _attrLen;
+    private long _attrDead;
+    private int _attrLive;
+    private char[] _pool = new char[256];
+    private int _poolLen;
+    private long _liveChars;
+    private long _deadChars;
+
+    private static readonly SourceText s_emptySource = SourceText.FromString(string.Empty);
+
+    private MutableDocument(MutableDocumentOptions options, NameTable names, QuirksMode mode, bool scripting, string publicId, string systemId, int capacity)
+    {
+        _opt = options;
+        _names = names;
+        _mode = mode;
+        _scripting = scripting;
+        _publicId = publicId;
+        _systemId = systemId;
+        capacity = Math.Max(capacity, 16);
+        _kind = new byte[capacity];
+        _ns = new byte[capacity];
+        _flags = new byte[capacity];
+        _name = new int[capacity];
+        _parent = new int[capacity];
+        _first = new int[capacity];
+        _last = new int[capacity];
+        _next = new int[capacity];
+        _prev = new int[capacity];
+        _attrStart = new int[capacity];
+        _attrCount = new int[capacity];
+        _attrCap = new int[capacity];
+        _dataOff = new int[capacity];
+        _dataLen = new int[capacity];
+        _aux = new int[capacity];
+        _owner = new int[capacity];
+        _gen = new int[capacity];
+        _height = new int[capacity];
+        _atomStyle = names.Intern("style");
+        _atomLink = names.Intern("link");
+        _atomBase = names.Intern("base");
+    }
+
+    /// <summary>Starts a working document from a parsed document; node <c>i</c> of <paramref name="source"/> gets the slot <c>i</c>, and version 0 of <see cref="Snapshot"/> is <paramref name="source"/> itself.</summary>
+    /// <param name="source">The document to start from. It is not changed.</param>
+    /// <param name="options">Limits; <see langword="null"/> for the defaults.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <exception cref="DomException"><paramref name="source"/> is larger than a limit of <paramref name="options"/> (kind <see cref="DomExceptionKind.LimitExceeded"/>).</exception>
+    public static MutableDocument Create(Document source, MutableDocumentOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        options ??= new MutableDocumentOptions();
+        Arena a = source.Arena;
+        if (a.Count > options.MaxNodes || a.AttrTotal > options.MaxTotalAttributes)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "The document is larger than MaxNodes or MaxTotalAttributes.");
+        }
+
+        var d = new MutableDocument(options, source.Names.Clone(), source.Mode, source.ScriptingEnabled, source.DoctypePublicId, source.DoctypeSystemId, a.Count + 16);
+        d._count = a.Count;
+        d._live = a.Count;
+        for (int i = 0; i < a.Count; i++)
+        {
+            d._kind[i] = a.Kind[i];
+            d._ns[i] = a.Ns[i];
+            d._flags[i] = (byte)(FLive | ((a.Flags[i] & F.IntegrationPoint) != 0 ? FIntegration : 0));
+            d._name[i] = a.Name[i];
+            d._parent[i] = a.Parent[i];
+            d._first[i] = a.First[i];
+            d._last[i] = a.Last[i];
+            d._next[i] = a.Next[i];
+            d._prev[i] = a.Prev[i];
+            d._aux[i] = a.Kind[i] == (byte)NodeKind.Element ? a.Aux[i] : -1;
+            d._owner[i] = -1;
+            d._gen[i] = 1;
+            if (a.Kind[i] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction)
+            {
+                ReadOnlySpan<char> data = new Node(source, i).Data;
+                d._dataOff[i] = d.PoolAdd(data);
+                d._dataLen[i] = data.Length;
+            }
+
+            int ac = a.AttrCount[i];
+            d._attrStart[i] = d._attrLen;
+            d._attrCount[i] = ac;
+            d._attrCap[i] = ac;
+            d.EnsureAttrs(ac);
+            for (int k = 0; k < ac; k++)
+            {
+                var at = new Attr(source, a.AttrStart[i] + k);
+                ReadOnlySpan<char> v = at.Value;
+                d._attrs[d._attrLen++] = new AttrRec { Name = a.AName[a.AttrStart[i] + k], Ns = at.Namespace, Off = d.PoolAdd(v), Len = v.Length };
+            }
+
+            d._attrLive += ac;
+            if (a.Kind[i] == (byte)NodeKind.DocumentType || (a.Kind[i] == (byte)NodeKind.Element && (a.Name[i] == d._atomStyle || a.Name[i] == d._atomLink || a.Name[i] == d._atomBase)))
+            {
+                d._sheetNodes++;
+            }
+        }
+
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (d._aux[i] >= 0)
+            {
+                d._owner[d._aux[i]] = i;
+            }
+        }
+
+        d.ComputeHeights();
+        d._latest = WorkingSnapshot.Initial(d, source);
+        d._lastNamesClone = null;
+        return d;
+    }
+
+    /// <summary>The same as <c>Create(Document.Parse(html, parse), options)</c>.</summary>
+    /// <param name="html">The markup.</param>
+    /// <param name="parse">Parse options, or <see langword="null"/>.</param>
+    /// <param name="options">Limits, or <see langword="null"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="html"/> is null.</exception>
+    public static MutableDocument Parse(string html, ParseOptions? parse = null, MutableDocumentOptions? options = null) => Create(Document.Parse(html, parse), options);
+
+    /// <summary>The options this document was made with.</summary>
+    public MutableDocumentOptions Options => _opt;
+
+    /// <summary>The document node, or the document fragment of a fragment document.</summary>
+    public MutableNode Root => new(this, 0, _gen[0]);
+
+    /// <summary>The first element child of the root, or the null node.</summary>
+    public MutableNode DocumentElement
+    {
+        get
+        {
+            for (int c = _first[0]; c >= 0; c = _next[c])
+            {
+                if (_kind[c] == (byte)NodeKind.Element)
+                {
+                    return Make(c);
+                }
+            }
+
+            return default;
+        }
+    }
+
+    /// <summary>One more than the largest slot ever handed out. Size slot-indexed side arrays to this and grow them when it changes; it only grows.</summary>
+    public int SlotCapacity => _count;
+
+    /// <summary>The live slots: attached and detached nodes.</summary>
+    public int NodeCount => _live;
+
+    /// <summary>The nodes reachable from <see cref="Root"/>.</summary>
+    public int AttachedNodeCount
+    {
+        get
+        {
+            int n = 0;
+            var stack = new Stack<int>();
+            stack.Push(0);
+            while (stack.Count > 0)
+            {
+                int s = stack.Pop();
+                n++;
+                for (int c = _first[s]; c >= 0; c = _next[c])
+                {
+                    stack.Push(c);
+                }
+            }
+
+            return n;
+        }
+    }
+
+    /// <summary>The number of live nodes with no parent, other than the root and template content (the subtrees <see cref="Release"/> can free).</summary>
+    public int DetachedRootCount
+    {
+        get
+        {
+            int n = 0;
+            for (int i = 1; i < _count; i++)
+            {
+                if ((_flags[i] & FLive) != 0 && _parent[i] < 0 && _owner[i] < 0)
+                {
+                    n++;
+                }
+            }
+
+            return n;
+        }
+    }
+
+    internal MutableNode Make(int slot) => slot < 0 ? default : new MutableNode(this, slot, _gen[slot]);
+
+    internal static ulong Pack(int slot, int gen) => ((ulong)(uint)gen << 32) | (uint)slot;
+
+    internal bool Alive(ulong key)
+    {
+        int slot = (int)(uint)key;
+        return key != 0 && slot < _count && _gen[slot] == (int)(key >> 32) && (_flags[slot] & FLive) != 0;
+    }
+
+    internal ulong KeyOf(int slot) => slot < 0 ? 0 : Pack(slot, _gen[slot]);
+
+    // ---- slots ----
+
+    private int NewSlot(NodeKind kind, ElementNamespace ns, int name)
+    {
+        if ((long)_live + _pendingFree.Count >= _opt.MaxNodes)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "MaxNodes (" + _opt.MaxNodes + ") would be exceeded.");
+        }
+
+        int s;
+        if (_free.Count > 0)
+        {
+            s = _free.Pop();
+        }
+        else
+        {
+            s = _count;
+            if (s == _kind.Length)
+            {
+                GrowNodes();
+            }
+
+            _count = s + 1;
+            _gen[s] = 1;
+        }
+
+        _kind[s] = (byte)kind;
+        _ns[s] = (byte)ns;
+        _flags[s] = FLive;
+        _name[s] = name;
+        _parent[s] = -1;
+        _first[s] = -1;
+        _last[s] = -1;
+        _next[s] = -1;
+        _prev[s] = -1;
+        _attrStart[s] = 0;
+        _attrCount[s] = 0;
+        _attrCap[s] = 0;
+        _dataOff[s] = 0;
+        _dataLen[s] = 0;
+        _aux[s] = -1;
+        _owner[s] = -1;
+        _height[s] = 0;
+        _live++;
+        if (kind == NodeKind.DocumentType || (kind == NodeKind.Element && (name == _atomStyle || name == _atomLink || name == _atomBase)))
+        {
+            _sheetNodes++;
+        }
+
+        return s;
+    }
+
+    private void GrowNodes()
+    {
+        int cap = (int)Math.Min((long)_kind.Length * 2, Array.MaxLength);
+        Array.Resize(ref _kind, cap);
+        Array.Resize(ref _ns, cap);
+        Array.Resize(ref _flags, cap);
+        Array.Resize(ref _name, cap);
+        Array.Resize(ref _parent, cap);
+        Array.Resize(ref _first, cap);
+        Array.Resize(ref _last, cap);
+        Array.Resize(ref _next, cap);
+        Array.Resize(ref _prev, cap);
+        Array.Resize(ref _attrStart, cap);
+        Array.Resize(ref _attrCount, cap);
+        Array.Resize(ref _attrCap, cap);
+        Array.Resize(ref _dataOff, cap);
+        Array.Resize(ref _dataLen, cap);
+        Array.Resize(ref _aux, cap);
+        Array.Resize(ref _owner, cap);
+        Array.Resize(ref _gen, cap);
+        Array.Resize(ref _height, cap);
+    }
+
+    private void ComputeHeights()
+    {
+        var order = new List<int>(_count);
+        var stack = new Stack<int>();
+        stack.Push(0);
+        for (int i = 1; i < _count; i++)
+        {
+            if (_parent[i] < 0 && _owner[i] < 0)
+            {
+                stack.Push(i);
+            }
+        }
+
+        for (int i = 0; i < _count; i++)
+        {
+            if (_owner[i] >= 0)
+            {
+                stack.Push(i);
+            }
+        }
+
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            order.Add(n);
+            for (int c = _first[n]; c >= 0; c = _next[c])
+            {
+                stack.Push(c);
+            }
+        }
+
+        for (int i = order.Count - 1; i >= 0; i--)
+        {
+            int n = order[i];
+            int p = _parent[n];
+            if (p >= 0 && _height[p] < _height[n] + 1)
+            {
+                _height[p] = _height[n] + 1;
+            }
+        }
+    }
+
+    // ---- the character pool ----
+
+    private int PoolAdd(ReadOnlySpan<char> text)
+    {
+        if (_deadChars > _liveChars + 4096)
+        {
+            CompactPool();
+        }
+
+        if (_liveChars + text.Length > _opt.MaxValueStoreChars)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "MaxValueStoreChars (" + _opt.MaxValueStoreChars + ") would be exceeded.");
+        }
+
+        long need = (long)_poolLen + text.Length;
+        if (need > Array.MaxLength)
+        {
+            CompactPool();
+            need = (long)_poolLen + text.Length;
+            if (need > Array.MaxLength)
+            {
+                throw new DomException(DomExceptionKind.LimitExceeded, "The character pool is full.");
+            }
+        }
+
+        if (need > _pool.Length)
+        {
+            long cap = Math.Min(Math.Max(need, (long)_pool.Length * 2), Array.MaxLength);
+            var bigger = new char[cap];
+            Array.Copy(_pool, bigger, _poolLen);
+            _pool = bigger;
+        }
+
+        int off = _poolLen;
+        text.CopyTo(_pool.AsSpan(off));
+        _poolLen += text.Length;
+        _liveChars += text.Length;
+        return off;
+    }
+
+    private void PoolKill(int length)
+    {
+        _liveChars -= length;
+        _deadChars += length;
+    }
+
+    // Copies the live values into a fresh array; snapshots keep the old one.
+    private void CompactPool()
+    {
+        var fresh = new char[Math.Max(256, (int)Math.Min(_liveChars + _liveChars / 4 + 64, Array.MaxLength))];
+        int len = 0;
+        for (int s = 0; s < _count; s++)
+        {
+            if ((_flags[s] & FLive) == 0)
+            {
+                continue;
+            }
+
+            if (_kind[s] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction)
+            {
+                Array.Copy(_pool, _dataOff[s], fresh, len, _dataLen[s]);
+                _dataOff[s] = len;
+                len += _dataLen[s];
+            }
+
+            int st = _attrStart[s];
+            for (int k = 0; k < _attrCount[s]; k++)
+            {
+                ref AttrRec r = ref _attrs[st + k];
+                Array.Copy(_pool, r.Off, fresh, len, r.Len);
+                r.Off = len;
+                len += r.Len;
+            }
+        }
+
+        _pool = fresh;
+        _poolLen = len;
+        _liveChars = len;
+        _deadChars = 0;
+    }
+
+    // ---- attribute rows ----
+
+    private void EnsureAttrs(int extra)
+    {
+        long need = (long)_attrLen + extra;
+        if (need > _attrs.Length)
+        {
+            Array.Resize(ref _attrs, (int)Math.Min(Math.Max(need, (long)_attrs.Length * 2), Array.MaxLength));
+        }
+    }
+
+    private void CompactAttrs()
+    {
+        var fresh = new AttrRec[Math.Max(16, _attrLive + _attrLive / 2 + 16)];
+        int len = 0;
+        for (int s = 0; s < _count; s++)
+        {
+            if ((_flags[s] & FLive) == 0 || _attrCount[s] == 0)
+            {
+                if ((_flags[s] & FLive) != 0)
+                {
+                    _attrStart[s] = len;
+                    _attrCap[s] = 0;
+                }
+
+                continue;
+            }
+
+            Array.Copy(_attrs, _attrStart[s], fresh, len, _attrCount[s]);
+            _attrStart[s] = len;
+            _attrCap[s] = _attrCount[s];
+            len += _attrCount[s];
+        }
+
+        _attrs = fresh;
+        _attrLen = len;
+        _attrDead = 0;
+    }
+
+    // ---- names ----
+
+    private int InternName(ReadOnlySpan<char> name)
+    {
+        int id = _names.Find(name);
+        if (id >= 0)
+        {
+            return id;
+        }
+
+        if (_names.DynamicCount >= _opt.MaxNames)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "MaxNames (" + _opt.MaxNames + ") would be exceeded.");
+        }
+
+        return _names.Intern(name);
+    }
+
+    // ---- factories ----
+
+    /// <summary>Makes a detached element. In the HTML namespace the name is lower-cased with ASCII case folding, as <c>createElement</c> does in an HTML document.</summary>
+    /// <param name="localName">The element name.</param>
+    /// <param name="ns">The namespace; HTML by default.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="localName"/> is null.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacter"/> for an empty or malformed name; <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    public MutableNode CreateElement(string localName, ElementNamespace ns = ElementNamespace.Html)
+    {
+        ArgumentNullException.ThrowIfNull(localName);
+        CheckName(localName);
+        string n = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
+        int atom = InternName(n);
+        int s = NewSlot(NodeKind.Element, ns, atom);
+        if (ns == ElementNamespace.Html && atom == N.Template)
+        {
+            int c = NewSlot(NodeKind.DocumentFragment, ElementNamespace.Html, 0);
+            _aux[s] = c;
+            _owner[c] = s;
+        }
+
+        return Make(s);
+    }
+
+    /// <summary>Makes a detached text node.</summary>
+    /// <param name="data">The characters.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="data"/> is null.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    public MutableNode CreateTextNode(string data) => CreateData(NodeKind.Text, data);
+
+    /// <summary>Makes a detached comment.</summary>
+    /// <param name="data">The comment's data.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="data"/> is null.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    public MutableNode CreateComment(string data) => CreateData(NodeKind.Comment, data);
+
+    /// <summary>Makes an empty detached document fragment.</summary>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    public MutableNode CreateDocumentFragment() => Make(NewSlot(NodeKind.DocumentFragment, ElementNamespace.Html, 0));
+
+    private MutableNode CreateData(NodeKind kind, string data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        CheckValue(data.Length);
+        int s = NewSlot(kind, ElementNamespace.Html, 0);
+        try
+        {
+            _dataOff[s] = PoolAdd(data);
+        }
+        catch
+        {
+            ReleaseSlotNow(s);
+            throw;
+        }
+
+        _dataLen[s] = data.Length;
+        return Make(s);
+    }
+
+    private void ReleaseSlotNow(int s)
+    {
+        _flags[s] = 0;
+        _live--;
+        _free.Push(s);
+    }
+
+    private void CheckValue(int length)
+    {
+        if (length > _opt.MaxValueLength)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "MaxValueLength (" + _opt.MaxValueLength + ") would be exceeded.");
+        }
+    }
+
+    private static void CheckName(string name)
+    {
+        if (name.Length == 0)
+        {
+            throw new DomException(DomExceptionKind.InvalidCharacter, "A name must not be empty.");
+        }
+
+        foreach (char c in name)
+        {
+            if (c is '\t' or '\n' or '\f' or '\r' or ' ' or '\0' or '/' or '>' or '=' or '<')
+            {
+                throw new DomException(DomExceptionKind.InvalidCharacter, "The name contains a character a name cannot hold.");
+            }
+        }
+    }
+
+    internal static string AsciiLowerInternal(string s) => AsciiLower(s);
+
+    internal static string AsciiLower(string s)
+    {
+        for (int i = 0; i < s.Length; i++)
+        {
+            if (s[i] is >= 'A' and <= 'Z')
+            {
+                return string.Create(s.Length, s, static (span, src) =>
+                {
+                    for (int k = 0; k < span.Length; k++)
+                    {
+                        char ch = src[k];
+                        span[k] = ch is >= 'A' and <= 'Z' ? (char)(ch + 0x20) : ch;
+                    }
+                });
+            }
+        }
+
+        return s;
+    }
+
+    /// <summary>Copies a subtree of a snapshot into detached nodes of this document; the ids are new.</summary>
+    /// <param name="source">A node of any <see cref="Document"/> (not a document root; use its children).</param>
+    /// <param name="deep">Whether to copy the descendants.</param>
+    /// <exception cref="ArgumentException"><paramref name="source"/> is the null node or a document.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    public MutableNode Import(Node source, bool deep = true)
+    {
+        if (source.IsNull || source.Kind == NodeKind.Document)
+        {
+            throw new ArgumentException("The node must be a node of a document and not a document.", nameof(source));
+        }
+
+        int root = ImportShallow(source);
+        if (deep)
+        {
+            var stack = new Stack<(Node Src, int Dst)>();
+            stack.Push((source, root));
+            while (stack.Count > 0)
+            {
+                (Node s, int d) = stack.Pop();
+                if (s.Kind == NodeKind.Element && !s.TemplateContent.IsNull && _aux[d] >= 0)
+                {
+                    stack.Push((s.TemplateContent, _aux[d]));
+                }
+
+                for (Node c = s.FirstChild; !c.IsNull; c = c.NextSibling)
+                {
+                    int cd = ImportShallow(c);
+                    AppendRaw(d, cd);
+                    stack.Push((c, cd));
+                }
+            }
+        }
+
+        return Make(root);
+    }
+
+    private int ImportShallow(Node n)
+    {
+        int s;
+        switch (n.Kind)
+        {
+            case NodeKind.Element:
+                s = Make(CreateElementAtom(n.Namespace, InternName(n.LocalName.AsSpan()))).Slot;
+                foreach (Attr a in n.Attributes)
+                {
+                    AddAttrCore(s, a.Namespace, InternName(a.LocalName.AsSpan()), a.Value);
+                }
+
+                break;
+            case NodeKind.Text:
+            case NodeKind.Comment:
+            case NodeKind.ProcessingInstruction:
+                s = NewSlot(n.Kind, ElementNamespace.Html, n.Kind == NodeKind.ProcessingInstruction ? InternName(n.LocalName.AsSpan()) : 0);
+                ReadOnlySpan<char> data = n.Data;
+                CheckValue(data.Length);
+                _dataOff[s] = PoolAdd(data);
+                _dataLen[s] = data.Length;
+                break;
+            case NodeKind.DocumentType:
+                s = NewSlot(NodeKind.DocumentType, ElementNamespace.Html, InternName(n.LocalName.AsSpan()));
+                break;
+            default:
+                s = NewSlot(NodeKind.DocumentFragment, ElementNamespace.Html, 0);
+                break;
+        }
+
+        return s;
+    }
+
+    private int CreateElementAtom(ElementNamespace ns, int atom)
+    {
+        int s = NewSlot(NodeKind.Element, ns, atom);
+        if (ns == ElementNamespace.Html && atom == N.Template)
+        {
+            int c = NewSlot(NodeKind.DocumentFragment, ElementNamespace.Html, 0);
+            _aux[s] = c;
+            _owner[c] = s;
+        }
+
+        return s;
+    }
+
+    /// <summary>Copies a node of this document into a detached node (DOM <c>cloneNode</c>).</summary>
+    /// <param name="node">The node to copy.</param>
+    /// <param name="deep">Whether to copy the descendants.</param>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>, <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    public MutableNode CloneNode(MutableNode node, bool deep = false)
+    {
+        int src = Check(node);
+        int root = CloneShallow(src);
+        if (deep)
+        {
+            var stack = new Stack<(int Src, int Dst)>();
+            stack.Push((src, root));
+            while (stack.Count > 0)
+            {
+                (int s, int d) = stack.Pop();
+                if (_aux[s] >= 0 && _aux[d] >= 0)
+                {
+                    stack.Push((_aux[s], _aux[d]));
+                }
+
+                for (int c = _first[s]; c >= 0; c = _next[c])
+                {
+                    int cd = CloneShallow(c);
+                    AppendRaw(d, cd);
+                    stack.Push((c, cd));
+                }
+            }
+        }
+
+        return Make(root);
+    }
+
+    private int CloneShallow(int s)
+    {
+        int d;
+        switch ((NodeKind)_kind[s])
+        {
+            case NodeKind.Element:
+                d = CreateElementAtom((ElementNamespace)_ns[s], _name[s]);
+                _flags[d] |= (byte)(_flags[s] & FIntegration);
+                for (int k = 0; k < _attrCount[s]; k++)
+                {
+                    AttrRec r = _attrs[_attrStart[s] + k];
+                    AddAttrCore(d, r.Ns, r.Name, _pool.AsSpan(r.Off, r.Len));
+                }
+
+                break;
+            case NodeKind.Text:
+            case NodeKind.Comment:
+            case NodeKind.ProcessingInstruction:
+                d = NewSlot((NodeKind)_kind[s], ElementNamespace.Html, _name[s]);
+                _dataOff[d] = PoolAdd(_pool.AsSpan(_dataOff[s], _dataLen[s]));
+                _dataLen[d] = _dataLen[s];
+                break;
+            case NodeKind.DocumentType:
+                d = NewSlot(NodeKind.DocumentType, ElementNamespace.Html, _name[s]);
+                break;
+            default:
+                d = NewSlot(NodeKind.DocumentFragment, ElementNamespace.Html, 0);
+                break;
+        }
+
+        return d;
+    }
+
+    // Appends without validation or change tracking, to a node nothing has seen yet.
+    private void AppendRaw(int parent, int child)
+    {
+        _parent[child] = parent;
+        int last = _last[parent];
+        _prev[child] = last;
+        if (last >= 0)
+        {
+            _next[last] = child;
+        }
+        else
+        {
+            _first[parent] = child;
+        }
+
+        _last[parent] = child;
+        if (_height[parent] < _height[child] + 1)
+        {
+            _height[parent] = _height[child] + 1;
+        }
+    }
+
+    /// <summary>
+    /// Parses markup with the HTML fragment parsing algorithm in the context of <paramref name="context"/> and returns a detached
+    /// fragment holding the nodes (scripts stay inert text).
+    /// </summary>
+    /// <param name="html">The markup.</param>
+    /// <param name="context">The element the fragment would be the content of.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="html"/> is null.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>, <see cref="DomExceptionKind.HierarchyRequest"/> when the context is not an element; <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    /// <exception cref="HtmlLimitExceededException">The markup exceeds <see cref="MutableDocumentOptions.FragmentLimits"/>.</exception>
+    public MutableNode ParseFragment(string html, MutableNode context)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        int c = Check(context);
+        if (_kind[c] != (byte)NodeKind.Element)
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequest, "The context must be an element.");
+        }
+
+        bool inForm = false;
+        for (int p = c; p >= 0; p = _parent[p])
+        {
+            if (_kind[p] == (byte)NodeKind.Element && _ns[p] == (byte)ElementNamespace.Html && _name[p] == N.Form)
+            {
+                inForm = true;
+                break;
+            }
+        }
+
+        var fc = new FragmentContext((ElementNamespace)_ns[c], _names.NameOf(_name[c]), inForm, (_flags[c] & FIntegration) != 0, _mode);
+        Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting });
+        MutableNode frag = CreateDocumentFragment();
+        for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
+        {
+            MutableNode imported = Import(n, true);
+            AppendRaw(frag.Slot, imported.Slot);
+        }
+
+        return frag;
+    }
+
+    internal int Check(MutableNode node)
+    {
+        if (node.IsNull)
+        {
+            throw new ArgumentException("The node is the null node.", nameof(node));
+        }
+
+        if (!ReferenceEquals(node.Document, this))
+        {
+            throw new DomException(DomExceptionKind.WrongDocument, "The node belongs to another MutableDocument; use Import.");
+        }
+
+        if (node.Slot >= _count || _gen[node.Slot] != node.Generation || (_flags[node.Slot] & FLive) == 0)
+        {
+            throw new DomException(DomExceptionKind.StaleNode, "The node was released.");
+        }
+
+        return node.Slot;
+    }
+}

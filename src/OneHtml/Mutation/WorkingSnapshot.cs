@@ -1,0 +1,615 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Editing;
+using RecursiveAI.OneHtml.Parsing;
+
+namespace RecursiveAI.OneHtml.Mutation;
+
+/// <summary>
+/// One immutable version of a <see cref="MutableDocument"/>: a <see cref="Document"/> and the map between its nodes and the stable identities
+/// of the mutable nodes. Safe to read from any number of threads. <see cref="ToNode"/>, <see cref="ToMutable"/> and <see cref="Contains"/> are
+/// O(1) and allocate nothing.
+/// </summary>
+public sealed class WorkingSnapshot
+{
+    // Version 0 is the parsed document: node i has slot i and generation 1, and both maps are null.
+    private readonly int[]? _indexOfSlot;
+    private readonly ulong[]? _keys;
+
+    internal WorkingSnapshot(MutableDocument source, long version, Document document, int[]? indexOfSlot, ulong[]? keys)
+    {
+        Source = source;
+        Version = version;
+        Document = document;
+        _indexOfSlot = indexOfSlot;
+        _keys = keys;
+    }
+
+    internal static WorkingSnapshot Initial(MutableDocument source, Document document) => new(source, 0, document, null, null);
+
+    /// <summary>The working document this is a version of.</summary>
+    public MutableDocument Source { get; }
+
+    /// <summary>The version: 0 for the starting document, then one more for each commit that changed something.</summary>
+    public long Version { get; }
+
+    /// <summary>The immutable document. Version 0 is the document the working document was made from; later versions carry no source bytes.</summary>
+    public Document Document { get; }
+
+    internal int IndexOf(ulong key)
+    {
+        if (key == 0)
+        {
+            return -1;
+        }
+
+        int slot = (int)(uint)key;
+        if (_indexOfSlot is null)
+        {
+            return (key >> 32) == 1 && slot < Document.NodeCount ? slot : -1;
+        }
+
+        if (slot >= _indexOfSlot.Length)
+        {
+            return -1;
+        }
+
+        int i = _indexOfSlot[slot];
+        return i >= 0 && _keys![i] == key ? i : -1;
+    }
+
+    internal ulong KeyAt(int index) => _keys is null ? MutableDocument.Pack(index, 1) : _keys[index];
+
+    /// <summary>The view of a node at this version, or the null node when the node is not part of this version (it was not attached then).</summary>
+    /// <param name="node">A node of <see cref="Source"/>.</param>
+    /// <exception cref="ArgumentException">The node belongs to another document.</exception>
+    public Node ToNode(MutableNode node)
+    {
+        if (node.IsNull)
+        {
+            return default;
+        }
+
+        if (!ReferenceEquals(node.Document, Source))
+        {
+            throw new ArgumentException("The node belongs to another document.", nameof(node));
+        }
+
+        int i = IndexOf(node.Key);
+        return i < 0 ? default : Document.GetNode(i);
+    }
+
+    /// <summary>True when the node is part of this version.</summary>
+    /// <param name="node">A node of <see cref="Source"/>.</param>
+    public bool Contains(MutableNode node) => !node.IsNull && ReferenceEquals(node.Document, Source) && IndexOf(node.Key) >= 0;
+
+    /// <summary>The identity behind a node of this version's document (stale when the node has been released since).</summary>
+    /// <param name="node">A node of <see cref="Document"/>.</param>
+    /// <exception cref="ArgumentException">The node belongs to another document.</exception>
+    public MutableNode ToMutable(Node node)
+    {
+        if (node.IsNull)
+        {
+            return default;
+        }
+
+        if (!ReferenceEquals(node.Document, Document))
+        {
+            throw new ArgumentException("The node belongs to another document.", nameof(node));
+        }
+
+        return Source.HandleOfKey(KeyAt(node.Index));
+    }
+
+    /// <summary>For each node index of this version, the index of the same node in <paramref name="newer"/>, or -1 when it is not there (the shape <c>StyleChange.OldToNew</c> wants).</summary>
+    /// <param name="newer">Another version of the same document.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="newer"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="newer"/> is a version of another document.</exception>
+    public int[] MapTo(WorkingSnapshot newer)
+    {
+        ArgumentNullException.ThrowIfNull(newer);
+        var map = new int[Document.NodeCount];
+        MapTo(newer, map);
+        return map;
+    }
+
+    /// <summary>The same, written into <paramref name="oldToNew"/>; allocates nothing.</summary>
+    /// <param name="newer">Another version of the same document.</param>
+    /// <param name="oldToNew">A buffer of at least <c>Document.NodeCount</c> entries.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="newer"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="newer"/> is a version of another document, or the buffer is too short.</exception>
+    public void MapTo(WorkingSnapshot newer, Span<int> oldToNew)
+    {
+        ArgumentNullException.ThrowIfNull(newer);
+        if (!ReferenceEquals(newer.Source, Source))
+        {
+            throw new ArgumentException("The snapshots are of different documents.", nameof(newer));
+        }
+
+        int n = Document.NodeCount;
+        if (oldToNew.Length < n)
+        {
+            throw new ArgumentException("The buffer is shorter than the node count.", nameof(oldToNew));
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            oldToNew[i] = newer.IndexOf(KeyAt(i));
+        }
+    }
+}
+
+public sealed partial class MutableDocument
+{
+    private WorkingSnapshot? _latest;
+    private long _version;
+    private DocumentCommit? _emptyCommit;
+    private NameTable? _lastNamesClone;
+    private int _lastNamesCount = -1;
+    private readonly Queue<(long Version, DocumentChanges Changes, ulong[] Candidates)> _journal = new();
+
+    private readonly List<Action<DocumentCommit>> _observers = [];
+    private readonly Queue<DocumentCommit> _deliveries = new();
+    private bool _delivering;
+    private int _nested;
+
+    /// <summary>The latest committed version; 0 is the starting document.</summary>
+    public long Version => _version;
+
+    internal MutableNode HandleOfKey(ulong key) => HandleOf(key);
+
+    // ---- raw reads for MutableNode ----
+
+    internal byte KindOf(int s) => _kind[s];
+
+    internal byte NsOf(int s) => _ns[s];
+
+    internal int ParentOf(int s) => _parent[s];
+
+    internal int FirstOf(int s) => _first[s];
+
+    internal int LastOf(int s) => _last[s];
+
+    internal int NextOf(int s) => _next[s];
+
+    internal int PrevOf(int s) => _prev[s];
+
+    internal int AuxOf(int s) => _kind[s] == (byte)NodeKind.Element ? _aux[s] : -1;
+
+    internal bool IsCharacterData(int s) => _kind[s] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction;
+
+    internal string LocalNameOf(int s) => _kind[s] is (byte)NodeKind.Element or (byte)NodeKind.DocumentType or (byte)NodeKind.ProcessingInstruction ? _names.NameOf(_name[s]) : string.Empty;
+
+    internal int AttrCountOf(int s) => _kind[s] == (byte)NodeKind.Element ? _attrCount[s] : 0;
+
+    internal MutableAttr AttrAt(int s, int index)
+    {
+        if (index < 0 || index >= AttrCountOf(s))
+        {
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+
+        AttrRec r = _attrs[_attrStart[s] + index];
+        return new MutableAttr(r.Ns, _names.NameOf(r.Name), new string(_pool, r.Off, r.Len));
+    }
+
+    // ---- markup in, markup out ----
+
+    internal void SetInnerHtml(int slot, string html)
+    {
+        if (_kind[slot] != (byte)NodeKind.Element)
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequest, "Only an element has inner HTML.");
+        }
+
+        MutableNode frag = ParseFragment(html, Make(slot));
+        int target = _aux[slot] >= 0 ? _aux[slot] : slot;
+        var kids = new List<int>();
+        for (int c = _first[frag.Slot]; c >= 0; c = _next[c])
+        {
+            kids.Add(c);
+        }
+
+        ReplaceAllChildren(target, kids.ToArray());
+        ReleaseDetached(frag.Slot);
+    }
+
+    private void ReleaseDetached(int slot)
+    {
+        if (_parent[slot] < 0 && slot != 0)
+        {
+            Release(Make(slot));
+        }
+    }
+
+    internal void InsertAdjacentHtml(int slot, InsertPosition position, string html)
+    {
+        if (_kind[slot] != (byte)NodeKind.Element)
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequest, "Only an element can take adjacent HTML.");
+        }
+
+        int parent = position is InsertPosition.BeforeBegin or InsertPosition.AfterEnd ? _parent[slot] : slot;
+        if (parent < 0 || _kind[parent] != (byte)NodeKind.Element)
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequest, "There is no element to be the context of the markup.");
+        }
+
+        MutableNode frag = ParseFragment(html, Make(parent));
+        int reference = position switch
+        {
+            InsertPosition.BeforeBegin => slot,
+            InsertPosition.AfterBegin => _first[slot],
+            InsertPosition.BeforeEnd => -1,
+            _ => _next[slot],
+        };
+        InsertNode(parent, frag.Slot, reference);
+        ReleaseDetached(frag.Slot);
+    }
+
+    /// <summary>The HTML fragment serialization algorithm (HTML Standard 13.3) of the children of <paramref name="node"/>.</summary>
+    /// <param name="node">A node of this document.</param>
+    /// <param name="scriptingEnabled">Whether <c>noscript</c> content is written as raw text.</param>
+    /// <exception cref="DomException">The node belongs to another document or was released.</exception>
+    public string SerializeChildren(MutableNode node, bool scriptingEnabled = false)
+    {
+        int s = Check(node);
+        Document d = BuildArena(s, false, default, out _, out _);
+        return d.SerializeChildren(d.GetNode(0), scriptingEnabled);
+    }
+
+    /// <summary>The HTML fragment serialization algorithm of <paramref name="node"/> itself (its outer HTML).</summary>
+    /// <param name="node">A node of this document.</param>
+    /// <param name="scriptingEnabled">Whether <c>noscript</c> content is written as raw text.</param>
+    /// <exception cref="DomException">The node belongs to another document or was released.</exception>
+    public string SerializeNode(MutableNode node, bool scriptingEnabled = false)
+    {
+        int s = Check(node);
+        Document d = BuildArena(s, false, default, out _, out _);
+        return d.SerializeNode(d.GetNode(0), scriptingEnabled);
+    }
+
+    // ---- snapshots ----
+
+    internal bool CanSnapshot(long version) => version == _version && (_latest is not null || !_dirty);
+
+    /// <summary>The snapshot of the latest commit, built on first use. Edits still pending are not in it.</summary>
+    /// <param name="cancellationToken">Cancels the build; the commit stands and the next call retries.</param>
+    /// <exception cref="InvalidOperationException">Edits are pending and the latest version was never materialized: call <see cref="Commit"/> first.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+    public WorkingSnapshot Snapshot(CancellationToken cancellationToken = default) => SnapshotOf(_version, cancellationToken);
+
+    internal WorkingSnapshot SnapshotOf(long version, CancellationToken ct)
+    {
+        if (version != _version)
+        {
+            throw new InvalidOperationException("The snapshot of an older version was not built before the next commit.");
+        }
+
+        if (_latest is { } cached)
+        {
+            return cached;
+        }
+
+        if (_dirty)
+        {
+            throw new InvalidOperationException("Edits are pending; commit them before taking a snapshot.");
+        }
+
+        Document d = BuildArena(0, true, ct, out int[]? indexOfSlot, out ulong[]? keys);
+        _latest = new WorkingSnapshot(this, _version, d, indexOfSlot, keys);
+        return _latest;
+    }
+
+    private NameTable NamesForSnapshot()
+    {
+        if (_lastNamesClone is null || _lastNamesCount != _names.DynamicCount)
+        {
+            _lastNamesClone = _names.Clone();
+            _lastNamesCount = _names.DynamicCount;
+        }
+
+        return _lastNamesClone;
+    }
+
+    // Writes the arena columns of the subtree at root in document order (a template's content follows the template element).
+    private Document BuildArena(int root, bool wantMaps, CancellationToken ct, out int[]? indexOfSlot, out ulong[]? keys)
+    {
+        var order = new List<int>(Math.Min(_live, 1 << 16));
+        var stack = new Stack<int>();
+        stack.Push(root);
+        int attrTotal = 0;
+        int[]? idx = wantMaps ? new int[_count] : null;
+        Dictionary<int, int>? dict = wantMaps ? null : [];
+        if (idx is not null)
+        {
+            Array.Fill(idx, -1);
+        }
+
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            if (idx is not null)
+            {
+                idx[n] = order.Count;
+            }
+            else
+            {
+                dict![n] = order.Count;
+            }
+
+            order.Add(n);
+            if ((order.Count & 4095) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            if (_kind[n] == (byte)NodeKind.Element)
+            {
+                attrTotal += _attrCount[n];
+            }
+
+            for (int c = _last[n]; c >= 0; c = _prev[c])
+            {
+                stack.Push(c);
+            }
+
+            if (_kind[n] == (byte)NodeKind.Element && _aux[n] >= 0)
+            {
+                stack.Push(_aux[n]);
+            }
+        }
+
+        int count = order.Count;
+        var a = new Arena(count, attrTotal, int.MaxValue, int.MaxValue);
+        int documentElement = -1;
+        int doctype = -1;
+        for (int i = 0; i < count; i++)
+        {
+            if ((i & 4095) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            int s = order[i];
+            NodeKind kind = (NodeKind)_kind[s];
+            a.AddNode(kind, _ns[s], kind is NodeKind.Element or NodeKind.DocumentType or NodeKind.ProcessingInstruction ? _name[s] : 0);
+            a.Parent[i] = s == root ? -1 : Map(idx, dict, _parent[s]);
+            a.First[i] = Map(idx, dict, _first[s]);
+            a.Last[i] = Map(idx, dict, _last[s]);
+            a.Next[i] = s == root ? -1 : Map(idx, dict, _next[s]);
+            a.Prev[i] = s == root ? -1 : Map(idx, dict, _prev[s]);
+            ushort flags = F.Synthesized;
+            if ((_flags[s] & FIntegration) != 0)
+            {
+                flags |= F.IntegrationPoint;
+            }
+
+            if (kind == NodeKind.Element)
+            {
+                a.Aux[i] = _aux[s] >= 0 ? Map(idx, dict, _aux[s]) : -1;
+                a.AttrStart[i] = a.AttrTotal;
+                a.AttrCount[i] = _attrCount[s];
+                for (int k = 0; k < _attrCount[s]; k++)
+                {
+                    AttrRec r = _attrs[_attrStart[s] + k];
+                    int ai = a.AddAttribute(r.Name, (byte)(AF.ValueSide | ((byte)r.Ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted), 0, 0);
+                    a.AValOff[ai] = r.Off;
+                    a.AValLen[ai] = r.Len;
+                }
+            }
+            else if (kind is NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction)
+            {
+                flags |= F.DataSide;
+                a.DataOff[i] = _dataOff[s];
+                a.DataLen[i] = _dataLen[s];
+            }
+
+            a.Flags[i] = flags;
+            if (root == 0)
+            {
+                if (_parent[s] == 0 && documentElement < 0 && kind == NodeKind.Element)
+                {
+                    documentElement = i;
+                }
+
+                if (_parent[s] == 0 && doctype < 0 && kind == NodeKind.DocumentType)
+                {
+                    doctype = i;
+                }
+            }
+        }
+
+        a.Side = _pool;
+        a.SideLen = _poolLen;
+        bool isFragment = _kind[root] == (byte)NodeKind.DocumentFragment;
+        var doc = new Document(a, NamesForSnapshot(), s_emptySource, _mode, isFragment, documentElement, doctype, _publicId, _systemId, [])
+        {
+            ScriptingEnabled = _scripting,
+        };
+        if (wantMaps)
+        {
+            keys = new ulong[count];
+            for (int i = 0; i < count; i++)
+            {
+                keys[i] = Pack(order[i], _gen[order[i]]);
+            }
+
+            indexOfSlot = idx;
+        }
+        else
+        {
+            keys = null;
+            indexOfSlot = null;
+        }
+
+        return doc;
+    }
+
+    private static int Map(int[]? idx, Dictionary<int, int>? dict, int slot) => slot < 0 ? -1 : idx is not null ? idx[slot] : dict![slot];
+
+    // ---- commit ----
+
+    /// <summary>
+    /// Closes the transaction. With edits pending it computes their net effect, bumps <see cref="Version"/> and tells the observers; the commit
+    /// cannot fail on the content of the edits (each was checked when it was made). With nothing pending it returns the empty commit: O(1),
+    /// no allocation, the same <see cref="DocumentCommit.Snapshot"/> as the last commit, and no observer runs.
+    /// </summary>
+    /// <returns>The commit.</returns>
+    /// <exception cref="DomException">An observer committed more than <see cref="MutableDocumentOptions.MaxObserverNesting"/> times during one delivery (the commit itself is complete).</exception>
+    public DocumentCommit Commit()
+    {
+        if (!_dirty)
+        {
+            FlushPendingFree();
+            return _emptyCommit ??= new DocumentCommit(this, _version, true, DocumentChanges.Empty(_version));
+        }
+
+        var keys = new ulong[_baseOrder.Count];
+        for (int i = 0; i < keys.Length; i++)
+        {
+            keys[i] = _base[_baseOrder[i]].Key;
+        }
+
+        DocumentChanges changes = Classify(new TxnBaseline(this), keys, _version, _version + 1);
+        WorkingSnapshot? previous = _latest;
+        _version++;
+        _journal.Enqueue((_version, changes, keys));
+        while (_journal.Count > Math.Max(_opt.JournalCommits, 1))
+        {
+            _journal.Dequeue();
+        }
+
+        _base.Clear();
+        _baseOrder.Clear();
+        _orderSnap.Clear();
+        _dirty = false;
+        _latest = null;
+        _emptyCommit = null;
+        FlushPendingFree();
+        var commit = new DocumentCommit(this, _version, false, changes);
+        commit.SetPrevious(previous);
+        Deliver(commit);
+        return commit;
+    }
+
+    private void FlushPendingFree()
+    {
+        if (_pendingFree.Count == 0)
+        {
+            return;
+        }
+
+        foreach (int s in _pendingFree)
+        {
+            _free.Push(s);
+        }
+
+        _pendingFree.Clear();
+    }
+
+    /// <summary>Registers a function called after each non-empty commit, in registration order, on the committing thread.</summary>
+    /// <param name="observer">The function. It may read, edit and commit; commits it makes are delivered after the current one, in order.</param>
+    /// <returns>An object whose disposal unregisters the observer.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="observer"/> is null.</exception>
+    public IDisposable Observe(Action<DocumentCommit> observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        _observers.Add(observer);
+        return new Registration(this, observer);
+    }
+
+    private sealed class Registration(MutableDocument d, Action<DocumentCommit> o) : IDisposable
+    {
+        public void Dispose() => d._observers.Remove(o);
+    }
+
+    private void Deliver(DocumentCommit commit)
+    {
+        _deliveries.Enqueue(commit);
+        if (_delivering)
+        {
+            if (++_nested > _opt.MaxObserverNesting)
+            {
+                throw new DomException(DomExceptionKind.LimitExceeded, "More than MaxObserverNesting (" + _opt.MaxObserverNesting + ") commits were made from observers during one delivery.");
+            }
+
+            return;
+        }
+
+        _delivering = true;
+        _nested = 0;
+        try
+        {
+            while (_deliveries.Count > 0)
+            {
+                DocumentCommit c = _deliveries.Dequeue();
+                foreach (Action<DocumentCommit> o in _observers.ToArray())
+                {
+                    o(c);
+                }
+            }
+        }
+        finally
+        {
+            _delivering = false;
+            _deliveries.Clear();
+        }
+    }
+
+    /// <summary>
+    /// The changes from an earlier snapshot to the latest commit, as one transaction would have made them: first old values, last new values,
+    /// and a node inserted and removed in between not listed. Exact while the journal reaches back to <paramref name="earlier"/>
+    /// (<see cref="MutableDocumentOptions.JournalCommits"/> commits); otherwise <see cref="DocumentChanges.IsApproximate"/> is true.
+    /// </summary>
+    /// <param name="earlier">A snapshot of this document, made before or at the latest version.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="earlier"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="earlier"/> is a snapshot of another document, or of a later version.</exception>
+    /// <exception cref="InvalidOperationException">Edits are pending: commit them first.</exception>
+    public DocumentChanges ChangesSince(WorkingSnapshot earlier)
+    {
+        ArgumentNullException.ThrowIfNull(earlier);
+        if (!ReferenceEquals(earlier.Source, this) || earlier.Version > _version)
+        {
+            throw new ArgumentException("The snapshot is not a version of this document up to the latest commit.", nameof(earlier));
+        }
+
+        if (_dirty)
+        {
+            throw new InvalidOperationException("Edits are pending; commit them first.");
+        }
+
+        if (earlier.Version == _version)
+        {
+            return DocumentChanges.Empty(_version);
+        }
+
+        var candidates = new List<ulong>();
+        long expected = earlier.Version + 1;
+        foreach ((long v, DocumentChanges _, ulong[] keys) in _journal)
+        {
+            if (v < expected)
+            {
+                continue;
+            }
+
+            if (v != expected)
+            {
+                break;
+            }
+
+            candidates.AddRange(keys);
+            expected++;
+        }
+
+        if (expected != _version + 1)
+        {
+            const StyleImpact all = StyleImpact.Attributes | StyleImpact.Structure | StyleImpact.Text | StyleImpact.StyleSheets;
+            return new DocumentChanges(earlier.Version, _version, [], [], [], [], [], [], [], [], all, true);
+        }
+
+        return Classify(new SnapshotBaseline(earlier), candidates, earlier.Version, _version);
+    }
+}

@@ -8,6 +8,7 @@ using Xunit;
 namespace RecursiveAI.OneHtml.Tests.Mutation;
 
 /// <summary>Inline-style coalescing rules and the hostile-caller limits of the working layer, one named case each.</summary>
+[Collection(SerialRun.Name)]
 public class MutableStyleAndLimitTests
 {
     private static MutableDocument Doc(string body, MutableDocumentOptions? options = null) => MutableDocumentTests.Doc(body, options);

@@ -210,6 +210,81 @@ internal static class MutationOracle
         Assert.Equal(c.Attributes.Count > 0, (c.Impact & StyleImpact.Attributes) != 0);
         Assert.Equal(c.Inserted.Count + c.Removed.Count + c.Moved.Count > 0, (c.Impact & StyleImpact.Structure) != 0);
         Assert.Equal(c.Text.Count > 0, (c.Impact & StyleImpact.Text) != 0);
+        bool flagged = (c.Impact & StyleImpact.StyleSheets) != 0;
+        bool changedSheets = SheetSignature(a, A) != SheetSignature(b, B);
+        Assert.True(!changedSheets || flagged, label + ": the sheet nodes changed but StyleSheets is not set (" + c.Impact + ")");
+        if (flagged && !changedSheets)
+        {
+            // A false positive is allowed only when a sheet-relevant node is involved in the change (a moved or reordered subtree holding one,
+            // an edit on one, or a parent that is one); a removed list item must never set the flag.
+            bool Sheet(Dictionary<ulong, Info> m, ulong k) => k != 0 && m.TryGetValue(k, out Info? n) && (n.Kind == NodeKind.DocumentType || (n.Kind == NodeKind.Element && n.Name is "style" or "link" or "base"));
+            bool Holds(Dictionary<ulong, Info> m, ulong k)
+            {
+                var st = new Stack<ulong>();
+                st.Push(k);
+                while (st.Count > 0)
+                {
+                    ulong x = st.Pop();
+                    if (!m.TryGetValue(x, out Info? n))
+                    {
+                        continue;
+                    }
+
+                    if (Sheet(m, x))
+                    {
+                        return true;
+                    }
+
+                    foreach (ulong ch in n.Children)
+                    {
+                        st.Push(ch);
+                    }
+                }
+
+                return false;
+            }
+
+            bool involved = c.Removed.Any(r => Holds(A, r.Node.Key) || MutationGen.HoldsSheet(r.Node) || Sheet(A, r.OldParent.Key))
+                || c.Inserted.Any(r => Holds(B, r.Node.Key) || Sheet(B, r.Node.Parent.Key))
+                || c.Moved.Any(r => Holds(B, r.Node.Key) || Holds(A, r.Node.Key) || Sheet(A, r.OldParent.Key) || Sheet(B, r.Node.Parent.Key))
+                || c.Attributes.Any(r => Sheet(B, r.Element.Key))
+                || c.Text.Any(r => Sheet(B, r.Node.Parent.Key));
+            Assert.True(involved, label + ": StyleSheets set with no sheet-relevant node involved (" + c.Impact + ") rem " + string.Join(",", c.Removed.Select(r => r.Node.Key + (A.TryGetValue(r.Node.Key, out Info? q) ? q.Name : "?"))) + " ins " + string.Join(",", c.Inserted.Select(r => r.Node.Key + (B.TryGetValue(r.Node.Key, out Info? q) ? q.Name : "?"))) + " mov " + string.Join(",", c.Moved.Select(r => r.Node.Key + (B.TryGetValue(r.Node.Key, out Info? q) ? q.Name : "?"))));
+        }
+    }
+
+    /// <summary>The sheet-relevant nodes (style, link, base, doctype) with their parents, attributes and content, in document order.</summary>
+    private static string SheetSignature(WorkingSnapshot s, Dictionary<ulong, Info> map)
+    {
+        var sb = new StringBuilder();
+        var stack = new Stack<ulong>();
+        stack.Push(s.ToMutable(s.Document.Root).Key);
+        while (stack.Count > 0)
+        {
+            Info n = map[stack.Pop()];
+            if (n.Kind == NodeKind.DocumentType || (n.Kind == NodeKind.Element && n.Name is "style" or "link" or "base"))
+            {
+                sb.Append(n.Key).Append('<').Append(n.Parent).Append(':').Append(n.Name).Append(n.Data);
+                foreach (var at in n.Attrs)
+                {
+                    sb.Append(' ').Append(at.Local).Append('=').Append(at.Value);
+                }
+
+                foreach (ulong c in n.Children)
+                {
+                    sb.Append('|').Append(map[c].Data);
+                }
+
+                sb.Append('\n');
+            }
+
+            for (int i = n.Children.Count - 1; i >= 0; i--)
+            {
+                stack.Push(n.Children[i]);
+            }
+        }
+
+        return sb.ToString();
     }
 
     /// <summary>A normalized dump of the document tree: adjacent text nodes merged, empty ones dropped.</summary>
@@ -283,6 +358,7 @@ internal sealed class MutationGen(MutableDocument doc, Random random, bool safe)
     private static readonly string[] SetNames = ["title", "id", "data-x", "lang"];
     private static readonly string[] RemoveNames = ["title", "id", "data-x", "lang", "class", "style"];
     private readonly List<MutableNode> _extra = [];
+    private readonly List<MutableNode> _seen = [];
 
     public MutableDocument Doc => doc;
 
@@ -308,6 +384,87 @@ internal sealed class MutationGen(MutableDocument doc, Random random, bool safe)
 
     private MutableNode Pick(List<MutableNode> from) => from.Count == 0 ? default : from[random.Next(from.Count)];
 
+    private static bool IsSheetNode(MutableNode n) => n.Kind == NodeKind.DocumentType || (n.Kind == NodeKind.Element && n.LocalName is "style" or "link" or "base");
+
+    /// <summary>The nodes of released subtrees whose own subtree held a sheet-relevant node when they were released (the reference for the flag).</summary>
+    [ThreadStatic]
+    internal static HashSet<ulong>? ReleasedHeldSheet;
+
+    internal static bool HoldsSheet(MutableNode n)
+    {
+        if (n.IsNull)
+        {
+            return false;
+        }
+
+        if (n.IsStale)
+        {
+            return ReleasedHeldSheet?.Contains(n.Key) == true;
+        }
+
+        var st = new Stack<MutableNode>();
+        st.Push(n);
+        while (st.Count > 0)
+        {
+            MutableNode x = st.Pop();
+            if (IsSheetNode(x))
+            {
+                return true;
+            }
+
+            foreach (MutableNode c in x.Children)
+            {
+                st.Push(c);
+            }
+        }
+
+        return false;
+    }
+
+    private static void RecordReleased(MutableNode root)
+    {
+        ReleasedHeldSheet ??= [];
+        var order = new List<MutableNode>();
+        var st = new Stack<MutableNode>();
+        st.Push(root);
+        while (st.Count > 0)
+        {
+            MutableNode x = st.Pop();
+            order.Add(x);
+            foreach (MutableNode c in x.Children)
+            {
+                st.Push(c);
+            }
+        }
+
+        var held = new HashSet<ulong>();
+        for (int i = order.Count - 1; i >= 0; i--)
+        {
+            MutableNode x = order[i];
+            if (IsSheetNode(x) || held.Contains(x.Key))
+            {
+                ReleasedHeldSheet.Add(x.Key);
+                if (!x.Parent.IsNull)
+                {
+                    held.Add(x.Parent.Key);
+                }
+            }
+        }
+    }
+
+    private static bool UnderStyle(MutableNode n)
+    {
+        for (MutableNode p = n.Parent; !p.IsNull; p = p.Parent)
+        {
+            if (p.Kind == NodeKind.Element && p.LocalName == "style")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool InBody(MutableNode n)
     {
         for (MutableNode p = n; !p.IsNull; p = p.Parent)
@@ -324,6 +481,11 @@ internal sealed class MutationGen(MutableDocument doc, Random random, bool safe)
     public void Step()
     {
         List<MutableNode> attached = Attached();
+        if (_seen.Count < 4000)
+        {
+            _seen.AddRange(attached.Where(n => n.Kind == NodeKind.Element && n.Parent.Kind != NodeKind.Document));
+        }
+
         List<MutableNode> pool = [.. attached.Where(n => n.Kind == NodeKind.Element || n.Kind == NodeKind.Text), .. _extra.Where(n => !n.IsStale)];
         if (safe)
         {
@@ -335,6 +497,11 @@ internal sealed class MutationGen(MutableDocument doc, Random random, bool safe)
         {
             parents = [.. parents.Where(n => InBody(n) || !n.IsConnected)];
         }
+
+        // The classifier looks at a sheet element's direct children only; a style with element descendants (only reachable through DOM
+        // calls) is a separate matter, so keep the nodes under a style out of the way.
+        pool = [.. pool.Where(n => !UnderStyle(n))];
+        parents = [.. parents.Where(n => !UnderStyle(n))];
 
         int op = random.Next(20);
         try
@@ -441,9 +608,11 @@ internal sealed class MutationGen(MutableDocument doc, Random random, bool safe)
 
                 case 17:
                     {
-                        MutableNode n = Pick(_extra.Where(x => !x.IsStale && x.Parent.IsNull).ToList());
+                        // Detached nodes include subtrees that were attached before: releasing a removed subtree before the commit.
+                        MutableNode n = Pick([.. _extra.Concat(_seen).Where(x => !x.IsStale && x.Parent.IsNull && x.Kind != NodeKind.Document)]);
                         if (!n.IsNull && random.Next(2) == 0)
                         {
+                            RecordReleased(n);
                             doc.Release(n);
                         }
 

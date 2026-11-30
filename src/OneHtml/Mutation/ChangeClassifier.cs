@@ -226,7 +226,7 @@ public sealed partial class MutableDocument
     {
         if (!Alive(key))
         {
-            return true;
+            return _releasedWithSheet.Contains(key);
         }
 
         var stack = new Stack<int>();
@@ -292,6 +292,12 @@ public sealed partial class MutableDocument
                 ulong bp = p.Parent(key);
                 if (bp != 0 && !ConnectedKey(bp, memo))
                 {
+                    // Not a removal root (it left a subtree that is itself gone), but a sheet that was attached in the baseline is still lost.
+                    if (sheets && SubtreeHasSheet(key))
+                    {
+                        impact |= StyleImpact.StyleSheets;
+                    }
+
                     continue;
                 }
 
@@ -401,7 +407,8 @@ public sealed partial class MutableDocument
                 moved.Add(new MovedNode(HandleOf(key), HandleOf(pk), HandleOf(p.Prev(key)), HandleOf(p.Next(key)), HandleOf(pk), HandleOf(KeyOf(_prev[slot])), HandleOf(KeyOf(_next[slot]))));
                 any = true;
                 impact |= StyleImpact.Structure;
-                if (sheets && SubtreeHasSheet(key))
+                // Reordering the children of a sheet element changes the order of its text.
+                if (sheets && (SubtreeHasSheet(key) || IsSheetSlot((int)(uint)pk)))
                 {
                     impact |= StyleImpact.StyleSheets;
                 }

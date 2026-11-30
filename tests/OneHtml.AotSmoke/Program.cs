@@ -272,4 +272,29 @@ RecursiveAI.OneHtml.Accessibility.Validation.CheckReport recheckFresh = recheckC
 bool recheckOk = recheck1.Recheck is { Incremental: true, RulesRerunPartly: > 0 } && recheck1.Results.Count == recheckFresh.Results.Count
     && recheck1.Results.Zip(recheckFresh.Results).All(p => p.First.RuleId == p.Second.RuleId && p.First.Outcome == p.Second.Outcome && p.First.Target == p.Second.Target && p.First.Message == p.Second.Message && p.First.Locator == p.Second.Locator);
 Console.WriteLine($"recheck={recheckOk} full={recheck1.Recheck?.RulesRerunInFull} partly={recheck1.Recheck?.RulesRerunPartly} carried={recheck1.Recheck?.RulesCarried}");
-return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk ? 0 : 1;
+// Mutable working layer: edit, commit, snapshot, seeded restyle, live rebase, tree update.
+RecursiveAI.OneHtml.Mutation.MutableDocument mdoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><html><head><style>li.x{color:red}li:hover{color:blue}</style></head><body><h1 id=h>T</h1><ul id=u><li>a</li><li>b</li></ul></body></html>");
+RecursiveAI.OneHtml.Mutation.WorkingSnapshot msnap0 = mdoc.Snapshot();
+DocumentStyles mstyles0 = DocumentStyles.Create(msnap0.Document);
+LiveDocumentStyles mlive0 = LiveDocumentStyles.Create(mstyles0);
+RecursiveAI.OneHtml.Accessibility.AccessibilityTree mtree0 = RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(msnap0.Document, mstyles0);
+RecursiveAI.OneHtml.Mutation.MutableNode mlist = mdoc.DocumentElement.LastChild.LastChild;
+mlive0.ApplyState(ElementStateChange.Hover(msnap0.ToNode(mlist.FirstChild)));
+RecursiveAI.OneHtml.Mutation.MutableNode mitem = mdoc.CreateElement("li");
+mitem.AddClass("x");
+mitem.SetStyleProperty("opacity", "0.5");
+mitem.SetAttribute("aria-label", "New");
+mlist.AppendChild(mitem);
+mlist.FirstChild.Remove();
+RecursiveAI.OneHtml.Mutation.DocumentCommit mcommit = mdoc.Commit();
+RestyleResult mrestyle = mstyles0.Restyle(mcommit);
+RebaseResult mrebase = LiveDocumentStyles.Rebase(mlive0, mrestyle, msnap0, mcommit.Snapshot);
+RecursiveAI.OneHtml.Accessibility.AccessibilityTree mtree1 = mtree0.Update(mcommit, mrestyle);
+bool mutationOk = mcommit.Changes.Inserted.Count == 1 && mcommit.Changes.Removed.Count == 1 && mdoc.Commit().IsEmpty
+    && mrebase.ClearedContexts == RecursiveAI.OneHtml.Mutation.InteractionContexts.Hover && mrebase.Styles.Document == mcommit.Snapshot.Document
+    && mtree1.ToChromeJson() == RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(mcommit.Snapshot.Document, DocumentStyles.Create(mcommit.Snapshot.Document)).ToChromeJson()
+    && mdoc.SerializeNode(mlist) == mcommit.Snapshot.Document.SerializeNode(mcommit.Snapshot.ToNode(mlist))
+    && mcommit.Snapshot.Document.SerializeNode(mcommit.Snapshot.ToNode(mlist)).Contains("opacity", StringComparison.Ordinal);
+Console.WriteLine($"mutation={mutationOk} version={mdoc.Version}");
+
+return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk ? 0 : 1;

@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.7.0-preview.2] - 2026-11-30
+
 ### Added
 
 - `LiveDocumentStyles.Rebase` carries live styles, interaction state and form state over from one snapshot of a `MutableDocument` to the next, without re-running the cascade for unchanged elements. The result equals `LiveDocumentStyles.Create` plus the re-applied state. `RebaseResult.ClearedContexts` reports which of focus, hover, active and target pointed at a removed node.

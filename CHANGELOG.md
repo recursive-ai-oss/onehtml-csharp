@@ -4,6 +4,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.7.0-preview.1] - 2026-11-30
+
+### Added
+
+- A mutable working layer in `RecursiveAI.OneHtml.Mutation`, for programs that change a live DOM many times a second. `MutableDocument.Create(document)` or `MutableDocument.Parse(html)` starts it. `MutableNode` handles take the DOM Standard's mutation methods (append, insert, replace and remove children, moves by re-inserting an attached node, attributes, the class list, text and character data, `SetInnerHtml`, `InsertAdjacentHtml`, `SetStyleProperty`/`RemoveStyleProperty`), with every check made before anything changes (`DomException`). A handle keeps its identity for the node's whole life, across commits, until a detached subtree is released.
+- `MutableDocument.Commit()` closes one transaction and returns a `DocumentCommit` with the net-effect `DocumentChanges`: inserted, removed and moved subtree roots with their parent and sibling anchors, attribute, class-token, inline-style and text changes with old and new values, the parents whose children changed, and the kind of style impact. A commit with nothing pending allocates nothing and returns the previous snapshot. `Observe` delivers each commit in order, and `ChangesSince` merges the changes from an earlier snapshot.
+- `WorkingSnapshot` gives an immutable `Document` for a committed version, built without re-parsing, with constant-time maps between snapshot nodes and stable handles (`ToNode`, `ToMutable`, `Contains`, `MapTo`).
+- `DocumentStyles.Restyle(commit)` and `Restyle(changes, from, to)` restyle from a commit, seeded by its change set instead of comparing the trees. The result equals computing the styles of the new snapshot afresh.
+- Still to come in a later preview: `LiveDocumentStyles.Rebase` and accessibility-tree updates from a commit. See `docs/mutable-document.md`.
+
+### Fixed
+
+- `DocumentStyles.Restyle` restyles a node that moved to another parent but kept its index, such as the last child moved into the previous list item. It used to take that for an unchanged tree.
+
 ## [1.6.0] - 2026-11-07
 
 ### Added

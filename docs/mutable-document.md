@@ -1,6 +1,6 @@
 # Mutable working layer (design proposal)
 
-**Status:** proposal, not implemented. Everything here is an addition to the published API; no existing type changes behaviour. Names and numbers may change when it is built. Cost figures marked *estimate* come from column widths and from timings of the existing code; none has been measured for this layer yet.
+**Status:** partly implemented, in preview. Available now: `MutableDocument` and `MutableNode` edits (including `SetStyleProperty`), `Commit`, `Observe`, `WorkingSnapshot`, `ChangesSince` and the net-effect `DocumentChanges`, and `DocumentStyles.Restyle` from a commit. Still to come: `LiveDocumentStyles.Rebase`, the `AccessibilityTree.Update` overloads and measured costs. Until `Rebase` exists, create live styles from the restyled styles with `LiveDocumentStyles.Create`. Everything here is an addition to the published API, and no existing type changes behaviour. Names may still change before a stable release. Cost figures marked *estimate* have not been measured yet.
 
 A `Document` never changes, and `Apply(edits)` returns the re-parse of edited markup. That is the right model for lossless source editing, and the wrong one for a program that mutates a live DOM many times a second (a script runtime, a UI toolkit). This layer adds a **mutable DOM** with the shape of the DOM Standard's mutation methods, stable node identity, a net-effect **change set** per commit, and immutable `Document` snapshots on demand that plug into `DocumentStyles`, `LiveDocumentStyles` and `AccessibilityTree`.
 

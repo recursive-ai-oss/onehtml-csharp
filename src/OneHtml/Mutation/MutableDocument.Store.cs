@@ -64,6 +64,7 @@ public sealed partial class MutableDocument
     private int _live;
     private readonly Stack<int> _free = new();
     private readonly List<int> _pendingFree = [];
+    private readonly HashSet<ulong> _releasedWithSheet = [];
     private int _sheetNodes;
 
     // Attribute rows and the character pool.

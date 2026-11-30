@@ -14,6 +14,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A commit that moves or removes nodes in a very deep tree no longer re-walks ancestors for every touched node (a commit on a 100,000-deep chain went from about 46 s to 0.25 s).
 
+### Fixed
+
+- A commit no longer reports `StyleImpact.StyleSheets` (and so no longer forces a full restyle) when a removed subtree with no `style`, `link`, `base` or doctype inside it was released before the commit. Reordering the children of a `style` element is now reported as a sheet change.
+
 ## [1.7.0-preview.1] - 2026-11-30
 
 ### Added

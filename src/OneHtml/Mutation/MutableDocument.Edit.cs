@@ -929,10 +929,12 @@ public sealed partial class MutableDocument
         }
 
         var stack = new Stack<int>();
+        var order = new List<int>();
         stack.Push(root);
         while (stack.Count > 0)
         {
             int s = stack.Pop();
+            order.Add(s);
             for (int c = _first[s]; c >= 0; c = _next[c])
             {
                 stack.Push(c);
@@ -962,6 +964,33 @@ public sealed partial class MutableDocument
             _flags[s] = 0;
             _live--;
             _pendingFree.Add(s);
+        }
+
+        // Remember which released nodes had a sheet-relevant node in their subtree, so a commit can still classify the removal after the
+        // slots are gone. Children come after their parent in the pre-order list, so one reverse pass propagates upward (cost: the subtree).
+        var has = new Dictionary<int, bool>();
+        for (int i = order.Count - 1; i >= 0; i--)
+        {
+            int s = order[i];
+            bool h = has.TryGetValue(s, out bool v) && v;
+            if (!h && IsSheetSlot(s))
+            {
+                h = true;
+            }
+
+            if (h)
+            {
+                _releasedWithSheet.Add(Pack(s, _gen[s] - 1));
+                if (_parent[s] >= 0)
+                {
+                    has[_parent[s]] = true;
+                }
+
+                if (_owner[s] >= 0)
+                {
+                    has[_owner[s]] = true;
+                }
+            }
         }
     }
 }

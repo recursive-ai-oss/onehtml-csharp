@@ -240,4 +240,113 @@ public class SeededRestyleRegressionTests
             Assert.Equal(fresh.GetStyle(e).GetComputedValue("text-align"), rr.Styles.GetStyle(e).GetComputedValue("text-align"));
         }
     }
+
+    private const string ReleasePage = "<!doctype html><html><head><style>li{color:red}.k{color:blue}</style></head><body><ul id=list><li id=a class=k>a</li><li id=b>b</li></ul><div id=w></div></body></html>";
+
+    private static void AssertSameStyles(DocumentStyles actual, Document doc, string what)
+    {
+        DocumentStyles fresh = DocumentStyles.Create(doc);
+        foreach (Node e in doc.Root.DescendantElements)
+        {
+            Assert.True(actual.GetStyle(e).FirstDifference(fresh.GetStyle(e)) is null, what + ": <" + e.LocalName + "> #" + e.Index);
+        }
+    }
+
+    [Theory]
+    [InlineData("<b>x</b>", false)]
+    [InlineData("<style>li{color:green}</style>", true)]
+    [InlineData("<p><link rel=stylesheet href=x.css></p>", true)]
+    public void Releasing_a_removed_subtree_before_the_commit_reports_StyleSheets_only_when_it_held_a_sheet(string inner, bool sheet)
+    {
+        MutableDocument d = MutableDocument.Create(Document.Parse(ReleasePage), new MutableDocumentOptions { JournalCommits = 8 });
+        MutableNode w = MutableDocumentTests.Find(d, "w");
+        MutableNode holder = d.CreateElement("section");
+        holder.SetInnerHtml("<i>q</i>" + inner);
+        w.AppendChild(holder);
+        WorkingSnapshot s0 = d.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(s0.Document);
+        styles.ComputeAll();
+
+        // One removed subtree that never held a sheet (a list item) plus the holder; the holder alone decides the flag.
+        MutableNode li = MutableDocumentTests.Find(d, "b");
+        MutableDocumentTests.Find(d, "list").RemoveChild(li);
+        d.Release(li);
+        w.RemoveChild(holder);
+        d.Release(holder);
+
+        DocumentCommit c = d.Commit();
+        Assert.Equal(sheet, (c.Changes.Impact & StyleImpact.StyleSheets) != 0);
+        RestyleResult rr = styles.Restyle(c);
+        Assert.True(sheet || !rr.FullRecompute);
+        AssertSameStyles(rr.Styles, c.Snapshot.Document, "one commit");
+
+        DocumentChanges since = d.ChangesSince(s0);
+        Assert.False(since.IsApproximate);
+        Assert.Equal(sheet, (since.Impact & StyleImpact.StyleSheets) != 0);
+    }
+
+    [Fact]
+    public void A_removed_list_item_released_before_the_commit_keeps_the_restyle_incremental()
+    {
+        MutableDocument d = MutableDocument.Parse(ReleasePage);
+        DocumentStyles styles = DocumentStyles.Create(d.Snapshot().Document);
+        styles.ComputeAll();
+        MutableNode li = MutableDocumentTests.Find(d, "b");
+        MutableDocumentTests.Find(d, "list").RemoveChild(li);
+        d.Release(li);
+        DocumentCommit c = d.Commit();
+        Assert.Equal(0, (int)(c.Changes.Impact & StyleImpact.StyleSheets));
+        RestyleResult rr = styles.Restyle(c);
+        Assert.False(rr.FullRecompute);
+        AssertSameStyles(rr.Styles, c.Snapshot.Document, "release before commit");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_release_in_a_later_transaction_than_the_removal_keeps_the_answer(bool sheet)
+    {
+        MutableDocument d = MutableDocument.Create(Document.Parse(ReleasePage), new MutableDocumentOptions { JournalCommits = 8 });
+        MutableNode w = MutableDocumentTests.Find(d, "w");
+        MutableNode holder = d.CreateElement("section");
+        holder.SetInnerHtml(sheet ? "<i>q</i><style>li{color:green}</style>" : "<i>q</i>");
+        w.AppendChild(holder);
+        WorkingSnapshot s0 = d.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(s0.Document);
+        styles.ComputeAll();
+
+        w.RemoveChild(holder);
+        DocumentCommit c1 = d.Commit();
+        Assert.Equal(sheet, (c1.Changes.Impact & StyleImpact.StyleSheets) != 0);
+        RestyleResult rr = styles.Restyle(c1);
+        Assert.True(sheet || !rr.FullRecompute);
+        d.Release(holder);
+        MutableDocumentTests.Find(d, "list").AppendChild(d.CreateElement("li"));
+        DocumentCommit c2 = d.Commit();
+        Assert.Equal(0, (int)(c2.Changes.Impact & StyleImpact.StyleSheets));
+
+        DocumentChanges since = d.ChangesSince(s0);
+        Assert.False(since.IsApproximate);
+        Assert.Equal(sheet, (since.Impact & StyleImpact.StyleSheets) != 0);
+        RestyleResult rr2 = rr.Styles.Restyle(c2);
+        AssertSameStyles(rr2.Styles, c2.Snapshot.Document, "two commits");
+    }
+
+    [Fact]
+    public void Reordering_the_text_of_a_style_element_reports_StyleSheets()
+    {
+        MutableDocument d = MutableDocument.Parse("<!doctype html><html><head><style id=st></style></head><body><p>x</p></body></html>");
+        MutableNode st = MutableDocumentTests.Find(d, "st");
+        MutableNode t1 = d.CreateTextNode("p{color:red}");
+        MutableNode t2 = d.CreateTextNode("p{color:");
+        st.AppendChild(t2);
+        st.AppendChild(t1);
+        WorkingSnapshot s0 = d.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(s0.Document);
+        styles.ComputeAll();
+        st.InsertBefore(t1, t2);
+        DocumentCommit c = d.Commit();
+        Assert.True((c.Changes.Impact & StyleImpact.StyleSheets) != 0);
+        AssertSameStyles(styles.Restyle(c).Styles, c.Snapshot.Document, "reorder");
+    }
 }

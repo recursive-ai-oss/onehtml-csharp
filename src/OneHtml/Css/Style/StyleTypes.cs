@@ -319,4 +319,17 @@ public sealed class StyleChange
 
     /// <summary>True when any style sheet changed (a <c>style</c> element's text, a linked sheet's bytes, a <c>link</c> element added, removed or changed): the sheets are gathered again and only elements the changed rules reach are restyled.</summary>
     public bool SheetsChanged { get; init; }
+
+    // What a tree edit touched, when the caller knows exactly: used in place of comparing the two trees.
+    internal ShapeSeed? Seed { get; init; }
+}
+
+/// <summary>The nodes (indexes in the new document) a tree edit touched directly.</summary>
+internal sealed class ShapeSeed
+{
+    public required int[] Inserted { get; init; }
+
+    public required int[] Moved { get; init; }
+
+    public required int[] Parents { get; init; }
 }

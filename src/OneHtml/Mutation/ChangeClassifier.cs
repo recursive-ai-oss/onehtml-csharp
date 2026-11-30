@@ -1,0 +1,645 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Dom;
+
+namespace RecursiveAI.OneHtml.Mutation;
+
+internal readonly record struct BaseAttr(AttributeNamespace Ns, string Local, string Value);
+
+// What the tree looked like at the start of a transaction, or in an earlier snapshot. Keys are (slot, generation) pairs.
+internal interface IBaseline
+{
+    bool Attached(ulong key);
+
+    bool HasBaseline(ulong key);
+
+    ulong Parent(ulong key);
+
+    ulong Prev(ulong key);
+
+    ulong Next(ulong key);
+
+    BaseAttr[]? Attrs(ulong key);
+
+    string? Text(ulong key);
+
+    ulong[]? ChildOrder(ulong parent);
+
+    bool IsBaselineChild(ulong child, ulong parent);
+}
+
+public sealed partial class MutableDocument
+{
+    private sealed class TxnBaseline(MutableDocument d) : IBaseline
+    {
+        private BaseRec? R(ulong key) => d._base.TryGetValue((int)(uint)key, out BaseRec? r) ? r : null;
+
+        public bool Attached(ulong key) => d.BaseAttachedWalk((int)(uint)key);
+
+        public bool HasBaseline(ulong key) => R(key)?.HasStruct == true;
+
+        public ulong Parent(ulong key)
+        {
+            int s = (int)(uint)key;
+            BaseRec? r = R(key);
+            return r is { HasStruct: true } ? r.Parent : d.KeyOf(d._parent[s]);
+        }
+
+        public ulong Prev(ulong key)
+        {
+            int s = (int)(uint)key;
+            BaseRec? r = R(key);
+            return r is { HasLinks: true } ? r.Prev : d.KeyOf(d._prev[s]);
+        }
+
+        public ulong Next(ulong key)
+        {
+            int s = (int)(uint)key;
+            BaseRec? r = R(key);
+            return r is { HasLinks: true } ? r.Next : d.KeyOf(d._next[s]);
+        }
+
+        public BaseAttr[]? Attrs(ulong key) => R(key)?.Attrs;
+
+        public string? Text(ulong key) => R(key)?.Text;
+
+        public ulong[]? ChildOrder(ulong parent)
+        {
+            return d._orderSnap.TryGetValue((int)(uint)parent, out ulong[]? list) ? list : null;
+        }
+
+        public bool IsBaselineChild(ulong child, ulong parent)
+        {
+            BaseRec? r = R(child);
+            return r is null || !r.HasStruct || (r.Attached && r.Parent == parent);
+        }
+    }
+
+    private sealed class SnapshotBaseline(WorkingSnapshot e) : IBaseline
+    {
+        private readonly Arena _a = e.Document.Arena;
+
+        public bool Attached(ulong key)
+        {
+            int i = e.IndexOf(key);
+            if (i < 0)
+            {
+                return false;
+            }
+
+            while (_a.Parent[i] >= 0)
+            {
+                i = _a.Parent[i];
+            }
+
+            return i == 0;
+        }
+
+        public bool HasBaseline(ulong key) => true;
+
+        private ulong KeyOfIndex(int i) => i < 0 ? 0 : e.KeyAt(i);
+
+        public ulong Parent(ulong key)
+        {
+            int i = e.IndexOf(key);
+            return i < 0 ? 0 : KeyOfIndex(_a.Parent[i]);
+        }
+
+        public ulong Prev(ulong key)
+        {
+            int i = e.IndexOf(key);
+            return i < 0 ? 0 : KeyOfIndex(_a.Prev[i]);
+        }
+
+        public ulong Next(ulong key)
+        {
+            int i = e.IndexOf(key);
+            return i < 0 ? 0 : KeyOfIndex(_a.Next[i]);
+        }
+
+        public BaseAttr[]? Attrs(ulong key)
+        {
+            int i = e.IndexOf(key);
+            if (i < 0 || _a.Kind[i] != (byte)NodeKind.Element)
+            {
+                return null;
+            }
+
+            var list = new BaseAttr[_a.AttrCount[i]];
+            for (int k = 0; k < list.Length; k++)
+            {
+                var at = new Attr(e.Document, _a.AttrStart[i] + k);
+                list[k] = new BaseAttr(at.Namespace, at.LocalName, at.Value.ToString());
+            }
+
+            return list;
+        }
+
+        public string? Text(ulong key)
+        {
+            int i = e.IndexOf(key);
+            if (i < 0 || _a.Kind[i] is not ((byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction))
+            {
+                return null;
+            }
+
+            return new Node(e.Document, i).Data.ToString();
+        }
+
+        public ulong[]? ChildOrder(ulong parent)
+        {
+            int i = e.IndexOf(parent);
+            if (i < 0)
+            {
+                return null;
+            }
+
+            var keys = new List<ulong>();
+            for (int c = _a.First[i]; c >= 0; c = _a.Next[c])
+            {
+                keys.Add(e.KeyAt(c));
+            }
+
+            return keys.ToArray();
+        }
+
+        public bool IsBaselineChild(ulong child, ulong parent) => true;
+    }
+
+    private bool ConnectedKey(ulong key, Dictionary<int, bool> memo)
+    {
+        if (!Alive(key))
+        {
+            return false;
+        }
+
+        int slot = (int)(uint)key;
+        if (memo.TryGetValue(slot, out bool known))
+        {
+            return known;
+        }
+
+        bool result = IsConnectedSlot(slot);
+        memo[slot] = result;
+        return result;
+    }
+
+    private static bool IsSurvivor(IBaseline p, MutableDocument d, ulong key, Dictionary<int, bool> memo) => key != 0 && p.Attached(key) && d.ConnectedKey(key, memo);
+
+    private bool IsSheetSlot(int s) => s >= 0 && (_kind[s] == (byte)NodeKind.DocumentType || (_kind[s] == (byte)NodeKind.Element && (_name[s] == _atomStyle || _name[s] == _atomLink || _name[s] == _atomBase)));
+
+    private bool SubtreeHasSheet(ulong key)
+    {
+        if (!Alive(key))
+        {
+            return true;
+        }
+
+        var stack = new Stack<int>();
+        stack.Push((int)(uint)key);
+        while (stack.Count > 0)
+        {
+            int s = stack.Pop();
+            if (IsSheetSlot(s))
+            {
+                return true;
+            }
+
+            for (int c = _first[s]; c >= 0; c = _next[c])
+            {
+                stack.Push(c);
+            }
+        }
+
+        return false;
+    }
+
+    private DocumentChanges Classify(IBaseline p, IEnumerable<ulong> candidates, long from, long to)
+    {
+        var seen = new HashSet<ulong>();
+        var memo = new Dictionary<int, bool>();
+        var inserted = new List<InsertedNode>();
+        var removed = new List<RemovedNode>();
+        var moved = new List<MovedNode>();
+        var clc = new List<MutableNode>();
+        var clcSeen = new HashSet<ulong>();
+        var groups = new Dictionary<ulong, List<ulong>>();
+        var groupOrder = new List<ulong>();
+        var survivors = new List<ulong>();
+        StyleImpact impact = StyleImpact.None;
+        bool sheets = _sheetNodes > 0;
+
+        void AddClc(ulong parentKey)
+        {
+            if (parentKey != 0 && IsSurvivor(p, this, parentKey, memo) && clcSeen.Add(parentKey))
+            {
+                clc.Add(HandleOf(parentKey));
+            }
+        }
+
+        foreach (ulong key in candidates)
+        {
+            if (key == 0 || !seen.Add(key))
+            {
+                continue;
+            }
+
+            int slot = (int)(uint)key;
+            bool alive = Alive(key);
+            bool baseAtt = p.Attached(key);
+            bool nowAtt = alive && ConnectedKey(key, memo);
+            if (!baseAtt && !nowAtt)
+            {
+                continue;
+            }
+
+            if (baseAtt && !nowAtt)
+            {
+                ulong bp = p.Parent(key);
+                if (bp != 0 && !ConnectedKey(bp, memo))
+                {
+                    continue;
+                }
+
+                removed.Add(new RemovedNode(HandleOf(key), HandleOf(bp), HandleOf(p.Prev(key)), HandleOf(p.Next(key))));
+                AddClc(bp);
+                impact |= StyleImpact.Structure;
+                if (sheets && (SubtreeHasSheet(key) || (bp != 0 && Alive(bp) && IsSheetSlot((int)(uint)bp))))
+                {
+                    impact |= StyleImpact.StyleSheets;
+                }
+            }
+            else if (!baseAtt)
+            {
+                int par = _parent[slot];
+                ulong pk = KeyOf(par);
+                if (par >= 0 && !p.Attached(pk))
+                {
+                    continue;
+                }
+
+                inserted.Add(new InsertedNode(HandleOf(key), HandleOf(pk), HandleOf(KeyOf(_prev[slot])), HandleOf(KeyOf(_next[slot]))));
+                AddClc(pk);
+                impact |= StyleImpact.Structure;
+                if (sheets && (SubtreeHasSheet(key) || IsSheetSlot(par)))
+                {
+                    impact |= StyleImpact.StyleSheets;
+                }
+            }
+            else
+            {
+                survivors.Add(key);
+                ulong bp = p.Parent(key);
+                ulong np = KeyOf(_parent[slot]);
+                if (bp != np)
+                {
+                    moved.Add(new MovedNode(HandleOf(key), HandleOf(bp), HandleOf(p.Prev(key)), HandleOf(p.Next(key)), HandleOf(np), HandleOf(KeyOf(_prev[slot])), HandleOf(KeyOf(_next[slot]))));
+                    AddClc(bp);
+                    AddClc(np);
+                    impact |= StyleImpact.Structure;
+                    if (sheets && (SubtreeHasSheet(key) || IsSheetSlot(_parent[slot]) || (bp != 0 && Alive(bp) && IsSheetSlot((int)(uint)bp))))
+                    {
+                        impact |= StyleImpact.StyleSheets;
+                    }
+                }
+                else if (bp != 0)
+                {
+                    if (!groups.TryGetValue(np, out List<ulong>? g))
+                    {
+                        groups[np] = g = [];
+                        groupOrder.Add(np);
+                    }
+
+                    g.Add(key);
+                }
+            }
+        }
+
+        // Nodes that stayed under the same parent may still have changed place among their siblings: the nodes outside a longest
+        // increasing subsequence of the survivors' order are the ones that moved.
+        foreach (ulong pk in groupOrder)
+        {
+            ulong[]? order = p.ChildOrder(pk);
+            if (order is null || !Alive(pk))
+            {
+                continue;
+            }
+
+            var rank = new Dictionary<ulong, int>();
+            for (int i = 0; i < order.Length; i++)
+            {
+                if (p.IsBaselineChild(order[i], pk))
+                {
+                    rank[order[i]] = i;
+                }
+            }
+
+            var seqKeys = new List<ulong>();
+            var seqRank = new List<int>();
+            for (int c = _first[(int)(uint)pk]; c >= 0; c = _next[c])
+            {
+                ulong ck = KeyOf(c);
+                if (rank.TryGetValue(ck, out int rk))
+                {
+                    seqKeys.Add(ck);
+                    seqRank.Add(rk);
+                }
+            }
+
+            int m = seqKeys.Count;
+            var weight = new long[m];
+            for (int i = 0; i < m; i++)
+            {
+                weight[i] = p.HasBaseline(seqKeys[i]) ? 1 : m + 1;
+            }
+
+            bool[] keep = WeightedIncreasing(seqRank, weight, order.Length);
+            bool any = false;
+            for (int i = 0; i < m; i++)
+            {
+                if (keep[i])
+                {
+                    continue;
+                }
+
+                ulong key = seqKeys[i];
+                int slot = (int)(uint)key;
+                moved.Add(new MovedNode(HandleOf(key), HandleOf(pk), HandleOf(p.Prev(key)), HandleOf(p.Next(key)), HandleOf(pk), HandleOf(KeyOf(_prev[slot])), HandleOf(KeyOf(_next[slot]))));
+                any = true;
+                impact |= StyleImpact.Structure;
+                if (sheets && SubtreeHasSheet(key))
+                {
+                    impact |= StyleImpact.StyleSheets;
+                }
+            }
+
+            if (any)
+            {
+                AddClc(pk);
+            }
+        }
+
+        var attributes = new List<AttributeChange>();
+        var classes = new List<ClassChange>();
+        var inline = new List<InlineStyleChange>();
+        var text = new List<TextChange>();
+        foreach (ulong key in survivors)
+        {
+            int slot = (int)(uint)key;
+            if (_kind[slot] == (byte)NodeKind.Element)
+            {
+                BaseAttr[]? old = p.Attrs(key);
+                if (old is null)
+                {
+                    continue;
+                }
+
+                List<AttributeDelta>? deltas = DiffAttrs(slot, old);
+                if (deltas is null)
+                {
+                    continue;
+                }
+
+                MutableNode h = HandleOf(key);
+                attributes.Add(new AttributeChange(h, deltas));
+                impact |= StyleImpact.Attributes;
+                if (sheets && IsSheetSlot(slot))
+                {
+                    impact |= StyleImpact.StyleSheets;
+                }
+
+                foreach (AttributeDelta dl in deltas)
+                {
+                    if (dl.Namespace != AttributeNamespace.None)
+                    {
+                        continue;
+                    }
+
+                    if (dl.LocalName == "class")
+                    {
+                        List<string> o = ClassTokens(dl.Old);
+                        List<string> n = ClassTokens(dl.New);
+                        var add = n.FindAll(t => !o.Contains(t));
+                        var rem = o.FindAll(t => !n.Contains(t));
+                        if (add.Count > 0 || rem.Count > 0)
+                        {
+                            classes.Add(new ClassChange(h, add, rem));
+                        }
+                    }
+                    else if (dl.LocalName == "style")
+                    {
+                        DiffInline(h, dl.Old, dl.New, inline);
+                    }
+                }
+            }
+            else if (_kind[slot] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction)
+            {
+                string? old = p.Text(key);
+                if (old is null)
+                {
+                    continue;
+                }
+
+                string now = DataOf(slot);
+                if (!string.Equals(old, now, StringComparison.Ordinal))
+                {
+                    text.Add(new TextChange(HandleOf(key), old, now));
+                    impact |= StyleImpact.Text;
+                    if (sheets && IsSheetSlot(_parent[slot]))
+                    {
+                        impact |= StyleImpact.StyleSheets;
+                    }
+                }
+            }
+        }
+
+        return new DocumentChanges(from, to, inserted, removed, moved, attributes, classes, inline, text, clc, impact, false);
+    }
+
+    private MutableNode HandleOf(ulong key) => key == 0 ? default : new MutableNode(this, (int)(uint)key, (int)(key >> 32));
+
+    // The elements of an increasing subsequence of maximum total weight, by a Fenwick tree over the ranks.
+    private static bool[] WeightedIncreasing(List<int> seq, long[] weight, int rankCount)
+    {
+        int m = seq.Count;
+        var keep = new bool[m];
+        if (m == 0)
+        {
+            return keep;
+        }
+
+        var bestW = new long[rankCount + 2];
+        var bestI = new int[rankCount + 2];
+        Array.Fill(bestI, -1);
+        var dp = new long[m];
+        var pred = new int[m];
+        long total = -1;
+        int end = -1;
+        for (int i = 0; i < m; i++)
+        {
+            int r = seq[i] + 1;
+            long w = 0;
+            int pi = -1;
+            for (int x = r - 1; x > 0; x -= x & -x)
+            {
+                if (bestW[x] > w)
+                {
+                    w = bestW[x];
+                    pi = bestI[x];
+                }
+            }
+
+            dp[i] = w + weight[i];
+            pred[i] = pi;
+            for (int x = r; x <= rankCount; x += x & -x)
+            {
+                if (dp[i] > bestW[x])
+                {
+                    bestW[x] = dp[i];
+                    bestI[x] = i;
+                }
+            }
+
+            if (dp[i] > total)
+            {
+                total = dp[i];
+                end = i;
+            }
+        }
+
+        for (int i = end; i >= 0; i = pred[i])
+        {
+            keep[i] = true;
+        }
+
+        return keep;
+    }
+
+    private List<AttributeDelta>? DiffAttrs(int slot, BaseAttr[] old)
+    {
+        int n = _attrCount[slot];
+        int st = _attrStart[slot];
+        List<AttributeDelta>? list = null;
+        Dictionary<(AttributeNamespace, string), int>? oldIndex = null;
+        if (old.Length > 16 || n > 16)
+        {
+            oldIndex = new Dictionary<(AttributeNamespace, string), int>(old.Length);
+            for (int i = 0; i < old.Length; i++)
+            {
+                oldIndex.TryAdd((old[i].Ns, old[i].Local), i);
+            }
+        }
+
+        var matched = new bool[old.Length];
+        for (int k = 0; k < n; k++)
+        {
+            AttrRec r = _attrs[st + k];
+            string local = _names.NameOf(r.Name);
+            int oi = -1;
+            if (oldIndex is not null)
+            {
+                if (oldIndex.TryGetValue((r.Ns, local), out int f))
+                {
+                    oi = f;
+                }
+            }
+            else
+            {
+                for (int i = 0; i < old.Length; i++)
+                {
+                    if (old[i].Ns == r.Ns && string.Equals(old[i].Local, local, StringComparison.Ordinal))
+                    {
+                        oi = i;
+                        break;
+                    }
+                }
+            }
+
+            if (oi >= 0)
+            {
+                matched[oi] = true;
+                if (!_pool.AsSpan(r.Off, r.Len).SequenceEqual(old[oi].Value))
+                {
+                    (list ??= []).Add(new AttributeDelta(r.Ns, local, old[oi].Value, new string(_pool, r.Off, r.Len)));
+                }
+            }
+            else
+            {
+                (list ??= []).Add(new AttributeDelta(r.Ns, local, null, new string(_pool, r.Off, r.Len)));
+            }
+        }
+
+        for (int i = 0; i < old.Length; i++)
+        {
+            if (!matched[i])
+            {
+                (list ??= []).Add(new AttributeDelta(old[i].Ns, old[i].Local, old[i].Value, null));
+            }
+        }
+
+        return list;
+    }
+
+    private static List<(string Property, string Value)> ParseInline(string? text)
+    {
+        var result = new List<(string, string)>();
+        if (string.IsNullOrEmpty(text))
+        {
+            return result;
+        }
+
+        CssTree tree = CssTree.ParseDeclarationList(text);
+        foreach (CssNode n in tree.Nodes)
+        {
+            if (n.Kind != CssNodeKind.Declaration)
+            {
+                continue;
+            }
+
+            string name = n.Name.StartsWith("--", StringComparison.Ordinal) ? n.Name : AsciiLower(n.Name);
+            string value = n.ValueText.ToString().Trim();
+            if (n.IsImportant)
+            {
+                value += " !important";
+            }
+
+            int at = result.FindIndex(x => x.Item1 == name);
+            if (at >= 0)
+            {
+                result.RemoveAt(at);
+            }
+
+            result.Add((name, value));
+        }
+
+        return result;
+    }
+
+    private static void DiffInline(MutableNode element, string? oldText, string? newText, List<InlineStyleChange> into)
+    {
+        List<(string Property, string Value)> o = ParseInline(oldText);
+        List<(string Property, string Value)> n = ParseInline(newText);
+        foreach ((string prop, string value) in n)
+        {
+            int oi = o.FindIndex(x => x.Property == prop);
+            if (oi < 0)
+            {
+                into.Add(new InlineStyleChange(element, prop, null, value));
+            }
+            else if (!string.Equals(o[oi].Value, value, StringComparison.Ordinal))
+            {
+                into.Add(new InlineStyleChange(element, prop, o[oi].Value, value));
+            }
+        }
+
+        foreach ((string prop, string value) in o)
+        {
+            if (!n.Exists(x => x.Property == prop))
+            {
+                into.Add(new InlineStyleChange(element, prop, value, null));
+            }
+        }
+    }
+}

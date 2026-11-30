@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Mutation;
 using RecursiveAI.OneHtml.Selectors;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -47,6 +48,12 @@ public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> Res
     /// <see cref="DocumentStyles.GetAnimationKeyframes"/> again for them. Empty when no keyframes changed.
     /// </summary>
     public IReadOnlyList<string> ChangedKeyframes { get; init; } = [];
+
+    /// <summary>
+    /// The interaction contexts (focus, hover, active, target) of the old styles that pointed at a node the new document does not have, and so are
+    /// none in <see cref="DocumentStyles.Context"/> of <see cref="Styles"/>. What to focus instead, and any blur or focus events, are the caller's.
+    /// </summary>
+    public InteractionContexts ClearedContexts { get; init; }
 }
 
 /// <summary>
@@ -646,7 +653,34 @@ public sealed class DocumentStyles
     internal RestyleResult RestyleWith(Document newDocument, StyleChange change, StyleSourceOptions options, CancellationToken cancellationToken)
     {
         RestyleResult result = RestyleCore(newDocument, change, options, cancellationToken);
+        result = result with { ClearedContexts = ClearedBy(_context, result.Styles._context) };
         return ReferenceEquals(result.Styles._engine.Db, _engine.Db) ? result : result with { ChangedKeyframes = KeyframesDiff(this, result.Styles) };
+    }
+
+    private static InteractionContexts ClearedBy(StyleContext before, StyleContext after)
+    {
+        InteractionContexts c = InteractionContexts.None;
+        if (!before.Focus.IsNull && after.Focus.IsNull)
+        {
+            c |= InteractionContexts.Focus;
+        }
+
+        if (!before.Hover.IsNull && after.Hover.IsNull)
+        {
+            c |= InteractionContexts.Hover;
+        }
+
+        if (!before.Active.IsNull && after.Active.IsNull)
+        {
+            c |= InteractionContexts.Active;
+        }
+
+        if (!before.Target.IsNull && after.Target.IsNull)
+        {
+            c |= InteractionContexts.Target;
+        }
+
+        return c;
     }
 
     private RestyleResult RestyleCore(Document newDocument, StyleChange change, StyleSourceOptions options, CancellationToken cancellationToken)
@@ -675,7 +709,9 @@ public sealed class DocumentStyles
             return new RestyleResult(Create(newDocument, newContext, options, cancellationToken), [], true);
         }
 
-        if (oldToNew is not null && IsIdentity(oldToNew, newDocument.NodeCount))
+        // An identity map is only a shortcut when the tree has the same shape: a node can keep its index and still have a new parent
+        // (the last child of an earlier sibling moves into it), and then the shape change has to be found.
+        if (oldToNew is not null && sameShape && IsIdentity(oldToNew, newDocument.NodeCount))
         {
             oldToNew = null;
         }
@@ -714,7 +750,14 @@ public sealed class DocumentStyles
         var affected = new HashSet<int>();
         if (newToOld is not null)
         {
-            AddShapeChanges(newDocument, oldToNew!, newToOld, engine.UsesStructure, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected);
+            if (change.Seed is { } seed)
+            {
+                AddSeededShape(newDocument, seed, engine.UsesStructure, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected);
+            }
+            else
+            {
+                AddShapeChanges(newDocument, oldToNew!, newToOld, engine.UsesStructure, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected);
+            }
         }
 
         // :has() rules reach from a changed node to its ancestors and beside them (AddHasReach); the seeds are what the shape
@@ -861,6 +904,46 @@ public sealed class DocumentStyles
             }
         }
 
+        ExpandTouchedParents(na, parentsTouched, structural, below, affected);
+    }
+
+    // The elements a tree edit seeds directly: inserted subtrees, moved elements, and the parents whose child list changed. Equal in effect to
+    // the comparison above when the caller names exactly what changed.
+    private static void AddSeededShape(Document newDoc, ShapeSeed seed, bool structural, bool below, HashSet<int> affected)
+    {
+        Arena na = newDoc.Arena;
+        var stack = new Stack<int>();
+        foreach (int r in seed.Inserted)
+        {
+            stack.Push(r);
+            while (stack.Count > 0)
+            {
+                int n = stack.Pop();
+                if (na.Kind[n] == (byte)NodeKind.Element)
+                {
+                    affected.Add(n);
+                }
+
+                for (int c = na.First[n]; c >= 0; c = na.Next[c])
+                {
+                    stack.Push(c);
+                }
+            }
+        }
+
+        foreach (int m in seed.Moved)
+        {
+            if (na.Kind[m] == (byte)NodeKind.Element)
+            {
+                affected.Add(m);
+            }
+        }
+
+        ExpandTouchedParents(na, [.. seed.Parents], structural, below, affected);
+    }
+
+    private static void ExpandTouchedParents(Arena na, HashSet<int> parentsTouched, bool structural, bool below, HashSet<int> affected)
+    {
         // With "below", everything under a touched parent is affected too: a selector such as "li:last-child a" or
         // "li + li > a" matches the descendants of a sibling by that sibling's position (Selectors 4 sections 14 and 16).
         // Each element is visited once, however many touched parents it sits under.

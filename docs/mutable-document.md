@@ -63,6 +63,8 @@ public sealed class MutableDocument
     // --- lifetime ---
     /// <summary>Frees a detached subtree's slots for reuse; handles into it become stale.</summary>
     public void Release(MutableNode detachedRoot);
+    /// <summary>One more than the largest slot ever handed out; size slot-indexed side arrays to this and grow when it changes (it only grows).</summary>
+    public int SlotCapacity { get; }
     public int NodeCount { get; }          // attached + detached, live slots
     public int AttachedNodeCount { get; }
     public int DetachedRootCount { get; }
@@ -78,6 +80,8 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public bool IsNull { get; }
     /// <summary>A value unique to this node in its document for its lifetime; safe as a dictionary key from any thread.</summary>
     public ulong Key { get; }
+    /// <summary>The node's slot, 0 ≤ Slot &lt; SlotCapacity. A consumer may index an array by it, and must compare <see cref="Key"/> to detect a reused slot.</summary>
+    public int Slot { get; }
     public bool IsStale { get; }                        // released
 
     // --- reads (live; writer thread only) ---
@@ -115,6 +119,12 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public void SetAttribute(AttributeNamespace ns, string localName, string value);
     public bool RemoveAttribute(string name);
     public bool ToggleAttribute(string name, bool? force = null);
+
+    // --- inline style (CSSOM single-property edits on the style attribute) ---
+    /// <summary>Sets one declaration in the style attribute through the declaration helpers the editor uses; other declarations keep their text.</summary>
+    public void SetStyleProperty(string property, string value, bool important = false);
+    /// <summary>Removes one declaration; no-op when absent.</summary>
+    public void RemoveStyleProperty(string property);
 
     // --- class list (DOMTokenList semantics over the class attribute) ---
     public bool AddClass(string token);
@@ -157,7 +167,7 @@ Existing typed exceptions apply otherwise: `ArgumentNullException`/`ArgumentExce
 - **Insertion** follows the DOM Standard's "ensure pre-insertion validity", "pre-insert", "insert", "adopt" and "remove" algorithms: a node already in a tree is removed from its old parent first (that is how a move is made); inserting a document fragment inserts its children and empties it; an ancestor can't be inserted into its descendant; a document root accepts at most one element child, at most one doctype before it, comments and processing instructions; text can't be a child of a document; a node from another `MutableDocument` is a `WrongDocument` error (use `Import`). All checks happen before anything changes.
 - **Attributes.** `SetAttribute(name, …)` on an HTML element lowercases the name with ASCII case folding (DOM "set an attribute value"; the document is an HTML document). Names must be non-empty and contain no ASCII whitespace, NUL, `/`, `>` or `=` (`InvalidCharacter`). Setting an existing attribute keeps its position; a new one goes last. Setting a value equal to the current one is a no-op and records nothing.
 - **Class list** follows DOMTokenList: tokens split on ASCII whitespace; add/remove/toggle edit the `class` attribute through the ordered set serializer (duplicates collapse, order of first occurrence kept); a token with whitespace or an empty token is `InvalidCharacter`. A class edit that changes nothing writes nothing. A class edit that changes the token set rewrites the whole attribute value in normalized form, as the DOM does.
-- **Text.** The DOM does not merge adjacent text nodes, so neither does this layer; there is no `Normalize` in v1 (see open questions).
+- **Text.** The DOM does not merge adjacent text nodes, so neither does this layer; there is no `Normalize`, and a commit never merges text nodes.
 - **`SetInnerHtml`/`ParseFragment`** build a `FragmentContext` from the element (name, namespace, form association, quirks mode of the document) and use the existing fragment parser. Scripts stay inert text. `template` elements get a content fragment as the parser does.
 - **Serialization of a `template`** and of void/raw-text elements follows HTML 13.3 as the existing `Document.SerializeNode` does.
 
@@ -176,14 +186,18 @@ public sealed class WorkingSnapshot
     public Document Document { get; }
     /// <summary>The view of a node at this version; the null node when it was not attached at this version.</summary>
     public Node ToNode(MutableNode node);
+    /// <summary>True when the node is attached at this version (then <see cref="ToNode"/> returns a non-null node).</summary>
+    public bool Contains(MutableNode node);
     /// <summary>The identity behind a snapshot node; throws if the node is from another document.</summary>
     public MutableNode ToMutable(Node node);
     /// <summary>Old index → new index for the nodes both snapshots hold (-1 when absent), the shape StyleChange.OldToNew wants.</summary>
     public int[] MapTo(WorkingSnapshot newer);
+    /// <summary>The same, written into a caller buffer of length <c>Document.NodeCount</c>; allocates nothing.</summary>
+    public void MapTo(WorkingSnapshot newer, Span<int> oldToNew);
 }
 ```
 
-`ToMutable` is an array read; `ToNode` is a slot→index array read (kept per snapshot, 4 bytes per slot plus 4 per node for the reverse). Both include the generation so a reused slot is never mistaken for the old node.
+**Guarantee:** `ToNode`, `ToMutable` and `Contains` are O(1) and allocate nothing. `ToMutable` is an array read; `ToNode` is a slot→index array read (kept per snapshot, 4 bytes per slot plus 4 per node for the reverse). Both include the generation so a reused slot is never mistaken for the old node.
 
 ### Can a commit produce an immutable snapshot, and at what cost?
 
@@ -229,6 +243,8 @@ public sealed class DocumentChanges
     public IReadOnlyList<AttributeChange> Attributes { get; }
     /// <summary>Elements whose class token set changed (derived from the class attribute change).</summary>
     public IReadOnlyList<ClassChange> Classes { get; }
+    /// <summary>Elements whose inline style changed through <c>SetStyleProperty</c>/<c>RemoveStyleProperty</c>, one entry per property; a <c>style</c> attribute written as a whole is in <c>Attributes</c> only.</summary>
+    public IReadOnlyList<InlineStyleChange> InlineStyles { get; }
     /// <summary>Text, comment and PI nodes (attached before and now, not inserted) whose data changed.</summary>
     public IReadOnlyList<TextChange> Text { get; }
     /// <summary>Parents whose list of children changed (insert, remove or move into, out of, or within them).</summary>
@@ -244,6 +260,8 @@ public readonly record struct MovedNode(MutableNode Node, MutableNode OldParent,
 public readonly record struct AttributeDelta(AttributeNamespace Namespace, string LocalName, string? Old, string? New); // null = absent
 public readonly record struct AttributeChange(MutableNode Element, IReadOnlyList<AttributeDelta> Deltas);
 public readonly record struct ClassChange(MutableNode Element, IReadOnlyList<string> Added, IReadOnlyList<string> Removed);
+/// <summary>One inline-style property of one element: the declared value before and after (null = not declared), lower-cased property name, with its priority.</summary>
+public readonly record struct InlineStyleChange(MutableNode Element, string Property, string? Old, string? New);
 public readonly record struct TextChange(MutableNode Node, string Old, string New);
 
 [Flags] public enum StyleImpact
@@ -269,7 +287,7 @@ public readonly record struct TextChange(MutableNode Node, string Old, string Ne
   - *Moved twice:* one `Moved` entry, old place from the start, new place from the end. Moving back to the starting place cancels.
   - *Removed from A and inserted into B:* `Moved` (old parent A, new parent B), because the node is attached at both ends. Removed in one commit and inserted in a later commit is `Removed` then `Inserted`, not `Moved`: a commit sees the detached state.
   - *Reorder within one parent:* a survivor whose relative order among the parent's surviving children is unchanged is not moved; the minimal set that is (longest increasing subsequence over old order, earliest on ties) is listed as `Moved`. Appending or removing in a long list therefore never reports its untouched neighbours.
-  - *Attribute set then restored:* no entry. *Several sets:* one delta with the first old and the last new value. `class` changes appear both in `Attributes` (strings) and `Classes` (tokens).
+  - *Attribute set then restored:* no entry. *Several sets:* one delta with the first old and the last new value. `class` changes appear both in `Attributes` (strings) and `Classes` (tokens); in the same way a change made with `SetStyleProperty`/`RemoveStyleProperty` appears in `Attributes` (the whole `style` string) and in `InlineStyles` (the property). *Inline styles:* one entry per (element, property) with the first old and last new value; setting a property back to its original value cancels; a whole-attribute write to `style` after property edits discards that element's `InlineStyles` entries (the restyle then treats `style` as any-property); `ClearedContexts` is not here, see section 6.
   - *Text node data changed twice:* one `TextChange` with the first old and last new data. A text node replaced by another is `Removed` + `Inserted`.
   - *Subtree roots only:* descendants of an inserted or removed root are not listed; a node moved with its subtree is one `MovedNode`. A node inside a moved subtree that is also moved *relative to its parent* is listed separately.
 - **`ChildListChanged`** lists each parent once; it exists because `:empty`, `:first-child`, `:nth-*`, sibling combinators and the accessibility tree's required-owned-elements checks depend on child lists, and so the restyle can seed those parents.
@@ -283,7 +301,7 @@ public readonly record struct TextChange(MutableNode Node, string Old, string Ne
 
 **Reads.** `MutableNode` reads see pending edits. `Snapshot`/`ToNode` see the last commit. `HasPendingChanges` tells you which you are looking at. Nothing is visible to other threads until committed (and only through immutable commit objects).
 
-**What fails a commit.** Nothing about the edits: each one is checked when made, and an edit that throws `DomException` (hierarchy, wrong document, stale handle, invalid name, any limit) has changed nothing, so the transaction holds only valid edits. There is no rollback in v1 (the baseline information would allow one; see open questions). `Commit()` itself throws only `DomException(LimitExceeded)` when observers nest past `MaxObserverNesting` (the commit is still complete). Building a snapshot can throw `OperationCanceledException`; the commit stands and the next access retries the snapshot. Node limits are enforced at edit time, so the snapshot build cannot exceed them.
+**What fails a commit.** Nothing about the edits: each one is checked when made, and an edit that throws `DomException` (hierarchy, wrong document, stale handle, invalid name, any limit) has changed nothing, so the transaction holds only valid edits. There is no rollback (section 12). `Commit()` itself throws only `DomException(LimitExceeded)` when observers nest past `MaxObserverNesting` (the commit is still complete). Building a snapshot can throw `OperationCanceledException`; the commit stands and the next access retries the snapshot. Node limits are enforced at edit time, so the snapshot build cannot exceed them.
 
 **Thread safety.** `MutableDocument` and `MutableNode` reads/writes: one thread at a time (external synchronization, or one owner thread). `MutableNode` equality, `Key`, and `IsNull` need no synchronization. `DocumentCommit`, `DocumentChanges`, `WorkingSnapshot`, `Document` are immutable and may be read from any thread while the writer keeps editing; building a snapshot lazily is itself synchronized (first use takes an internal lock; the writer must not mutate while a lazy build runs on another thread. To avoid that, call `commit.Snapshot` from the writer thread before handing the commit over, or use `doc.Snapshot()` there).
 
@@ -293,7 +311,7 @@ public readonly record struct TextChange(MutableNode Node, string Old, string Ne
 
 `doc.Commit()` is the hook a layout query calls. Semantics:
 
-- **Nothing pending:** returns an `IsEmpty` commit with the current `Version`, the same `Snapshot` as the last commit, empty `Changes`; no observer runs; O(1). Safe to call as often as wanted.
+- **Nothing pending (guarantee):** O(1), **allocates nothing** (it returns one cached empty commit per version), returns the **same `Snapshot` reference** as the last commit, has empty `Changes` and the current `Version`, and runs no observer. Safe to call as often as wanted.
 - **Pending edits:** commits them exactly as at a checkpoint. A caller that only needs layout up to date still has to restyle: `commit.Snapshot` + `styles.Restyle(commit)` (section 6) or the incremental pieces from the last styled version via `ChangesSince`.
 - **Re-entrant call from an observer:** allowed. Edits an observer makes belong to the *next* transaction. If it calls `Commit()`, those edits commit immediately, the new commit is returned to it, and its observer notifications are **queued** and delivered after the current delivery finishes, in commit order, so observers never see commits out of order and the stack never grows with commit count. An empty re-entrant `Commit()` returns the empty commit (nothing queued). Observers that keep committing are cut off after `MaxObserverNesting` commits in one delivery (`DomException.LimitExceeded`, thrown to the observer).
 - **Observer exceptions** stop that delivery, leave the document and the commit consistent, and propagate to whoever called `Commit()` that started the delivery; later observers for that commit do not run.
@@ -305,9 +323,9 @@ public readonly record struct TextChange(MutableNode Node, string Old, string Ne
 |---|---|
 | `Document`, `Node`, selectors | Snapshots are ordinary `Document`s. `QuerySelectorAll` etc. run on the snapshot. Live reads use `MutableNode`; no selector API on `MutableNode` in v1. |
 | `Apply`, `EditResult`, `ChangeSet` | Unchanged and independent. `commit.ToChangeSet(previous)` builds a `ChangeSet` (Added, Removed, Changed with `NodeChanges.Attributes/Data/Children/Parent`, `MapToNew`, empty `Ranges`) from a commit, for consumers written against that type. Calling `Apply` on a post-mutation snapshot is not supported (it has no source); an edit made by the saved-edit format goes to the original document or to a re-created one. |
-| `DocumentStyles.Restyle(Document, StyleChange)` | **Reused as is.** New extension `styles.Restyle(DocumentCommit commit)` / `Restyle(DocumentChanges, WorkingSnapshot from, WorkingSnapshot to)` builds a `StyleChange` with `OldToNew = from.MapTo(to)`, `Elements` from `Attributes` (with attribute names), `ChildListChanged` and `Text` parents (null attribute names = any), and `SheetsChanged = Impact.HasFlag(StyleSheets)`. Added, removed and moved elements are found by the restyle's own tree comparison, as for `Apply`. Returns the existing `RestyleResult` (`RestyledElements` are indexes in `commit.Snapshot.Document`; map back with `ToMutable`). Context nodes (hover, active, focus, target) are rebound through the old-to-new map by the existing `Rebind`; one that was removed becomes none. |
-| `LiveDocumentStyles` | Fixed to one `Document` (its arrays are sized to it), so a commit needs a new instance. Proposed addition `LiveDocumentStyles.Rebase(RestyleResult restyle, WorkingSnapshot from, WorkingSnapshot to)`: builds the new live styles from the restyled `DocumentStyles`, carrying over unchanged style objects through the index map, the interaction state (rebound as above) and form-state overrides (`FormStateChange` keyed by node, remapped; overrides on removed nodes dropped). Until `Rebase` exists the fallback is `LiveDocumentStyles.Create(restyle.Styles)` plus re-applying form state, which costs about `DocumentStyles.ComputeAll` per commit (O(n) cascades) — correct but the dominant cost on a large page; avoiding it is the main point of `Rebase`. `ElementStateChange` and `ApplyState` work unchanged on the new instance using `to.ToNode(mutableNode)`. Focus fix-up (blur and events when the focused node is removed) is the engine's; the library only clears the context. |
-| `AccessibilityTree` | New overloads `Update(DocumentCommit commit, RestyleResult restyle, CancellationToken)` and `Update(DocumentChanges, WorkingSnapshot from, WorkingSnapshot to, RestyleResult, …)`. They call the existing `UpdateCore` with `commit.ToChangeSet(...)` and the restyle's `RestyledElements` and `PseudoElementsMayDiffer` as seeds, so they inherit its rules: names and descriptions are carried over for elements whose inputs (ID references, labels, contents, hidden, role, parent, style) did not change; roles, hidden status, `aria-owns`, states, relations and diagnostics are linear passes recomputed; a full restyle, a reached limit, CSS counters in a name or rendered facts cause a full build, reported in `UpdateInfo`. **Decision: use `Update`, not always rebuild.** It exists, is tested against full builds, and costs at most a build. *Expected cost:* between roughly a third of and one full `Build` (the 1.6.0 build is 280 µs on an 8 KB page; the linear passes dominate small edits, so expect the same order, not O(k)). *Measured in phase 2.* A consumer that wants O(k) accessibility per commit would need the linear passes to become incremental too; that is out of scope here. `AxNode.Node` points into the snapshot; map to identity with `ToMutable`. |
+| `DocumentStyles.Restyle(Document, StyleChange)` | **Reused, with a seeded path.** New extensions `styles.Restyle(DocumentCommit commit)` and `Restyle(DocumentChanges, WorkingSnapshot from, WorkingSnapshot to)` build a `StyleChange` with `OldToNew = from.MapTo(to)`, `Elements` from `Attributes` (with attribute names; for an `InlineStyles` entry the restyle may narrow to that property), `Classes`, `ChildListChanged` and `Text` parents, and `SheetsChanged = Impact.HasFlag(StyleSheets)`. **When `IsApproximate` is false the restyle is seeded from the change set and skips the full tree comparison:** an inserted root means its whole subtree; a removed or moved entry means its old and new parents and its old and new following siblings (all following siblings when a rule uses `~` or `:nth-*`, so sibling combinators and structural pseudo-classes are re-matched); `ChildListChanged` parents cover `:empty`, `:first-/last-/only-child` and `:has()` ancestors. When `IsApproximate` is true the existing tree comparison is the fallback. **Requirement (a test): the result equals a fresh `DocumentStyles.Create` on the new snapshot, for the same context and options.** A new internal seed input to the existing restyle carries this; `StyleChange` and `Restyle(Document, StyleChange)` do not change. Returns the existing `RestyleResult` (`RestyledElements` are indexes in the new snapshot; map back with `ToMutable`), which gains one additive property, `InteractionContexts ClearedContexts` (below). |
+| `LiveDocumentStyles` | Fixed to one `Document`, so a commit needs a new instance. **`LiveDocumentStyles.Rebase` is part of this build.** `public static RebaseResult Rebase(LiveDocumentStyles previous, RestyleResult restyle, WorkingSnapshot from, WorkingSnapshot to, CancellationToken ct = default)`. **Contract: the new live styles equal `LiveDocumentStyles.Create(restyle.Styles)` plus the previous interaction state re-applied through the node map; form-state overrides of removed nodes are dropped.** It carries unchanged style objects over by the index map instead of re-running the cascade, so its cost is O(n) array carry-over plus the restyled elements. `RebaseResult` holds `LiveDocumentStyles Styles` and `[Flags] InteractionContexts ClearedContexts`. `[Flags] enum InteractionContexts { None = 0, Focus = 1, Hover = 2, Active = 4, Target = 8 }` lists which of the four contexts pointed at a node that was removed and so was cleared. **Where it is reported:** by `Rebase`, and by `RestyleResult.ClearedContexts` for `Restyle(commit)`, because the contexts live in the styles (`StyleContext`), not in the document; `DocumentChanges` is document-only and cannot hold it. The library only clears; blur/focus events, focus fix-up and choosing a new focus are the engine's. **Form state stays out of the layer:** the engine owns it keyed by `MutableNode` and re-applies it with `ApplyFormState`/`ApplyState` on the new instance after `Rebase`, using `to.ToNode(mutableNode)`. |
+| `AccessibilityTree` | New overloads `Update(DocumentCommit commit, RestyleResult restyle, CancellationToken)` and `Update(DocumentChanges, WorkingSnapshot from, WorkingSnapshot to, RestyleResult, …)`. The second works over a **multi-commit `ChangesSince`** (exact within the journal; `IsApproximate` makes it a full build or a conservative recompute, reported in `UpdateInfo`) as well as over one commit, with `from` the snapshot the tree was built for. They call the existing `UpdateCore` with a `ChangeSet` built from the changes and the restyle's `RestyledElements` and `PseudoElementsMayDiffer` as seeds, so they inherit its rules: names and descriptions are carried over for elements whose inputs (ID references, labels, contents, hidden, role, parent, style) did not change; roles, hidden status, `aria-owns`, states, relations and diagnostics are linear passes recomputed; a full restyle, a reached limit, CSS counters in a name or rendered facts cause a full build, reported in `UpdateInfo`. **The tree update is never automatic:** `Commit`, `Snapshot`, `Restyle` and `Rebase` do no accessibility work, so a consumer that never calls `Update` pays nothing per commit. **Accepted cost:** linear passes plus incremental names (a fraction of a `Build`; the 1.6.0 build is 280 µs on an 8 KB page), not O(k). `AxNode.Node` points into the snapshot; map to identity with `ToMutable`. |
 | `RenderedFacts` | Describe one snapshot; a commit makes them stale, as `Apply` does. Unchanged rules from `Update` apply. |
 | `PageOutline`, checker | Run on the snapshot. `Checker.Recheck` takes an `EditResult`-based change set today; a `ChangeSet` from `ToChangeSet` may be passed where it takes one, otherwise run a fresh check. |
 
@@ -329,7 +347,7 @@ Every limit is checked **before** the allocation or work it guards, and throws `
 - **`MutableDocument.SerializeNode/SerializeChildren`** and `Document.SerializeNode` on a snapshot use the HTML fragment serialization algorithm (13.3): double-quoted attributes, `&`, `<`, `>` and NBSP escaped, void elements without end tags, raw-text elements verbatim. Output is deterministic and equal for the live tree and its latest snapshot; parsing it again can give a different tree for trees markup cannot express (section 1), exactly as in the DOM.
 - **Preserving untouched markup** after mutations (so a runtime could write back a patched page) is a different feature: it needs to track source ranges through mutation. It is not in v1; for a lossless patch of a parsed page use `Apply` on the original document.
 
-## 9. Costs at a glance (*estimates*; phase 2 benchmarks them on a list-heavy page, 10k `li`, k = 1, 10, 100 appended / removed / moved / attribute-toggled / text-changed)
+## 9. Costs at a glance (*estimates*) and the phase-2 benchmark
 
 | Step | Cost for k edits on n nodes |
 |---|---|
@@ -337,13 +355,14 @@ Every limit is checked **before** the allocation or work it guards, and throws `
 | `Commit()` | O(k) time and allocation (change records); no tree walk |
 | Snapshot | O(n + attributes) time, ~70 B/node + ~30 B/attribute allocated; text and values shared |
 | `ChangesSince` over c commits | O(total touched) |
-| `styles.Restyle(commit)` | the existing restyle: affected-rule matching for the k changes plus its tree comparison, which is O(n) with a small constant (about 2 ms on 6.6k elements in the 1.6.0 notes) |
-| `LiveDocumentStyles.Create` (fallback) | ≈ `ComputeAll`, O(n) cascades |
-| `LiveDocumentStyles.Rebase` (proposed) | O(n) array carry-over + restyled elements' styles; no cascade for unchanged elements |
+| `styles.Restyle(commit)` | seeded: affected-rule matching and cascades for the seeded elements; no tree comparison unless `IsApproximate` (which costs O(n), about 2 ms on 6.6k elements in the 1.6.0 notes) |
+| `LiveDocumentStyles.Create` (the contract's reference) | ≈ `ComputeAll`, O(n) cascades |
+| `LiveDocumentStyles.Rebase` | O(n) array carry-over + restyled elements' styles; no cascade for unchanged elements |
 | `AccessibilityTree.Update` | linear passes O(n) + names for the dirty set; fraction of a `Build` |
+| Empty `Commit()` | O(1), no allocation |
 | Memory | live document ≈ column width per slot + pool; each retained snapshot ≈ columns |
 
-The first thing phase 2 measures is whether per-commit snapshot + restyle + live rebase + tree update fits a frame budget at 10k nodes. If the O(n) terms dominate, the first optimizations in order are: patch-copy of columns for non-structural commits; `Rebase`; chunked columns (only if the benchmark says so).
+**Benchmark (phase 2).** Measure snapshot + seeded restyle + `Rebase` end to end (the engine's flush: `ChangesSince`, then those three) on a 1,000-row list (about 3k nodes) and on 10k nodes, for k = 1, 10 and 100 typical edits of each kind: append, remove, move, attribute toggle, class toggle, text change, single style property. **Target: at most about 0.5 ms for a typical single change on 3k nodes.** It is a target to report against, not a gate. Report the AX `Update` cost separately, and `Commit()` alone (O(k)) and the empty commit. If the O(n) terms dominate, the first optimizations are, in order: patch-copy of columns for non-structural commits, then chunked columns (only if the numbers say so).
 
 ## 10. Tests for phase 2 (what the design is built to make easy)
 
@@ -352,22 +371,34 @@ The first thing phase 2 measures is whether per-commit snapshot + restyle + live
 - **Snapshot equals re-parse where markup can express the tree:** serialize, parse, compare tree shapes with the existing tree comparer.
 - **Styles/AX after edits:** `Restyle` equals `DocumentStyles.Create` on the new snapshot; `Update` equals `Build`; the same for `Rebase` vs `Create`.
 - **Limits:** crafted input for node count, depth (including moving a deep subtree under a deep node), attribute rewrites, observer nesting.
+- **Seeded restyle and `Rebase`:** `Restyle(commit)` with `IsApproximate` false equals `DocumentStyles.Create` on the new snapshot, over random edit sequences on documents with sibling combinators, `:nth-*`, `:empty`, `:has()`, inline styles and `<style>` edits; `Rebase` equals `Create` plus re-applied state; `ClearedContexts` is right for each of the four contexts.
+- **Maps:** the span `MapTo` equals the array `MapTo`; `ToNode`, `ToMutable`, `Contains` allocate nothing (allocation-counting test); the empty `Commit()` allocates nothing and returns the same snapshot reference.
+- **Inline style:** `InlineStyles` coalescing (set twice, set and restore, whole-attribute write after property edits) against a brute-force diff.
 - A SharpFuzz target for the call-sequence reader (untrusted: the sequences come from script).
 
-## 11. Open questions for consumers
+## 11. Build order (phase 2)
 
-1. **Snapshot per commit or on demand?** If the engine restyles after every commit anyway, the lazy snapshot saves nothing and the O(n) terms are the cost; if it restyles once per frame and commits earlier only to answer queries that need *layout of the live tree*, it may be able to answer from `MutableNode` reads. What does an early commit feed?
-2. **Change order:** first-touch order (proposed, O(k)) or document order (needs the snapshot or an O(t·depth) sort)? Does anything need document order before a snapshot exists?
-3. **Adjacent text nodes** are kept as the DOM has them. Do style, layout and the accessibility tree accept them (they do on the parse path only because the parser merges)? Say whether to add `Normalize()` or merge on commit.
-4. **Focus, hover, active, target:** the library clears a context node that is removed and leaves blur/focus events and focus fix-up to the engine. Agree? Should the working layer also move focus to a sensible node (DOM "focus fixup")?
-5. **Detached node lifetime:** `Release` is explicit. Does the runtime know when script no longer references a detached subtree (a finalizer-driven hook), or should the library offer reachability-by-weak-handle (more cost)?
-6. **Rollback:** is a way to discard the pending transaction needed (e.g. a script that throws mid-microtask)? The baseline data allows it for attached nodes; detached-node edits would need more.
-7. **Observers:** is the synchronous in-order observer enough, or does the engine want a raw ordered mutation log (DOM MutationRecord style, with the intermediate states net-effect drops)? A log costs O(calls) memory per transaction.
-8. **Style API:** only `style` attribute string edits in v1. Should `el.style.x = …` (CSSOM) edit the declarations through the existing lossless declaration helpers, producing a normalized `style` attribute and a precise delta ("only property color")? That makes inline-style restyle narrower.
-9. **Namespaced attributes and SVG/MathML:** supported through `SetAttribute(AttributeNamespace, …)`; are there other namespaces the runtime needs?
-10. **Shadow trees, slots, custom elements:** not modelled; the existing arena has `template` content only. Needed?
-11. **Form control state** (value, checked, selection) is not DOM tree state; it stays in `FormStateChange` on `LiveDocumentStyles`. Should the working layer hold it per node so it survives commits without the engine remapping?
-12. **Threading:** is single-writer plus immutable commit objects enough, with layout reading the snapshot on another thread? Or does it need a read lock on live nodes?
-13. **Accessibility cost target:** is "linear passes plus incremental names per commit" acceptable, or does the engine need the tree's cost proportional to k?
-14. **Limits:** are the default `MaxNodes` (4M), `MaxDepth` (4096) and `JournalCommits` (256) right for the runtime's biggest pages?
-15. **`Import` from snapshots and `CloneNode`:** is cloning between documents (adopt across `MutableDocument`s) needed, or only within one?
+1. **Core usable slice, as its own commit** so a consumer can start against it: `MutableDocument`/`MutableNode` structure and attribute edits, class list, `Commit` (with observers and the empty-commit guarantees), `Snapshot`, `WorkingSnapshot` (maps, `Contains`, `SlotCapacity`/`Slot`), `ChangesSince`, `DocumentChanges` without `InlineStyles`, and the seeded `Restyle(commit)` with its equality tests.
+2. **Then, in order:** `LiveDocumentStyles.Rebase` and `ClearedContexts`; the AX `Update` overloads (including over `ChangesSince`); `SetStyleProperty`/`RemoveStyleProperty` with `InlineStyles`; the benchmark and its report.
+
+## 12. Decisions
+
+These were open in the first draft and are settled.
+
+- **Snapshots on demand**, typically one per flush: the engine commits as often as it must, then takes `ChangesSince(lastStyledSnapshot)` and one snapshot.
+- **Change lists are in first-touch order**; document order comes from the snapshot index.
+- **Adjacent text nodes are kept** as the DOM has them; a commit never merges them and there is no `Normalize`.
+- **Focus fix-up and events belong to the engine.** The library clears a removed focus, hover, active or target node and reports which (`ClearedContexts`).
+- **Detached nodes are freed only by `Release`**; no weak handles or finalizers.
+- **No rollback.** Edits are validated when made, and the only commit-time failure is observer nesting.
+- **Net effect only**; there is no raw mutation log.
+- **Form state is not in the layer.** The engine keeps it keyed by `MutableNode` and re-applies it after `Rebase`.
+- **No shadow trees, slots or custom elements** (`template` content only).
+- **Single writer**, with immutable commit and snapshot objects readable from any thread.
+- **Accessibility cost** is linear passes plus incremental names, and the update is explicit, never automatic.
+- **Limits:** the defaults in section 2 (4M nodes, depth 4096, 256 journal commits) stand.
+- **`Import` and `CloneNode` work within one `MutableDocument`;** `Import(Node)` from a `Document` snapshot copies a subtree in. Nodes of another `MutableDocument` are a `WrongDocument` error.
+
+## 13. Open items
+
+None for consumers. For the build: the exact height bookkeeping for the depth limit (section 7), and whether a source-less document already serializes through `WriteLossless` (section 8), are settled while building.

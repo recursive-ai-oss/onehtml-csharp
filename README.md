@@ -10,7 +10,7 @@
 
 | Package | What it is |
 |---|---|
-| [`RecursiveAI.OneHtml`](src/OneHtml/README.md) | The WHATWG HTML parser (encoding sniffing, tokenizer, every insertion mode), the DOM as immutable arena snapshots with a source map, Selectors Level 4, locators, a CSS parser, the cascade for every known property under a `StyleContext`, and lossless editing of HTML and CSS. |
+| [`RecursiveAI.OneHtml`](src/OneHtml/README.md) | The WHATWG HTML parser (encoding sniffing, tokenizer, every insertion mode), the DOM as immutable arena snapshots with a source map, Selectors Level 4, locators, a CSS parser, the cascade for every known property under a `StyleContext`, lossless editing of HTML and CSS, and a mutable DOM layer with stable node handles and per-commit change sets. |
 | [`RecursiveAI.OneHtml.Accessibility`](src/OneHtml.Accessibility/README.md) | The accessibility tree (WAI-ARIA 1.2, HTML-AAM, AccName 1.2, Core-AAM, SVG-AAM) with Chromium's choices written down, incremental recompute after edits, a reading view, navigation lists, tree diffs and a `RenderedFacts` adapter for Chrome's `DOMSnapshot`. Builds on `RecursiveAI.OneHtml`. |
 | [`RecursiveAI.OneHtml.Accessibility.Validation`](src/OneHtml.Accessibility.Validation/README.md) | One rule catalogue covering the WCAG success criteria and best practices, with labelled results, suggested edits where exactly one fix exists, and native, axe-compatible and SARIF 2.1.0 output. Builds on `RecursiveAI.OneHtml.Accessibility`. |
 

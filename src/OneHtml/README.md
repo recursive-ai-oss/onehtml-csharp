@@ -7,6 +7,7 @@ Parse HTML exactly as a browser does, query it, compute styles, and edit HTML an
 - **Selectors Level 4** compiled for repeated use, and locators that are checked to match exactly their target.
 - **CSS.** CSS Syntax parsing with source maps, a property table generated from the CSS specifications, and a cascade for every known property (layers, `!important`, `var()`, shorthands, media and supports conditions) under a `StyleContext` that holds the viewport, media features and one focus or hover state.
 - **Lossless editing.** `doc.Apply(edits)` splices bytes only where an edit landed, re-parses the output and compares it with the expected tree, and returns a new snapshot plus a change set. Edits can be saved as versioned JSON and replayed on another copy of the page; a replay that cannot find exactly one matching target reports `stale` or `ambiguous` and never guesses.
+- **Mutable DOM layer.** `MutableDocument` takes the DOM Standard's mutation methods at script rates. Node handles stay stable across commits, each `Commit()` returns the net-effect change set, and restyle, live styles and the accessibility tree update from it. See `docs/mutable-document.md`.
 
 ```csharp
 using RecursiveAI.OneHtml;

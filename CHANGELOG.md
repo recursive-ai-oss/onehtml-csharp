@@ -4,6 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-11-30
+
+The stable release of 1.7.0-preview.3, with no changes since it. Compared with 1.6.0:
+
+### Added
+
+- A mutable working layer in `RecursiveAI.OneHtml.Mutation`: `MutableDocument` and `MutableNode` apply the DOM Standard's mutation methods with node handles that keep their identity across commits; `Commit()` returns the net-effect `DocumentChanges`; `WorkingSnapshot` gives an immutable `Document` per committed version without re-parsing; `ChangesSince` merges several commits. See `docs/mutable-document.md`.
+- `DocumentStyles.Restyle` from a commit, seeded by its change set; `LiveDocumentStyles.Rebase` and `RestyleResult.ClearedContexts`; `AccessibilityTree.Update` after one commit or several.
+
+### Fixed
+
+- `DocumentStyles.Restyle` restyles a node that moved to another parent but kept its index.
+- Value handles keep their array index out of the low half of a by-value register pair, so 64-bit ARM code generation cannot address out of range.
+
+The preview sections below give the detail.
+
 ## [1.7.0-preview.3] - 2026-11-30
 
 ### Fixed

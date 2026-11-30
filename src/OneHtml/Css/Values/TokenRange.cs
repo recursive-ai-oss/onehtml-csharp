@@ -16,11 +16,14 @@ public readonly struct TokenRange
     /// <summary>The tree that owns the tokens.</summary>
     public CssTree Tree { get; }
 
-    /// <summary>Index of the first token of the range.</summary>
-    public int From { get; }
+    // From (an index) is declared after To on purpose: with the index in the low half of a struct passed by value, a
+    // 64-bit ARM code generator has been seen to address with the whole register, so the index is kept out of the low half.
 
     /// <summary>Index just past the last token of the range.</summary>
     public int To { get; }
+
+    /// <summary>Index of the first token of the range.</summary>
+    public int From { get; }
 
     /// <summary>Creates a range over tokens <paramref name="from"/> up to, not including, <paramref name="to"/> of <paramref name="tree"/>.</summary>
     /// <param name="tree">The owning tree.</param>

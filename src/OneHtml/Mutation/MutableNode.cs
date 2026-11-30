@@ -12,8 +12,10 @@ namespace RecursiveAI.OneHtml.Mutation;
 public readonly struct MutableNode : IEquatable<MutableNode>
 {
     private readonly MutableDocument? _doc;
-    private readonly int _slot;
+    // The index is declared after the other int on purpose: with the index in the low half of a struct passed by value, a
+    // 64-bit ARM code generator has been seen to address with the whole register, so the index is kept out of the low half.
     private readonly int _gen;
+    private readonly int _slot;
 
     internal MutableNode(MutableDocument doc, int slot, int gen)
     {

@@ -266,8 +266,10 @@ public enum ComponentValueKind : byte
 public readonly struct ComponentValue : IEquatable<ComponentValue>
 {
     private readonly CssTree _tree;
-    private readonly int _index;
+    // The index is declared after the other int on purpose: with the index in the low half of a struct passed by value, a
+    // 64-bit ARM code generator has been seen to address with the whole register, so the index is kept out of the low half.
     private readonly int _limit;
+    private readonly int _index;
 
     internal ComponentValue(CssTree tree, int index, int limit)
     {
@@ -371,8 +373,10 @@ public readonly struct ComponentValue : IEquatable<ComponentValue>
 public readonly struct ComponentValueList : IEnumerable<ComponentValue>
 {
     private readonly CssTree _tree;
-    private readonly int _from;
+    // The index is declared after the other int on purpose: with the index in the low half of a struct passed by value, a
+    // 64-bit ARM code generator has been seen to address with the whole register, so the index is kept out of the low half.
     private readonly int _to;
+    private readonly int _from;
 
     internal ComponentValueList(CssTree tree, int from, int to)
     {

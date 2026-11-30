@@ -392,17 +392,20 @@ namespace RecursiveAI.OneHtml
     public readonly struct AttributeList
     {
         private readonly Document? _document;
+        // The index is declared after the other int on purpose: with the index in the low half of a struct passed by value, a
+        // 64-bit ARM code generator has been seen to address with the whole register, so the index is kept out of the low half.
+        private readonly int _count;
         private readonly int _start;
 
         internal AttributeList(Document document, int start, int count)
         {
             _document = document;
             _start = start;
-            Count = count;
+            _count = count;
         }
 
         /// <summary>The number of attributes.</summary>
-        public int Count { get; }
+        public int Count => _count;
 
         /// <summary>The attribute at a position.</summary>
         /// <param name="index">From 0 to <see cref="Count"/> - 1.</param>

@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.7.0-preview.3] - 2026-11-30
+
 ### Fixed
 
 - `MutableNode`, `ComponentValue`, `ComponentValueList`, `TokenRange` and `AttributeList` declare their array index after their other int field. Passed by value on 64-bit ARM, a handle's two ints share one register, and a code generator has been seen to check the index in the low half but address with the whole register, so a non-zero generation or bound could read or write out of range. Public members and behaviour are unchanged.

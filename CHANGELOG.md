@@ -4,6 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- A mutable working layer, `RecursiveAI.OneHtml.Mutation`: `MutableDocument` and `MutableNode` apply the DOM Standard's mutation methods (insert, move, remove, replace, attributes, class list, text, `innerHTML`-style fragment parsing, single inline-style properties) with stable node identity. `Commit()` closes a transaction and returns a `DocumentCommit` whose `DocumentChanges` is the net effect (inserted, removed and moved subtree roots, attribute, class, inline-style and text changes, parents whose child list changed, a `StyleImpact`); `ChangesSince` merges several commits. A commit builds an ordinary immutable `Document` on demand (`WorkingSnapshot`, with O(1) maps between stable handles and snapshot nodes). An empty `Commit()` allocates nothing. Limits on nodes, depth, attributes, value sizes and observer nesting fail with `DomException` and change nothing. See `docs/mutable-document.md`.
+- `DocumentStyles.Restyle(DocumentCommit)` and `Restyle(DocumentChanges, WorkingSnapshot, WorkingSnapshot)` restyle from a change set without comparing the trees; the result equals `DocumentStyles.Create` on the new snapshot. `RestyleResult.ClearedContexts` reports which of focus, hover, active and target pointed at a removed node.
+- `LiveDocumentStyles.Rebase` carries live styles, interaction state and form state over to the next snapshot, equal to `Create` plus the re-applied state, and reports cleared contexts in `RebaseResult`.
+- `AccessibilityTree.Update(DocumentCommit, RestyleResult)` and `Update(DocumentChanges, WorkingSnapshot, WorkingSnapshot, RestyleResult)` update the tree after one commit or several; the result equals `Build` on the new snapshot.
+
+### Fixed
+
+- `DocumentStyles.Restyle` with a node map did not re-check the shape of a node that kept its index but changed parent.
+
 ## [1.6.0] - 2026-11-07
 
 ### Added

@@ -1,6 +1,6 @@
-# Mutable working layer (design proposal)
+# Mutable working layer
 
-**Status:** proposal, not implemented. Everything here is an addition to the published API; no existing type changes behaviour. Names and numbers may change when it is built. Cost figures marked *estimate* come from column widths and from timings of the existing code; none has been measured for this layer yet.
+**Status:** implemented. Everything here is an addition to the published API; no existing type changes behaviour. Section 14 lists where the built layer differs from the signatures and prose below (the differences win) and gives measured costs; figures marked *estimate* in sections 3 and 9 are the original design estimates, and section 14 has the measurements.
 
 A `Document` never changes, and `Apply(edits)` returns the re-parse of edited markup. That is the right model for lossless source editing, and the wrong one for a program that mutates a live DOM many times a second (a script runtime, a UI toolkit). This layer adds a **mutable DOM** with the shape of the DOM Standard's mutation methods, stable node identity, a net-effect **change set** per commit, and immutable `Document` snapshots on demand that plug into `DocumentStyles`, `LiveDocumentStyles` and `AccessibilityTree`.
 
@@ -343,7 +343,7 @@ Every limit is checked **before** the allocation or work it guards, and throws `
 
 ## 8. Serialization and lossless behaviour
 
-- **The working layer is not lossless and does not claim to be.** Version 0 is the parsed `Document`, with its source and `ToLosslessBytes()` unchanged. After the first non-empty commit, snapshots have no source bytes: `Node.Source` ranges are empty and `NodeSource.IsDisplaced` is true for every node, `Document.Source` is empty, `WriteLossless`/`ToLosslessBytes` give the plain serialization (the same fallback documents with no source use) — phase 2 checks the existing behaviour and, if a source-less document currently throws, documents that instead.
+- **The working layer is not lossless and does not claim to be.** Version 0 is the parsed `Document`, with its source and `ToLosslessBytes()` unchanged. After the first non-empty commit, snapshots have no source bytes: `Node.Source` ranges are empty and `NodeSource.IsDisplaced` is true for every node, `Document.Source` is empty, `WriteLossless`/`ToLosslessBytes` give the plain serialization (the same fallback documents with no source use).
 - **`MutableDocument.SerializeNode/SerializeChildren`** and `Document.SerializeNode` on a snapshot use the HTML fragment serialization algorithm (13.3): double-quoted attributes, `&`, `<`, `>` and NBSP escaped, void elements without end tags, raw-text elements verbatim. Output is deterministic and equal for the live tree and its latest snapshot; parsing it again can give a different tree for trees markup cannot express (section 1), exactly as in the DOM.
 - **Preserving untouched markup** after mutations (so a runtime could write back a patched page) is a different feature: it needs to track source ranges through mutation. It is not in v1; for a lossless patch of a parsed page use `Apply` on the original document.
 
@@ -362,9 +362,9 @@ Every limit is checked **before** the allocation or work it guards, and throws `
 | Empty `Commit()` | O(1), no allocation |
 | Memory | live document ≈ column width per slot + pool; each retained snapshot ≈ columns |
 
-**Benchmark (phase 2).** Measure snapshot + seeded restyle + `Rebase` end to end (the engine's flush: `ChangesSince`, then those three) on a 1,000-row list (about 3k nodes) and on 10k nodes, for k = 1, 10 and 100 typical edits of each kind: append, remove, move, attribute toggle, class toggle, text change, single style property. **Target: at most about 0.5 ms for a typical single change on 3k nodes.** It is a target to report against, not a gate. Report the AX `Update` cost separately, and `Commit()` alone (O(k)) and the empty commit. If the O(n) terms dominate, the first optimizations are, in order: patch-copy of columns for non-structural commits, then chunked columns (only if the numbers say so).
+**Benchmark.** Measure snapshot + seeded restyle + `Rebase` end to end (the engine's flush: `ChangesSince`, then those three) on a 1,000-row list (about 3k nodes) and on 10k nodes, for k = 1, 10 and 100 typical edits of each kind: append, remove, move, attribute toggle, class toggle, text change, single style property. **Target: at most about 0.5 ms for a typical single change on 3k nodes.** It is a target to report against, not a gate. Report the AX `Update` cost separately, and `Commit()` alone (O(k)) and the empty commit. If the O(n) terms dominate, the first optimizations are, in order: patch-copy of columns for non-structural commits, then chunked columns (only if the numbers say so).
 
-## 10. Tests for phase 2 (what the design is built to make easy)
+## 10. Tests
 
 - **Transaction/change-set correctness:** random call sequences on random documents, comparing `Changes` against a diff of two snapshots (net inserted/removed/moved/attributes/classes/text recomputed from the trees by brute force), including every coalescing rule above, and `ChangesSince` equal to the diff of the two snapshots.
 - **Handle stability:** random sequences with commits between; every surviving `MutableNode` maps to the node with the same kind/name/attributes/text in the new snapshot; stale handles throw; released slots are never confused with their old occupants.
@@ -375,11 +375,6 @@ Every limit is checked **before** the allocation or work it guards, and throws `
 - **Maps:** the span `MapTo` equals the array `MapTo`; `ToNode`, `ToMutable`, `Contains` allocate nothing (allocation-counting test); the empty `Commit()` allocates nothing and returns the same snapshot reference.
 - **Inline style:** `InlineStyles` coalescing (set twice, set and restore, whole-attribute write after property edits) against a brute-force diff.
 - A SharpFuzz target for the call-sequence reader (untrusted: the sequences come from script).
-
-## 11. Build order (phase 2)
-
-1. **Core usable slice, as its own commit** so a consumer can start against it: `MutableDocument`/`MutableNode` structure and attribute edits, class list, `Commit` (with observers and the empty-commit guarantees), `Snapshot`, `WorkingSnapshot` (maps, `Contains`, `SlotCapacity`/`Slot`), `ChangesSince`, `DocumentChanges` without `InlineStyles`, and the seeded `Restyle(commit)` with its equality tests.
-2. **Then, in order:** `LiveDocumentStyles.Rebase` and `ClearedContexts`; the AX `Update` overloads (including over `ChangesSince`); `SetStyleProperty`/`RemoveStyleProperty` with `InlineStyles`; the benchmark and its report.
 
 ## 12. Decisions
 
@@ -401,4 +396,36 @@ These were open in the first draft and are settled.
 
 ## 13. Open items
 
-None for consumers. For the build: the exact height bookkeeping for the depth limit (section 7), and whether a source-less document already serializes through `WriteLossless` (section 8), are settled while building.
+None. A source-less snapshot serializes through the plain serialization as `WriteLossless` does for documents with no source (section 8); the depth bookkeeping is described in section 14.
+
+## 14. As built: differences and measurements
+
+**Differences from the text above (these win).**
+
+- `ChangesSince` and `Snapshot()` throw `InvalidOperationException` while edits are pending (commit first). A `DocumentCommit` can build its snapshot only while it is the latest version or after it has been built (`IsSnapshotAvailable`). `PreviousSnapshot` is null when the version before was never materialized; then pass both snapshots to `Restyle(changes, from, to)` and to the tree `Update`.
+- A commit with any pending edit raises the version even when its net change set is empty (edits inside `template` content are not in change sets but are part of snapshots). `DocumentCommit.IsEmpty` means "no pending edits"; `DocumentChanges.IsEmpty` means "nothing listed".
+- Lists are in first-touch order; within an element, attribute deltas follow the element's current attribute order, then removed attributes.
+- `InlineStyles` is derived from the difference of the `style` attribute before and after, so a whole-attribute write is covered and lists the properties whose declared value changed (the "discard on whole write" rule is gone). A value carries ` !important` when important. Inline-style edits on inserted, removed or character-data nodes are not listed.
+- Baselines also record the neighbours of a touched node, so `Old*` siblings are exact. A same-parent reorder uses a weighted longest increasing subsequence (untouched nodes are forced into it). The parent's child order is copied the first time a pre-existing child of it is removed or moved in a transaction, so a commit is O(k + children of parents that lost or moved a pre-existing child), not strictly O(k); appends and attribute, class, text and style edits are O(k).
+- Slots are reused only after the next `Commit()`. Released and removed nodes appear in change records under the key they had when first touched. `Release` does not mark the transaction pending. Released nodes count against `MaxNodes` until the next commit.
+- `WorkingSnapshot.Contains` is true for template content nodes; they are in snapshots but not in change sets.
+- `StyleImpact.StyleSheets` also covers `base` elements and the doctype, as the editor does.
+- `MutableDocumentOptions.MaxNames` caps distinct names. `ReplaceChildren` on a document throws `HierarchyRequest`. The depth check uses a per-node height upper bound and falls back to an exact walk (bounded) before refusing, so a refusal can be conservative for a subtree whose bound is stale.
+- Snapshot nodes have no source; the quote style of attributes is double. A template's content follows the template in snapshot order.
+- `InteractionContexts` is in `RecursiveAI.OneHtml.Mutation`; `RebaseResult` is in `RecursiveAI.OneHtml.Css`. `RestyleResult.ClearedContexts` is set by every restyle (also `WithContext`).
+- `AccessibilityTree.Update(DocumentCommit, RestyleResult)` returns the same tree for an empty commit, and throws `ArgumentException` when the commit does not lead from the tree's document. The `Update(DocumentChanges, from, to, restyle)` overload accepts any pair of snapshots with their merged changes; approximate changes make every surviving element count as changed.
+- `DocumentStyles.RestyleCore` now checks the parent of a node that keeps its index but moves (found while building the seeded restyle).
+
+**Measured costs** (indicative; AMD Ryzen 9 7950X3D, 32 logical cores, load under 1 during the runs, .NET SDK 10.0.403, in-process BenchmarkDotNet, one invocation per iteration with a fresh document, 15 iterations, Release). Page: a `ul` of rows, each `li.item > a > text`, with a stylesheet of nth-child, last-child, adjacent-sibling, descendant, `:hover`, `:focus-visible`, `:empty` and `:has()` rules. 1,000 rows are about 3,000 nodes. Times are means for k = 1 / k = 100 edits of a kind spread over the list.
+
+| Step, 1,000 rows | append | remove | move | attribute | class | text | style property |
+|---|---|---|---|---|---|---|---|
+| `Commit()` | 3.5 / 23 µs | 53 / 74 µs | 50 / 78 µs | 3.0 / 18 µs | 5.1 / 36 µs | 3.5 / 18 µs | 5.9 / 65 µs |
+| Snapshot | 82 / 91 µs | 81 / 81 µs | 82 / 84 µs | 81 / 82 µs | 83 / 80 µs | 83 / 91 µs | 83 / 82 µs |
+| Flush: commit + snapshot + seeded restyle + `Rebase` | 1.58 / 1.87 ms | 1.66 / 1.50 ms | 1.65 / 1.70 ms | 0.51 / 0.59 ms | 0.44 / 0.66 ms | 0.14 / 0.21 ms | 0.52 / 0.71 ms |
+| `AccessibilityTree.Update` | 3.2 / 2.8 ms | 2.6 / 2.3 ms | 2.7 / 2.6 ms | 1.8 / 1.8 ms | 1.8 / 1.9 ms | 1.7 / 1.8 ms | 1.8 / 1.9 ms |
+
+With 3,333 rows (about 10,000 nodes) the flush is 5.2–5.5 ms for append, remove and move, 1.6–1.8 ms for attribute, class and style, and 0.44–0.50 ms for text. The tree `Update` is 5.9–9.5 ms there, against a full `Build` of 7.4–9.9 ms. The empty `Commit()` takes 1.9 ns and allocates 0 B; `WorkingSnapshot.ToNode` takes 1.0 ns and allocates 0 B.
+
+Reading the numbers: the cost of a flush does not grow with k up to 100, but it does grow with the list, because the snapshot is a full pre-order rebuild (about 27 ns per node) and the seeded restyle re-matches what the stylesheet's sibling and structural selectors reach (`.item + .item`, `:nth-child(odd)` and `:last-child` reach every following sibling of an inserted or removed row). For a single text, attribute, class or style change on 3,000 nodes a flush takes 0.14–0.52 ms. A structural change takes 1.6 ms on this deliberately sibling-heavy stylesheet. The tree `Update` is not faster than a `Build` at this size: 1.7–3.2 ms against 2.2–2.4 ms for a full `Build` of the same snapshot at 3,000 nodes (the update also converts the change set and carries names over, which costs about what the skipped name computations save, and its restyled-element list is long after structural edits). Treat it as correct and cheap on memory, not as a speed-up, until it is optimized. Optimizations the numbers point at, in order: patch-copying the previous snapshot's columns for commits with no structural edit (snapshot 82 µs → a few µs), narrowing the restyle of following siblings to the rules that read sibling position, and a tree update that avoids the full change-set conversion.
+

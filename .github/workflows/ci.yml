@@ -1,5 +1,7 @@
 name: ci
 
+# Quick check on Linux x64. The Windows and macOS builds, NativeAOT on x64, and the package check run on self-hosted test machines
+# and report as commit statuses (`matrix/*`).
 on:
   push:
   pull_request:
@@ -8,17 +10,10 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: win-x64, os: windows-latest, rid: win-x64 }
-          - { name: linux-x64, os: ubuntu-latest, rid: linux-x64 }
-          - { name: linux-arm64, os: ubuntu-24.04-arm, rid: linux-arm64 }
-          - { name: osx-arm64, os: macos-latest, rid: osx-arm64 }
+  quick:
+    name: build and test (linux-x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
@@ -31,14 +26,3 @@ jobs:
         run: dotnet build -c Release
       - name: Test
         run: dotnet test -c Release --no-build
-      - name: NativeAOT publish (trim and AOT warnings are errors)
-        run: dotnet publish tests/OneHtml.AotSmoke -r ${{ matrix.rid }} -c Release -o aot-out
-      - name: Run the published smoke app
-        shell: bash
-        run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then ./aot-out/OneHtml.AotSmoke.exe; else ./aot-out/OneHtml.AotSmoke; fi
-      - name: Pack
-        run: dotnet pack -c Release --no-build -o pack
-      - name: Inspect the packages
-        if: matrix.rid == 'linux-x64'
-        run: python3 tools/check-packages.py pack

@@ -18,26 +18,68 @@ public enum InsertPosition
     AfterEnd = 3,
 }
 
-/// <summary>The kinds of failure a mutation can report through <see cref="DomException"/>.</summary>
+/// <summary>
+/// The kinds of failure a mutation can report through <see cref="DomException"/>. Each of the DOM Standard's exception names has a member of
+/// the same name; the first four also keep the shorter names they had before (the same value). See <see cref="DomException.Name"/>.
+/// </summary>
 public enum DomExceptionKind
 {
-    /// <summary>The insertion would make a tree the DOM does not allow (DOM Standard, "ensure pre-insertion validity").</summary>
+    /// <summary>The insertion would make a tree the DOM does not allow (DOM Standard, "ensure pre-insertion validity"). <c>HierarchyRequestError</c>.</summary>
     HierarchyRequest = 0,
 
-    /// <summary>A reference child is not a child of the parent.</summary>
+    /// <summary>The DOM name of <see cref="HierarchyRequest"/>.</summary>
+    HierarchyRequestError = HierarchyRequest,
+
+    /// <summary>A reference child is not a child of the parent. <c>NotFoundError</c>.</summary>
     NotFound = 1,
 
-    /// <summary>A name or token is not allowed.</summary>
+    /// <summary>The DOM name of <see cref="NotFound"/>.</summary>
+    NotFoundError = NotFound,
+
+    /// <summary>A name or token is not allowed. <c>InvalidCharacterError</c>.</summary>
     InvalidCharacter = 2,
 
-    /// <summary>A node belongs to another <see cref="MutableDocument"/>.</summary>
+    /// <summary>The DOM name of <see cref="InvalidCharacter"/>.</summary>
+    InvalidCharacterError = InvalidCharacter,
+
+    /// <summary>A node belongs to another <see cref="MutableDocument"/> (the library cannot adopt between documents yet; <see cref="MutableDocument.Import"/> copies). <c>WrongDocumentError</c>.</summary>
     WrongDocument = 3,
 
-    /// <summary>A handle refers to a node that was released.</summary>
+    /// <summary>The DOM name of <see cref="WrongDocument"/>.</summary>
+    WrongDocumentError = WrongDocument,
+
+    /// <summary>A handle refers to a node that was released. Not a DOM exception: a handle that outlived its node.</summary>
     StaleNode = 4,
 
-    /// <summary>A limit of <see cref="MutableDocumentOptions"/> would be exceeded.</summary>
+    /// <summary>A limit of <see cref="MutableDocumentOptions"/> would be exceeded. Not a DOM exception.</summary>
     LimitExceeded = 5,
+
+    /// <summary>An argument is not valid in the way a WebIDL <c>TypeError</c> reports, such as a <see cref="MutationObserverInit"/> that watches nothing.</summary>
+    TypeError = 6,
+
+    /// <summary>An offset is past the end of the data. <c>IndexSizeError</c>.</summary>
+    IndexSizeError = 7,
+
+    /// <summary>A qualified name and namespace do not go together. <c>NamespaceError</c>. No operation throws it yet; it is reserved for the namespace-aware factories.</summary>
+    NamespaceError = 8,
+
+    /// <summary>The object is in a state that does not allow the operation. <c>InvalidStateError</c>. Reserved: no operation throws it yet.</summary>
+    InvalidStateError = 9,
+
+    /// <summary>The operation is not supported. <c>NotSupportedError</c>. Reserved: no operation throws it yet.</summary>
+    NotSupportedError = 10,
+
+    /// <summary>A string does not parse (an empty class token; later selectors). <c>SyntaxError</c>.</summary>
+    SyntaxError = 11,
+
+    /// <summary>An attribute node is already in use by another element. <c>InUseAttributeError</c>. Reserved until attribute nodes exist.</summary>
+    InUseAttributeError = 12,
+
+    /// <summary>The node is of a type the operation cannot use. <c>InvalidNodeTypeError</c>. Reserved: no operation throws it yet.</summary>
+    InvalidNodeTypeError = 13,
+
+    /// <summary>The operation is not allowed. <c>NotAllowedError</c>. Reserved: no operation throws it yet.</summary>
+    NotAllowedError = 14,
 }
 
 /// <summary>A DOM-level failure. The document is unchanged when one is thrown, except for <see cref="DomExceptionKind.LimitExceeded"/> from observer nesting, where the commit is complete.</summary>
@@ -51,6 +93,26 @@ public sealed class DomException : InvalidOperationException
 
     /// <summary>What went wrong.</summary>
     public DomExceptionKind Kind { get; }
+
+    /// <summary>The DOM Standard's exception name for <see cref="Kind"/>, such as <c>HierarchyRequestError</c> (what <c>DOMException.name</c> holds); <c>TypeError</c> for a type error; <c>StaleNode</c> and <c>LimitExceeded</c> for the two kinds that are not DOM exceptions.</summary>
+    public string Name => Kind switch
+    {
+        DomExceptionKind.HierarchyRequest => "HierarchyRequestError",
+        DomExceptionKind.NotFound => "NotFoundError",
+        DomExceptionKind.InvalidCharacter => "InvalidCharacterError",
+        DomExceptionKind.WrongDocument => "WrongDocumentError",
+        DomExceptionKind.IndexSizeError => "IndexSizeError",
+        DomExceptionKind.NamespaceError => "NamespaceError",
+        DomExceptionKind.InvalidStateError => "InvalidStateError",
+        DomExceptionKind.NotSupportedError => "NotSupportedError",
+        DomExceptionKind.SyntaxError => "SyntaxError",
+        DomExceptionKind.InUseAttributeError => "InUseAttributeError",
+        DomExceptionKind.InvalidNodeTypeError => "InvalidNodeTypeError",
+        DomExceptionKind.NotAllowedError => "NotAllowedError",
+        DomExceptionKind.TypeError => "TypeError",
+        DomExceptionKind.StaleNode => "StaleNode",
+        _ => "LimitExceeded",
+    };
 }
 
 /// <summary>The interaction contexts of a style context that can point at a node.</summary>
@@ -99,6 +161,9 @@ public sealed class MutableDocumentOptions
 
     /// <summary>The most commits made from inside observers during one delivery. Default 64.</summary>
     public int MaxObserverNesting { get; init; } = 64;
+
+    /// <summary>The most mutation records that may wait for <see cref="MutableDocument.NotifyMutationObservers"/> across the observers of the document. Checked before each edit while any observer is registered, so one edit can pass it by the records that edit queues. Default 1,048,576.</summary>
+    public int MaxQueuedMutationRecords { get; init; } = 1024 * 1024;
 
     /// <summary>How many commits back <see cref="MutableDocument.ChangesSince"/> can name nodes precisely. Default 256.</summary>
     public int JournalCommits { get; init; } = 256;

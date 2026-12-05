@@ -541,7 +541,7 @@ public sealed partial class MutableDocument
     public MutableNode CreateElement(string localName, ElementNamespace ns = ElementNamespace.Html)
     {
         ArgumentNullException.ThrowIfNull(localName);
-        CheckName(localName);
+        CheckElementName(localName);
         string n = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
         int atom = InternName(n);
         int s = NewSlot(NodeKind.Element, ns, atom);
@@ -602,6 +602,29 @@ public sealed partial class MutableDocument
         if (length > _opt.MaxValueLength)
         {
             throw new DomException(DomExceptionKind.LimitExceeded, "MaxValueLength (" + _opt.MaxValueLength + ") would be exceeded.");
+        }
+    }
+
+    // DOM "valid element local name": not empty; starts with an ASCII letter, ':', '_' or a non-ASCII character; has no ASCII whitespace,
+    // U+0000, '/' or '>'. (createElement's InvalidCharacterError.)
+    private static void CheckElementName(string name)
+    {
+        bool ok = name.Length > 0 && (name[0] is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or ':' or '_' or >= '\u0080');
+        if (ok)
+        {
+            foreach (char c in name)
+            {
+                if (c is '\t' or '\n' or '\f' or '\r' or ' ' or '\0' or '/' or '>')
+                {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+
+        if (!ok)
+        {
+            throw new DomException(DomExceptionKind.InvalidCharacterError, "The string is not a valid element local name.");
         }
     }
 
@@ -755,6 +778,11 @@ public sealed partial class MutableDocument
             }
         }
 
+        if (_hooks is not null)
+        {
+            FireCloning(src, root, deep);
+        }
+
         return Make(root);
     }
 
@@ -851,6 +879,18 @@ public sealed partial class MutableDocument
         }
 
         return frag;
+    }
+
+    // A node named as a child or reference child. One from another document is simply not a child of anything here, so it is a
+    // NotFoundError, not a WrongDocumentError (DOM 4.2.3 "pre-remove", "ensure pre-insertion validity" step 3).
+    internal int CheckChild(MutableNode node)
+    {
+        if (!node.IsNull && !ReferenceEquals(node.Document, this))
+        {
+            throw new DomException(DomExceptionKind.NotFoundError, "The node belongs to another document, so it is not a child of this node.");
+        }
+
+        return Check(node);
     }
 
     internal int Check(MutableNode node)

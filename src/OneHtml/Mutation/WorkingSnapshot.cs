@@ -207,6 +207,15 @@ public sealed partial class MutableDocument
 
         MutableNode frag = ParseFragment(html, Make(slot));
         int target = AuxOf(slot) >= 0 ? _aux[slot] : slot;
+        if (MoOn)
+        {
+            // Replace all with the fragment itself, as the innerHTML setter does, so the record lists the parsed nodes.
+            MoPrecheck();
+            ReplaceAllObserved(target, [frag.Slot]);
+            ReleaseDetached(frag.Slot);
+            return;
+        }
+
         var kids = new List<int>();
         for (int c = _first[frag.Slot]; c >= 0; c = _next[c])
         {

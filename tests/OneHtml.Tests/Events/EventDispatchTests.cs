@@ -433,4 +433,59 @@ public class EventDispatchTests
         Assert.Equal("a", new CompositionEvent("compositionend") { Data = "a" }.Data);
         Assert.Equal(5, (int)new CustomEvent("c") { Detail = 5 }.Detail!);
     }
+
+    [Fact] // Event-dispatch-listener-order.window.js
+    public void Capturing_and_bubbling_order_through_a_closed_shadow_tree()
+    {
+        MutableDocument d = EV.Doc(string.Empty);
+        MutableNode hostParent = d.CreateElement("section"), host = d.CreateElement("div");
+        hostParent.AppendChild(host);
+        MutableNode shadowRoot = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed));
+        MutableNode targetParent = d.CreateElement("p"), target = d.CreateElement("span");
+        shadowRoot.AppendChild(targetParent);
+        targetParent.AppendChild(target);
+        MutableNode[] path = [hostParent, host, shadowRoot, targetParent, target];
+        var expected = new List<string>();
+        var result = new List<string>();
+        for (int i = 0; i < path.Length; i++)
+        {
+            string name = path[i].Kind == NodeKind.ShadowRoot ? "#document-fragment" : path[i].LocalName.ToUpperInvariant();
+            expected.Insert(i, "capturing " + name);
+            expected.Insert(i + 1, "bubbling " + name);
+            path[i].AddEventListener("test", _ => result.Add("bubbling " + name));
+            path[i].AddEventListener("test", _ => result.Add("capturing " + name), ListenerOptions.ForCapture(true));
+        }
+
+        target.DispatchEvent(new CustomEvent("test", bubbles: true, composed: true) { Detail = new object() });
+        Assert.Equal(expected, result);
+    }
+
+    [Fact] // EventTarget-add-remove-listener.any.js, passive-by-default-non-node.html
+    public void Host_targets_removal_without_capture_and_no_passive_default()
+    {
+        var et = new HostEventTarget();
+        EventCallback listener = e => e.PreventDefault();
+        et.AddEventListener("x", listener, ListenerOptions.ForCapture(false));
+        var ev = new DomEvent("x", cancelable: true);
+        Assert.False(et.DispatchEvent(ev));
+        et.RemoveEventListener("x", listener);
+        Assert.True(et.DispatchEvent(new DomEvent("x", cancelable: true)));
+        et.AddEventListener("wheel", listener);
+        var w = new DomEvent("wheel", cancelable: true);
+        Assert.False(et.DispatchEvent(w));
+        Assert.True(w.DefaultPrevented);
+    }
+
+    [Fact] // event-handler-attribute-replace-preserves-passive.html for the document element
+    public void Document_element_handlers_for_wheel_are_passive()
+    {
+        MutableDocument d = D();
+        for (int i = 0; i < 2; i++)
+        {
+            d.DocumentElement.SetEventHandler("wheel", x => x.PreventDefault());
+            var e = new DomEvent("wheel", cancelable: true);
+            d.DocumentElement.DispatchEvent(e);
+            Assert.False(e.DefaultPrevented);
+        }
+    }
 }

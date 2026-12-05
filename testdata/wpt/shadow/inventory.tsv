@@ -214,7 +214,7 @@ shadow-dom/DocumentOrShadowRoot-prototype-elementFromPoint.html	testharness	rend
 shadow-dom/Element-interface-attachShadow-custom-element.html	testharness	custom-elements	translate		
 shadow-dom/Element-interface-attachShadow.html	testharness	mutation	translate		
 shadow-dom/Element-interface-shadowRoot-attribute.html	testharness	dom-model	translate		
-shadow-dom/Extensions-to-Event-Interface.html	testharness	events	translate		
+shadow-dom/Extensions-to-Event-Interface.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
 shadow-dom/HTMLSlotElement-interface.html	testharness	dom-model	translate		
 shadow-dom/HighlightRegistry-highlightsFromPoint.html	testharness	rendering	translate		
 shadow-dom/MouseEvent-prototype-offsetX-offsetY.html	testharness	rendering	translate		
@@ -227,7 +227,7 @@ shadow-dom/assign-slottables-after-removing-shadow-tree-from-document.html	testh
 shadow-dom/attach-shadow-non-html-namespace.html	testharness	mutation	translate		
 shadow-dom/attachShadow-with-ShadowRoot.html	testharness	mutation	translate		
 shadow-dom/build-deep-detached-shadow-then-append-text.html	testharness	mutation	translate		
-shadow-dom/capturing-and-bubbling-event-listeners-across-shadow-trees.html	testharness	events	translate		
+shadow-dom/capturing-and-bubbling-event-listeners-across-shadow-trees.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
 shadow-dom/crashtests/add-host-child-element-crash.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
 shadow-dom/crashtests/add-host-child-text-crash.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
 shadow-dom/crashtests/character-data-set-data-crash.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
@@ -315,42 +315,42 @@ shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadopteds
 shadow-dom/directionality-001.tentative.html	reftest	rendering	translate	directionality-001-ref.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
 shadow-dom/directionality-002.tentative.html	reftest	rendering	translate	directionality-002-ref.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
 shadow-dom/directionality-003-crash.html	crashtest	cascade	runnable		script-free crash test: parse, style and serialize without failing
-shadow-dom/dragenter-related-target.html	testharness	events	translate		
-shadow-dom/dragleave-related-target.html	testharness	events	translate		
-shadow-dom/event-composed-path-after-dom-mutation.html	testharness	events	translate		
-shadow-dom/event-composed-path-with-related-target.html	testharness	events	translate		
-shadow-dom/event-composed-path.html	testharness	events	translate		
-shadow-dom/event-composed.html	testharness	events	translate		
-shadow-dom/event-dispatch-order.tentative.html	testharness	events	translate		
-shadow-dom/event-inside-shadow-tree.html	testharness	events	translate		
+shadow-dom/dragenter-related-target.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/dragleave-related-target.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/event-composed-path-after-dom-mutation.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/event-composed-path-with-related-target.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/event-composed-path.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/event-composed.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/event-dispatch-order.tentative.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/event-inside-shadow-tree.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
 shadow-dom/event-inside-slotted-node.html	testharness	cascade	translate		
 shadow-dom/event-on-pseudo-element-crash.html	crashtest	cascade	runnable		script-free crash test: parse, style and serialize without failing
-shadow-dom/event-post-dispatch-listenerless.html	testharness	events	translate		
-shadow-dom/event-post-dispatch-no-listeners.html	testharness	events	translate		
-shadow-dom/event-post-dispatch.html	testharness	events	translate		
-shadow-dom/event-with-related-target.html	testharness	events	translate		
+shadow-dom/event-post-dispatch-listenerless.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/event-post-dispatch-no-listeners.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/event-post-dispatch.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
+shadow-dom/event-with-related-target.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
 shadow-dom/execcommand-insertList-in-shadow.html	testharness	rendering	translate		
-shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slot-fallback-default-tabindex.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slot-fallback.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slot-nested-2levels.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slot-nested-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slot-nested-fallback.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slot-nested.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slot-shadow-in-fallback.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slot-shadow-in-slot.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slot-with-tabindex.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slots-in-slot.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-slots.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-web-component-radio.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation-with-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-navigation.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-negative-tabindex-at-end-of-shadow-tree.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-nested-slots.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-reverse-unassignable-slot.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-reverse-unassigned-slot.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-unassignable-slot.html	testharness	focus	translate		
-shadow-dom/focus-navigation/focus-with-negative-index.html	testharness	focus	translate		
+shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html	testharness	rendering	translate		:focus-visible highlighting of a sibling: needs the focus state in the cascade and rendering (onerender)
+shadow-dom/focus-navigation/focus-navigation-slot-fallback-default-tabindex.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slot-fallback.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slot-nested-2levels.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slot-nested-delegatesFocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slot-nested-fallback.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slot-nested.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slot-shadow-in-fallback.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slot-shadow-in-slot.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slot-with-tabindex.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slots-in-slot.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-slots.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-web-component-radio.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation-with-delegatesFocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-navigation.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-negative-tabindex-at-end-of-shadow-tree.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-nested-slots.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-reverse-unassignable-slot.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-reverse-unassigned-slot.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-unassignable-slot.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
+shadow-dom/focus-navigation/focus-with-negative-index.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (run from the page)
 shadow-dom/focus-navigation/menu/tentative/focus-menu-elements.html	testharness	rendering	translate		
 shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-014.html	testharness	rendering	translate		
 shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-015.html	testharness	rendering	translate		
@@ -405,51 +405,51 @@ shadow-dom/focus-navigation/reading-flow/tentative/grid-rows.html	testharness	re
 shadow-dom/focus-navigation/reading-flow/tentative/normal.html	testharness	rendering	translate		
 shadow-dom/focus-navigation/reading-flow/tentative/source-order-invalid.html	testharness	rendering	translate		
 shadow-dom/focus-navigation/reading-flow/tentative/source-order-valid.html	testharness	rendering	translate		
-shadow-dom/focus-navigation/tentative/focus-navigation-scroller-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus-navigation/tentative/focus-navigation-scroller-interactive-child.html	testharness	focus	translate		
-shadow-dom/focus-navigation/tentative/focus-navigation-scroller-tabindex.html	testharness	focus	translate		
-shadow-dom/focus-navigation/tentative/focus-scroller-layout-update.html	testharness	focus	translate		
-shadow-dom/focus-within-shadow.html	testharness	focus	translate		
-shadow-dom/focus/DocumentOrShadowRoot-activeElement.html	testharness	focus	translate		
-shadow-dom/focus/ShadowRoot-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus/blur-on-shadow-host-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus/click-focus-delegatesFocus-click.html	testharness	focus	translate		
-shadow-dom/focus/click-focus-delegatesFocus-tabindex-varies.html	testharness	focus	translate		
-shadow-dom/focus/click-focus-delegatesFocus-tabindex-zero.html	testharness	focus	translate		
-shadow-dom/focus/click-focus-slot-ancestor.html	testharness	focus	translate		
-shadow-dom/focus/delegatesFocus-tabindex-change.html	testharness	focus	translate		
-shadow-dom/focus/focus-autofocus.html	testharness	focus	translate		
-shadow-dom/focus/focus-click-on-shadow-host.html	testharness	focus	translate		
-shadow-dom/focus/focus-method-delegatesFocus-nested-browsing-context.html	testharness	focus	translate		
-shadow-dom/focus/focus-method-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus/focus-method-with-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus/focus-preserved-on-slot-reorder.html	testharness	focus	translate		
-shadow-dom/focus/focus-pseudo-matches-on-shadow-host.html	testharness	focus	translate		
+shadow-dom/focus-navigation/tentative/focus-navigation-scroller-delegatesFocus.html	testharness	rendering	translate		scrollable regions are focusable areas only when laid out: onerender
+shadow-dom/focus-navigation/tentative/focus-navigation-scroller-interactive-child.html	testharness	rendering	translate		scrollable regions are focusable areas only when laid out: onerender
+shadow-dom/focus-navigation/tentative/focus-navigation-scroller-tabindex.html	testharness	rendering	translate		scrollable regions are focusable areas only when laid out: onerender
+shadow-dom/focus-navigation/tentative/focus-scroller-layout-update.html	testharness	rendering	translate		scrollable regions are focusable areas only when laid out: onerender
+shadow-dom/focus-within-shadow.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs
+shadow-dom/focus/DocumentOrShadowRoot-activeElement.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs
+shadow-dom/focus/ShadowRoot-delegatesFocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs
+shadow-dom/focus/blur-on-shadow-host-delegatesFocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs
+shadow-dom/focus/click-focus-delegatesFocus-click.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs (the click itself is a hit test; the delegate it picks is checked here)
+shadow-dom/focus/click-focus-delegatesFocus-tabindex-varies.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs (the click itself is a hit test; the delegate it picks is checked here)
+shadow-dom/focus/click-focus-delegatesFocus-tabindex-zero.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs (the click itself is a hit test; the delegate it picks is checked here)
+shadow-dom/focus/click-focus-slot-ancestor.html	testharness	rendering	translate		clicks and text selection through hit testing: onerender
+shadow-dom/focus/delegatesFocus-tabindex-change.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs
+shadow-dom/focus/focus-autofocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs
+shadow-dom/focus/focus-click-on-shadow-host.html	testharness	rendering	translate		a click through hit testing, then :focus and :focus-visible state in the cascade: onerender
+shadow-dom/focus/focus-method-delegatesFocus-nested-browsing-context.html	testharness	rendering	translate		needs an iframe (a nested browsing context): the script runtime and onerender
+shadow-dom/focus/focus-method-delegatesFocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs
+shadow-dom/focus/focus-method-with-delegatesFocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs
+shadow-dom/focus/focus-preserved-on-slot-reorder.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusBehaviourTests.cs
+shadow-dom/focus/focus-pseudo-matches-on-shadow-host.html	testharness	cascade	translate		:focus matching on a shadow host: scoped cascade with the focus state
 shadow-dom/focus/focus-pseudo-on-shadow-host-1.html	reftest	rendering	translate	/css/reference/ref-filled-green-100px-square.xht	reftest that builds its tree in script; the build is translated, the picture is onerender's
 shadow-dom/focus/focus-pseudo-on-shadow-host-2.html	reftest	rendering	translate	/css/reference/ref-filled-green-100px-square.xht	reftest that builds its tree in script; the build is translated, the picture is onerender's
 shadow-dom/focus/focus-pseudo-on-shadow-host-3.html	reftest	rendering	translate	/css/reference/ref-filled-green-100px-square.xht	reftest that builds its tree in script; the build is translated, the picture is onerender's
-shadow-dom/focus/focus-scroll-under-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus/focus-selector-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus/focus-shadowhost-display-none.html	testharness	focus	translate		
-shadow-dom/focus/focus-slot-box-generated-tabindex-0.html	testharness	focus	translate		
-shadow-dom/focus/focus-tab-on-shadow-host.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-negative-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-negative.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-slot-one.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-varying-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-2.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-3.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-zero-delegatesFocus.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-zero-host-negative.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-zero-host-not-set-scrollable.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-zero-host-not-set.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-zero-host-one.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-zero-host-scrollable.html	testharness	focus	translate		
-shadow-dom/focus/focus-tabindex-order-shadow-zero.html	testharness	focus	translate		
-shadow-dom/focus/text-selection-with-delegatesFocus-on-slotted-content.html	testharness	focus	translate		
-shadow-dom/focus/text-selection-with-delegatesFocus-text-control.html	testharness	focus	translate		
-shadow-dom/focus/text-selection-with-delegatesFocus.html	testharness	focus	translate		
+shadow-dom/focus/focus-scroll-under-delegatesFocus.html	testharness	rendering	translate		scrolling the delegate into view: onerender
+shadow-dom/focus/focus-selector-delegatesFocus.html	testharness	cascade	translate		:focus selectors with delegatesFocus: scoped cascade with the focus state
+shadow-dom/focus/focus-shadowhost-display-none.html	testharness	rendering	translate		focusability of a box that is not rendered: onerender (the IsFocusable hook)
+shadow-dom/focus/focus-slot-box-generated-tabindex-0.html	testharness	rendering	translate		whether a slot generates a box: onerender (the IsFocusable hook)
+shadow-dom/focus/focus-tab-on-shadow-host.html	testharness	rendering	translate		Tab order is checked in WptFocusNavigationTests; the :focus and :focus-visible state is the cascade's and onerender's
+shadow-dom/focus/focus-tabindex-order-shadow-negative-delegatesFocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-negative.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-slot-one.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-varying-delegatesFocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-2.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-3.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-zero-delegatesFocus.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-negative.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-not-set-scrollable.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-not-set.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-one.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-scrollable.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/focus-tabindex-order-shadow-zero.html	testharness	focus	translate		translated: tests/OneHtml.Tests/Events/WptFocusNavigationTests.cs (Tabindex_order_pages_with_prepare_dom, Tab_from_inside_a_negative_tabindex_host)
+shadow-dom/focus/text-selection-with-delegatesFocus-on-slotted-content.html	testharness	rendering	translate		text selection by pointer: onerender
+shadow-dom/focus/text-selection-with-delegatesFocus-text-control.html	testharness	rendering	translate		text selection by pointer: onerender
+shadow-dom/focus/text-selection-with-delegatesFocus.html	testharness	rendering	translate		text selection by pointer: onerender
 shadow-dom/form-control-form-attribute.html	testharness	dom-model	translate		
 shadow-dom/getElementById-dynamic-001.html	testharness	mutation	translate		
 shadow-dom/getElementById-dynamic-002.html	testharness	mutation	translate		
@@ -458,7 +458,7 @@ shadow-dom/host-with-namespace.xhtml	testharness	dom-model	translate
 shadow-dom/imperative-slot-api-crash.html	crashtest	mutation	translate		crash test whose trigger is a script step; translated as a no-failure test
 shadow-dom/imperative-slot-api-cross-shadow-root.html	testharness	rendering	translate		
 shadow-dom/imperative-slot-api-disconnected.html	testharness	mutation	translate		
-shadow-dom/imperative-slot-api-slotchange.html	testharness	events	translate		
+shadow-dom/imperative-slot-api-slotchange.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page), SlotChangeTests (BehaviourTests.cs)
 shadow-dom/imperative-slot-api.html	testharness	mutation	translate		
 shadow-dom/imperative-slot-assign-not-slotable-crash.html	crashtest	mutation	translate		crash test whose trigger is a script step; translated as a no-failure test
 shadow-dom/imperative-slot-fallback-clear.html	testharness	rendering	translate		
@@ -520,12 +520,12 @@ shadow-dom/slot-reconciliation-at-node-removal.html	testharness	dom-model	transl
 shadow-dom/slot-with-slottable-slot-in-display-none-subtree-crash.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
 shadow-dom/slotchange-customelements.html	testharness	custom-elements	translate		
 shadow-dom/slotchange-event.html	testharness	mutation-observer	translate		
-shadow-dom/slotchange.html	testharness	events	translate		
+shadow-dom/slotchange.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page), SlotChangeTests (BehaviourTests.cs)
 shadow-dom/slots-fallback-in-document.html	testharness	dom-model	translate		
 shadow-dom/slots-fallback.html	testharness	dom-model	translate		
 shadow-dom/slots-outside-shadow-dom.html	testharness	dom-model	translate		
 shadow-dom/slots.html	testharness	dom-model	translate		
-shadow-dom/touch-event-retargeting-leak.html	testharness	events	translate		
+shadow-dom/touch-event-retargeting-leak.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
 shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/attributes/test-006.html	testharness	dom-model	translate		
 shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-001.html	testharness	dom-model	translate		
 shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-002.html	testharness	rendering	translate		
@@ -542,7 +542,7 @@ shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-metho
 shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-007.html	testharness	rendering	translate		
 shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-010.html	testharness	dom-model	translate		
 shadow-dom/untriaged/events/event-dispatch/test-002.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/event-dispatch/test-003.html	testharness	events	translate		
+shadow-dom/untriaged/events/event-dispatch/test-003.html	testharness	events	translate		translated: ShadowEventPageTests.Focusin_paths
 shadow-dom/untriaged/events/event-retargeting/test-001.html	testharness	dom-model	translate		
 shadow-dom/untriaged/events/event-retargeting/test-003.html	testharness	dom-model	translate		
 shadow-dom/untriaged/events/retargeting-focus-events/test-001.html	testharness	dom-model	translate		

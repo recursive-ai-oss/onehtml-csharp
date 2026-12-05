@@ -379,7 +379,7 @@ internal sealed class AriaConditionalAttrRule : AriaRule
                 continue;
             }
 
-            bool native = el.HasAttribute("checked");
+            bool native = context.FormState?.GetChecked(el) ?? el.HasAttribute("checked");
             if (EqualsAscii(value, "mixed") && EqualsAscii(el.GetAttribute("type"), "checkbox"))
             {
                 // Indeterminate is a script-set state, invisible to a static check.

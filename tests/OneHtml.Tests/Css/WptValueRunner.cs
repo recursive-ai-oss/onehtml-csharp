@@ -33,7 +33,7 @@ internal sealed class WptValueRunner
         "test_valid_value", "test_invalid_value", "test_computed_value",
         "fuzzy_test_valid_color", "fuzzy_test_valid_color_property", "fuzzy_test_computed_color", "fuzzy_test_computed_color_property",
         "test_math_used", "test_math_computed", "test_math_specified",
-        "test_parsing",
+        "test_parsing", "test_shorthand_value", "test_valid_and_computed_value",
         "query_should_be_known", "query_should_be_unknown", "query_should_be_css_parseable", "query_should_not_be_css_parseable",
         "query_should_be_js_parseable", "query_should_not_be_js_parseable",
         "query_should_be_parseable", "query_should_not_be_parseable",
@@ -52,19 +52,27 @@ internal sealed class WptValueRunner
     private LengthContext _length = LengthContext.Default;
     private double _containerWidth = 100;
     private string?[]? _row;
+    private readonly bool _generic;
 
-    private WptValueRunner(string directory, string file)
+    private WptValueRunner(string directory, string file, bool generic)
     {
         _directory = directory;
         _file = file;
+        _generic = generic;
     }
 
     /// <summary>Runs one test file.</summary>
     /// <param name="directory">The directory it belongs to, for the report.</param>
     /// <param name="path">The HTML file.</param>
-    public static List<WptResult> RunFile(string directory, string path)
+    /// <param name="generic">
+    /// True to check every property through the declaration checker and the shorthand expansion instead of the typed parsers, which is how the
+    /// parsing files of all modules run: a value is valid when <see cref="DeclarationSupport.IsSupported"/> accepts it and the specified value
+    /// reads back as the test expects; a shorthand test compares each longhand. A serialization that differs from the expected canonical form
+    /// is reported as not applicable with the text of both, since specified-value canonicalization is not modelled.
+    /// </param>
+    public static List<WptResult> RunFile(string directory, string path, bool generic = false)
     {
-        var runner = new WptValueRunner(directory, Path.GetFileName(path));
+        var runner = new WptValueRunner(directory, Path.GetFileName(path), generic);
         string html = File.ReadAllText(path);
         runner.ReadContainer(html);
         runner.Run(JsScript.ExtractScript(html));
@@ -460,6 +468,20 @@ internal sealed class WptValueRunner
 
     private string? Check(string name, Args a)
     {
+        if (_generic)
+        {
+            switch (name)
+            {
+                case "test_valid_value":
+                case "test_valid_and_computed_value":
+                    return GenericValid(a.Str(0), a.Str(1), a.Count > 2 ? a.Opt(2) : a.Str(1));
+                case "test_invalid_value":
+                    return GenericInvalid(a.Str(0), a.Str(1));
+                case "test_shorthand_value":
+                    return GenericShorthand(a);
+            }
+        }
+
         switch (name)
         {
             case "test_valid_value":
@@ -600,6 +622,117 @@ internal sealed class WptValueRunner
         }
 
         throw new WptNotApplicableException("property not typed: " + prop);
+    }
+
+    // ---- generic parsing checks (every property, through the declaration checker and the shorthand expander) ----
+
+    private static string Squash(string s) => Regex.Replace(s.Trim(), @"\s+", " ", RegexOptions.CultureInvariant);
+
+    private static string? GenericValid(string prop, string value, string? expected)
+    {
+        ComponentValueList list = Parse(value);
+        if (!DeclarationSupport.IsSupported(prop, list))
+        {
+            return PropertyTable.TryGet(prop, out _) || prop.StartsWith("--", StringComparison.Ordinal) ? "not accepted" : "property not in the table";
+        }
+
+        if (expected is null)
+        {
+            return null;
+        }
+
+        string ours = Squash(SpecifiedValueText.Serialize(list));
+        if (ours == Squash(expected))
+        {
+            return null;
+        }
+
+        throw new WptNotApplicableException($"serialization: got '{ours}', expected '{expected}'");
+    }
+
+    private static string? GenericInvalid(string prop, string value) =>
+        DeclarationSupport.IsSupported(prop, Parse(value)) ? "accepted" : null;
+
+    private static string? GenericShorthand(Args a)
+    {
+        string prop = a.Str(0);
+        string value = a.Str(1);
+        Dictionary<string, object?>? expected = a.Options(2);
+        if (expected is null)
+        {
+            throw new WptNotApplicableException("longhands not evaluable");
+        }
+
+        ShorthandExpansion ex = Shorthands.Expand(prop, Parse(value));
+        if (ex.Status != ShorthandStatus.Expanded)
+        {
+            return "shorthand not expanded: " + ex.Status;
+        }
+
+        foreach ((string longhand, object? want) in expected)
+        {
+            if (want is not string w)
+            {
+                throw new WptNotApplicableException("expected value not evaluable");
+            }
+
+            // A legacy alias (grid-row-gap) names the same longhand as its target.
+            string canonical = PropertyTable.TryGet(longhand, out PropertyInfo? li) ? PropertyTable.ResolveAlias(li).Name : longhand;
+            ExpandedLonghand? found = null;
+            foreach (ExpandedLonghand l in ex.Longhands)
+            {
+                if (l.Name == longhand || l.Name == canonical)
+                {
+                    found = l;
+                }
+            }
+
+            if (found is null && canonical == "background-position")
+            {
+                // background-position is itself a shorthand of the two axes: write the layers back as "x y" pairs.
+                string[] xs = LayerTexts(ex, "background-position-x"), ys = LayerTexts(ex, "background-position-y");
+                string joined = string.Join(", ", xs.Zip(ys, (x, y) => x + " " + y));
+                if (xs.Length == 0 || xs.Length != ys.Length || Squash(joined) != Squash(w))
+                {
+                    return $"{longhand}: got '{joined}', expected '{w}'";
+                }
+
+                continue;
+            }
+
+            if (found is not { } f)
+            {
+                return "longhand not set: " + longhand;
+            }
+
+            string text = f.Keyword == CssWideKeyword.Initial && PropertyTable.TryGet(f.Name, out PropertyInfo? fi) && fi.InitialText is { } initial
+                ? Squash(initial)
+                : f.Keyword != CssWideKeyword.None ? CssWideKeywords.ToCss(f.Keyword) : Squash(f.Value.Raw.ToString());
+            if (text != Squash(w))
+            {
+                return $"{longhand}: got '{text}', expected '{w}'";
+            }
+        }
+
+        return null;
+    }
+
+    private static string[] LayerTexts(ShorthandExpansion ex, string longhand)
+    {
+        foreach (ExpandedLonghand l in ex.Longhands)
+        {
+            if (l.Name == longhand && l.Keyword == CssWideKeyword.None)
+            {
+                return Squash(l.Value.Raw.ToString()).Split(',', StringSplitOptions.TrimEntries);
+            }
+
+            if (l.Name == longhand && l.Keyword == CssWideKeyword.Initial && PropertyTable.TryGet(longhand, out PropertyInfo? info) && info.InitialText is { } initial)
+            {
+                return [Squash(initial)];
+            }
+        }
+
+        return [];
     }
 
     private static string? Invalid(string prop, string value)

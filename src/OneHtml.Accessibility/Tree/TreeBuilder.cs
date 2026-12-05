@@ -90,11 +90,13 @@ internal sealed class TreeBuilder
     {
         CounterResolver counters = _counters = new CounterResolver(_doc, _styles, _hidden);
         NameComputer? probeNames = null;
+        Selectors.FormStateOverrides? formState = _styles.Context.HasFormState ? _styles.Context.FormState : null;
         _roles = RoleComputer.Compute(_doc, new RoleOptions
         {
+            FormState = formState,
             HasAccessibleName = n =>
             {
-                probeNames ??= new NameComputer(_doc, _styles, _hidden, RoleComputer.Compute(_doc, null, _ct), _owns, _opt, counters, _ct);
+                probeNames ??= new NameComputer(_doc, _styles, _hidden, RoleComputer.Compute(_doc, new RoleOptions { FormState = formState }, _ct), _owns, _opt, counters, _ct);
                 return !probeNames.ComputeName(n).IsEmpty;
             },
         }, _ct);
@@ -583,7 +585,7 @@ internal sealed class TreeBuilder
 
         if (el.LocalName == "textarea")
         {
-            return _roles[el].Role?.Name == "textbox" ? [EditorNode(host, el.TextContent ?? string.Empty)] : none;
+            return _roles[el].Role?.Name == "textbox" ? [EditorNode(host, _stateHelpers.Form?.GetValue(el) ?? el.TextContent ?? string.Empty)] : none;
         }
 
         if (el.LocalName != "input")
@@ -592,7 +594,7 @@ internal sealed class TreeBuilder
         }
 
         string type = TreeText.AsciiLower(el.GetAttribute("type") ?? string.Empty);
-        string? value = el.GetAttribute("value");
+        string? value = FormReads.InputValue(el, _stateHelpers.Form);
         switch (_roles[el].Role?.Name)
         {
             case "textbox" or "searchbox" or "spinbutton" or "combobox" when type is "text" or "search" or "tel" or "url" or "email" or "password" or "number" or "":
@@ -1123,7 +1125,7 @@ internal sealed class TreeBuilder
     /// belongs to no select (a datalist).
     /// </summary>
     // The option's selectedness flag: the form state (a user or script chose it) over the selected attribute, HTML 4.10.7.
-    private bool OptionIsSelected(Node option) => _stateHelpers.Form?.GetChecked(option) ?? option.HasAttribute("selected");
+    private bool OptionIsSelected(Node option) => FormReads.Selected(option, _stateHelpers.Form);
 
     private bool? OptionSelected(Node option)
     {
@@ -1160,7 +1162,7 @@ internal sealed class TreeBuilder
                     chosen = d.Index;
                 }
 
-                if (firstEnabled < 0 && !d.HasAttribute("disabled") && !(d.ParentElement is { IsNull: false } g && g.LocalName == "optgroup" && g.HasAttribute("disabled")))
+                if (firstEnabled < 0 && !FormReads.OptionDisabled(d, _stateHelpers.Form))
                 {
                     firstEnabled = d.Index;
                 }
@@ -1591,7 +1593,7 @@ internal sealed class TreeBuilder
         foreach (AxNode n in _domOrder)
         {
             if (n.Kind == AxNodeKind.Element && !n.Focus.IsFocusable && n.Role == "option" && n.DomNode.Namespace == ElementNamespace.Html
-                && n.DomNode.LocalName == "option" && !n.DomNode.HasAttribute("disabled") && !n.IsIgnored && n.Parent is { } p && p.Role is "combobox" or "listbox" or "group" or "MenuListPopup")
+                && n.DomNode.LocalName == "option" && !FormReads.Disabled(n.DomNode, _stateHelpers.Form) && !n.IsIgnored && n.Parent is { } p && p.Role is "combobox" or "listbox" or "group" or "MenuListPopup")
             {
                 n.Focus = n.Focus with { IsFocusable = true };
             }

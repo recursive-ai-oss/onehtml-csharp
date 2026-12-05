@@ -46,11 +46,11 @@ internal static class ConstraintValidity
                 // An empty required text area is not reported (observed in Chromium).
                 return false;
             case "select":
-                return HtmlSemantics.Has(el, "required") && SelectValueMissing(el);
+                return HtmlSemantics.Has(el, "required") && SelectValueMissing(el, helpers?.Form);
         }
 
         HtmlInputType type = HtmlSemantics.GetInputType(el);
-        string? value = el.GetAttribute("value");
+        string? value = FormReads.InputValue(el, helpers?.Form);
         bool required = HtmlSemantics.Has(el, "required");
         switch (type)
         {
@@ -229,7 +229,7 @@ internal static class ConstraintValidity
         return true;
     }
 
-    private static bool SelectValueMissing(Node select)
+    private static bool SelectValueMissing(Node select, FormStateOverrides? form)
     {
         bool multiple = HtmlSemantics.Has(select, "multiple");
         bool oneRow = !multiple && !(select.GetAttribute("size") is { } sz && int.TryParse(sz, NumberStyles.None, CultureInfo.InvariantCulture, out int rows) && rows > 1);
@@ -249,12 +249,12 @@ internal static class ConstraintValidity
                 first = d;
             }
 
-            if (d.HasAttribute("selected"))
+            if (FormReads.Selected(d, form))
             {
                 lastSelected = d;
             }
 
-            if (firstEnabled.IsNull && !d.HasAttribute("disabled") && !(d.ParentElement is { IsNull: false } g && g.LocalName == "optgroup" && g.HasAttribute("disabled")))
+            if (firstEnabled.IsNull && !FormReads.OptionDisabled(d, form))
             {
                 firstEnabled = d;
             }

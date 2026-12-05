@@ -217,7 +217,7 @@ public sealed record StyleContext
     /// <summary>
     /// Form state that differs from the document's attributes: checkboxes and radio buttons the user toggled, controls a script disabled,
     /// tri-state checkboxes. Any number of elements. <see cref="FormStateOverrides.Empty"/> by default (a null value reads as empty); its elements
-    /// must belong to the document the context is used with. See <see cref="FormStateOverrides"/> for what follows from it. The accessibility tree reads attributes and ignores it.
+    /// must belong to the document the context is used with. See <see cref="FormStateOverrides"/> for what follows from it. The accessibility tree reads the same overrides (checkedness, selectedness, disabled state and values).
     /// </summary>
     public FormStateOverrides FormState { get => _formState; init => _formState = value ?? FormStateOverrides.Empty; }
 

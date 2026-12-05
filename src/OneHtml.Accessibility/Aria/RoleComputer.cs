@@ -290,6 +290,11 @@ public static class RoleComputer
                 }
             }
 
+            if (html && _options.FormState?.GetDisabled(n) is { } disabledOverride && HtmlSemantics.CanBeDisabled(n))
+            {
+                hasDisabledAttr = disabledOverride;
+            }
+
             // A role set through ElementInternals is the default; a role attribute of the page wins (HTML 4.13.7).
             if (!hasRole && n.Document!.GetElementInternalsAriaDefault(n, "role") is { } internalsRole)
             {

@@ -8,6 +8,7 @@ using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
 using RecursiveAI.OneHtml.Locators;
 using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
 
 namespace RecursiveAI.OneHtml.Accessibility;
 
@@ -329,7 +330,48 @@ public sealed class AccessibilityTree
             reason = "a pseudo-element rule reads an interaction state";
         }
 
-        return Next(Document, null, styles, styles.ChangedElements, reason, facts, cancellationToken);
+        // What a tree reads of the form state is not style: a select's value reads its options, and a control's own state is read directly. The
+        // controls whose state differs are seeds as well, with the select an option belongs to.
+        IReadOnlyList<int> seeds = styles.ChangedElements;
+        if (!Context.FormState.Equals(context.FormState))
+        {
+            var all = new List<int>(seeds);
+            foreach (Node e in Context.FormState.GetDifferences(context.FormState))
+            {
+                all.Add(e.Index);
+                if (e.Namespace == ElementNamespace.Html && e.LocalName is "option" or "optgroup")
+                {
+                    for (Node a = e.ParentElement; !a.IsNull; a = a.ParentElement)
+                    {
+                        if (a.Namespace == ElementNamespace.Html && a.LocalName == "select")
+                        {
+                            all.Add(a.Index);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            seeds = all;
+        }
+
+        return Next(Document, null, styles, seeds, reason, facts, cancellationToken);
+    }
+
+    /// <summary>
+    /// The tree of the same document with other form state (checkedness, selectedness, disabled state and values a user or script set): the
+    /// names of what the state reaches are computed again, equal to <see cref="Build"/> under the same context with <see cref="StyleContext.FormState"/> replaced.
+    /// This is how a tree follows <c>LiveDocumentStyles.ApplyFormState</c> or a mutable document's <c>GetFormStateOverrides</c>, which no edit change set reports.
+    /// </summary>
+    /// <param name="formState">The form state of this tree's document.</param>
+    /// <param name="cancellationToken">Observed periodically.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="formState"/> is null.</exception>
+    /// <exception cref="ArgumentException">The state names a node of another document.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+    public AccessibilityTree WithFormState(FormStateOverrides formState, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(formState);
+        return Context.FormState.Equals(formState) ? this : WithContext(Context.WithFormState(formState), cancellationToken);
     }
 
     private AccessibilityTree UpdateCore(Document newDocument, ChangeSet? changes, RestyleResult restyle, RenderedFacts? facts, CancellationToken ct)

@@ -1244,7 +1244,7 @@ internal static class SelectorMatcher
             case PseudoKind.ReadWrite:
                 return ElementState.IsReadWrite(n, c.State?.FormState);
             case PseudoKind.PlaceholderShown:
-                return ElementState.IsPlaceholderShown(n);
+                return ElementState.IsPlaceholderShown(n, c.State?.FormState);
             case PseudoKind.Default:
                 return ElementState.IsDefault(n);
             case PseudoKind.Indeterminate:
@@ -1262,9 +1262,9 @@ internal static class SelectorMatcher
             case PseudoKind.Modal:
                 return c.State?.FormState is { } mo && FormStateOverrides.ModalOf(mo.Get(n.Index)) is true;
             case PseudoKind.InRange:
-                return ElementState.IsInOutOfRange(n, false);
+                return ElementState.IsInOutOfRange(n, false, c.State?.FormState);
             case PseudoKind.OutOfRange:
-                return ElementState.IsInOutOfRange(n, true);
+                return ElementState.IsInOutOfRange(n, true, c.State?.FormState);
             case PseudoKind.Open:
                 return ElementState.IsOpen(n);
             case PseudoKind.HeadingAny:

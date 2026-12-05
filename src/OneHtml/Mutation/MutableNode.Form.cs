@@ -66,9 +66,105 @@ public readonly partial struct MutableNode
     }
 
     /// <summary>
+    /// <c>input.value</c> and <c>textarea.value</c> (HTML 4.10.5.4 value modes, 4.10.11). For an <c>input</c> whose type has the "value" mode (text, search,
+    /// tel, url, email, password, the date and time types, number, range, color) it is the value a user or script set while the dirty value flag is up, and
+    /// until then the <c>value</c> attribute, both put through the type's value sanitization algorithm. For the "default" mode (hidden and the buttons) it is
+    /// the attribute or the empty string, for "default/on" (checkbox, radio) the attribute or <c>on</c>, for "filename" (file) the empty string (the library holds no
+    /// files). For a <c>textarea</c> it is the set value, else its text with newlines normalized to line feeds. Any other node gives the empty string.
+    /// </summary>
+    /// <remarks>
+    /// Setting it follows the same modes: the "value" mode sanitizes the text, stores it and sets the dirty value flag (the attribute no longer drives the value);
+    /// the "default" and "default/on" modes write the <c>value</c> attribute; the "filename" mode accepts only the empty string. A null is the empty string.
+    /// The cascade, the selector API and the accessibility tree read it through <see cref="MutableDocument.GetFormStateOverrides"/> (<see cref="FormStateKind.Value"/>).
+    /// A change of the <c>type</c> attribute does not copy the value to the attribute as HTML 4.10.5.4 describes; a stored value is read again through the new type's
+    /// sanitization while that type has the "value" mode, and ignored otherwise.
+    /// </remarks>
+    /// <exception cref="DomException">The node was released, or (InvalidStateError) a non-empty string was set on a file input.</exception>
+    /// <exception cref="ArgumentException">Setting it on an element that is neither an <c>input</c> nor a <c>textarea</c>.</exception>
+    public string Value
+    {
+        get
+        {
+            int s = D.Check(this);
+            if (IsHtmlNamed(s, N.Textarea))
+            {
+                return D.FormValue(this) ?? ElementState.NormalizeNewlines(TextContent);
+            }
+
+            if (!IsHtmlNamed(s, N.Input))
+            {
+                return string.Empty;
+            }
+
+            Node live = D.LiveNode(this);
+            InputType t = ElementState.GetInputType(live);
+            switch (ElementState.ValueMode(t))
+            {
+                case 1:
+                    return GetAttribute("value") ?? string.Empty;
+                case 2:
+                    return GetAttribute("value") ?? "on";
+                case 3:
+                    return string.Empty;
+                default:
+                    return ElementState.SanitizeForSet(live, t, D.FormValue(this) ?? GetAttribute("value") ?? string.Empty);
+            }
+        }
+        set
+        {
+            int s = D.Check(this);
+            value ??= string.Empty;
+            if (IsHtmlNamed(s, N.Textarea))
+            {
+                D.SetFormValue(this, ElementState.NormalizeNewlines(value));
+                return;
+            }
+
+            if (!IsHtmlNamed(s, N.Input))
+            {
+                throw new ArgumentException("Only an input or a textarea has a value.", nameof(value));
+            }
+
+            Node live = D.LiveNode(this);
+            InputType t = ElementState.GetInputType(live);
+            switch (ElementState.ValueMode(t))
+            {
+                case 1:
+                case 2:
+                    SetAttribute("value", value);
+                    break;
+                case 3:
+                    if (value.Length != 0)
+                    {
+                        throw new DomException(DomExceptionKind.InvalidStateError, "The value of a file input can only be set to the empty string.");
+                    }
+
+                    break;
+                default:
+                    D.SetFormValue(this, ElementState.SanitizeForSet(live, t, value));
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the dirty value flag of an <c>input</c> or <c>textarea</c> is up: a user or script set <see cref="Value"/>, so the <c>value</c> attribute (or the
+    /// text of a <c>textarea</c>) no longer drives it. Cleared by <see cref="ResetFormState"/>. False for other nodes.
+    /// </summary>
+    /// <exception cref="DomException">The node was released.</exception>
+    public bool ValueIsDirty
+    {
+        get
+        {
+            D.Check(this);
+            return D.FormValue(this) is not null;
+        }
+    }
+
+    /// <summary>
     /// The reset algorithm (HTML 4.10.18.4 and 4.10.21.4): on a <c>form</c>, resets every control it owns; on an <c>input</c> or <c>option</c>, sets the checkedness or
     /// selectedness back to what the content attribute says and clears the dirty flag; on a <c>select</c>, resets its options. The user-interacted flag
-    /// the host fed is cleared too. Text values are the host's. Does nothing for other nodes. Dispatching <c>reset</c> from a button calls this
+    /// the host fed is cleared too. The dirty value of an <c>input</c> or <c>textarea</c> is cleared too. Does nothing for other nodes. Dispatching <c>reset</c> from a button calls this
     /// before <see cref="EventHostHooks.ResetForm"/>.
     /// </summary>
     /// <exception cref="DomException">The node was released.</exception>
@@ -128,6 +224,11 @@ public readonly partial struct MutableNode
         if (LocalName is "input" or "option")
         {
             D.ClearCheckedState(this);
+        }
+
+        if (LocalName is "input" or "textarea")
+        {
+            D.SetFormValue(this, null);
         }
 
         if (LocalName is "input" or "select" or "textarea" or "button")

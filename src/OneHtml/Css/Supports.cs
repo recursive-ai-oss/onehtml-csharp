@@ -272,12 +272,35 @@ public static class DeclarationSupport
             return true;
         }
 
+        // Value definitions written out where the table's entry cannot be matched as it stands decide the value when they can; the older
+        // checks below decide the rest.
+        if (strict && ValueGrammar.PropertyDefinition(info.Name) is { } definition)
+        {
+            switch (ValueGrammar.Validate(definition, r, 0))
+            {
+                case ValueGrammar.Outcome.NoMatch:
+                    return false;
+                case ValueGrammar.Outcome.Match:
+                    return true;
+            }
+        }
+
         if (TypedProperties.IsTyped(info.Name) || info.Name is "content" or "clip-path" or "background-image" or "speak-as")
         {
             return TypedProperties.IsValid(info.Name, value);
         }
 
         PropertyInfo target = PropertyTable.ResolveAlias(info);
+        if (target.Name is "font-variant-ligatures" or "font-variant-alternates" or "font-variant-numeric" or "font-variant-east-asian")
+        {
+            return Shorthands.IsFontVariantLonghand(target.Name, r);
+        }
+
+        if (target.Name is "grid-row-start" or "grid-row-end" or "grid-column-start" or "grid-column-end")
+        {
+            return Shorthands.IsGridLine(r);
+        }
+
         if (AnimationGrammar.Handles(target.Name))
         {
             return AnimationGrammar.IsValid(target.Name, r);
@@ -298,6 +321,11 @@ public static class DeclarationSupport
 
             // A grammar with sequences, groups, functions or repetition: match it as a value definition (CSS Values 4 section 2). A value
             // the matcher cannot decide (a type it does not know, a very long value) stays supported.
+            if (AlignmentGrammar(target.Name) is { } alignment)
+            {
+                return ValueGrammar.Validate(alignment, r, 0) != ValueGrammar.Outcome.NoMatch;
+            }
+
             if (strict)
             {
                 return ValueGrammar.Validate(syntax, r, 0) != ValueGrammar.Outcome.NoMatch;
@@ -306,6 +334,27 @@ public static class DeclarationSupport
 
         return true;
     }
+
+    // The box alignment properties, written out in full because their value definitions use multi-word types (<baseline-position>,
+    // <overflow-position>? <self-position>) that the property table refers to without defining. Written from CSS Box Alignment 3 §6-§9
+    // (current Editor's Draft: flow-start/flow-end, and `unsafe normal`/`safe normal` for the items and self properties), with `anchor-center`
+    // on the *-self properties only (CSS Anchor Positioning 1 §3.3). A value outside them is invalid at parse time (CSS Cascade 5 §4.3).
+    private const string SelfPosition = "center | start | end | self-start | self-end | flex-start | flex-end | flow-start | flow-end";
+    private const string ContentPosition = "center | start | end | flex-start | flex-end | flow-start | flow-end";
+    private const string ContentDistribution = "space-between | space-around | space-evenly | stretch";
+    private const string Baseline = "[ first | last ]? baseline";
+    private const string Overflow = "[ unsafe | safe ]";
+
+    internal static string? AlignmentGrammar(string name) => name switch
+    {
+        "align-items" => "normal | stretch | " + Baseline + " | " + Overflow + "? [ normal | " + SelfPosition + " ]",
+        "justify-items" => "normal | stretch | " + Baseline + " | " + Overflow + "? [ normal | " + SelfPosition + " | left | right ] | legacy | legacy && [ left | right | center ]",
+        "align-self" => "auto | " + Overflow + "? [ normal | " + SelfPosition + " ] | stretch | " + Baseline + " | anchor-center",
+        "justify-self" => "auto | " + Overflow + "? [ normal | " + SelfPosition + " | left | right ] | stretch | " + Baseline + " | anchor-center",
+        "align-content" => "normal | " + Baseline + " | " + ContentDistribution + " | " + Overflow + "? " + "[ " + ContentPosition + " ]",
+        "justify-content" => "normal | " + ContentDistribution + " | " + Overflow + "? [ " + ContentPosition + " | left | right ]",
+        _ => null,
+    };
 
     internal static bool SyntacticallyAcceptable(TokenRange r, bool allowBlocks = false)
     {
@@ -421,7 +470,7 @@ internal static partial class SimpleSyntax
 
     internal static bool Supported(string name) => name is "length" or "length-percentage" or "percentage" or "number" or "integer" or "color"
         or "time" or "angle" or "resolution" or "string" or "url" or "custom-ident" or "dashed-ident" or "ident" or "flex" or "frequency"
-        or "zero" or "alpha-value" or "image";
+        or "zero" or "alpha-value" or "image" or "angle-percentage";
 
     internal static bool Matches(string type, bool nonNegative, TokenRange r, int i)
     {
@@ -436,6 +485,7 @@ internal static partial class SimpleSyntax
             case "integer": return CssQuantity.TryParse(r, i, QuantityKinds.Number | QuantityKinds.IntegerOnly | nn, null, out _, out _);
             case "time": return CssQuantity.TryParse(r, i, QuantityKinds.Time | nn, null, out _, out _);
             case "angle": return CssQuantity.TryParse(r, i, QuantityKinds.Angle | QuantityKinds.UnitlessZeroLength, null, out _, out _) || (r.Kind(i) == CssTokenKind.Number && r.Number(i) == 0);
+            case "angle-percentage": return CssQuantity.TryParse(r, i, QuantityKinds.Angle | QuantityKinds.Percentage, null, out _, out _);
             case "frequency": return CssQuantity.TryParse(r, i, QuantityKinds.Frequency | nn, null, out _, out _);
             case "resolution": return CssQuantity.TryParse(r, i, QuantityKinds.Resolution | nn, null, out _, out _);
             case "flex": return CssQuantity.TryParse(r, i, QuantityKinds.Flex | nn, null, out _, out _);

@@ -587,6 +587,8 @@ internal sealed class NameComputer
         Finish(f, AxTextSource.Contents);
     }
 
+    private FormStateOverrides? FormState => _styles.Context.HasFormState ? _styles.Context.FormState : null;
+
     private string? EmbeddedValue(Node n, AriaRole role)
     {
         bool html = n.Namespace == ElementNamespace.Html;
@@ -595,13 +597,12 @@ internal sealed class NameComputer
             case "textbox":
                 if (html && n.LocalName == "input")
                 {
-                    return n.GetAttribute("value") ?? string.Empty;
+                    return FormReads.InputValue(n, FormState) ?? string.Empty;
                 }
 
                 if (html && n.LocalName == "textarea")
                 {
-                    string t = n.TextContent ?? string.Empty;
-                    return t.StartsWith('\n') ? t[1..] : t;
+                    return FormReads.TextareaText(n, FormState);
                 }
 
                 return null;
@@ -609,12 +610,12 @@ internal sealed class NameComputer
             case "listbox":
                 if (html && n.LocalName == "select")
                 {
-                    return SelectedOptionsText(n, _styles.Context.HasFormState ? _styles.Context.FormState : null);
+                    return SelectedOptionsText(n, FormState);
                 }
 
                 if (html && n.LocalName == "input")
                 {
-                    return n.GetAttribute("value") ?? string.Empty;
+                    return FormReads.InputValue(n, FormState) ?? string.Empty;
                 }
 
                 return AriaSelectedText(n) is { Length: > 0 } picked ? picked : null;
@@ -634,7 +635,7 @@ internal sealed class NameComputer
 
                 if (html && n.LocalName == "input")
                 {
-                    return n.GetAttribute("value") ?? string.Empty;
+                    return FormReads.InputValue(n, FormState) ?? string.Empty;
                 }
 
                 if (html && n.LocalName is "progress" or "meter")
@@ -667,12 +668,12 @@ internal sealed class NameComputer
                 continue;
             }
 
-            if (firstEnabled.IsNull && !d.HasAttribute("disabled") && !(d.ParentElement is { IsNull: false } g && g.LocalName == "optgroup" && g.HasAttribute("disabled")))
+            if (firstEnabled.IsNull && !FormReads.OptionDisabled(d, form))
             {
                 firstEnabled = d;
             }
 
-            if ((form?.GetChecked(d) ?? d.HasAttribute("selected")))
+            if (FormReads.Selected(d, form))
             {
                 lastSelected = d;
                 if (multiple)

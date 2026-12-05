@@ -24,6 +24,11 @@ public class GrammarSoundnessTests
         // margin-trim is none | block | inline | [block-start || block-end || inline-start || inline-end] (CSS Box 4); block() is not a keyword.
         // The page is a web-platform-test that expects the declaration to be dropped.
         ["margin-trim: block-start block()"] = "CSS Box 4, margin-trim: block() is not part of the grammar (css-syntax/invalid-margin-trim-block-balancing)",
+        // CSS Shapes 2, shape(): every command is one of move, line, hline, vline, curve, smooth, arc or close; foo() is none of them.
+        // The page is a web-platform-test that expects the declaration to be dropped.
+        ["clip-path: shape(from 0 0, foo())"] = "CSS Shapes 2, shape(): foo() is not a shape command (css-syntax/invalid-shape-block-balancing)",
+        // CSS Transforms 2, rotateZ() takes exactly one <angle>; four arguments is the rotate3d() form.
+        ["transform: rotateZ(0, 0, 1, 270deg)"] = "CSS Transforms 2, rotateZ() takes one angle (an accessibility test page where the declaration is ignored)",
     };
 
     [Theory]
@@ -70,6 +75,13 @@ public class GrammarSoundnessTests
             {
                 bool css = file.EndsWith(".css", StringComparison.Ordinal);
                 if (!css && !file.EndsWith(".html", StringComparison.Ordinal) && !file.EndsWith(".htm", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                // The page's declarations are the @page `size` descriptor (CSS Page 3), which shares its name with the CSS Sizing 4 `size`
+                // shorthand the property table lists; descriptors are not property declarations.
+                if (file.EndsWith("css-page/parsing/size-valid.html", StringComparison.Ordinal))
                 {
                     continue;
                 }

@@ -94,6 +94,9 @@ public sealed class RoleOptions
 
     /// <summary>The most ID references examined in one attribute value. Default 4096.</summary>
     public int MaxIdReferencesPerAttribute { get; init; } = 4096;
+
+    /// <summary>The form state the tree is built under: a control's disabled state replaces the <c>disabled</c> attribute (HTML 4.10.18.5).</summary>
+    internal Selectors.FormStateOverrides? FormState { get; init; }
 }
 
 /// <summary>The roles of every element of a document, computed from markup alone (no style, no layout).</summary>

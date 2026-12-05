@@ -1260,6 +1260,7 @@ internal static class SelectorParser
             PseudoKind.Defined or PseudoKind.State => SelectorDependencies.CustomState,
             PseudoKind.Never => SelectorDependencies.NeverMatches,
             PseudoKind.Checked or PseudoKind.Disabled or PseudoKind.Enabled or PseudoKind.Indeterminate or PseudoKind.ReadOnly or PseudoKind.ReadWrite
+                or PseudoKind.PlaceholderShown or PseudoKind.InRange or PseudoKind.OutOfRange
                 or PseudoKind.Valid or PseudoKind.Invalid or PseudoKind.UserValid or PseudoKind.UserInvalid or PseudoKind.PopoverOpen or PseudoKind.Modal
                 => SelectorDependencies.FormState | SelectorDependencies.ScriptFormState,
             _ => SelectorDependencies.FormState,

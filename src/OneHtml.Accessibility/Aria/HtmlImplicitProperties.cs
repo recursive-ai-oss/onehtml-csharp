@@ -69,7 +69,7 @@ public static class HtmlImplicitProperties
         }
 
         // att-disabled, att-disabled-fieldset: the attribute itself; disabled-by-fieldset is reported by NodeRole.IsDisabled.
-        if (HtmlSemantics.CanBeDisabled(element) && HtmlSemantics.Has(element, "disabled"))
+        if (HtmlSemantics.CanBeDisabled(element) && (form?.GetDisabled(element) ?? HtmlSemantics.Has(element, "disabled")))
         {
             result.Add(new ImplicitProperty("aria-disabled", "true", local == "fieldset" ? "disabled-fieldset" : "disabled"));
         }
@@ -142,7 +142,14 @@ public static class HtmlImplicitProperties
                 result.Add(new ImplicitProperty("aria-valuemax", v.ToString(), "max-input"));
             }
 
-            if (HtmlSemantics.TryGetAttribute(element, "value", out v) && AttributeValueChecker.IsRealNumber(v))
+            if (form?.GetValue(element) is { } setValue)
+            {
+                if (AttributeValueChecker.IsRealNumber(setValue))
+                {
+                    result.Add(new ImplicitProperty("aria-valuenow", setValue, "value-input"));
+                }
+            }
+            else if (HtmlSemantics.TryGetAttribute(element, "value", out v) && AttributeValueChecker.IsRealNumber(v))
             {
                 result.Add(new ImplicitProperty("aria-valuenow", v.ToString(), "value-input"));
             }

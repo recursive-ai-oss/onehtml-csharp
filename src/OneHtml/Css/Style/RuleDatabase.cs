@@ -469,6 +469,9 @@ internal sealed class RuleDatabase
     /// <summary>True when a rule styling <c>::before</c>, <c>::after</c> or <c>::marker</c> reads an interaction state (<c>:hover</c>, <c>:focus</c>, …).</summary>
     public bool PseudoElementDynamic;
 
+    /// <summary>True when a rule styling any pseudo-element, the user-agent sheet's included, reads state; a cached pseudo-element style is valid only for the state version it was made under.</summary>
+    public bool PseudoAnyDynamic;
+
     /// <summary>Rules whose selector ends in <c>::before</c>, <c>::after</c> or <c>::marker</c>, by pseudo-element name; the index keys come from the originating element's compound.</summary>
     public readonly Dictionary<string, RuleIndex> PseudoIndex = new(StringComparer.Ordinal);
     public bool Quirks;
@@ -1731,6 +1734,7 @@ internal sealed class RuleGatherer
             sh.Signatures.CopyTo(sigs, 0);
             _db.StateNestedReach = sh.StateNestedReach;
             _db.PseudoElementDynamic = sh.PseudoElementDynamic;
+            _db.PseudoAnyDynamic = sh.PseudoAnyDynamic;
             foreach (KeyValuePair<string, RuleIndex> kv in sh.PseudoIndex)
             {
                 _db.PseudoIndex[kv.Key] = new RuleIndex(_db.Quirks, kv.Value);
@@ -1762,6 +1766,7 @@ internal sealed class RuleGatherer
                         }
 
                         pi.Add(new RuleSel(r, i, list.GetSpecificity(i)), list.GetKey(i));
+                        _db.PseudoAnyDynamic |= r.Dynamic;
                         _db.PseudoElementDynamic |= r.Dynamic;
                     }
 
@@ -1981,6 +1986,13 @@ internal static class SharedUserAgentRules
 
     public static RuleDatabase For(bool quirks) => quirks ? Quirks.Value : Standard.Value;
 
-    private static RuleDatabase Build(bool quirks) =>
-        new RuleGatherer(Document.Parse(quirks ? string.Empty : "<!doctype html>"), StyleContext.Default, new StyleSourceOptions(), default).BuildUserAgentOnly();
+    private static RuleDatabase Build(bool quirks)
+    {
+        RuleDatabase db = new RuleGatherer(Document.Parse(quirks ? string.Empty : "<!doctype html>"), StyleContext.Default, new StyleSourceOptions(), default).BuildUserAgentOnly();
+
+        // The only state a user-agent pseudo-element rule reads is whether a placeholder is shown (a value the host changes), which no consumer of
+        // HasInteractivePseudoElementRules (generated content in the accessibility tree) reads. A cached pseudo-element style still follows it (PseudoAnyDynamic).
+        db.PseudoElementDynamic = false;
+        return db;
+    }
 }

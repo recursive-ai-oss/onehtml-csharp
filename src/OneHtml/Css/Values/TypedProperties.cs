@@ -630,7 +630,7 @@ public static class TypedProperties
             }
         }
 
-        if (!CssQuantity.TryParse(r, r.From, QuantityKinds.Number, null, out CssQuantity q, out _) || q.Calc is not null)
+        if (!CssQuantity.TryParse(r, r.From, QuantityKinds.Number, null, out CssQuantity q, out _))
         {
             return false;
         }
@@ -640,7 +640,10 @@ public static class TypedProperties
             return false;
         }
 
-        result = new FontWeightValue(q.Value, null, q.FromMath ? q.ToCss() : null);
+        // A math function is clamped at computed-value time, not rejected (Values 4 section 10.1). One that reads the environment (sign() over
+        // a container-query unit) is resolved here with the default context, which is the small viewport when no container is known.
+        double weight = q.Calc is not null ? q.Resolve(LengthContext.Default) : q.Value;
+        result = new FontWeightValue(double.IsNaN(weight) ? 0 : weight, null, q.FromMath ? q.ToCss() : null);
         return true;
     }
 
@@ -680,13 +683,18 @@ public static class TypedProperties
             return true;
         }
 
-        if (!CssQuantity.TryParse(r, next, QuantityKinds.Angle, null, out CssQuantity q, out int after) || r.SkipWs(after) < r.To || q.Calc is not null)
+        if (!CssQuantity.TryParse(r, next, QuantityKinds.Angle, null, out CssQuantity q, out int after) || r.SkipWs(after) < r.To)
         {
             return false;
         }
 
-        double deg = q.Value * CssUnits.GetCanonicalFactor(q.Unit);
-        if (deg is < -90 or > 90)
+        // Only a written angle outside -90deg..90deg is invalid; a math function is clamped at computed-value time (Fonts 4 section 2.3, Values 4 section 10.1).
+        double deg = q.Calc is not null ? q.Resolve(LengthContext.Default) : q.Value * CssUnits.GetCanonicalFactor(q.Unit);
+        if (q.FromMath || q.Calc is not null)
+        {
+            deg = double.IsNaN(deg) ? 0 : Math.Clamp(deg, -90, 90);
+        }
+        else if (deg is < -90 or > 90)
         {
             return false;
         }
@@ -821,6 +829,11 @@ public static class TypedProperties
                         {
                             list.Add(ImageKind.Url);
                         }
+                        else if (ValueKinds.Image(part, p) < 0)
+                        {
+                            // Not an image function, or its arguments break the Images 4 grammar.
+                            return false;
+                        }
                         else if (ValueKinds.In(ValueKinds.GradientFunctions, fn))
                         {
                             list.Add(ImageKind.Gradient);
@@ -829,13 +842,9 @@ public static class TypedProperties
                         {
                             list.Add(ImageKind.ImageSet);
                         }
-                        else if (ValueKinds.In(ValueKinds.ImageFunctions, fn))
-                        {
-                            list.Add(ImageKind.Other);
-                        }
                         else
                         {
-                            return false;
+                            list.Add(ImageKind.Other);
                         }
 
                         break;

@@ -118,6 +118,8 @@ unmodified and are not part of the published packages. Used in:
 
 - `testdata/wpt/`: the tree construction test files from `html/syntax/parsing/resources/` (the former html5lib-tests
   tree construction suite, which is now maintained there).
+- `testdata/wpt/css-parsing/`: the `*valid*` and `*shorthand*` parsing pages of 43 `css/` modules and three `css/support/` scripts, at commit
+  `ffc4686d117de150daf1287809302e3edea82dc6`, unmodified, with an expectations file we wrote.
 - `testdata/wpt/selectors/`: selector tests, unmodified: `dom/nodes/` (`selectors.js`, its content page and
   `Element-closest.html`), `css/selectors/parsing/` (24 files) and `html/semantics/selectors/pseudo-classes/` (36 files).
   `testdata/wpt/selectors/MANIFEST.md` lists each file with its SHA-256.
@@ -129,7 +131,7 @@ unmodified and are not part of the published packages. Used in:
   unmodified, with an expectations file we wrote. `testdata/wpt/accname/MANIFEST.md` lists each file with its SHA-256.
 - `testdata/css/wpt-style/`: cascade tests, unmodified: `css/css-cascade/`, `css/css-variables/`, `css/css-nesting/`, the
   specificity files of `css/selectors/`, the computed-value files of `css/css-fonts/parsing/`, `css-display/parsing/`,
-  `css-position/parsing/`, `css-overflow/parsing/`, `css-ui/parsing/`, and the shared `css/support/*.css`.
+  `css-position/parsing/`, `css-overflow/parsing/`, `css-ui/parsing/`, and the computed-value files of `css-align/parsing/`, `css-anchor-position/parsing/`, `css-page/parsing/` and `css-text/parsing/` (from commit `ffc4686d117de150daf1287809302e3edea82dc6`), and the shared `css/support/*.css`.
   `testdata/css/wpt-style/SHA256SUMS` lists each file.
 - `testdata/wpt/mutation-observer/`: the `dom/nodes/MutationObserver-*` pages and the shared `mutationobservers.js`, unmodified, from commit `ffc4686d117de150daf1287809302e3edea82dc6`; `SHA256SUMS` lists each file.
 - `testdata/wpt/dom-nodes/`: `dom/nodes/` pages for the order of checks in the mutation methods (`Node-insertBefore`, `Node-appendChild`, `Node-replaceChild`, `Node-removeChild`, `Element-setAttribute*`, `Document-createElement`, `pre-insertion-validation-*.js`) and for the node model (`Document-createElementNS`, `attributes`, `Attr-prefix`, `Element-removeAttributeNS`, `Element-setAttributeNodeNS`, `Document-createAttribute`, `Node-lookupNamespaceURI`, `Node-isEqualNode`, `Node-compareDocumentPosition`, `DOMImplementation-*`, `Document-adoptNode`, `Document-importNode`, `Node-cloneNode*`, `Document-createProcessingInstruction`, `Document-createCDATASection`, `DocumentType-*`, `Node-normalize`, `Node-nodeName`, `Node-nodeValue`, `Node-textContent`, `Node-isSameNode`, `Node-contains`), unmodified, from the same commit; `dom-common.js` is `dom/common.js` and `css-shadow-part-name-idl.html` is `css/css-shadow/part/part-name-idl.html`, renamed only. `SHA256SUMS` lists each file.

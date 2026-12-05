@@ -1,0 +1,9 @@
+# SVG presentation attributes at WPT ffc4686d117de150daf1287809302e3edea82dc6: what tests/OneHtml.Tests/Style/WptSvgPresentationAttributeTests.cs runs.
+# Fields, separated by a tab: file, how it is run, result.
+svg/styling/presentation-attributes-relevant.html	table-driven from presentation-attributes.js, one parsed document before and one after the attribute	70 of 70 pass
+svg/styling/presentation-attributes-irrelevant.html	same, on the table's irrelevant element	59 of 59 pass
+svg/styling/presentation-attributes-unknown.html	same, on an unknown SVG element	59 of 59 pass
+svg/styling/presentation-attributes-special-cases.html	translated by hand (geometry elements, d, fill on animation elements, transform spellings, width/height on inner svg)	all groups pass
+svg/styling/presentation-attributes.js	the data for the three table-driven pages	read by the test
+svg/geometry/parsing/negative-presentation-attribute-computed.svg	translated by hand	4 of 4 pass (r computes to the library's initial `0`, the page expects `0px`)
+css/css-variables/variable-presentation-attribute.html	the three stroke-width cases; the `clip` case and the style-property table need layout units and are not run	3 pass

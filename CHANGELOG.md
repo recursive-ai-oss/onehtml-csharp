@@ -4,7 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **SVG presentation attributes join the cascade** (SVG 2 section 6.6): on SVG elements `fill="red"`, `font-size="50"`, `text-anchor`, `stroke-width`, `opacity`, `transform` (and `patternTransform`, `gradientTransform`), the geometry attributes of the elements that have them, `d` and the rest of the list in `docs/cascade.md` are hints of zero specificity: author rules and `style=""` win, children inherit, and an invalid value is ignored. Bare numbers are px; `transform` uses the SVG list syntax. Edits to these attributes restyle like any other. HTML elements ignore them. The WPT `svg/styling/presentation-attributes-*` pages pass in full.
+
 ### Fixed
+
+- **`getComputedStyle().overflow` and `text-decoration`** read as their shorthand forms (they were empty or `visible` whatever the longhands were); `overflow` follows CSS Overflow 3 (a visible axis computes to `auto` beside a scrolling one).
 
 - **`color-mix()` mixes `currentcolor` with the element's color** (CSS Color 5): `ColorParseOptions.CurrentColor` is the new input, `ComputedStyle` supplies the element's color, and with none a `currentcolor` operand stays transparent black. A math function that computes to a percentage is a mix percentage (`calc(25% + 25%)`), clamped to 0..100%. Dark-scheme system colours inside a mix are covered by tests.
 - **`pointer-events: bounding-box`** (SVG 2) is a typed value, `PointerEventsValue.BoundingBox`.

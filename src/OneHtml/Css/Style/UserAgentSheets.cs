@@ -90,7 +90,20 @@ internal static class PresentationalHints
     /// <summary>The declarations for an element, as CSS text, or null when it has none.</summary>
     public static string? For(Node element)
     {
-        if (element.Namespace != ElementNamespace.Html || !element.HasAttributes)
+        if (element.Namespace != ElementNamespace.Html)
+        {
+            if (element.Namespace == ElementNamespace.Svg && element.HasAttributes)
+            {
+                // SVG 2 §6.6 "Presentation attributes".
+                StringBuilder? svg = null;
+                SvgPresentationAttributes.Append(element, ref svg);
+                return svg?.ToString();
+            }
+
+            return null;
+        }
+
+        if (!element.HasAttributes)
         {
             return null;
         }

@@ -104,6 +104,14 @@ cascade where nothing can move the text, or reports `NeedsRender` with the missi
 knows what to capture. `label-content-name-mismatch` is the one rule of the names area that reads facts; the ARIA rules
 and the rest of the names rules are static and leave both lists empty.
 
+## Shadow roots
+
+Rules see the whole document including the shadow roots in it: `Elements()` and `AllElements()` run in shadow-including tree order (each root's elements right after their host), so a rule examines content inside a root as it does any element. A rule judges the structure a user meets, so relations between elements (a list and its items, a table and its rows, the nearest ancestor, the text inside an element) are read on the flat tree with slots looked through: a `ul` whose items are slotted into it from the host's light children has list items. Ids are per tree scope: `duplicate-id`, `duplicate-id-active` and `duplicate-id-aria` count an id within its scope only, and an id that a reference names is "referenced" in the scope of the reference. ID-reference checks (`aria-valid-attr-value` and the label rules) resolve in the scope of the element that holds the reference.
+
+A result in a root has a handle, a message and a source range (the bytes inside the `template` that wrote the root). Its locator is null: a selector from the document cannot name a node in a root (`docs/locators.md`). A suggested edit for such a node saves with its source anchor and replays by it (`docs/edit-format.md`), and applies losslessly inside the template's bytes. Contrast, hit areas and the other layout rules take their boxes and backgrounds from rendered facts, which the snapshot adapter maps for roots and slotted nodes; backgrounds are looked up along the flat tree.
+
+A re-check treats a change under a root as a change of its host and of the node's flat parent, and widens the scoped rules along both the DOM and the flat tree relations, so `Recheck` equals a fresh check (tested over random edits of pages with roots).
+
 ## Re-checking after an edit
 
 A fixing loop is edit, check, keep or discard. `Checker.Recheck` makes the check after an edit cost what the edit

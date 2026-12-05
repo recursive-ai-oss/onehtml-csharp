@@ -761,3 +761,52 @@ The entries below belong to the accessibility tree (`docs/accessibility-tree.md`
 - **Choice:** A tree item is at level 1 plus the number of groups it sits in, when aria-level is absent.
 - **Matches:** Chrome 156 output on the property probe pages (testdata/rendered/pages/axprops*.html, captures beside them) and the corpus.
 - **Evidence:** **observed in Chrome output**
+
+## `flat-tree-structure`
+
+- **Topic:** tree structure over shadow roots
+- **Choice:** The tree is built over the flat tree (CSS Scoping 2.2). The children of a shadow host are the children of its shadow root, the children of a slot are the nodes assigned to it (or its own children when nothing is assigned), and a light child no slot takes has no node. Parent relations the role and name rules read (an li in a ul, a th in a tr, an option in a select, the parent of a text) follow the flat tree and pass through slots.
+- **Matches:** Chrome output on the shadow probe pages (testdata/shadow-ax): the same parent and child order, the same exposed parents.
+- **Evidence:** **observed in Chrome output**
+
+## `slot-transparent`
+
+- **Topic:** slot elements
+- **Choice:** A slot is an element with display: contents and the generic role. It is ignored as uninteresting and its assigned nodes appear in its place; Chrome has no node for it, which the differential counts as one of our ignored-only nodes.
+- **Matches:** Chrome output on the shadow probe pages: no node for a slot, its assigned nodes under the slot's parent.
+- **Evidence:** **observed in Chrome output**
+
+## `unslotted-not-rendered`
+
+- **Topic:** light children of a host that no slot takes
+- **Choice:** They have no box, so they are not rendered (hidden reason display none, with themselves as the origin) and have no node, but they can still be referenced: an aria-labelledby in the same tree scope names from them as from any hidden element. Fallback content of a slot that has assigned nodes is the same.
+- **Matches:** Chrome output on the shadow probe pages: no node for an unassigned light child, a button labelled by one gets its text.
+- **Evidence:** **observed in Chrome output**
+
+## `id-reference-scope`
+
+- **Topic:** scope of ID references
+- **Choice:** An ID reference (aria-labelledby, aria-describedby, aria-controls, aria-owns, aria-details, aria-errormessage, aria-flowto, aria-activedescendant, label for, the form attribute, list) resolves in the tree scope of the element that holds it: a reference in the document sees only the document's ids, a reference in a shadow root only that root's. A reference that does not resolve there is broken even when another scope has the id.
+- **Matches:** Chrome output on the shadow probe pages: names and relations resolve per scope; a cross-scope reference names nothing.
+- **Evidence:** **observed in Chrome output**
+
+## `delegates-focus-host`
+
+- **Topic:** focusable state of a host that delegates focus
+- **Choice:** A shadow host whose root has delegatesFocus is not a focusable area, with a tabindex or not; the first focusable element of its root is the delegate and is a tab stop in its place.
+- **Matches:** Chrome output on the shadow probe pages (forms.html): the host has no focusable property, its inner buttons do.
+- **Evidence:** **observed in Chrome output**
+
+## `shadow-id-uninteresting`
+
+- **Topic:** generic elements with only an id inside a shadow tree
+- **Choice:** In the document an id alone keeps a generic element in the tree, as an aria-* attribute, a title, a tabindex or a role does. Inside a shadow tree an id alone does not: such an element is ignored as uninteresting.
+- **Matches:** Chrome output on a probe page with each attribute on a span in the document and in a root.
+- **Evidence:** **observed in Chrome output**
+
+## `reference-target-not-shipped`
+
+- **Topic:** ARIA reference target (shadowrootreferencetarget, ShadowRoot.referenceTarget)
+- **Choice:** Not implemented. Chrome does not enable it by default: a host with the attribute is not looked through by labels or aria-labelledby, and the IDL attribute does not exist. The 15 WPT files under shadow-dom/reference-target are not run.
+- **Matches:** Chrome output on a probe page with a labelled host and an aria-labelledby host.
+- **Evidence:** **observed in Chrome output**

@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-05
+
 ### Fixed
 
 - **A declarative `<template shadowrootmode>` on a host that already has a shadow root** (one a script attached during the parse) is an ordinary template, as HTML 13.2.6.4.4 says; the parse used to throw out of the host seam and never finish. The parser also checks the host's custom-element and depth conditions before it attaches, so no exception can leave it.

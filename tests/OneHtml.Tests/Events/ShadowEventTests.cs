@@ -300,4 +300,37 @@ public class ShadowEventTests
 
         Assert.Equal(5, n);
     }
+
+    [Theory]
+    [InlineData("open", true, "host")]
+    [InlineData("closed", true, "host")]
+    [InlineData("open", false, "null")]
+    [InlineData("closed", false, "null")]
+    public void Post_dispatch_properties(string mode, bool composed, string expectedTarget)
+    {
+        MutableDocument d = EV.Doc("<div id=host><template shadowrootmode=" + mode + "><div id=target></div></template></div>");
+        var e = new DomEvent("my-event", bubbles: true, composed: composed);
+        EV.In(d, "target").AddEventListener("my-event", _ => { });
+        EV.In(d, "target").DispatchEvent(e);
+        Assert.Equal(expectedTarget, expectedTarget == "null" ? (e.Target.IsNull ? "null" : "set") : EV.Name(e.Target));
+        Assert.Equal(EventPhase.None, e.EventPhase);
+        Assert.True(e.CurrentTarget.IsNull);
+        Assert.Empty(e.ComposedPath());
+    }
+
+    [Fact] // event-dispatch-order.tentative: at a shadow host, capture listeners run in the capture pass and the others in the bubble pass
+    public void Host_capture_listeners_run_in_the_capturing_pass()
+    {
+        MutableDocument d = EV.Doc("<div id=host><template shadowrootmode=open><div id=target></div></template></div>");
+        MutableNode host = EV.In(d, "host"), target = EV.In(d, "target"), root = EV.RootOf(d, "host");
+        var log = new List<string>();
+        foreach (MutableNode n in new[] { host, root, target })
+        {
+            n.AddEventListener("my-event", e => log.Add(EV.Name(e.CurrentTarget) + "/" + EV.Name(e.Target) + "/cap"), ListenerOptions.ForCapture(true));
+            n.AddEventListener("my-event", e => log.Add(EV.Name(e.CurrentTarget) + "/" + EV.Name(e.Target) + "/bub"));
+        }
+
+        target.DispatchEvent(new DomEvent("my-event", bubbles: true, composed: true));
+        EV.Is(log, "host/host/cap", "#shadow-root/target/cap", "target/target/cap", "target/target/bub", "#shadow-root/target/bub", "host/host/bub");
+    }
 }

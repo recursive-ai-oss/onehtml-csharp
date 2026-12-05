@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.0-preview.2] - 2026-12-05
+
 ### Changed
 
 - **Declarative shadow roots are on by default.** `ParseOptions.DeclarativeShadowRoots` is true unless set otherwise, as the HTML Standard says for a document the browser navigates to. A `<template shadowrootmode=open|closed>` inside an element that can host a shadow root now becomes that element's shadow root, and the template element is not in the tree. Before, the template stayed an ordinary template whose content was template content. Set the option to false to parse as `innerHTML` does. The mutable layer's `innerHTML`, `outerHTML` and `insertAdjacentHTML` keep the old behaviour.

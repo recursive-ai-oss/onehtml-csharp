@@ -630,7 +630,26 @@ bool cssomRegisteredOk = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomPage
 bool cssomOk = cssomSheetOk && cssomSelectorOk && cssomSupportOk && cssomRegisteredOk;
 Console.WriteLine($"cssom={cssomOk} sheet={cssomSheetOk} selector={cssomSelectorOk} support={cssomSupportOk} registered={cssomRegisteredOk}");
 
-return xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+// @counter-style rules, the new pseudo-elements and the functional :has-slotted().
+var u97Doc = RecursiveAI.OneHtml.Document.Parse("<style>@counter-style dots { system: cyclic; symbols: '*' x; suffix: ' '; } @counter-style decimal { system: cyclic; symbols: a; } " +
+    "input::file-selector-button{color:green} p::spelling-error{color:red} p::grammar-error{color:blue} div::scroll-button(*){content:'';color:red} div::scroll-marker-group{content:''}</style>" +
+    "<input id=f type=file><p id=p>t</p><div id=d></div>" +
+    "<div id=host><template shadowrootmode=open><style>slot{background:red} :has-slotted(em){background:green}</style><slot id=s></slot></template><em></em></div>");
+var u97Styles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(u97Doc);
+var dots = u97Styles.FindCounterStyleRule("dots");
+bool counterOk = u97Styles.GetCounterStyleRules().Count == 1 && dots is not null && dots.GetDescriptor("symbols")!.Value == "\"*\" x" && dots.GetDescriptor("suffix")!.Value == "\" \""
+    && u97Styles.FindCounterStyleRule("decimal") is null;
+bool pseudoOk = u97Styles.GetPseudoStyle(u97Doc.GetElementById("f"), RecursiveAI.OneHtml.Css.PseudoElementKind.FileSelectorButton)?.GetPropertyValue("color") == "green"
+    && u97Styles.GetPseudoStyle(u97Doc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.SpellingError)?.GetPropertyValue("color") == "red"
+    && u97Styles.GetPseudoStyle(u97Doc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.GrammarError)?.GetPropertyValue("color") == "blue"
+    && u97Styles.GetPseudoStyle(u97Doc.GetElementById("d"), RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonNext)?.GetPropertyValue("color") == "red"
+    && u97Styles.GetPseudoStyle(u97Doc.GetElementById("d"), RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollMarkerGroup) is not null;
+bool hasSlottedOk = u97Styles.GetStyle(u97Doc.GetElementById("host").ShadowRoot.GetElementById("s")).GetPropertyValue("background-color") == "green"
+    && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(":has-slotted(.a)").ToString() == ":has-slotted(.a)";
+Console.WriteLine($"counterStyle={counterOk} newPseudo={pseudoOk} hasSlotted={hasSlottedOk}");
+bool u97Ok = counterOk && pseudoOk && hasSlottedOk;
+
+return u97Ok && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

@@ -20,8 +20,45 @@ internal static class PseudoNames
         PseudoElementKind.SliderFill => "slider-fill",
         PseudoElementKind.FirstLine => "first-line",
         PseudoElementKind.FirstLetter => "first-letter",
+        PseudoElementKind.ScrollMarkerGroup => "scroll-marker-group",
+        PseudoElementKind.SpellingError => "spelling-error",
+        PseudoElementKind.GrammarError => "grammar-error",
+        PseudoElementKind.FileSelectorButton => "file-selector-button",
+        >= PseudoElementKind.ScrollButtonUp and <= PseudoElementKind.ScrollButtonNext => ScrollButtonNames[kind - PseudoElementKind.ScrollButtonUp],
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
+
+    // The direction keywords of ::scroll-button() (CSS Overflow 5), in PseudoElementKind order, and the index names built from them.
+    private static readonly string[] Directions = ["up", "down", "left", "right", "block-start", "block-end", "inline-start", "inline-end", "prev", "next"];
+
+    private static readonly string[] ScrollButtonNames = [.. Array.ConvertAll(Directions, d => "scroll-button(" + d + ")")];
+
+    /// <summary>Whether a keyword is a direction <c>::scroll-button()</c> takes (lower case; <c>*</c> is handled apart).</summary>
+    public static bool IsScrollButtonDirection(string lower) => Array.IndexOf(Directions, lower) >= 0;
+
+    /// <summary>True for the highlight pseudo-elements, whose style inherits from the parent element's highlight style and takes only highlight properties.</summary>
+    public static bool IsHighlight(PseudoElementKind kind) => kind is PseudoElementKind.Selection or PseudoElementKind.SpellingError or PseudoElementKind.GrammarError;
+
+    /// <summary>
+    /// The index names a pseudo-element simple selector files its rule under: one for most, every direction for <c>::scroll-button(*)</c>,
+    /// none when no style is served for it.
+    /// </summary>
+    public static IReadOnlyList<string> Canonicals(Simple s)
+    {
+        if (s.Name == "scroll-button")
+        {
+            string arg = s.ArgText ?? "";
+            if (arg == "*")
+            {
+                return ScrollButtonNames;
+            }
+
+            int i = Array.IndexOf(Directions, arg);
+            return i < 0 ? [] : [ScrollButtonNames[i]];
+        }
+
+        return Canonical(s.Name) is { } n ? [n] : [];
+    }
 
     /// <summary>
     /// The name a style is indexed under for a pseudo-element written in a selector (lowercased), or null when no style is served for it.
@@ -30,7 +67,8 @@ internal static class PseudoNames
     /// </summary>
     public static string? Canonical(string? selectorName) => selectorName switch
     {
-        "before" or "after" or "marker" or "selection" or "placeholder" or "slider-thumb" or "slider-track" or "slider-fill" or "first-line" or "first-letter" => selectorName,
+        "before" or "after" or "marker" or "selection" or "placeholder" or "slider-thumb" or "slider-track" or "slider-fill" or "first-line" or "first-letter"
+            or "scroll-marker-group" or "spelling-error" or "grammar-error" or "file-selector-button" => selectorName,
         "-webkit-input-placeholder" => "placeholder",
         "-webkit-slider-thumb" or "-moz-range-thumb" => "slider-thumb",
         "-webkit-slider-runnable-track" or "-moz-range-track" => "slider-track",
@@ -43,10 +81,11 @@ internal static class PseudoNames
     {
         PseudoElementKind.Placeholder => !ElementState.HasPlaceholderBox(element),
         PseudoElementKind.SliderThumb or PseudoElementKind.SliderTrack or PseudoElementKind.SliderFill => !ElementState.HasRangeBox(element),
+        PseudoElementKind.FileSelectorButton => ElementState.GetInputType(element) != InputType.File,
         _ => false,
     };
 
-    public static long Key(int elementIndex, PseudoElementKind kind) => ((long)elementIndex << 4) | (long)kind;
+    public static long Key(int elementIndex, PseudoElementKind kind) => ((long)elementIndex << 6) | (long)kind;
 }
 
 /// <summary>

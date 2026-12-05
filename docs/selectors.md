@@ -59,8 +59,10 @@ methods); this file records what those texts leave open or what this library add
   carries its scoping kind and its argument list (one compound), and each compound its host, slotted and part members.
 - **Matching.** `Node.Matches` and the queries never match `:host` forms (the document's tree has no host), and never match
   `::slotted()` and `::part()` (pseudo-elements). The cascade matches them across shadow boundaries; see the shadow section of
-  `cascade.md`. `:has-slotted` (CSS Scoping 1 §3.4; the plain, non-functional form) matches a slot that has flattened assigned
-  nodes, text included, a slot's fallback content standing in for an empty nested slot.
+  `cascade.md`. `:has-slotted` (CSS Scoping 1 §3.4) matches a slot that has flattened assigned
+  nodes, text included, a slot's fallback content standing in for an empty nested slot. The functional form `:has-slotted(<compound-selector>)` matches a slot with a flattened assigned
+  element that matches the argument (text never does); the argument is one compound, optionally chained with `+` and `~` (`:has-slotted(div + div)` matches among the light-tree siblings, as the web-platform tests expect; `:has-slotted(div > span)`, a descendant combinator and a selector list are invalid), and the specificity is a pseudo-class's plus the argument's.
+  `::scroll-button(<direction> | *)` takes the ten direction keywords of CSS Overflow 5 or `*` and is otherwise invalid.
 - The column combinator `||` parses and never matches.
 - Limits, checked while parsing and before allocating: 65,536 characters; nesting of `:is/:where/:not/:has/:nth-… of`
   16; 128 compounds per complex selector; 4,096 complex selectors per list; 16,384 simple selectors. Exceeding one

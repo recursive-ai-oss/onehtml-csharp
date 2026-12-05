@@ -398,6 +398,119 @@ internal sealed class RuleDatabase
         HasScopedKeyframes = scoped.Count > 0;
     }
 
+    /// <summary>Every <c>@counter-style</c> rule that defines a counter style, in document order.</summary>
+    public readonly List<CounterStyleEntry> CounterStyleEntries = [];
+
+    private readonly Dictionary<string, CounterStyleRule> _counterWinners = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<(int Root, string Name), CounterStyleRule> _scopedCounterWinners = [];
+
+    private readonly Dictionary<int, IReadOnlyList<CounterStyleRule>> _counterLists = [];
+
+    // Of several rules with one name in one tree, the later origin wins, then the later layer, then the later rule (CSS Counter Styles 3 section 3).
+    public void BuildCounterStyleWinners()
+    {
+        var best = new Dictionary<(int, string), CounterStyleEntry>();
+        foreach (CounterStyleEntry e in CounterStyleEntries)
+        {
+            if (!best.TryGetValue((e.ScopeRoot, e.Name), out CounterStyleEntry? cur) || CounterBeats(e, cur))
+            {
+                best[(e.ScopeRoot, e.Name)] = e;
+            }
+        }
+
+        foreach (KeyValuePair<(int, string), CounterStyleEntry> kv in best)
+        {
+            var rule = new CounterStyleRule(this, kv.Value);
+            if (kv.Key.Item1 < 0)
+            {
+                _counterWinners[kv.Key.Item2] = rule;
+            }
+            else
+            {
+                _scopedCounterWinners[kv.Key] = rule;
+            }
+        }
+    }
+
+    private bool CounterBeats(CounterStyleEntry a, CounterStyleEntry b)
+    {
+        if (a.Origin != b.Origin)
+        {
+            return a.Origin > b.Origin;
+        }
+
+        int ra = Layers.RankOf(a.Layer), rb = Layers.RankOf(b.Layer);
+        return ra != rb ? ra > rb : a.Order > b.Order;
+    }
+
+    /// <summary>The rule a counter-style name from the tree of <paramref name="scope"/> refers to: that tree's, else its host's tree's, out to the document (a tree-scoped name).</summary>
+    public CounterStyleRule? FindCounterStyle(int scope, string name)
+    {
+        for (int s = scope, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
+        {
+            if (_scopedCounterWinners.TryGetValue((s, name), out CounterStyleRule? r))
+            {
+                return r;
+            }
+        }
+
+        return _counterWinners.TryGetValue(name, out CounterStyleRule? d) ? d : null;
+    }
+
+    private int TreeDepth(int root)
+    {
+        int depth = 0;
+        for (int s = root, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
+        {
+            depth++;
+        }
+
+        return depth;
+    }
+
+    /// <summary>The effective rules of a tree: its own, then those of the trees around it that it does not shadow, in cascade order (origin, layer, source order).</summary>
+    public IReadOnlyList<CounterStyleRule> CounterStylesIn(int scope)
+    {
+        lock (_counterLists)
+        {
+            if (_counterLists.TryGetValue(scope, out IReadOnlyList<CounterStyleRule>? cached))
+            {
+                return cached;
+            }
+
+            var byName = new Dictionary<string, CounterStyleRule>(_counterWinners, StringComparer.Ordinal);
+            var chain = new List<int>();
+            for (int s = scope, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
+            {
+                chain.Add(s);
+            }
+
+            for (int k = chain.Count - 1; k >= 0; k--)
+            {
+                foreach (KeyValuePair<(int Root, string Name), CounterStyleRule> kv in _scopedCounterWinners)
+                {
+                    if (kv.Key.Root == chain[k])
+                    {
+                        byName[kv.Key.Name] = kv.Value;
+                    }
+                }
+            }
+
+            // Cascade order: origin, then the outer trees before the inner ones (an inner tree's rule beats an outer one's), then layer, then source order.
+            var list = new List<CounterStyleRule>(byName.Values);
+            list.Sort((x, y) =>
+            {
+                CounterStyleEntry ex = x.Entry, ey = y.Entry;
+                int c = ex.Origin.CompareTo(ey.Origin);
+                c = c != 0 ? c : TreeDepth(ex.ScopeRoot).CompareTo(TreeDepth(ey.ScopeRoot));
+                c = c != 0 ? c : Layers.RankOf(ex.Layer).CompareTo(Layers.RankOf(ey.Layer));
+                return c != 0 ? c : ex.Order.CompareTo(ey.Order);
+            });
+            return _counterLists[scope] = list;
+        }
+    }
+
     /// <summary>The <c>@keyframes</c> rules of shadow trees, by the root's arena index and the name. A root's names are visible in its own tree and, for rules from it, nowhere else.</summary>
     public readonly Dictionary<(int Root, string Name), KeyframesRule> ScopedKeyframeWinners = [];
 
@@ -678,6 +791,7 @@ internal sealed class RuleGatherer
 
         _db.Layers.Rank();
         _db.BuildKeyframeWinners();
+        _db.BuildCounterStyleWinners();
         BuildIndexes();
         return _db;
     }
@@ -1473,6 +1587,10 @@ internal sealed class RuleGatherer
                 {
                     AddPropertyRule(f, n);
                 }
+                else if (string.Equals(n.Name, "counter-style", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddCounterStyle(f, n);
+                }
                 else if (string.Equals(n.Name, "scope", StringComparison.OrdinalIgnoreCase))
                 {
                     Report(StyleDiagnosticKind.UnsupportedRule, "@scope rules are not evaluated and are skipped.");
@@ -1535,6 +1653,34 @@ internal sealed class RuleGatherer
         {
             _db.PropertyRules[name] = rp;
         }
+    }
+
+    // CSS Counter Styles 3 section 3: `@counter-style <counter-style-name> { <declaration-list> }`. A rule inside another rule is not a top-level
+    // rule; one with an invalid name is ignored; one whose descriptors do not give a counter style is valid but does not take part.
+    private void AddCounterStyle(Frame f, CssNode n)
+    {
+        if (f.ParentText is not null || !n.HasBlock || _db.CounterStyleEntries.Count >= _opts.MaxRules)
+        {
+            return;
+        }
+
+        if (CounterStyleParser.ParseName(TokenRange.Of(n.Prelude)) is not { } name || CounterStyleParser.ParseDescriptors(n) is not { } descriptors)
+        {
+            return;
+        }
+
+        _db.CounterStyleEntries.Add(new CounterStyleEntry
+        {
+            Name = name,
+            Origin = f.Sheet.Origin,
+            Layer = f.Layer,
+            Order = _db.CounterStyleEntries.Count,
+            Node = n,
+            Owner = f.Sheet.Owner,
+            Url = f.Sheet.Url,
+            ScopeRoot = f.Sheet.Origin == StyleOrigin.Author ? _scopeRoot : -1,
+            Descriptors = descriptors,
+        });
     }
 
     // CSS Animations 1 section 3: `@keyframes <keyframes-name> { ... }`, where the name is a custom identifier other than `none` (which also
@@ -1758,16 +1904,19 @@ internal sealed class RuleGatherer
                     // Only a plain ::before, ::after, ::marker, ::selection, ::placeholder or range slider part (or a browser's name for it)
                     // as the last simple selector gets a style here.
                     Simple[] parts = list.Items[i].Compounds[^1].Parts;
-                    if (parts.Length > 0 && parts[^1].Kind == SimpleKind.PseudoElement && PseudoNames.Canonical(parts[^1].Name) is { } pn)
+                    if (parts.Length > 0 && parts[^1].Kind == SimpleKind.PseudoElement)
                     {
-                        if (!_db.PseudoIndex.TryGetValue(pn, out RuleIndex? pi))
+                        foreach (string pn in PseudoNames.Canonicals(parts[^1]))
                         {
-                            _db.PseudoIndex[pn] = pi = new RuleIndex(_db.Quirks);
-                        }
+                            if (!_db.PseudoIndex.TryGetValue(pn, out RuleIndex? pi))
+                            {
+                                _db.PseudoIndex[pn] = pi = new RuleIndex(_db.Quirks);
+                            }
 
-                        pi.Add(new RuleSel(r, i, list.GetSpecificity(i)), list.GetKey(i));
-                        _db.PseudoAnyDynamic |= r.Dynamic;
-                        _db.PseudoElementDynamic |= r.Dynamic;
+                            pi.Add(new RuleSel(r, i, list.GetSpecificity(i)), list.GetKey(i));
+                            _db.PseudoAnyDynamic |= r.Dynamic;
+                            _db.PseudoElementDynamic |= r.Dynamic;
+                        }
                     }
 
                     continue;
@@ -1880,15 +2029,18 @@ internal sealed class RuleGatherer
         {
             AddTo(target.Scope == ScopeKind.Slotted ? _db.SlottedRules : _db.PartRules, r.ScopeRoot, rs);
         }
-        else if (PseudoNames.Canonical(tail.Name) is { } pn)
+        else
         {
-            var key = (target.Scope == ScopeKind.Slotted ? r.ScopeRoot : -1000 - r.ScopeRoot, pn);
-            if (!_db.ScopedPseudoRules.TryGetValue(key, out List<RuleSel>? l))
+            foreach (string pn in PseudoNames.Canonicals(tail))
             {
-                _db.ScopedPseudoRules[key] = l = [];
-            }
+                var key = (target.Scope == ScopeKind.Slotted ? r.ScopeRoot : -1000 - r.ScopeRoot, pn);
+                if (!_db.ScopedPseudoRules.TryGetValue(key, out List<RuleSel>? l))
+                {
+                    _db.ScopedPseudoRules[key] = l = [];
+                }
 
-            l.Add(rs);
+                l.Add(rs);
+            }
         }
 
         _db.HasScopedRules = true;

@@ -39,6 +39,48 @@ public enum PseudoElementKind : byte
 
     /// <summary><c>::first-letter</c>, the first letter of a block container's first line (CSS Pseudo-Elements 4 section 2.2). The properties of <see cref="FirstLine"/> plus margins, padding, borders, <c>float</c> and <c>initial-letter</c>; the letter itself is layout's.</summary>
     FirstLetter = 9,
+
+    /// <summary><c>::scroll-marker-group</c> (CSS Overflow 5), the container of the scroll markers of a scroll container. A regular generated box: its style exists when a rule styles it.</summary>
+    ScrollMarkerGroup = 10,
+
+    /// <summary><c>::spelling-error</c> (CSS Pseudo-Elements 4 section 3), the highlight of text the user agent marked as misspelled. A highlight pseudo-element, like <see cref="Selection"/>.</summary>
+    SpellingError = 11,
+
+    /// <summary><c>::grammar-error</c> (CSS Pseudo-Elements 4 section 3), the highlight of text the user agent marked as ungrammatical. A highlight pseudo-element, like <see cref="Selection"/>.</summary>
+    GrammarError = 12,
+
+    /// <summary><c>::file-selector-button</c> (CSS Pseudo-Elements 4 section 5), the button of an <c>input type=file</c>; null for any other element.</summary>
+    FileSelectorButton = 13,
+
+    /// <summary><c>::scroll-button(up)</c> (CSS Overflow 5). A rule written <c>::scroll-button(*)</c> styles every direction.</summary>
+    ScrollButtonUp = 14,
+
+    /// <summary><c>::scroll-button(down)</c>.</summary>
+    ScrollButtonDown = 15,
+
+    /// <summary><c>::scroll-button(left)</c>.</summary>
+    ScrollButtonLeft = 16,
+
+    /// <summary><c>::scroll-button(right)</c>.</summary>
+    ScrollButtonRight = 17,
+
+    /// <summary><c>::scroll-button(block-start)</c>.</summary>
+    ScrollButtonBlockStart = 18,
+
+    /// <summary><c>::scroll-button(block-end)</c>.</summary>
+    ScrollButtonBlockEnd = 19,
+
+    /// <summary><c>::scroll-button(inline-start)</c>.</summary>
+    ScrollButtonInlineStart = 20,
+
+    /// <summary><c>::scroll-button(inline-end)</c>.</summary>
+    ScrollButtonInlineEnd = 21,
+
+    /// <summary><c>::scroll-button(prev)</c>.</summary>
+    ScrollButtonPrev = 22,
+
+    /// <summary><c>::scroll-button(next)</c>.</summary>
+    ScrollButtonNext = 23,
 }
 
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>
@@ -124,6 +166,43 @@ public sealed class DocumentStyles
 
     /// <summary>The winning <c>@keyframes</c> rule of every name, by name ascending (ordinal).</summary>
     public IReadOnlyList<KeyframesRule> KeyframesRules => _engine.Db.SortedKeyframes();
+
+    /// <summary>
+    /// The effective <c>@counter-style</c> rules of the tree that holds <paramref name="scope"/> (CSS Counter Styles 3 section 3), in cascade order (origin, layer, source order of the
+    /// winning rule). For the document tree that is the document's rules; for a shadow tree, its own rules and those of the trees around it that it does not shadow
+    /// (counter-style names are tree-scoped). One rule per name, and only rules that define a counter style; see <see cref="CounterStyleRule"/>. A rule inside an
+    /// <c>@media</c>, <c>@supports</c> or <c>@layer</c> block takes part exactly when the block applies under the <see cref="Context"/>.
+    /// </summary>
+    /// <param name="scope">Any node of the tree; the null node means the document tree.</param>
+    /// <exception cref="ArgumentException">The node belongs to another document.</exception>
+    public IReadOnlyList<CounterStyleRule> GetCounterStyleRules(Node scope = default) => _engine.Db.CounterStylesIn(CounterScope(scope));
+
+    /// <summary>The rule a counter-style name written in the tree that holds <paramref name="scope"/> refers to, or null (names are case-sensitive, and tree-scoped as in <see cref="GetCounterStyleRules"/>).</summary>
+    /// <param name="name">The counter-style name.</param>
+    /// <param name="scope">Any node of the tree; the null node means the document tree.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="ArgumentException">The node belongs to another document.</exception>
+    public CounterStyleRule? FindCounterStyleRule(string name, Node scope = default)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return _engine.Db.FindCounterStyle(CounterScope(scope), name);
+    }
+
+    private int CounterScope(Node scope)
+    {
+        if (scope.IsNull)
+        {
+            return -1;
+        }
+
+        if (!ReferenceEquals(scope.Document, _doc))
+        {
+            throw new ArgumentException("The node is not of this document.", nameof(scope));
+        }
+
+        int root = Node.RootIndex(_doc.Arena, scope.Index);
+        return _doc.Arena.Kind[root] == (byte)NodeKind.ShadowRoot ? root : -1;
+    }
 
     /// <summary>
     /// The keyframes of the animation called <paramref name="name"/> on the element whose style is <paramref name="style"/>: the winning rule's blocks with
@@ -284,9 +363,9 @@ public sealed class DocumentStyles
         }
 
         ComputedStyle? built;
-        if (kind == PseudoElementKind.Selection)
+        if (PseudoNames.IsHighlight(kind))
         {
-            built = _engine.ComputeHighlight(element, StyleOf, _pseudo, _match);
+            built = _engine.ComputeHighlight(element, kind, StyleOf, _pseudo, _match);
         }
         else
         {
@@ -868,7 +947,7 @@ public sealed class DocumentStyles
         if (pseudoAffected is not null)
         {
             pseudoAffected.UnionWith(changed);
-            if (engine.Db.PseudoIndex.ContainsKey("selection"))
+            if (engine.Db.PseudoIndex.ContainsKey("selection") || engine.Db.PseudoIndex.ContainsKey("spelling-error") || engine.Db.PseudoIndex.ContainsKey("grammar-error"))
             {
                 AddHighlightDescendants(view._doc.Arena, pseudoAffected);
             }

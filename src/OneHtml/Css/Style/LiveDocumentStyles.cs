@@ -331,6 +331,38 @@ public sealed class LiveDocumentStyles
     /// <summary>The winning <c>@keyframes</c> rule of every name, by name ascending (ordinal).</summary>
     public IReadOnlyList<KeyframesRule> KeyframesRules => _engine.Db.SortedKeyframes();
 
+    /// <summary>The effective <c>@counter-style</c> rules of the tree that holds <paramref name="scope"/>, in cascade order; see <see cref="DocumentStyles.GetCounterStyleRules"/>.</summary>
+    /// <param name="scope">Any node of the tree; the null node means the document tree.</param>
+    /// <exception cref="ArgumentException">The node belongs to another document.</exception>
+    public IReadOnlyList<CounterStyleRule> GetCounterStyleRules(Node scope = default) => _engine.Db.CounterStylesIn(CounterScope(scope));
+
+    /// <summary>The rule a counter-style name written in the tree that holds <paramref name="scope"/> refers to, or null; see <see cref="DocumentStyles.FindCounterStyleRule"/>.</summary>
+    /// <param name="name">The counter-style name.</param>
+    /// <param name="scope">Any node of the tree; the null node means the document tree.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="ArgumentException">The node belongs to another document.</exception>
+    public CounterStyleRule? FindCounterStyleRule(string name, Node scope = default)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return _engine.Db.FindCounterStyle(CounterScope(scope), name);
+    }
+
+    private int CounterScope(Node scope)
+    {
+        if (scope.IsNull)
+        {
+            return -1;
+        }
+
+        if (!ReferenceEquals(scope.Document, _doc))
+        {
+            throw new ArgumentException("The node is not of this document.", nameof(scope));
+        }
+
+        int root = Node.RootIndex(_a, scope.Index);
+        return _a.Kind[root] == (byte)NodeKind.ShadowRoot ? root : -1;
+    }
+
     /// <summary>
     /// The keyframes of the animation called <paramref name="name"/> on the element whose style is <paramref name="style"/>: the winning rule's blocks with
     /// <c>var()</c> substituted from the style's custom properties, flow-relative properties mapped to physical ones, blocks with the same offset merged and
@@ -473,9 +505,9 @@ public sealed class LiveDocumentStyles
             return null;
         }
 
-        if (kind == PseudoElementKind.Selection)
+        if (PseudoNames.IsHighlight(kind))
         {
-            return HighlightOf(element);
+            return HighlightOf(element, kind);
         }
 
         // The thumb and the fill sit inside the track, so they inherit from the track's style rather than the input's.
@@ -522,7 +554,7 @@ public sealed class LiveDocumentStyles
     // ::selection: each element's highlight style is built on its parent's (CSS Pseudo-Elements 4 section 3.2), so the chain is walked from
     // the root down and a level is rebuilt only when its own style, the highlight style above it or (with state rules) the state differs from
     // what it was built under. An explicit loop over a per-thread list, so depth does not recurse and a read allocates nothing.
-    private ComputedStyle? HighlightOf(Node element)
+    private ComputedStyle? HighlightOf(Node element, PseudoElementKind kind)
     {
         List<int> chain = t_chain ??= [];
         chain.Clear();
@@ -531,15 +563,16 @@ public sealed class LiveDocumentStyles
             chain.Add(i);
         }
 
+        string name = PseudoNames.Of(kind);
         ComputedStyle? parent = null;
         for (int k = chain.Count - 1; k >= 0; k--)
         {
             int idx = chain[k];
             ComputedStyle origin = _styles[idx]!;
-            long key = PseudoNames.Key(idx, PseudoElementKind.Selection);
+            long key = PseudoNames.Key(idx, kind);
             if (!TryCached(key, origin, parent, out ComputedStyle? own))
             {
-                own = _engine.ComputePseudo(new Node(_doc, idx), "selection", origin, _cur, true, parent);
+                own = _engine.ComputePseudo(new Node(_doc, idx), name, origin, _cur, true, parent);
                 Store(key, own, origin, parent);
             }
 

@@ -266,6 +266,7 @@ public sealed partial class MutableDocument
             }
         }
 
+        TransferManual(src, pairs);
         for (int i = 0; i < attrPairs.Count; i++)
         {
             src.KillAttrEntry(attrPairs[i].Old);
@@ -498,6 +499,7 @@ public sealed partial class MutableDocument
             }
         }
 
+        TransferManual(src, pairs);
         for (int i = 0; i < attrPairs.Count; i++)
         {
             src.KillAttrEntry(attrPairs[i].Old);

@@ -23,7 +23,7 @@ public class ScriptHostRegressionTests
         while (stack.Count > 0)
         {
             MutableNode n = stack.Pop();
-            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == id)
+            if (n.Kind == NodeKind.Element && (n.GetAttribute("id") == id || "\0" + n.LocalName == id))
             {
                 return n;
             }
@@ -109,5 +109,77 @@ public class ScriptHostRegressionTests
         Document doc = Document.Parse("<!doctype html><label id=l for=h>L</label><div id=h><template shadowrootmode=open shadowrootreferencetarget=inner><input id=inner></template></div>"u8.ToArray());
         Node inner = doc.GetElementById("h").ShadowRoot.GetElementById("inner");
         Assert.Equal(["l"], inner.Labels.Select(n => n.GetAttribute("id")).ToArray());
+    }
+
+    private static MutableNode Body(MutableDocument d) => Find(d, "\0body");
+
+    private static string Ids(IReadOnlyList<MutableNode> nodes) => string.Join(",", nodes.Select(n => n.GetAttribute("id")));
+
+    // DOM 4.2.2 "manually assigned nodes" belong to the slot, not to the document the nodes happen to be in: a node or a slot adopted into another
+    // document and back is still assigned (imperative-slot-api.html).
+    [Fact]
+    public void Manual_assignments_survive_a_round_trip_through_other_documents()
+    {
+        MutableDocument d = MutableDocument.Parse("<!doctype html><div id=h><p id=c1></p><p id=c2></p></div>");
+        MutableNode host = Find(d, "h");
+        MutableNode root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open) { SlotAssignment = SlotAssignmentMode.Manual });
+        MutableNode s1 = d.CreateElement("slot");
+        s1.SetAttribute("id", "s1");
+        root.AppendChild(s1);
+        MutableNode c1 = Find(d, "c1"), c2 = Find(d, "c2");
+        s1.Assign(c1, c2);
+        Assert.Equal("c1,c2", Ids(s1.GetAssignedNodes()));
+
+        MutableDocument iso1 = MutableDocument.CreateHtmlDocument(""), iso2 = MutableDocument.CreateHtmlDocument("");
+        c1 = Body(iso1).AppendChild(c1);
+        s1 = Body(iso2).AppendChild(s1);
+        Assert.Empty(s1.GetAssignedNodes());
+        Assert.True(c1.AssignedSlot.IsNull);
+        Assert.True(c2.AssignedSlot.IsNull);
+
+        s1 = root.AppendChild(s1);
+        c1 = host.AppendChild(c1);
+        Assert.Equal("c1,c2", Ids(s1.GetAssignedNodes()));
+        Assert.Equal(s1, c1.AssignedSlot);
+        Assert.Equal(s1, c2.AssignedSlot);
+    }
+
+    // The slot alone moves (and returns) while its nodes stay put, and the other order: nodes leave first.
+    [Fact]
+    public void A_slot_or_a_node_leaving_alone_keeps_the_assignment()
+    {
+        MutableDocument d = MutableDocument.Parse("<!doctype html><div id=h><p id=c1></p><p id=c2></p></div>");
+        MutableNode host = Find(d, "h");
+        MutableNode root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed) { SlotAssignment = SlotAssignmentMode.Manual });
+        MutableNode s = d.CreateElement("slot");
+        root.AppendChild(s);
+        s.Assign(Find(d, "c2"), Find(d, "c1"));
+        MutableDocument other = MutableDocument.CreateHtmlDocument("");
+        MutableNode away = Body(other).AppendChild(s);
+        Assert.Empty(away.GetAssignedNodes());
+        s = root.AppendChild(away);
+        Assert.Equal("c2,c1", Ids(s.GetAssignedNodes()));
+
+        MutableNode c2 = Body(other).AppendChild(Find(d, "c2"));
+        Assert.Equal("c1", Ids(s.GetAssignedNodes()));
+        host.PrependChild(c2);
+        Assert.Equal("c2,c1", Ids(s.GetAssignedNodes()));
+    }
+
+    // An XHTML document (application/xhtml+xml) is parsed as XML: CDATA in a script is text, and an element with a prefix bound to the XHTML
+    // namespace is an HTML element that can host a shadow root (DOM 4.2.14 valid shadow host names are checked on the local name).
+    [Fact]
+    public void Xhtml_documents_parse_as_xml_and_prefixed_html_elements_host_shadow_roots()
+    {
+        const string Xhtml = "<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\"><head/><body><div id=\"a\"></div><xhtml:div id=\"b\"></xhtml:div><script><![CDATA[ if (1 < 2) { } ]]></script></body></html>";
+        MutableDocument d = MutableDocument.ParseXml(Xhtml, "application/xhtml+xml");
+        foreach (string id in new[] { "a", "b" })
+        {
+            MutableNode host = Find(d, id);
+            Assert.False(host.IsNull);
+            Assert.True(host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).IsShadowRoot);
+        }
+
+        Assert.Contains("1 < 2", Find(d, "\0script").TextContent);
     }
 }

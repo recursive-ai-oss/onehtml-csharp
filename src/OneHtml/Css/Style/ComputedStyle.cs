@@ -22,6 +22,13 @@ internal static class LogicalMap
 
     public static bool IsLogical(int id) => Table[id] is not null;
 
+    /// <summary>
+    /// The mode index of the used direction: under <c>vertical-rl</c> and <c>vertical-lr</c> with <c>text-orientation: upright</c> the used
+    /// <c>direction</c> is <c>ltr</c> whatever was specified (CSS Writing Modes 4 section 5.1). The sideways modes keep the specified direction.
+    /// </summary>
+    public static int ModeIndex(string writingMode, bool rtl, string textOrientation) =>
+        ModeIndex(writingMode, rtl && !(writingMode is "vertical-rl" or "vertical-lr" && textOrientation == "upright"));
+
     public static int ModeIndex(string writingMode, bool rtl)
     {
         int wm = writingMode switch

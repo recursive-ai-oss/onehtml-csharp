@@ -2,6 +2,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -253,7 +254,8 @@ public static partial class Shorthands
                 }
                 else
                 {
-                    name = word;
+                    // Written back with CSSOM "serialize an identifier", so an identifier such as `\31 23` keeps its escape.
+                    name = CssSerializer.SerializeIdentifier(word);
                 }
 
                 continue;
@@ -614,18 +616,116 @@ public static partial class Shorthands
     // Longhands a shorthand resets that the generated property table does not list.
     private static string[] ExtraLonghands(PropertyInfo info) => info.Name == "font-synthesis" ? ["font-synthesis-position"] : [];
 
+    // --- border-radius -------------------------------------------------------------------------------------------------------------
+
+    private static readonly string[] CornerLonghands = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"];
+
+    // <length-percentage [0,inf]>{1,4} [ / <length-percentage [0,inf]>{1,4} ]? (CSS Backgrounds 3 section 5.5). The values before the slash are the horizontal
+    // radii of top-left, top-right, bottom-right and bottom-left, copied around as for margin; the ones after it are the vertical radii, which
+    // default to the horizontal ones. Each corner longhand then holds "horizontal vertical", or one value when they are equal.
+    private static bool BorderRadius(TokenRange r, Dictionary<string, Slot> slots)
+    {
+        List<TokenRange> parts = SplitSlashes(r);
+        if (parts.Count is 0 or > 2)
+        {
+            return false;
+        }
+
+        var axes = new List<string[]>(2);
+        foreach (TokenRange part in parts)
+        {
+            List<(int From, int To)> c = Components(part);
+            if (c.Count is < 1 or > 4)
+            {
+                return false;
+            }
+
+            var values = new string[c.Count];
+            for (int k = 0; k < c.Count; k++)
+            {
+                if (ValueKinds.LengthPercentage(part, c[k].From, nonNegative: true) != c[k].To)
+                {
+                    return false;
+                }
+
+                values[k] = part.Sub(c[k].From, c[k].To).RawText();
+            }
+
+            int[] map = c.Count switch { 1 => [0, 0, 0, 0], 2 => [0, 1, 0, 1], 3 => [0, 1, 2, 1], _ => [0, 1, 2, 3] };
+            axes.Add([values[map[0]], values[map[1]], values[map[2]], values[map[3]]]);
+        }
+
+        string[] horizontal = axes[0];
+        string[] vertical = axes.Count > 1 ? axes[1] : axes[0];
+        for (int k = 0; k < 4; k++)
+        {
+            slots[CornerLonghands[k]] = new Slot { Text = horizontal[k] == vertical[k] ? horizontal[k] : horizontal[k] + " " + vertical[k] };
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Writes the four corner values (each "horizontal" or "horizontal vertical") back as one <c>border-radius</c> value in the shortest form (CSSOM
+    /// 6.7.2): per axis, values equal to their mirror are left out, and the vertical list follows a slash only when it differs from the horizontal one.
+    /// Returns the empty string when a corner is not one or two plain components (a value still waiting for <c>var()</c>, say).
+    /// </summary>
+    internal static string SerializeBorderRadius(string topLeft, string topRight, string bottomRight, string bottomLeft)
+    {
+        var h = new string[4];
+        var v = new string[4];
+        string[] corners = [topLeft, topRight, bottomRight, bottomLeft];
+        for (int k = 0; k < 4; k++)
+        {
+            List<(int From, int To)> c = Components(TokenRange.Of(CssTree.ParseComponentValueList(corners[k]).Values));
+            if (c.Count is < 1 or > 2)
+            {
+                return string.Empty;
+            }
+
+            TokenRange tr = TokenRange.Of(CssTree.ParseComponentValueList(corners[k]).Values);
+            h[k] = tr.Sub(c[0].From, c[0].To).RawText();
+            v[k] = c.Count == 2 ? tr.Sub(c[1].From, c[1].To).RawText() : h[k];
+        }
+
+        string hs = Shortest(h);
+        string vs = Shortest(v);
+        return hs == vs ? hs : hs + " / " + vs;
+    }
+
+    // Four side values written as one to four values: a value equal to the one two places before is left out, from the end.
+    internal static string Shortest(string[] four)
+    {
+        int n = 4;
+        if (four[3] == four[1])
+        {
+            n = 3;
+            if (four[2] == four[0])
+            {
+                n = 2;
+                if (four[1] == four[0])
+                {
+                    n = 1;
+                }
+            }
+        }
+
+        return string.Join(' ', four.Take(n));
+    }
+
     // --- font: system fonts ------------------------------------------------------------------------------------------------------
 
     // CSS Fonts 4 section 2.3: a system font sets font-style, font-variant, font-weight, font-stretch and line-height to their initial
-    // values and font-size and font-family to the platform's. The platform here is a fixed choice: 13.3333px (the size headless Chrome on
-    // Linux gives the form controls and menus) for every keyword, and font-family is left unset (`initial`), so it reads as
-    // StyleContext.DefaultFontFamily. The other font longhands are reset to initial, as for any font declaration.
+    // values and font-size and font-family to the platform's. The platform here is a fixed choice, what headless Chrome 156 on Linux reports
+    // for all six keywords: 16px Arial. (Its menus and form controls use 13.3333px, but that is the control style sheet's choice, not the
+    // system font keywords'.) The other font longhands are reset to initial, as for any font declaration.
     private static void SystemFont(Dictionary<string, Slot> slots)
     {
         slots["font-style"] = new Slot { Text = "normal" };
         slots["font-weight"] = new Slot { Text = "normal" };
         slots["font-stretch"] = new Slot { Text = "normal" };
-        slots["font-size"] = new Slot { Text = "13.3333px" };
+        slots["font-size"] = new Slot { Text = "16px" };
+        slots["font-family"] = new Slot { Text = "Arial" };
         slots["line-height"] = new Slot { Text = "normal" };
     }
 }

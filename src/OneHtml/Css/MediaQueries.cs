@@ -260,7 +260,7 @@ internal static class MediaQueryParser
             ["any-pointer"] = Kw(f => f.AnyPointer.ToString().AsciiLower(), "none", "coarse", "fine"),
             ["update"] = Kw(f => f.Type == MediaType.Print ? "none" : "fast", "none", "slow", "fast"),
             ["overflow-block"] = Kw(f => f.Type == MediaType.Print ? "paged" : "scroll", "none", "scroll", "paged"),
-            ["overflow-inline"] = Kw(_ => "scroll", "none", "scroll"),
+            ["overflow-inline"] = Kw(f => f.Type == MediaType.Print ? "none" : "scroll", "none", "scroll"),
             ["scan"] = Kw(_ => "progressive", "interlace", "progressive"),
             ["color-gamut"] = Kw(_ => "srgb", "srgb", "p3", "rec2020"),
             ["prefers-color-scheme"] = Kw(f => f.ColorScheme == PrefersColorScheme.Dark ? "dark" : "light", "light", "dark"),
@@ -736,7 +736,16 @@ internal static class MediaQueryParser
 
             int prefix = 0;
             string baseName = n;
-            if (n.StartsWith("min-", StringComparison.Ordinal))
+            string spelledPrefix = string.Empty;
+            if (n.StartsWith("-webkit-min-", StringComparison.Ordinal) || n.StartsWith("-webkit-max-", StringComparison.Ordinal))
+            {
+                // Compatibility Standard section 2.1.1: -webkit-min-device-pixel-ratio and -webkit-max-device-pixel-ratio are the min/max forms of
+                // -webkit-device-pixel-ratio. The prefix sits inside the vendor prefix, so the canonical text keeps that spelling.
+                prefix = n[9] == 'i' ? -1 : 1;
+                baseName = "-webkit-" + n[12..];
+                spelledPrefix = n[..12];
+            }
+            else if (n.StartsWith("min-", StringComparison.Ordinal))
             {
                 prefix = -1;
                 baseName = n[4..];
@@ -772,7 +781,7 @@ internal static class MediaQueryParser
             f.PrefixKind = prefix;
             f.PlainValue = num;
             f.PlainWord = word;
-            string shown = (prefix < 0 ? "min-" : prefix > 0 ? "max-" : string.Empty) + baseName;
+            string shown = spelledPrefix.Length > 0 ? spelledPrefix + baseName[8..] : (prefix < 0 ? "min-" : prefix > 0 ? "max-" : string.Empty) + baseName;
             return new MqNode { Kind = MqKind.Feature, Feature = f, Text = "(" + shown + ": " + text + ")" };
         }
 

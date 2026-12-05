@@ -99,6 +99,10 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
 - Parse-time clamps: `lab`/`lch` lightness to 0..100 and `oklab`/`oklch` to 0..1, chroma at least 0, hue taken modulo
   360, `hsl` saturation and lightness to 0..100, `hwb` whiteness and blackness at least 0 (a sum of 100% or more is
   a gray), NaN from math becomes 0, an infinite hue becomes 0. `rgb()` channels clamp to 0..255.
+- `color-mix()` operands: a percentage may be a math function that computes to one (`calc(25% + 25%)`; Values 4 section 10.12 clamps it to 0..100%
+  instead of rejecting it); a math function of another type is invalid. `currentcolor` as an operand mixes the color in
+  `ColorParseOptions.CurrentColor` (the element's color, which `ComputedStyle` supplies); with none it is transparent black, as before. `currentcolor`
+  outside a mix stays the keyword. System colors inside a mix follow `DarkScheme` like any other use.
 - `color-mix()` in `hsl` or `hwb` returns sRGB. Hues interpolate with the four methods. Missing components take the
   other operand's value.
 - Relative colors: channel keywords are numbers (`rgb` 0..255, `hsl` and `hwb` percentages as numbers 0..100). The
@@ -146,7 +150,9 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   monochrome grid (0 or 1) orientation hover any-hover pointer any-pointer update overflow-block overflow-inline scan
   color-gamut prefers-color-scheme prefers-reduced-motion prefers-reduced-transparency prefers-reduced-data
   prefers-contrast forced-colors scripting display-mode dynamic-range video-dynamic-range inverted-colors nav-controls`
-  and `-webkit-device-pixel-ratio`. Other names, and values outside a feature's grammar, are unknown.
+  and `-webkit-device-pixel-ratio`, with its `-webkit-min-device-pixel-ratio` and `-webkit-max-device-pixel-ratio` forms (Compatibility Standard
+  section 2.1.1; the value is a `<number>`, and the canonical text keeps the vendor spelling). Other names, and values outside a feature's grammar, are unknown.
+- `overflow-inline` is `scroll` on screen and `none` in print (Media Queries 4 section 6.2: paged media have no inline overflow); `overflow-block` is `paged` in print.
 - `@container` queries are parsed as at-rules and are not evaluated (they need layout).
 
 ## `StyleContext`
@@ -170,6 +176,10 @@ working when the interaction state (focus, hover, `:target`, `:active`) is added
    - the property is a shorthand with a grammar: it expands; or
    - the property's value syntax is only keywords and simple types (`<length>`, `<color>`, ...): the value matches it; or
    - otherwise: nothing more is checked (the value is accepted).
+
+`A track list holds `none`, track sizes, `repeat()`, `subgrid`: the `masonry` keyword of an early CSS Grid 3 draft is not a value (the current draft names
+that layout `display: grid-lanes`), so `@supports (grid-template-columns: masonry)` is false, as in Chrome. A math function is accepted wherever its type fits
+the property, with percentages only where the property takes them: `(width: calc(1px + 2%))` is true and `(width: calc(1px + 2))` is false.
 
 `selector(...)` is decided by `SupportsOptions.SelectorSupported`, which gets the selector text; without a callback the
 text only has to look like one complex selector (selector-shaped tokens, no top-level commas). The selectors

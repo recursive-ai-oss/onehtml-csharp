@@ -96,7 +96,7 @@ public static partial class Shorthands
     // --- grid-template and grid ----------------------------------------------------------------------------------------------------
 
     // Tracks written back as the longhand holds them: an empty <line-names> is dropped and adjacent ones merge into one (they name one line);
-    // a subgrid or masonry list keeps its names as written, since there every block is a line of its own.
+    // a subgrid list keeps its names as written, since there every block is a line of its own.
     private static string CanonTracks(TokenRange r)
     {
         List<(int From, int To)> c = Components(r);
@@ -105,7 +105,7 @@ public static partial class Shorthands
             return "none";
         }
 
-        if (c.Count > 0 && (r.IsIdent(c[0].From, "subgrid") || r.IsIdent(c[0].From, "masonry")))
+        if (c.Count > 0 && (r.IsIdent(c[0].From, "subgrid")))
         {
             return Squash(r);
         }

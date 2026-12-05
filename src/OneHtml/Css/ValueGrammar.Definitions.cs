@@ -67,7 +67,7 @@ internal static partial class ValueGrammar
         ["auto-track-list"] = "[ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>? <auto-repeat> [ <line-names>? [ <fixed-size> | <fixed-repeat> ] ]* <line-names>?",
         ["explicit-track-list"] = "[ <line-names>? <track-size> ]+ <line-names>?",
         ["line-name-list"] = "[ <line-names> | repeat([ <integer [1,\u221E]> | auto-fill ] , <line-names>+) ]+",
-        ["grid-tracks"] = "none | <track-list> | <auto-track-list> | subgrid <line-name-list>? | masonry",
+        ["grid-tracks"] = "none | <track-list> | <auto-track-list> | subgrid <line-name-list>?",
         ["grid-line"] = "auto | <ident-not:span,auto> | [ <nonzero-integer> && <ident-not:span,auto>? ] | [ span && [ <integer [1,\u221E]> || <ident-not:span,auto> ] ]",
         ["grid-template-value"] = "none | <grid-tracks> / <grid-tracks> | [ <line-names>? <area-string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?",
         ["grid-value"] = "<grid-template-value> | <grid-tracks> / [ auto-flow && dense? ] <track-size>* | [ auto-flow && dense? ] <track-size>* / <grid-tracks>",

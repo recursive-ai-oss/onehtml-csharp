@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -47,6 +48,28 @@ public sealed partial class ComputedStyle
     }
 
     private ColorParseOptions ColorOptions => UsedDarkScheme ? Engine.DarkColors : Engine.LightColors;
+
+    // color-mix() computes against the element's color when an operand is currentcolor (CSS Color 5 section 3), so those values are parsed with it.
+    // Values without a color-mix() reuse the shared options and allocate nothing.
+    private ColorParseOptions ColorOptionsFor(ComponentValueList tokens, CssColor current)
+    {
+        TokenRange r = TokenRange.Of(tokens);
+        bool mix = false;
+        bool cur = false;
+        for (int i = r.From; i < r.To; i++)
+        {
+            if (r.Kind(i) == CssTokenKind.Function && r.IsFunction(i, "color-mix"))
+            {
+                mix = true;
+            }
+            else if (r.Kind(i) == CssTokenKind.Ident && r.IsIdent(i, "currentcolor"))
+            {
+                cur = true;
+            }
+        }
+
+        return mix && cur ? new ColorParseOptions { DarkScheme = UsedDarkScheme, CurrentColor = current } : ColorOptions;
+    }
 
     /// <summary>Whether the element's used color scheme is dark, which <c>light-dark()</c> and the system colors follow (CSS Color Adjust 1 section 2.1, CSS Color 5 section 4).</summary>
     internal bool UsedDarkScheme => Engine.UsedDark(Get(StyleEngine.ColorSchemeId).Text);
@@ -332,7 +355,7 @@ public sealed partial class ComputedStyle
                 }
                 else
                 {
-                    CssColor parsed = ParseColorOr(v.Tokens, parentColor);
+                    CssColor parsed = CssColor.TryParse(v.Tokens, out CssColor pc, st.ColorOptionsFor(v.Tokens, parentColor)) ? pc : parentColor;
                     result = parsed.IsCurrentColor ? parentColor : parsed;
                 }
 
@@ -361,7 +384,8 @@ public sealed partial class ComputedStyle
             return cached;
         }
 
-        CssColor c = ParseColorOr(Get(propertyId).Tokens, fallback);
+        ComponentValueList toks = Get(propertyId).Tokens;
+        CssColor c = CssColor.TryParse(toks, out CssColor pc, ColorOptionsFor(toks, Color)) ? pc : fallback;
         if (c.IsCurrentColor)
         {
             c = Color;
@@ -398,6 +422,11 @@ public sealed partial class ComputedStyle
 
         id = LogicalMap.Physical(id, Mode) is var p and >= 0 ? p : id;
         string name = PropertyIds.Info[id].Name;
+        if (concreteColors && ComputedBorderShorthand(name) is { } border)
+        {
+            return border;
+        }
+
         if (SerializeShorthand(name) is { } serialized)
         {
             return serialized;
@@ -466,6 +495,10 @@ public sealed partial class ComputedStyle
                 return "inset";
             case "outline-offset":
                 return CssUnits.FormatNumber(OutlineOffsetPx) + "px";
+            case "shape-image-threshold" when TypedProperties.TryParseOpacity(Get(id).Tokens, out double threshold):
+                // CSS Shapes 1 section 3.3: the computed value is the specified number clamped to [0,1]; a percentage (the opacity-value of the
+                // table) is that fraction as a number.
+                return CssUnits.FormatNumber(threshold);
             case "speak":
                 return Speak;
             case "grid-lanes-direction":
@@ -484,7 +517,24 @@ public sealed partial class ComputedStyle
             default:
             {
                 StyleValue raw = Get(id);
-                string text = ComputedMath(raw);
+                string text = ComputedMath(raw, name, PropertyIds.Info[id].Syntax);
+                if (name is "animation-delay" && text.Length == 0)
+                {
+                    // The table files animation-delay as a shorthand of -start and -end (CSS Animations 2), so an unset or invalid-at-computed-value-time
+                    // value reads empty; it is one list of times in browsers, and its initial value is 0s.
+                    text = "0s";
+                }
+                else if (name.StartsWith("animation-", StringComparison.Ordinal) || name.StartsWith("transition-", StringComparison.Ordinal))
+                {
+                    // A list of animation or transition values is written with a comma and a space between the items, whatever the author wrote, and a
+                    // duration or delay in the canonical unit of times, seconds (CSS Values 4 section 7.2).
+                    bool times = name is "animation-delay" or "animation-duration" or "transition-delay" or "transition-duration";
+                    if (times || text.IndexOf(',', StringComparison.Ordinal) > 0)
+                    {
+                        text = string.Join(", ", SplitLayers(text).Select(item => times ? InSeconds(item) : item));
+                    }
+                }
+
                 if (!concreteColors)
                 {
                     return text;
@@ -548,7 +598,7 @@ public sealed partial class ComputedStyle
     // resolved at used-value time, but getComputedStyle reports the resolved color).
     private string ColorText(StyleValue v, bool concreteColors)
     {
-        if (!CssColor.TryParse(v.Tokens, out CssColor c, ColorOptions))
+        if (!CssColor.TryParse(v.Tokens, out CssColor c, ColorOptionsFor(v.Tokens, Color)))
         {
             return v.Text;
         }
@@ -564,7 +614,7 @@ public sealed partial class ComputedStyle
 
     // A value that is one math function computes to its simplified form (CSS Values 4 section 10.10): a length without a percentage resolves to px
     // (font-relative units against this element's font), anything else keeps its simplified calc() text. Other values stay as cascaded.
-    private string ComputedMath(StyleValue v)
+    private string ComputedMath(StyleValue v, string property = "", string? syntax = null)
     {
         TokenRange r = TokenRange.Of(v.Tokens).Trim();
         if (r.IsEmpty || r.Kind(r.From) != CssTokenKind.Function || r.Next(r.From) != r.To || !CalcParser.IsMathFunctionName(r.Name(r.From, out _))
@@ -579,18 +629,83 @@ public sealed partial class ComputedStyle
         {
             if (res.IsConstant)
             {
-                return CssUnits.FormatNumber(res.Value) + "px";
+                return CssUnits.FormatNumber(ClampToRange(res.Value, property, syntax, CssDimension.Length, false)) + "px";
             }
 
             if (res.Expression is { ContainsPercentage: false } e)
             {
-                return CssUnits.FormatNumber(e.Resolve(LengthContextFor(FontSizePx))) + "px";
+                return CssUnits.FormatNumber(ClampToRange(e.Resolve(LengthContextFor(FontSizePx)), property, syntax, CssDimension.Length, false)) + "px";
             }
         }
 
-        return SpecifiedValueText.TryMath(r, r.From, out string? text) ? text! : v.Text;
+        if (res.IsConstant && double.IsFinite(res.Value))
+        {
+            // A calculation that folds to one number is that number with its canonical unit (CSS Values 4 section 10.10: "simplified"; section 10.12:
+            // a computed calculation is clamped to the property's range), written without the calc() wrapper as Chrome does.
+            bool percent = res.Unit == CssUnit.Percent;
+            double v0 = ClampToRange(res.Value, property, syntax, percent ? CssDimension.Percent : res.Type.Dimension ?? CssDimension.Number, percent);
+            return new CssQuantity(v0, res.Unit, null, false).ToCss();
+        }
+
+        return SpecifiedValueText.TryMath(r, r.From, out string? text, computed: true) ? text! : v.Text;
     }
 
+    // CSS Values 4 section 10.12: the computed value of a calculation that is out of the range its property allows is the nearest value in range.
+    // The ranges come from the property's value definition (`<length-percentage [0,∞]>`, `[0s,∞]`) and, for the box-size and corner-radius types the
+    // table writes by name, from the property itself.
+    private static double ClampToRange(double value, string property, string? syntax, CssDimension dimension, bool percent)
+    {
+        if (value >= 0 || double.IsNaN(value))
+        {
+            return value;
+        }
+
+        bool lengthLike = dimension is CssDimension.Length or CssDimension.Percent;
+        bool byName = lengthLike && (property is "width" or "height" or "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis"
+            || property.StartsWith("padding-", StringComparison.Ordinal) || property.StartsWith("border-", StringComparison.Ordinal) && property.EndsWith("-radius", StringComparison.Ordinal))
+            || dimension == CssDimension.Number && property is "animation-iteration-count" or "flex-grow" or "flex-shrink";
+        if (byName)
+        {
+            return 0;
+        }
+
+        if (syntax is null)
+        {
+            return value;
+        }
+
+        string[] types = dimension switch
+        {
+            CssDimension.Length => ["length", "length-percentage"],
+            CssDimension.Percent => ["percentage", "length-percentage"],
+            CssDimension.Time => ["time"],
+            CssDimension.Angle => ["angle"],
+            CssDimension.Number => ["number", "integer"],
+            _ => [],
+        };
+        foreach (string t in types)
+        {
+            if (syntax.Contains("<" + t + " [0,\u221E]>", StringComparison.Ordinal) || syntax.Contains("<" + t + " [0s,\u221E]>", StringComparison.Ordinal))
+            {
+                return 0;
+            }
+        }
+
+        return value;
+    }
+
+
+    private string InSeconds(string item)
+    {
+        ComponentValueList values = CssTree.ParseComponentValueList(item).Values;
+        TokenRange r = TokenRange.Of(values).Trim();
+        if (r.IsEmpty || r.Kind(r.From) != CssTokenKind.Dimension || r.Next(r.From) != r.To || !CssQuantity.TryParse(values, QuantityKinds.Time, out CssQuantity q) || q.Calc is not null)
+        {
+            return item;
+        }
+
+        return CssUnits.FormatNumber(q.Resolve(LengthContextFor(FontSizePx))) + "s";
+    }
 
     private static bool ContainsMathFunction(TokenRange r)
     {

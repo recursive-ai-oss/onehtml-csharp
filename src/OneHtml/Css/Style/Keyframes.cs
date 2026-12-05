@@ -449,7 +449,7 @@ internal static class KeyframeResolver
         string defaultTf = ListItem(style, "animation-timing-function", animationIndex, "ease");
         string defaultComp = ListItem(style, "animation-composition", animationIndex, "replace");
         string defaultKey = NormalizeText(defaultTf);
-        int mode = LogicalMap.ModeIndex(style.GetPropertyValue("writing-mode").Trim().AsciiLower(), style.GetPropertyValue("direction").Trim().AsciiLower() == "rtl");
+        int mode = LogicalMap.ModeIndex(style.GetPropertyValue("writing-mode").Trim().AsciiLower(), style.GetPropertyValue("direction").Trim().AsciiLower() == "rtl", style.GetPropertyValue("text-orientation").Trim().AsciiLower());
 
         KeyframeBlockData[] data = rule!.Data;
         var expansions = new Dictionary<ParsedDeclaration, ShorthandExpansion?>();

@@ -6,6 +6,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- **`color-mix()` mixes `currentcolor` with the element's color** (CSS Color 5): `ColorParseOptions.CurrentColor` is the new input, `ComputedStyle` supplies the element's color, and with none a `currentcolor` operand stays transparent black. A math function that computes to a percentage is a mix percentage (`calc(25% + 25%)`), clamped to 0..100%. Dark-scheme system colours inside a mix are covered by tests.
+- **`pointer-events: bounding-box`** (SVG 2) is a typed value, `PointerEventsValue.BoundingBox`.
+- **`font: caption | icon | menu | message-box | small-caption | status-bar`** computes to 16px Arial, as headless Chrome on Linux reports (it was 13.3333px and the context's default family); the form-control sheet keeps its own 13.3333px.
+- **Grid placement keeps identifier escapes** through `grid-area`, `grid-row` and `grid-column` expansion and serialization (`\31 23` stays `\31 23`; the space of the escape is no separator).
+- **Media features:** `-webkit-min-device-pixel-ratio` and `-webkit-max-device-pixel-ratio` (Compatibility Standard); `overflow-inline` is `none` in print (Media Queries 4). **`@supports (grid-template-columns: masonry)` is false**: `masonry` was a keyword of an early CSS Grid 3 draft and is no longer a track-list value (Behaviour change: `grid-template-rows|columns: masonry` is now invalid; use `display: grid-lanes`).
+- **Logical properties use the used direction**: with `text-orientation: upright` under `vertical-rl` or `vertical-lr` the used `direction` is `ltr` (CSS Writing Modes 4 section 5.1), so `margin-inline-start` maps to the top. The `sideways-*` modes keep the specified direction.
+- **Computed calculations are clamped to the property's range** (CSS Values 4 section 10.12): `width: calc(-5px)` computes to `0px`, and a calculation that folds to one value is that value without `calc()` (`animation-delay: calc(1s + 500ms)` is `1.5s`). `animation-duration: calc(-1s)` and `transition-duration: calc(-1s)` are valid and clamp, as in browsers.
+- **Animation and transition lists in computed values**: items are joined with `, `, durations and delays are in seconds, and `animation-delay` reads `0s` when unset instead of the empty string.
+- **`shape-image-threshold` computes to a number in [0,1]**, a percentage included.
+- **`border-radius` expands to its four corner longhands** (it used to stay under its own name, so the corners read `0px` and a later corner declaration did not override it). Behaviour change: the HTML Standard's `select { border-radius: 0.5em }` now reaches the cascade, so the control sheet resets it to `0px`, which is what Chrome computes.
 - **A declarative `<template shadowrootmode>` on a host that already has a shadow root** (one a script attached during the parse) is an ordinary template, as HTML 13.2.6.4.4 says; the parse used to throw out of the host seam and never finish. The parser also checks the host's custom-element and depth conditions before it attaches, so no exception can leave it.
 - **`MutableDocument.ParseXml` documents have the global custom element registry**, as parsed HTML documents do, so `define` upgrades parsed elements and `createElement` constructs. `ParseFromString` keeps the null registry of a document with no browsing context.
 - **`slot.assign()` accepts nodes of another document** instead of throwing `WrongDocument`; they are assigned once adopted into the slot's document and children of the host (DOM 4.2.2.4).
@@ -28,6 +38,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **A focus change on a document with shadow roots takes the narrow path again.** `DocumentStyles.WithContext` walks the flat tree from the focused element (so a host matches `:focus`, and `:focus-within` reaches across roots and `delegatesFocus`), checks only the elements the focus anchors reach, and compares scoped rules (`:host()`, `::slotted()`, `::part()`) on hosts, slotted elements and part carriers rather than on every element. The result is unchanged. A selector that reads focus through a combinator inside a logical argument, or a sideways `:has()`, still takes the scan of every element.
 
 ### Added
+
+- **`ColorParseOptions.CurrentColor`** (additive) and **`PointerEventsValue.BoundingBox`** (additive).
+- **Computed values of the border shorthands**: `GetComputedValue` writes `border`, `border-top` and the other sides, `border-width|style|color`, `border-block`, `border-inline`, their logical side, width, style and color forms, `border-image` and `border-radius` from the computed longhands (`docs/cascade.md`).
 
 - **`MutableNode.FormOwner`** (HTML 4.10.18.3): the form owner of a form-associated element on a live tree, with the `form` attribute (connected controls only) and reference targets; the live read API now sees reference targets, so labels and ID references through them work mid-transaction too.
 - **`PseudoElementKind.Backdrop`**: `GetPseudoStyle` serves `::backdrop` for an element the form state says is in the top layer (`PopoverOpen` or `Modal`), inheriting from the originating element (`docs/cascade.md`).

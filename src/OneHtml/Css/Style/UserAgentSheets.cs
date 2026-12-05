@@ -38,7 +38,7 @@ internal static class UserAgentSheets
         input[type=image i] { cursor: pointer; overflow: clip; overflow-clip-margin: content-box; }
 
         textarea { display: inline-block; background-color: rgb(255, 255, 255); border: 1px solid rgb(118, 118, 118); padding: 2px; overflow: auto; overflow-wrap: break-word; resize: both; cursor: text; }
-        select { padding: 0; background-color: rgb(239, 239, 239); border: 1px solid rgb(118, 118, 118); align-items: center; overflow: clip; overflow-clip-margin: content-box; white-space: pre; }
+        select { padding: 0; background-color: rgb(239, 239, 239); border: 1px solid rgb(118, 118, 118); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; align-items: center; overflow: clip; overflow-clip-margin: content-box; white-space: pre; }
         select[multiple], select[size]:not([size="1"], [size="0"]) { background-color: rgb(255, 255, 255); border-top-left-radius: 2px; border-top-right-radius: 2px; border-bottom-right-radius: 2px; border-bottom-left-radius: 2px; align-items: flex-start; overflow-x: hidden; overflow-y: scroll; overflow-clip-margin: 0px; white-space: normal; text-wrap-mode: nowrap; vertical-align: text-bottom; }
         meter, progress { display: inline-block; box-sizing: border-box; vertical-align: -0.2em; }
 

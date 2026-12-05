@@ -103,7 +103,7 @@ The user agent defines these variables, all as `0px` (a desktop window has no cu
 
 ## Form-control defaults
 
-The user-agent sheet gives form controls the style Chrome computes for them on Linux in light colours (the table is `testdata/chrome/form-controls.*`): the platform control font (Arial at 13.3333px), the text, background and border colours of buttons, fields, selects and check, radio, range and colour controls, enabled, disabled and read-only, their padding, borders and cursors, `textarea` and `meter`/`progress` as inline blocks, and the `0.5em` select radius. Dark colour schemes are not modelled. SVG elements other than the outermost `svg` are `position: static` with a blockified display, as in Chrome.
+The user-agent sheet gives form controls the style Chrome computes for them on Linux in light colours (the table is `testdata/chrome/form-controls.*`): the platform control font (Arial at 13.3333px), the text, background and border colours of buttons, fields, selects and check, radio, range and colour controls, enabled, disabled and read-only, their padding, borders and cursors, `textarea` and `meter`/`progress` as inline blocks, and a square select (the `0.5em` radius of the HTML Standard's rule is for `appearance: base-select`; Chrome's computed radius is `0px` otherwise, so the control sheet resets it). Dark colour schemes are not modelled. SVG elements other than the outermost `svg` are `position: static` with a blockified display, as in Chrome.
 
 Computed forms the same unit settled, each from Chrome 156 output: a lone unitless zero length is `0px`; a lone `em` length is px; nested `calc()` and `min()` simplify, and a `calc()` that reduces to a constant computes to the constant; `clip: rect()` keeps its form; border and outline widths snap to whole device pixels (a width under 1px is 1px, larger widths round down), `outline-width` stays as specified under `outline-style: none` while `border-*-width` is 0 under a none style; on a rendered element `currentcolor` in `border-*-color`, `outline-color`, `column-rule-color` and `text-decoration-color` resolves to the used text colour and deprecated system colours resolve as the CSS Color 4 section 6.2 aliases; `word-spacing: normal` is `0px`. An element with `display: none` keeps the specified `currentcolor`. Values in `@keyframes` are specified text and unaffected.
 
@@ -136,8 +136,8 @@ substitution, an omitted part resets to `initial`, and an invalid value drops th
   style when spelled so), an unlisted one `none`. The generated property table lists three longhands; `font-synthesis-position` is also set and reset
   (`Shorthands.ExtraLonghands`).
 - **System fonts** (Fonts 4 section 2.3): `font: caption | icon | menu | message-box | small-caption | status-bar` sets `font-style`, `font-weight`, `font-stretch` and
-  `line-height` to `normal`, `font-size` to `13.3333px` (the size headless Chrome on Linux gives menus and form controls; one size for all six keywords) and
-  leaves `font-family` at `initial`, which reads as `StyleContext.DefaultFontFamily`. The other font longhands reset as for any `font` value.
+  `line-height` to `normal`, `font-size` to `16px` and `font-family` to `Arial`: what headless Chrome on Linux reports for all six keywords (read with
+  `getComputedStyle` in Chrome 149.0.7827.155; the 13.3333px of its form controls comes from the control style sheet, not from the keywords). The other font longhands reset as for any `font` value.
 - **Serialization.** `GetPropertyValue` and `GetComputedValue` write these shorthands back from their longhands in the shortest form: `place-*` as one value when the two
   longhands are equal; `columns` as width, count, `/ height` without the `auto` parts; `grid-row` and `grid-column` without an end that is `auto` (or equals a lone
   identifier start); `grid-area` without trailing lines that follow from the earlier ones; `font-synthesis` as the kinds that are `auto`, or `none`; `font-variant` as `normal`,
@@ -156,7 +156,7 @@ initial values; now they carry the declared values, and the shorthand's own slot
 - **`grid-template`** (Grid 2 section 7.4): `none`, `<'grid-template-rows'> / <'grid-template-columns'>`, or the area form `[ <line-names>? <string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?`.
   Rows from the area form get one track per string (`auto` when none is written), and the names between two rows merge into one block (`[b] [c]` is `[b c]`; at most one block after a row and one
   before the next). An empty `[]` is dropped from every track list the shorthand writes. The strings must have the same number of cells and every named area must be a rectangle (Grid 2 section 7.3), or the
-  declaration is invalid. The areas are written back as `"a a" "b b"`. A subgrid or masonry list keeps its names as written.
+  declaration is invalid. The areas are written back as `"a a" "b b"`. A subgrid list keeps its names as written.
 - **`grid`** (Grid 2 section 7.8): the `grid-template` forms, or `<'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>?`, or `[ auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>`.
   The template form leaves `grid-auto-rows`, `grid-auto-columns` and `grid-auto-flow` at `initial`; the auto-flow forms set the other axis's tracks and the template areas to `none`, and the flow to `column`, `column dense`,
   `row` or `dense` (`row dense` is written `dense`).
@@ -471,6 +471,29 @@ No loop follows input depth: gathering uses an explicit stack, ancestor chains a
 - `font-style: oblique` alone stays `oblique`; a written angle is kept; `oblique 0deg` serializes as `normal`.
 - `overflow-x`/`overflow-y`: `visible` computes to `auto` when the other axis is `hidden`, `scroll` or `auto`; the
   `overflow` shorthand serializes as one keyword when both axes are equal.
+
+- **Ranges.** A calculation is clamped to the range of its property in the computed value (CSS Values 4 section 10.12): `width: calc(-5px)`,
+  `padding-left`, `min-width`, `border-*-radius`, `animation-duration` and `animation-iteration-count` compute to `0px`, `0s` or `0`; `margin-left: calc(-5px)` stays.
+  The range comes from the value definition (`<length-percentage [0,∞]>`, `<time [0s,∞]>`) and, for the box-size and radius types the table spells by name,
+  from the property. A percentage that cannot be resolved stays a `calc()` or a percentage, since it needs layout. A calculation that folds to one number is
+  that number with its canonical unit, without the `calc()` wrapper (`animation-delay: calc(1s + 500ms)` is `1.5s`).
+- **Times and lists.** `animation-*` and `transition-*` lists are written with `, ` between items, and a duration or delay is in seconds (`-3140ms` is `-3.14s`).
+  `animation-delay` is a list of times (the generated table files it as a shorthand of `-start` and `-end`); unset, or a `var()` that fails at computed-value time,
+  it is `0s`.
+- **`shape-image-threshold`** computes to the number in [0,1] (CSS Shapes 1 section 3.3); a percentage is accepted (`opacity-value`) and written as the fraction.
+- **`border-radius`** expands to the four corner longhands (`<length-percentage [0,∞]>{1,4} [ / <length-percentage [0,∞]>{1,4} ]?`; each corner holds
+  `horizontal vertical`, or one value when equal), so later corner declarations override it and the corners read as Chrome gives them. `GetPropertyValue` and
+  `GetComputedValue` write it back as the shortest value.
+- **Border shorthands in computed values** (`GetComputedValue`; built from the computed longhands, as Chrome does): `border`, `border-top|right|bottom|left`,
+  `border-width|style|color` (one to four values), `border-block`, `border-inline` and their `-start`/`-end`, `-width`, `-style` and `-color` forms, and `border-image`
+  (with a source: `source slice / width / outset repeat`, all written; without one `none`). A shorthand whose sides differ is the empty string, as in CSSOM.
+  Border colors keep a named color as written, as the physical longhands do. `all` has no value of its own (CSS Cascade 5 section 3.1.3) and reads empty.
+- **Used direction.** Under `vertical-rl` or `vertical-lr` with `text-orientation: upright` the used `direction` is `ltr` whatever was specified (CSS Writing Modes 4
+  section 5.1), so the flow-relative properties map as for `ltr`: `margin-inline-start` is the top margin. The `sideways-*` modes keep the specified direction.
+  The computed `direction` is still the specified one. The writing mode, orientation and direction are read from the same cascade (inherited or declared on the element).
+- **`column-span`** keeps the CSS Multicol 2 grammar (`none | <integer [1,∞]> | all | auto`), which the WPT parsing files at the pinned commit test
+  (`css-multicol/parsing/column-span-valid.html` and `-invalid.html`). The Typed OM file at the same commit expects `calc(2 + 3)` to be rejected, which follows
+  Multicol 1 and Chrome 156; the two files disagree and the current specification is followed.
 
 ## Grid lanes (CSS Grid Layout 3)
 

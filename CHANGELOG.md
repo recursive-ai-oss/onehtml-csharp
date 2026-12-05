@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- **Accessibility tree: a slot that an author style gives a box** (`display: block` or `inline-block`, as Shoelace and Material Web do for the slot that holds a label) is the generic container it then is when rendered facts are supplied: exposed when it holds inline content, otherwise ignored, and with no node when nothing is assigned. Without facts, and for a slot with `display: contents`, nothing changes (profile entry `slot-with-box`).
+- `GrammarSoundnessTests` also counts the declarations the grammar accepts and the cascade check drops (`ONEHTML_SOUNDNESS_SUMMARY` names a file for the counts and the list).
+
+- Tooling: the component parity harness (`tools/components`, `OneHtml.Differential components`) loads Lit, Shoelace and Material Web pages in Chrome and compares computed styles and the accessibility tree per element; the numbers are in `docs/shadow-dom.md` section 10.
 - **Images are checked against their Images 4 grammars**: gradients (linear, radial, conic and the repeating forms, with direction, shape, size, position, colour-interpolation method, colour stops and hints), `image(<color>)`, `image-set()`, `cross-fade()` and `light-dark(<image>, <image>)`. `IsSupported`, the typed `background-image` and the shorthands that read an image (`background`, `mask`, `list-style`, `border-image`) now reject a gradient or image function with bad arguments, and accept `light-dark()` of two images. `cursor` accepts `light-dark()` of two images or image sets.
 - A range written on a type in a value definition (`<percentage [0,100]>`) now bounds literal numbers and percentages from above too, so `palette-mix()` and `cross-fade()` reject 150%.
 - `outline: invert solid` is invalid (`invert` was removed from CSS UI 4), `offset-path: path(nonzero, "...")` is invalid (`path()` takes no fill rule there), and a lone `alphabetic` is a valid `text-box-edge`.

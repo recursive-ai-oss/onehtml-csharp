@@ -119,7 +119,7 @@ public sealed partial class MutableDocument
         ElementNamespace.Html => XmlNames.Html,
         ElementNamespace.MathMl => XmlNames.MathMl,
         ElementNamespace.Svg => XmlNames.Svg,
-        _ => _uris[_uriOf![s]],
+        _ => _uriOf is null ? null : _uris[_uriOf[s]],
     };
 
     internal string? ElementPrefixOf(int s) => _kind[s] != (byte)NodeKind.Element || _pfxOf is null || _pfxOf[s] == 0 ? null : _names.NameOf(_pfxOf[s] - 1);

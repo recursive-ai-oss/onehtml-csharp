@@ -293,6 +293,22 @@ public class DomNodeModelTests
     }
 
     [Fact]
+    public void An_element_made_in_the_Other_namespace_without_a_URI_is_in_no_namespace()
+    {
+        MutableDocument d = WptNodes.Html();
+        MutableNode e = d.CreateElement("x", ElementNamespace.Other);
+        Assert.Equal(ElementNamespace.Other, e.Namespace);
+        Assert.Null(e.NamespaceUri);
+        Assert.Null(e.Prefix);
+        WptNodes.Body(d).AppendChild(e);
+        d.Commit();
+        Node s = d.Snapshot().Document.DocumentElement.LastChild.FirstChild;
+        Assert.Equal(ElementNamespace.Other, s.Namespace);
+        Assert.Null(s.NamespaceURI);
+        Assert.Equal("x", s.TagName);
+    }
+
+    [Fact]
     public void A_document_pays_nothing_for_the_extension_tables_until_it_uses_them()
     {
         MutableDocument d = MutableDocument.Parse("<!doctype html><body><div class=a id=b>x</div></body>");

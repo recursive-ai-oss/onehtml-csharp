@@ -328,6 +328,12 @@ public sealed partial class MutableDocument
         _aux[s] = -1;
         _owner[s] = -1;
         _height[s] = 0;
+        if (ns == ElementNamespace.Other && _uriOf is null)
+        {
+            // "Some other namespace" with no URI given is no namespace (URI index 0), which needs the column.
+            EnsureNodeExt();
+        }
+
         if (_uriOf is not null)
         {
             _uriOf[s] = 0;

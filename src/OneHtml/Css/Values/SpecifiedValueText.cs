@@ -12,7 +12,10 @@ public static class SpecifiedValueText
     /// <summary>The value as text with each <c>calc()</c> and math function (<c>min()</c>, <c>max()</c>, <c>clamp()</c>, ...) simplified, at any depth.</summary>
     /// <param name="value">The component values of a declaration's value, without <c>!important</c>.</param>
     /// <returns>The text, trimmed of leading and trailing whitespace.</returns>
-    public static string Serialize(ComponentValueList value)
+    public static string Serialize(ComponentValueList value) => Serialize(value, computed: false);
+
+    // A computed value (CSS Values 4 section 10.13) writes a math function that folded to one number as that number: `min(40%, 0%)` is `0%`, where the specified value stays `calc(0%)`.
+    internal static string Serialize(ComponentValueList value, bool computed)
     {
         TokenRange r = TokenRange.Of(value).Trim();
         if (r.IsEmpty)
@@ -26,7 +29,7 @@ public static class SpecifiedValueText
         int i = r.From;
         while (i < r.To)
         {
-            if (r.Kind(i) == CssTokenKind.Function && CalcParser.IsMathFunctionName(r.Name(i, out _)) && TryMath(r, i, out string? simplified))
+            if (r.Kind(i) == CssTokenKind.Function && CalcParser.IsMathFunctionName(r.Name(i, out _)) && TryMath(r, i, out string? simplified, computed))
             {
                 int next = r.Next(i);
                 sb.Append(text, copied, r.Tree.Tokens[i].Start - copied).Append(simplified);
@@ -44,7 +47,7 @@ public static class SpecifiedValueText
     }
 
     /// <summary>The simplified text of the math function at token <paramref name="i"/>, or false when it does not parse.</summary>
-    internal static bool TryMath(TokenRange r, int i, out string? text)
+    internal static bool TryMath(TokenRange r, int i, out string? text, bool computed = false)
     {
         text = null;
         if (r.Close(i) >= r.To || !CalcParser.TryParse(r, i, null, out CalcParser.Result res))
@@ -52,7 +55,7 @@ public static class SpecifiedValueText
             return false;
         }
 
-        CssQuantity q = res.IsConstant ? new CssQuantity(res.Value, res.Unit, null, true) : new CssQuantity(0, CssUnit.None, res.Expression, true);
+        CssQuantity q = res.IsConstant ? new CssQuantity(res.Value, res.Unit, null, !(computed && double.IsFinite(res.Value))) : new CssQuantity(0, CssUnit.None, res.Expression, true);
         text = q.ToCss();
         return true;
     }

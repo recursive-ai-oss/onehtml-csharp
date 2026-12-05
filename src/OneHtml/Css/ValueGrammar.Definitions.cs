@@ -170,6 +170,8 @@ internal static partial class ValueGrammar
         ["clip-path"] = "none | <url> | [ <basic-shape> || <geometry-box> ]",
         ["shape-outside"] = "none | [ <basic-shape> || <shape-box> ] | <image>",
         ["shape-image-threshold"] = "<number> | <percentage>",
+        // CSS Containment 3 section 3.1: the names `none`, `and`, `not` and `or` are not container names (they are reserved for @container conditions).
+        ["container-name"] = "none | <ident-not:none,and,not,or>+",
         ["filter"] = "none | [ <filter-fn> ]+",
         ["backdrop-filter"] = "none | [ <filter-fn> ]+",
         ["transform"] = "none | <transform-function>+",

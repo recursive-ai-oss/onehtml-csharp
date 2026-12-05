@@ -8,8 +8,55 @@ namespace RecursiveAI.OneHtml.Css;
 /// <summary>The user-agent sheets, parsed once: the CSS of the HTML Standard's Rendering section (see <c>docs/cascade.md</c>).</summary>
 internal static class UserAgentSheets
 {
-    private static readonly Lazy<Stylesheet> StandardSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Standard + PseudoElementDefaults, "about:user-agent", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<Stylesheet> StandardSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Standard + FormControlDefaults + SvgDefaults + PseudoElementDefaults, "about:user-agent", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly Lazy<Stylesheet> QuirksSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Quirks, "about:user-agent-quirks", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    // What Chrome's computed style of a form control shows beyond the HTML Standard's rendering section (black-box, Chrome for Testing 156 on Linux with light colours):
+    // the platform control font (Arial at 13.3333px there; `font: -webkit-small-control` names it), the field and button boxes (borders, padding, backgrounds), the
+    // cursor, and the dimmed disabled colours. The section's rules still apply first; these come after and win only where they have at least the same specificity.
+    // The corner radii are written as longhands because the library keeps a `border-radius` shorthand under its own name.
+    // They are user-agent rules, so any author declaration overrides them, and a control inside a shadow tree gets them like any other (`font: inherit` is how a component asks for its own font).
+    // Colours are the light scheme's; `color-scheme: dark` does not change them.
+    private const string FormControlDefaults = """
+
+        input, select, textarea, button { font: 13.3333px Arial; }
+        textarea, input:is([type=date i], [type=time i], [type=datetime-local i], [type=month i], [type=week i]) { font-family: monospace; }
+        label, input, select, button { cursor: default; }
+
+        input:not(:is([type=button i], [type=submit i], [type=reset i], [type=checkbox i], [type=radio i], [type=range i], [type=color i], [type=file i], [type=image i], [type=hidden i])) {
+          background-color: rgb(255, 255, 255); border: 2px inset rgb(118, 118, 118); padding: 1px 2px; overflow: clip; cursor: text;
+        }
+        input:is([type=date i], [type=time i], [type=datetime-local i], [type=month i], [type=week i]) { padding: 0 0 0 1px; cursor: default; }
+        input:is([type=button i], [type=submit i], [type=reset i]), button { background-color: rgb(239, 239, 239); border: 2px outset rgb(0, 0, 0); padding: 1px 6px; text-align: center; }
+        input:is([type=button i], [type=submit i], [type=reset i]) { white-space: pre; }
+        input:is([type=button i], [type=submit i], [type=reset i], [type=color i]) { overflow: clip; }
+        input[type=color i] { background-color: rgb(239, 239, 239); border: 1px solid rgb(0, 0, 0); padding: 1px 2px; }
+        input[type=checkbox i] { margin: 3px 3px 3px 4px; }
+        input[type=radio i] { margin: 3px 3px 0 5px; border-top-left-radius: 50%; border-top-right-radius: 50%; border-bottom-right-radius: 50%; border-bottom-left-radius: 50%; }
+        input[type=range i] { background-color: rgb(255, 255, 255); color: rgb(157, 150, 142); margin: 2px; }
+        input[type=file i] { overflow: clip; white-space: pre; align-items: baseline; text-overflow: ellipsis; }
+        input[type=image i] { cursor: pointer; overflow: clip; overflow-clip-margin: content-box; }
+
+        textarea { display: inline-block; background-color: rgb(255, 255, 255); border: 1px solid rgb(118, 118, 118); padding: 2px; overflow: auto; overflow-wrap: break-word; resize: both; cursor: text; }
+        select { padding: 0; background-color: rgb(239, 239, 239); border: 1px solid rgb(118, 118, 118); align-items: center; overflow: clip; overflow-clip-margin: content-box; white-space: pre; }
+        select[multiple], select[size]:not([size="1"], [size="0"]) { background-color: rgb(255, 255, 255); border-top-left-radius: 2px; border-top-right-radius: 2px; border-bottom-right-radius: 2px; border-bottom-left-radius: 2px; align-items: flex-start; overflow-x: hidden; overflow-y: scroll; overflow-clip-margin: 0px; white-space: normal; text-wrap-mode: nowrap; vertical-align: text-bottom; }
+        meter, progress { display: inline-block; box-sizing: border-box; vertical-align: -0.2em; }
+
+        button:disabled, input:is([type=button i], [type=submit i], [type=reset i], [type=color i]):disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
+        input:not(:is([type=button i], [type=submit i], [type=reset i], [type=checkbox i], [type=radio i], [type=range i], [type=color i], [type=file i], [type=image i], [type=hidden i])):disabled, textarea:disabled { color: rgb(84, 84, 84); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
+        input:is([type=checkbox i], [type=radio i], [type=file i]):disabled { color: rgb(84, 84, 84); }
+        input[type=file i]:disabled, input[type=range i]:disabled { border-color: rgba(118, 118, 118, 0.3); }
+        input[type=range i]:disabled { color: rgb(197, 197, 197); background-color: transparent; }
+        input:disabled, textarea:disabled, select:disabled, button:disabled { cursor: default; }
+        select:disabled { color: rgb(128, 128, 128); opacity: 0.7; border-color: rgba(118, 118, 118, 0.3); }
+        """;
+
+    // The default style sheet of SVG 2: the elements that establish a viewport clip to it, unless the svg element is the document element. `*|` because
+    // the sheet's default namespace is HTML's.
+    private const string SvgDefaults = """
+
+        *|svg:not(:root), *|symbol, *|image, *|marker, *|pattern, *|foreignObject { overflow: hidden; }
+        """;
 
     // What Chrome's computed style of ::placeholder shows (black-box): grey text, no pointer events, a block box, the line height an input sets
     // (a textarea takes the author's), and no box while a value hides the placeholder; the author cannot change the !important ones. The HTML Standard has no rule for it.

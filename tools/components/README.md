@@ -20,6 +20,7 @@ The DOM has to be markup the library can read, so before serializing the harness
 Two C# commands read the captures (`tools/OneHtml.Differential`):
 
 - `OneHtml.Differential components <captures> --out <dir>`: our computed style against Chrome's for every element, per property, with the normalization of value forms and the comparison with the control page that `docs/shadow-dom.md` ("Chrome parity") describes.
+- `OneHtml.Differential components <captures> --out <dir> --negative-control`: the same comparison with every 50th Chrome value replaced by one that cannot be equal. The run exits non-zero unless the comparison reports every replaced value, which shows that the normalization and the tallies cannot hide a real difference. The report from a control run is not a result.
 - `OneHtml.Differential ax <captures> --out <dir> --pages <prefixes>`: the accessibility comparison of `docs/chrome-ax-differential.md`.
 
 Licences of what the script fetches (checked at the package metadata, not redistributed): Lit BSD-3-Clause, Shoelace MIT, Material Web Apache-2.0, esbuild MIT.

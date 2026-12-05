@@ -95,6 +95,18 @@ parse time for well-formed `var()` syntax; the fallback of a `var()` may not con
 **Provenance.** Each winning value keeps the declaration that supplied it (`DeclarationSource`). For rules from an inline
 `style` attribute or a presentational hint, `Owner` is the null node, because rules are shared by text between elements.
 
+## `env()`
+
+`env()` is substituted wherever `var()` is (CSS Environment Variables 1, section 2): in the same pass, with the same fallback rule, in custom properties and ordinary properties, and a declaration that holds either function waits for substitution before its value is parsed. Syntax: `env( <custom-ident> <integer [0,inf]>* , <declaration-value>? )`; a malformed call makes the declaration invalid at parse time. Names are case-sensitive.
+
+The user agent defines these variables, all as `0px` (a desktop window has no cutouts, no on-screen keyboard and no window controls overlay): `safe-area-inset-top`, `-right`, `-bottom`, `-left`; `safe-area-max-inset-*` of the same four sides; `keyboard-inset-top`, `-right`, `-bottom`, `-left`, `-width`, `-height`. `preferred-text-scale` is `1`. An index on a variable with no dimensions, and an unknown name, are not defined and take the fallback, or make the declaration invalid at computed-value time when there is none. `titlebar-area-*` and `viewport-segment-*` are defined only with a window controls overlay or a folding display, so they take the fallback. Chrome for Testing 156 gives these answers.
+
+## Form-control defaults
+
+The user-agent sheet gives form controls the style Chrome computes for them on Linux in light colours (the table is `testdata/chrome/form-controls.*`): the platform control font (Arial at 13.3333px), the text, background and border colours of buttons, fields, selects and check, radio, range and colour controls, enabled, disabled and read-only, their padding, borders and cursors, `textarea` and `meter`/`progress` as inline blocks, and the `0.5em` select radius. Dark colour schemes are not modelled. SVG elements other than the outermost `svg` are `position: static` with a blockified display, as in Chrome.
+
+Computed forms the same unit settled, each from Chrome 156 output: a lone unitless zero length is `0px`; a lone `em` length is px; nested `calc()` and `min()` simplify, and a `calc()` that reduces to a constant computes to the constant; `clip: rect()` keeps its form; border and outline widths snap to whole device pixels (a width under 1px is 1px, larger widths round down), `outline-width` stays as specified under `outline-style: none` while `border-*-width` is 0 under a none style; on a rendered element `currentcolor` in `border-*-color`, `outline-color`, `column-rule-color` and `text-decoration-color` resolves to the used text colour and deprecated system colours resolve as the CSS Color 4 section 6.2 aliases; `word-spacing: normal` is `0px`. An element with `display: none` keeps the specified `currentcolor`. Values in `@keyframes` are specified text and unaffected.
+
 ## Alignment, grid placement, multi-column and font-feature shorthands
 
 `place-content`, `place-items`, `place-self`, `columns`, `grid-area`, `grid-row`, `grid-column`, `font-variant`, `font-synthesis` and the system-font

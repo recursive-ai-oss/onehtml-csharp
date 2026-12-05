@@ -193,14 +193,14 @@ public readonly struct SubstitutionResult
 /// </summary>
 public static class VarSubstitution
 {
-    /// <summary>True when the value contains a <c>var()</c> function at any depth.</summary>
+    /// <summary>True when the value contains a <c>var()</c> or <c>env()</c> function at any depth: both stand for text that is known only at computed-value time (CSS Variables 1 section 3, CSS Environment Variables 1 section 3).</summary>
     /// <param name="value">A declaration's value.</param>
     public static bool ContainsVar(ComponentValueList value)
     {
         TokenRange r = TokenRange.Of(value);
         for (int i = r.From; i < r.To; i++)
         {
-            if (r.IsFunction(i, "var"))
+            if (r.IsFunction(i, "var") || r.IsFunction(i, "env"))
             {
                 return true;
             }
@@ -214,7 +214,8 @@ public static class VarSubstitution
     /// grammar). The first argument is a free-form production: one or more tokens, or a single <c>{}</c> block with
     /// content, and a <c>{}</c> block may not be mixed with other tokens there. Whether the argument names a custom
     /// property is only checked when it is substituted, so <c>var(--x ())</c> is valid here. What follows the first
-    /// top-level comma is the fallback, which may be empty. A value without <c>var()</c> is valid.
+    /// top-level comma is the fallback, which may be empty. <c>env()</c> is checked against its grammar,
+    /// <c>env( &lt;custom-ident&gt; &lt;integer [0,∞]&gt;*, &lt;declaration-value&gt;? )</c> (CSS Environment Variables 1 section 3). A value without <c>var()</c> or <c>env()</c> is valid.
     /// </summary>
     /// <param name="value">A declaration's value.</param>
     public static bool IsValidSyntax(ComponentValueList value)
@@ -223,6 +224,62 @@ public static class VarSubstitution
         for (int i = r.From; i < r.To; i++)
         {
             if (r.IsFunction(i, "var") && !IsValidVarFunction(r.Inner(i)))
+            {
+                return false;
+            }
+
+            if (r.IsFunction(i, "env") && !IsValidEnvFunction(r.Inner(i)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsValidEnvFunction(TokenRange args) => TryEnvReference(args, out _, out _, out _, out _);
+
+    // env( name index* [, fallback] ): the arguments between the parentheses. The fallback is a <declaration-value>, as for var().
+    private static bool TryEnvReference(TokenRange args, out string? name, out int indices, out int fallbackFrom, out int fallbackTo)
+    {
+        name = null;
+        indices = 0;
+        fallbackFrom = -1;
+        fallbackTo = -1;
+        int j = args.SkipWs(args.From);
+        if (j >= args.To || args.Kind(j) != CssTokenKind.Ident)
+        {
+            return false;
+        }
+
+        name = args.IdentString(j);
+        j = args.SkipWs(args.Next(j));
+        while (j < args.To && args.Kind(j) == CssTokenKind.Number)
+        {
+            if (!args.IsInteger(j) || args.Number(j) < 0)
+            {
+                return false;
+            }
+
+            indices++;
+            j = args.SkipWs(args.Next(j));
+        }
+
+        if (j >= args.To)
+        {
+            return true;
+        }
+
+        if (args.Kind(j) != CssTokenKind.Comma)
+        {
+            return false;
+        }
+
+        fallbackFrom = Math.Min(args.SkipWs(args.Next(j)), args.To);
+        fallbackTo = args.To;
+        for (int k = fallbackFrom; k < fallbackTo; k = args.Next(k))
+        {
+            if (args.Kind(k) is CssTokenKind.BadString or CssTokenKind.BadUrl or CssTokenKind.Semicolon || args.IsDelim(k, '!'))
             {
                 return false;
             }
@@ -441,7 +498,8 @@ public static class VarSubstitution
                     return Fail(SubstitutionStatus.LimitExceeded);
                 }
 
-                if (!r.IsFunction(i, "var"))
+                bool isEnv = r.IsFunction(i, "env");
+                if (!isEnv && !r.IsFunction(i, "var"))
                 {
                     i++;
                     continue;
@@ -454,14 +512,33 @@ public static class VarSubstitution
                     return Fail(SubstitutionStatus.LimitExceeded);
                 }
 
-                if (!TryReferenceName(r, i, out string? name, out int fbFrom, out int fbTo))
+                string? name;
+                int fbFrom;
+                int fbTo;
+                string? text;
+                if (isEnv)
                 {
-                    return Fail(SubstitutionStatus.Syntax);
+                    // CSS Environment Variables 1 section 3: a known name with the right number of indices gives its value, otherwise the fallback, otherwise the value is invalid at computed-value time.
+                    if (!TryEnvReference(r.Inner(i), out name, out int indices, out fbFrom, out fbTo))
+                    {
+                        return Fail(SubstitutionStatus.Syntax);
+                    }
+
+                    text = EnvironmentVariables.Lookup(name!, indices);
+                }
+                else
+                {
+                    if (!TryReferenceName(r, i, out name, out fbFrom, out fbTo))
+                    {
+                        return Fail(SubstitutionStatus.Syntax);
+                    }
+
+                    customProperties.TryGetValue(name!, out text);
                 }
 
                 int after = close < f.End ? close + 1 : f.End;
                 int afterText = close < f.End ? r.Tree.Tokens[close].End : (f.End > f.Range.From ? r.Tree.Tokens[f.End - 1].End : 0);
-                if (customProperties.TryGetValue(name!, out string? text))
+                if (text is not null)
                 {
                     if (!sb.Substituted(text))
                     {
@@ -685,4 +762,36 @@ public static class VarSubstitution
 
         return cyclic;
     }
+}
+
+/// <summary>
+/// The environment variables a user agent defines for a plain, rectangular, single-segment viewport (CSS Environment Variables 1 section 2).
+/// Names are case-sensitive, as in Chrome; a name with the wrong number of indices is unknown.
+/// </summary>
+internal static class EnvironmentVariables
+{
+    // Section 2.1 and 2.2: the safe-area insets are zero on a rectangular display. The keyboard insets (VirtualKeyboard API) are zero while no
+    // on-screen keyboard overlays the page. The text scale (section 2.4) is 1 while the user has not changed the default text size. Chrome 156 defines no others on a desktop page: the viewport-segment-* variables exist only with two or more
+    // segments (section 2.3), the titlebar-area-* ones only for a window-controls-overlay app, and a link-parameter variable only when a link sets it.
+    private static readonly Dictionary<string, string> Values = new(StringComparer.Ordinal)
+    {
+        ["safe-area-inset-top"] = "0px",
+        ["safe-area-inset-right"] = "0px",
+        ["safe-area-inset-bottom"] = "0px",
+        ["safe-area-inset-left"] = "0px",
+        ["safe-area-max-inset-top"] = "0px",
+        ["safe-area-max-inset-right"] = "0px",
+        ["safe-area-max-inset-bottom"] = "0px",
+        ["safe-area-max-inset-left"] = "0px",
+        ["keyboard-inset-top"] = "0px",
+        ["keyboard-inset-right"] = "0px",
+        ["keyboard-inset-bottom"] = "0px",
+        ["keyboard-inset-left"] = "0px",
+        ["keyboard-inset-width"] = "0px",
+        ["keyboard-inset-height"] = "0px",
+        ["preferred-text-scale"] = "1",
+    };
+
+    /// <summary>The value's text, or null when the name is not defined for this many indices.</summary>
+    public static string? Lookup(string name, int indices) => indices == 0 && Values.TryGetValue(name, out string? v) ? v : null;
 }

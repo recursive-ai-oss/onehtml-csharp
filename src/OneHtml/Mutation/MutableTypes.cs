@@ -66,7 +66,7 @@ public enum DomExceptionKind
     /// <summary>The object is in a state that does not allow the operation. <c>InvalidStateError</c>. Reserved: no operation throws it yet.</summary>
     InvalidStateError = 9,
 
-    /// <summary>The operation is not supported. <c>NotSupportedError</c>. Reserved: no operation throws it yet.</summary>
+    /// <summary>The operation is not supported. <c>NotSupportedError</c>. Thrown by attaching a shadow root to an element that cannot host one or already has one, and by cloning or importing a shadow root.</summary>
     NotSupportedError = 10,
 
     /// <summary>A string does not parse (an empty class token; later selectors). <c>SyntaxError</c>.</summary>
@@ -168,6 +168,6 @@ public sealed class MutableDocumentOptions
     /// <summary>How many commits back <see cref="MutableDocument.ChangesSince"/> can name nodes precisely. Default 256.</summary>
     public int JournalCommits { get; init; } = 256;
 
-    /// <summary>The parse limits for <see cref="MutableDocument.ParseFragment"/> and <see cref="MutableNode.SetInnerHtml"/>; <see langword="null"/> means <see cref="ParseLimits.Default"/>.</summary>
+    /// <summary>The parse limits for <see cref="MutableDocument.ParseFragment(string, MutableNode)"/> and <see cref="MutableNode.SetInnerHtml"/>; <see langword="null"/> means <see cref="ParseLimits.Default"/>.</summary>
     public ParseLimits? FragmentLimits { get; init; }
 }

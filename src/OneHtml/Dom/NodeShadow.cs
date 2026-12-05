@@ -136,6 +136,22 @@ public readonly partial struct Node
     }
 
     /// <summary>
+    /// The <c>assignedSlot</c> getter of script (DOM "find a slot" with the open flag set): <see cref="AssignedSlot"/>, except that a slot in a
+    /// closed shadow root is not given out, so the null node is returned for it.
+    /// </summary>
+    /// <param name="openOnly">True for the script view; false is <see cref="AssignedSlot"/>.</param>
+    public Node GetAssignedSlot(bool openOnly)
+    {
+        Node slot = AssignedSlot;
+        if (!openOnly || slot.IsNull)
+        {
+            return slot;
+        }
+
+        return slot.ContainingShadowRoot.ShadowRootMode == ShadowRootMode.Open ? slot : default;
+    }
+
+    /// <summary>
     /// <c>HTMLSlotElement.assignedNodes</c>: the nodes assigned to this slot, in tree order. With <paramref name="flatten"/>
     /// the slot's own fallback content stands in when nothing is assigned, and an assigned slot is replaced by what it
     /// holds in turn (DOM "find flattened slottables"). Empty for anything that is not a slot in a shadow tree. Allocation-free.

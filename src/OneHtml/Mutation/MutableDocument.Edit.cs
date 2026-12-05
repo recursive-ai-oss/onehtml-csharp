@@ -46,6 +46,13 @@ public sealed partial class MutableDocument
             int p = _parent[x];
             if (p < 0)
             {
+                // A shadow root is part of its host's tree.
+                if (_kind[x] == (byte)NodeKind.ShadowRoot && _owner[x] >= 0)
+                {
+                    x = _owner[x];
+                    continue;
+                }
+
                 return false;
             }
 
@@ -124,9 +131,18 @@ public sealed partial class MutableDocument
 
     private int Depth(int slot)
     {
+        // Counts shadow-including ancestors: a shadow root is one level below its host.
         int d = 0;
-        for (int p = _parent[slot]; p >= 0; p = _parent[p])
+        int x = slot;
+        while (true)
         {
+            int p = _parent[x] >= 0 ? _parent[x] : (_kind[x] == (byte)NodeKind.ShadowRoot ? _owner[x] : -1);
+            if (p < 0)
+            {
+                break;
+            }
+
+            x = p;
             if (++d > _opt.MaxDepth)
             {
                 break;
@@ -197,12 +213,14 @@ public sealed partial class MutableDocument
     private void CheckParentAndAncestor(int parent, int node)
     {
         NodeKind pk = (NodeKind)_kind[parent];
-        if (pk is not (NodeKind.Document or NodeKind.DocumentFragment or NodeKind.Element))
+        if (pk is not (NodeKind.Document or NodeKind.DocumentFragment or NodeKind.Element or NodeKind.ShadowRoot))
         {
             throw new DomException(DomExceptionKind.HierarchyRequestError, "The parent cannot have children.");
         }
 
-        for (int p = parent; p >= 0; p = _parent[p])
+        // DOM 4.2.3: a node cannot go into a host-including descendant of itself, so the walk goes from a shadow root to its host.
+        int guard = 0;
+        for (int p = parent; p >= 0 && guard++ <= _count; p = _parent[p] >= 0 ? _parent[p] : (_kind[p] == (byte)NodeKind.ShadowRoot ? _owner[p] : -1))
         {
             if (p == node)
             {
@@ -215,6 +233,11 @@ public sealed partial class MutableDocument
     {
         CheckParentAndAncestor(parent, node);
         NodeKind pk = (NodeKind)_kind[parent];
+        if (_kind[node] == (byte)NodeKind.ShadowRoot)
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequestError, "A shadow root cannot be inserted.");
+        }
+
         if (reference >= 0 && _parent[reference] != parent)
         {
             throw new DomException(DomExceptionKind.NotFound, "The reference child is not a child of the parent.");
@@ -365,6 +388,10 @@ public sealed partial class MutableDocument
         _prev[n] = -1;
         _next[n] = -1;
         _dirty = true;
+        if (_rootCount > 0)
+        {
+            OnUnlinked(p, n);
+        }
         _treeVersion++;
     }
 
@@ -421,6 +448,10 @@ public sealed partial class MutableDocument
         }
 
         _dirty = true;
+        if (_rootCount > 0)
+        {
+            OnLinked(p, n);
+        }
         _treeVersion++;
     }
 
@@ -573,9 +604,9 @@ public sealed partial class MutableDocument
     internal void ReplaceAllChildren(int parent, ReadOnlySpan<int> nodes)
     {
         NodeKind pk = (NodeKind)_kind[parent];
-        if (pk is not (NodeKind.DocumentFragment or NodeKind.Element))
+        if (pk is not (NodeKind.DocumentFragment or NodeKind.Element or NodeKind.ShadowRoot))
         {
-            throw new DomException(DomExceptionKind.HierarchyRequest, "Only an element or a fragment can have its children replaced.");
+            throw new DomException(DomExceptionKind.HierarchyRequest, "Only an element, a shadow root or a fragment can have its children replaced.");
         }
 
         foreach (int n in nodes)
@@ -586,7 +617,7 @@ public sealed partial class MutableDocument
                 throw new DomException(DomExceptionKind.HierarchyRequest, "This node cannot be a child here.");
             }
 
-            for (int p = parent; p >= 0; p = _parent[p])
+            for (int p = parent; p >= 0; p = _parent[p] >= 0 ? _parent[p] : (_kind[p] == (byte)NodeKind.ShadowRoot ? _owner[p] : -1))
             {
                 if (p == n)
                 {
@@ -630,6 +661,7 @@ public sealed partial class MutableDocument
                 break;
             case NodeKind.Element:
             case NodeKind.DocumentFragment:
+            case NodeKind.ShadowRoot:
                 CheckValue(text.Length);
                 if (MoOn)
                 {
@@ -738,6 +770,17 @@ public sealed partial class MutableDocument
             int p = _parent[x];
             if (p < 0)
             {
+                if (_kind[x] == (byte)NodeKind.ShadowRoot && _owner[x] >= 0)
+                {
+                    x = _owner[x];
+                    if (++steps > _count)
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
                 return false;
             }
 
@@ -929,6 +972,9 @@ public sealed partial class MutableDocument
         CheckValue(value.Length);
         int atom = InternName(n);
         int i = FindAttr(e, ns, atom);
+        string? previous = _rootCount > 0 && ns == AttributeNamespace.None && (atom == _atomSlotAttr || atom == _atomNameAttr) && i >= 0
+            ? new string(_pool, _attrs[i].Off, _attrs[i].Len)
+            : null;
         bool hooked = _hooks is not null;
         string? oldValue = null;
         if (i >= 0 && (hooked || MoOn))
@@ -972,6 +1018,11 @@ public sealed partial class MutableDocument
 
         _dirty = true;
         BumpAttribute(atom);
+        if (_rootCount > 0 && ns == AttributeNamespace.None && (atom == _atomSlotAttr || atom == _atomNameAttr))
+        {
+            OnAttributeChanged(e, atom, previous, value);
+        }
+
         if (hooked)
         {
             FireAttribute(e, n, ns, oldValue, value);
@@ -996,7 +1047,7 @@ public sealed partial class MutableDocument
         int idx = i - _attrStart[e];
         int removedAtom = _attrs[i].Name;
         AttributeNamespace removedNs = _attrs[i].Ns;
-        string? removedValue = _hooks is not null ? new string(_pool, _attrs[i].Off, _attrs[i].Len) : null;
+        string? removedValue = _hooks is not null || _rootCount > 0 ? new string(_pool, _attrs[i].Off, _attrs[i].Len) : null;
         PoolKill(_attrs[i].Len);
         int count = _attrCount[e];
         Array.Copy(_attrs, i + 1, _attrs, i, count - idx - 1);
@@ -1005,6 +1056,11 @@ public sealed partial class MutableDocument
         _attrDead++;
         _dirty = true;
         BumpAttribute(removedAtom);
+        if (_rootCount > 0 && (removedAtom == _atomSlotAttr || removedAtom == _atomNameAttr))
+        {
+            OnAttributeChanged(e, removedAtom, removedValue, null);
+        }
+
         if (_hooks is not null)
         {
             FireAttribute(e, _names.NameOf(removedAtom), removedNs, removedValue, null);
@@ -1210,6 +1266,11 @@ public sealed partial class MutableDocument
             else if (_kind[s] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction)
             {
                 PoolKill(_dataLen[s]);
+            }
+
+            if (_rootCount > 0)
+            {
+                ForgetShadowSlot(s);
             }
 
             MoForgetSlot(s);

@@ -224,6 +224,15 @@ internal sealed partial class TreeBuilder
                 t.Start = t.End = _tokStart = _tokEnd = Txt.Length;
                 Dispatch(ref t);
                 _stop = true;
+                if (_doc is not null)
+                {
+                    // HTML 13.2.6.6 "stop parsing": pop every open element (the batch parser does this when it builds the document).
+                    while (_sp > 0)
+                    {
+                        Pop();
+                    }
+                }
+
                 break;
             default:
                 Dispatch(ref t);
@@ -511,9 +520,17 @@ internal sealed partial class TreeBuilder
             _lastTt = _ttPrev[_sp];
         }
 
-        if (_doc is null && _a.Name[node] == N.Option && _a.Ns[node] == Html)
+        if (_a.Name[node] == N.Option && _a.Ns[node] == Html)
         {
-            OnOptionPopped(node);
+            if (_doc is null)
+            {
+                OnOptionPopped(node);
+            }
+            else if (node < _liveKeys.Length && _liveKeys[node] != 0)
+            {
+                // HTML 4.10.10 "option HTML element children parsed steps": the working document's selectedcontent update.
+                _doc.ParserOptionPopped(RealOf(node));
+            }
         }
 
         return node;

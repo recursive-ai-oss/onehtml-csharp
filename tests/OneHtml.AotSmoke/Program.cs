@@ -451,6 +451,16 @@ bool incrOk = incr.IsFinished && incrScripts == 2 && incr.ScriptNestingLevel == 
     && incr.Document.Snapshot().Document.GetElementById("x").IsNull;
 Console.WriteLine($"incremental={incrOk} scripts={incrScripts}");
 
+// document.open(), write and close on the finished document, and the selectedcontent steps they trigger.
+var docInput = new RecursiveAI.OneHtml.Parsing.DocumentInput(incr);
+bool docOpenOk = docInput.ActiveParser is null && docInput.Open() is { IsScriptCreated: true };
+docInput.Write("<!doctype html><select><button><selectedcontent></button><option>A<option selected>B".AsSpan());
+docInput.Writeln("</select>".AsSpan());
+docInput.Close();
+docOpenOk = docOpenOk && docInput.ActiveParser is null && !docInput.InsertionPointDefined
+    && incr.Document.SerializeChildren(incr.Document.DocumentElement.LastChild).Contains("<selectedcontent>B</selectedcontent>", StringComparison.Ordinal);
+Console.WriteLine($"documentOpen={docOpenOk}");
+
 
 // DOM events: dispatch through a shadow root with retargeting, handlers, a host target, focus delegation and slotchange.
 var evDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><html><body><div id=h><template shadowrootmode=closed shadowrootdelegatesfocus><input id=i><slot id=s></slot></template><b id=l></b></div></body></html>");

@@ -585,7 +585,7 @@ public sealed partial class MutableDocument
             }
         }
 
-        string name = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
+        string name = ns == ElementNamespace.Html && !_xml ? AsciiLower(localName) : localName;
         string? isValue = null;
         foreach (MutableAttr a in attributes)
         {
@@ -618,7 +618,7 @@ public sealed partial class MutableDocument
             result = Make(s);
             foreach (MutableAttr a in attributes)
             {
-                result.SetAttribute(a.Namespace, a.LocalName, a.Value);
+                SetAttrValue(result.Slot, a.Namespace, a.LocalName, a.Value, checkName: false);
             }
         }
         catch

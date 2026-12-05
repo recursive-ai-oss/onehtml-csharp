@@ -540,20 +540,50 @@ public class IncrementalScriptTests
         Assert.Equal("MaxAttributesPerTag", Assert.Throws<HtmlLimitExceededException>(() => q.Feed(("<p " + string.Concat(Enumerable.Range(0, 5000).Select(i => "a" + i + "=1 ")) + ">").AsSpan())).LimitName);
     }
 
-    [Fact]
-    public void A_huge_unfinished_token_fed_in_tiny_pieces_is_not_quadratic()
+    private static long FeedTicks(string start, int pieces, string end)
     {
         var p = new IncrementalParser();
-        p.Feed("<!--".AsSpan());
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        string piece = "x";
-        for (int i = 0; i < 400_000; i++)
+        p.Feed(start.AsSpan());
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (int i = 0; i < pieces; i++)
         {
-            p.Feed(piece.AsSpan());
+            p.Feed("x".AsSpan());
         }
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), "took " + sw.Elapsed);
-        p.Feed("-->done".AsSpan());
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        p.Feed(end.AsSpan());
         p.End();
+        return t1 - t0;
+    }
+
+    private static long Best(string start, int pieces, string end)
+    {
+        long best = long.MaxValue;
+        for (int k = 0; k < 3; k++)
+        {
+            best = Math.Min(best, FeedTicks(start, pieces, end));
+        }
+
+        return best;
+    }
+
+    [Theory]
+    [InlineData("<!--", "-->done")]
+    [InlineData("<p a=\"", "\">done")]
+    [InlineData("<p a='", "'>done")]
+    [InlineData("<script>", "</script>done")]
+    [InlineData("<style>", "</style>done")]
+    [InlineData("<textarea>", "</textarea>done")]
+    public void A_huge_unfinished_token_fed_in_tiny_pieces_is_not_quadratic(string start, string end)
+    {
+        // Scaling, not wall-clock time: 16 times the pieces must cost far less than 256 times as much (linear is 16, quadratic 256). The bound is
+        // loose so that a loaded machine does not fail it, and each side is the best of three runs.
+        const int Small = 25_000;
+        const int Large = 16 * Small;
+        _ = Best(start, 2000, end);
+        long small = Best(start, Small, end);
+        long large = Best(start, Large, end);
+        double ratio = (double)large / Math.Max(small, 1);
+        Assert.True(ratio < 80, "16 times the pieces cost " + ratio.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " times as much");
     }
 }

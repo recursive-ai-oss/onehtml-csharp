@@ -18,7 +18,7 @@ import tempfile
 
 COMMIT = "ffc4686d117de150daf1287809302e3edea82dc6"
 REMOTE = "https://github.com/web-platform-tests/wpt.git"
-DIRS = ["html/webappapis/dynamic-markup-insertion/document-write", "html/syntax/parsing"]
+DIRS = ["html/webappapis/dynamic-markup-insertion/document-write", "html/webappapis/dynamic-markup-insertion/opening-the-input-stream", "html/webappapis/dynamic-markup-insertion/closing-the-input-stream", "html/syntax/parsing"]
 # Shared reference pages that tests outside these directories' own tree point at.
 EXTRA = []
 SKIP_NAMES = {"META.yml", "WEB_FEATURES.yml"}

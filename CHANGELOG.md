@@ -25,6 +25,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A declaration of a registered custom property whose value does not match the syntax (and has no `var()`) is dropped at parse time, so an earlier valid declaration stands (Properties and Values API 1 section 2.2); `var()` of a registered property reads its computed value (`--a: 2em` as `<length>` is `20px` in `var(--a)`).
 - Fuzz target `registered` (registration syntax, `@property`, value-definition matching, `var()` between registered properties).
 
+### Fixed
+
+- `DeclarationSupport.IsSupported` (`CSS.supports`, `@supports`) no longer rejects valid declarations that its value-definition matcher could not decide. A `<'property'>` reference stands for the property's whole definition (`border-image: linear-gradient(...) 1 1`, `container: name / inline-size`), `<custom-ident>`, `<dashed-ident>` and `<ident>` match identifiers (`container-name: foo`, `scroll-timeline: --foo inline`), `calc-size()`, `anchor()`, `anchor-size()` and the other functions the type checks do not model are "unknown" where a type refuses them, and a value containing `attr()`, `env()`, `if()` or another arbitrary substitution function anywhere is supported when it is well formed.
+
 ## [1.8.0-preview.3] - 2026-12-05
 
 ### Changed

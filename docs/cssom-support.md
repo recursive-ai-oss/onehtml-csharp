@@ -44,14 +44,28 @@ instead of backtracking, so its cost is the grammar size times the value size an
 `<color>` and the other types the earlier checker knew are matched as before (so `calc(1px+2px)`, which needs whitespace around `+`, is
 invalid), plus `<line-width>`, `<line-style>`, `<box-size>` and `<transform-function>`.
 
-A type the matcher has no definition for (`<position>`, `<inset-value>`, ...) matches one component value and the answer is "unknown",
-which stays supported unless the value cannot match anyway. So a gap here can accept an invalid value but never rejects a valid one. A value of
-more than 2,048 component values, or a search of more than 400,000 steps, is "unknown" too.
+A type the matcher has no definition for (`<position>`, `<inset-value>`, ...) matches one component value and the answer is "unknown", which stays
+supported unless the value cannot match anyway. So a gap here can accept an invalid value but never rejects a valid one. The rules that keep it sound:
 
-The cascade's own parse-time check (`ParsedDeclaration.IsValidLonghand`) stays as it was and does not use the matcher. Run over the 3,380 pages and
-style sheets of `testdata` (42,233 elements, 1,418 declarations with a grammar of this kind), the matcher rejected 7 declarations (4 distinct), all valid
-modern CSS the grammar tables do not describe yet (`calc-size()`, `attr()` inside `calc()`, a gradient as `border-image-source` followed by numbers). Moving the cascade
-onto it would drop them, so the move waits until the property table's grammars cover those.
+- `<'property'>` expands to that property's whole value definition (to a depth of 8), so it can match several component values (`border-image`'s
+  `<'border-image-slice'>` in `1 1`).
+- `<custom-ident>` is an identifier that is not a CSS-wide keyword or `default`; `<dashed-ident>` one that starts with `--`; `<ident>` any identifier.
+  Where a property's prose excludes more (`none` in `container-name`), the grammar still accepts it.
+- A value containing an arbitrary substitution function (`attr()`, `env()`, `if()`, `first-valid()`, `inherit()`, `toggle()`, `random()`,
+  `random-item()`, `sibling-index()`, `sibling-count()`; CSS Values 5) anywhere, at any depth, is "unknown" for the matcher, and `IsSupported` accepts it when it is
+  otherwise well formed (no stray brackets, strings or semicolons), for shorthands too.
+- Where a length, number or similar type refuses a function the type checks do not model (`calc-size()`, `anchor()`, `anchor-size()`, `mix()`,
+  `progress()`, `light-dark()`, `contrast-color()`, vendor-prefixed functions), the answer is "unknown".
+- A value of more than 2,048 component values, or a search of more than 400,000 steps, is "unknown" too.
+
+`GrammarSoundnessTests` checks the rule over every style sheet, `<style>` element and `style` attribute under `testdata` (and `ONEHTML_SOUNDNESS_DIR` when
+set): every declaration the cascade's parse-time check keeps must be supported. Over 3,380 files and 7,000 declarations, 6,855 are kept by the cascade check and
+exactly one is rejected: `margin-trim: block-start block()`, which CSS Box 4 makes invalid (`block()` is not a keyword; the file is a test that expects it to be
+dropped) and which the cascade keeps only because its check is looser.
+
+The cascade's own parse-time check (`ParsedDeclaration.IsValidLonghand`) stays as it was and does not use the matcher, so which declarations a style sheet drops
+is unchanged. Moving it onto the matcher would also drop declarations like the `margin-trim` one above, correctly, but the evidence for it is the `testdata`
+run only (the larger corpus was not available for this change), so it waits for a run over that corpus.
 
 ## 4. calc() simplification
 

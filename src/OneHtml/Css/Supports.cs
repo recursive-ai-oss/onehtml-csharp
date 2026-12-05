@@ -265,6 +265,13 @@ public static class DeclarationSupport
             return VarSubstitution.IsValidSyntax(value);
         }
 
+        // attr(), env() and the other arbitrary substitution functions (CSS Values 5) stand for text this check cannot see, in any property and at any
+        // depth, so such a value is supported when it is otherwise well formed. (The cascade check below keeps its own behaviour.)
+        if (strict && ValueGrammar.HasArbitrarySubstitution(r))
+        {
+            return true;
+        }
+
         if (TypedProperties.IsTyped(info.Name) || info.Name is "content" or "clip-path" or "background-image" or "speak-as")
         {
             return TypedProperties.IsValid(info.Name, value);

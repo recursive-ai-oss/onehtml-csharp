@@ -98,7 +98,7 @@ internal sealed class HiddenContentRule : StructureRule
             // from the markup (an image, frame or media element), even with no text.
             ComputedStyle own = context.Styles.GetStyle(e);
             bool displayNone = !own.Display.IsRendered;
-            bool visibilityHidden = own.Visibility != VisibilityValue.Visible && (e.ParentElement.IsNull || context.Styles.GetStyle(e.ParentElement).Visibility == VisibilityValue.Visible);
+            bool visibilityHidden = own.Visibility != VisibilityValue.Visible && (FlatTree.ParentElement(e).IsNull || context.Styles.GetStyle(FlatTree.ParentElement(e)).Visibility == VisibilityValue.Visible);
             bool embedded = IsEmbedded(e);
             if (!(displayNone || visibilityHidden) || (!embedded && !HasContent(e)))
             {
@@ -119,7 +119,7 @@ internal sealed class HiddenContentRule : StructureRule
         }
 
         int budget = 2000;
-        foreach (Node d in e.DescendantElements)
+        foreach (Node d in FlatTree.DescendantElements(e))
         {
             if (--budget < 0)
             {
@@ -139,7 +139,7 @@ internal sealed class HiddenContentRule : StructureRule
 
     private static bool InSkipped(Node e)
     {
-        for (Node p = e.ParentElement; !p.IsNull; p = p.ParentElement)
+        for (Node p = FlatTree.ParentElement(e); !p.IsNull; p = FlatTree.ParentElement(p))
         {
             if (p.LocalName != "noscript" && s_skip.Contains(p.LocalName))
             {
@@ -200,7 +200,7 @@ internal sealed class ServerSideImageMapRule : StructureRule
             }
 
             bool inLink = false;
-            for (Node p = img.ParentElement; !p.IsNull; p = p.ParentElement)
+            for (Node p = FlatTree.ParentElement(img); !p.IsNull; p = FlatTree.ParentElement(p))
             {
                 if (IsHtml(p, "a") && p.HasAttribute("href"))
                 {

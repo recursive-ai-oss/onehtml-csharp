@@ -225,7 +225,7 @@ internal sealed class RegionRule : StructureRule
             }
 
             var kids = new List<Node>();
-            foreach (Node k in e.Children)
+            foreach (Node k in FlatTree.ChildElements(e))
             {
                 if (s_inert.Contains(k.LocalName) || !IsRendered(context, k) || !context.IsExposed(k) || IsCovering(context, k) || IsExempt(context, k))
                 {

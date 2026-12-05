@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Shadow references</title></head>
+<body>
+<span id="x">light x</span>
+<button id="lb" aria-labelledby="x">?</button>
+<button id="cross1" aria-labelledby="inner">cross in</button>
+<div id="host">
+  <template shadowrootmode="open" shadowrootserializable>
+    <span id="x">shadow x</span>
+    <span id="inner">inner label</span>
+    <button id="sb" aria-labelledby="x">?</button>
+    <button id="cross2" aria-labelledby="outer">cross out</button>
+    <input id="i" aria-describedby="x">
+    <label for="f">Own label</label><input id="f">
+  </template>
+</div>
+<span id="outer">outer label</span>
+<label for="f">Outer label for f</label>
+<input id="g">
+</body></html>

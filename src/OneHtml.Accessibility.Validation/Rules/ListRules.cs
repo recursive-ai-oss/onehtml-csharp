@@ -131,7 +131,7 @@ internal sealed class ListItemRule : StructureRule
                 continue;
             }
 
-            Node parent = li.ParentElement;
+            Node parent = FlatTree.ParentElement(li);
             if (!parent.IsNull && IsListContainer(parent))
             {
                 reporter.Passed(li);
@@ -302,8 +302,8 @@ internal sealed class DefinitionItemRule : StructureRule
                 continue;
             }
 
-            Node p = e.ParentElement;
-            bool ok = IsHtml(p, "dl") || (IsHtml(p, "div") && IsHtml(p.ParentElement, "dl"));
+            Node p = FlatTree.ParentElement(e);
+            bool ok = IsHtml(p, "dl") || (IsHtml(p, "div") && IsHtml(FlatTree.ParentElement(p), "dl"));
             if (ok)
             {
                 reporter.Passed(e);

@@ -38,8 +38,23 @@ internal sealed class HiddenMap
     {
         var map = new HiddenMap(doc);
         map._facts = facts is not null && new System.Collections.Generic.HashSet<string>(facts.ComputedStyleNames, StringComparer.Ordinal).Contains("display") ? facts : null;
-        Node cur = doc.Root.FirstChild;
+        // The flat tree is walked in preorder, so a parent is visited before its children. Light children that no slot took
+        // (and fallback content of a slot that has assigned nodes) have no box: each such subtree is walked afterwards with a
+        // root that is not rendered, so everything in it is too, yet its names and ids stay reachable.
+        var detached = new System.Collections.Generic.List<Node>();
         int visited = 0;
+        map.WalkTree(doc.Root, doc.Root.FlatFirstChild, styles, detached, false, ct, ref visited);
+        for (int d = 0; d < detached.Count; d++)
+        {
+            map.WalkTree(detached[d], detached[d], styles, detached, true, ct, ref visited);
+        }
+
+        return map;
+    }
+
+    private void WalkTree(Node scope, Node start, DocumentStyles styles, System.Collections.Generic.List<Node> detached, bool detachedRoot, System.Threading.CancellationToken ct, ref int visited)
+    {
+        Node cur = start;
         while (!cur.IsNull)
         {
             if ((++visited & 1023) == 0)
@@ -49,43 +64,26 @@ internal sealed class HiddenMap
 
             if (cur.IsElement || cur.Kind == NodeKind.Text)
             {
-                map.Visit(cur, styles);
+                Visit(cur, styles, detachedRoot && cur.Index == start.Index);
             }
 
-            Node next = cur.FirstChild;
-            if (next.IsNull)
+            if (cur.IsElement)
             {
-                // The next sibling, climbing while there is none.
-                Node c = cur;
-                while (!c.IsNull)
-                {
-                    next = c.NextSibling;
-                    if (!next.IsNull)
-                    {
-                        break;
-                    }
-
-                    c = c.Parent;
-                    if (c.Index == 0)
-                    {
-                        break;
-                    }
-                }
+                FlatTree.AddDetachedChildren(cur, detached);
             }
 
-            cur = next;
+            cur = FlatTree.NextInOrder(cur, scope, true);
         }
-
-        return map;
     }
 
-    private void Visit(Node n, DocumentStyles styles)
+
+    private void Visit(Node n, DocumentStyles styles, bool unslotted)
     {
         int i = n.Index;
-        Node parent = n.Parent;
+        Node parent = n.FlatParent;
         int p = parent.Index;
         HiddenReasons inherited = parent.IsElement ? _all[p] & ~HiddenReasons.VisibilityHidden : HiddenReasons.None;
-        HiddenReasons own = HiddenReasons.None;
+        HiddenReasons own = unslotted ? HiddenReasons.DisplayNone : HiddenReasons.None;
 
         if (n.IsElement)
         {
@@ -206,7 +204,7 @@ internal sealed class HiddenMap
 
     private static bool HasMapAncestor(Node n)
     {
-        for (Node p = n.Parent; !p.IsNull; p = p.Parent)
+        for (Node p = n.FlatParent; !p.IsNull; p = p.FlatParent)
         {
             if (p.IsElement && p.Namespace == ElementNamespace.Html && p.LocalName == "map")
             {
@@ -232,7 +230,7 @@ internal sealed class HiddenMap
             return false;
         }
 
-        for (Node s = n.PreviousSibling; !s.IsNull; s = s.PreviousSibling)
+        for (Node s = n.FlatPreviousSibling; !s.IsNull; s = s.FlatPreviousSibling)
         {
             if (s.IsElement && s.Namespace == ElementNamespace.Html && s.LocalName == "summary")
             {
@@ -266,7 +264,7 @@ internal sealed class HiddenMap
         {
             HiddenReasons.AriaHidden => _ariaOrigin[i],
             HiddenReasons.Inert => _inertOrigin[i],
-            HiddenReasons.VisibilityHidden => n.Kind == NodeKind.Text ? n.Parent.Index : i,
+            HiddenReasons.VisibilityHidden => n.Kind == NodeKind.Text && !n.FlatParent.IsNull ? n.FlatParent.Index : i,
             _ => _hardOrigin[i],
         };
         return new HiddenInfo(r, _doc.GetNode(origin), origin != i);

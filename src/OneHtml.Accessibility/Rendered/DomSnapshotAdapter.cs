@@ -193,7 +193,7 @@ public static class DomSnapshotAdapter
     private static Stats DocStats(Document doc)
     {
         Node el = default;
-        for (Node c = doc.Root.FirstChild; !c.IsNull; c = c.NextSibling)
+        for (Node c = doc.Root.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
         {
             if (c.Kind == NodeKind.Element)
             {
@@ -230,7 +230,7 @@ public static class DomSnapshotAdapter
                     break;
             }
 
-            Node fc = cur.FirstChild;
+            Node fc = cur.FlatFirstChild;
             if (!fc.IsNull)
             {
                 cur = fc;
@@ -246,14 +246,14 @@ public static class DomSnapshotAdapter
                     break;
                 }
 
-                Node ns = cur.NextSibling;
+                Node ns = cur.FlatNextSibling;
                 if (!ns.IsNull)
                 {
                     cur = ns;
                     break;
                 }
 
-                cur = cur.Parent;
+                cur = cur.FlatParent;
                 depth--;
                 if (cur.Index == el.Index)
                 {
@@ -344,7 +344,9 @@ public static class DomSnapshotAdapter
             var shadowRoot = new bool[n];
             for (int k = 0; k < d.ShadowRootType.Index.Length; k++)
             {
-                if (snapshot.Str(d.ShadowRootType.Value[k]).Length > 0)
+                // Chrome's snapshot walks the flat tree: the nodes of an author shadow tree ("open", "closed") and the light nodes
+                // slotted into it are listed in flat order, and pair with ours. Only user-agent trees (a control's inner parts) have no counterpart.
+                if (AsciiEquals(snapshot.Str(d.ShadowRootType.Value[k]), "user-agent"))
                 {
                     shadowRoot[d.ShadowRootType.Index[k]] = true;
                 }
@@ -619,7 +621,7 @@ public static class DomSnapshotAdapter
                 // At the document level only the root element is paired; a doctype or comment before or after it has no counterpart.
                 bool docLevel = dp.Kind == NodeKind.Document;
                 int s = FirstMainKid(sp);
-                Node dn = docLevel ? SkipToElement(dp.FirstChild) : dp.FirstChild;
+                Node dn = docLevel ? SkipToElement(dp.FlatFirstChild) : dp.FlatFirstChild;
                 int position = 0;
                 while (s >= 0 || !dn.IsNull)
                 {
@@ -649,7 +651,7 @@ public static class DomSnapshotAdapter
                     }
 
                     s = NextMainKid(s);
-                    dn = docLevel ? SkipToElement(dn.NextSibling) : dn.NextSibling;
+                    dn = docLevel ? SkipToElement(dn.FlatNextSibling) : dn.FlatNextSibling;
                 }
 
                 for (int i = level.Count - 1; i >= 0; i--)
@@ -785,7 +787,7 @@ public static class DomSnapshotAdapter
         {
             while (!n.IsNull && n.Kind != NodeKind.Element)
             {
-                n = n.NextSibling;
+                n = n.FlatNextSibling;
             }
 
             return n;
@@ -794,7 +796,7 @@ public static class DomSnapshotAdapter
         private static int CountChildren(Node p, bool elementsOnly)
         {
             int c = 0;
-            for (Node k = p.FirstChild; !k.IsNull; k = k.NextSibling)
+            for (Node k = p.FlatFirstChild; !k.IsNull; k = k.FlatNextSibling)
             {
                 if (!elementsOnly || k.Kind == NodeKind.Element)
                 {
@@ -813,7 +815,7 @@ public static class DomSnapshotAdapter
             }
 
             var parts = new List<string>();
-            for (Node c = n; !c.IsNull && c.Kind != NodeKind.Document && c.Kind != NodeKind.DocumentFragment; c = c.Parent)
+            for (Node c = n; !c.IsNull && c.Kind != NodeKind.Document && c.Kind != NodeKind.DocumentFragment; c = c.FlatParent)
             {
                 if (parts.Count >= 32)
                 {
@@ -822,7 +824,7 @@ public static class DomSnapshotAdapter
                 }
 
                 int idx = 1;
-                for (Node sib = c.PreviousSibling; !sib.IsNull; sib = sib.PreviousSibling)
+                for (Node sib = c.FlatPreviousSibling; !sib.IsNull; sib = sib.FlatPreviousSibling)
                 {
                     // Elements are numbered among their element siblings, like :nth-child; other nodes among all siblings.
                     if (c.Kind != NodeKind.Element || sib.Kind == NodeKind.Element)

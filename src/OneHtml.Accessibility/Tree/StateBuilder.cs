@@ -504,7 +504,7 @@ internal static class StateBuilder
 
     private static bool HasBlockChild(Node el)
     {
-        for (Node c = el.FirstChild; !c.IsNull; c = c.NextSibling)
+        for (Node c = el.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
         {
             if (c.IsElement && c.LocalName is not ("a" or "abbr" or "b" or "bdi" or "bdo" or "cite" or "code" or "data" or "dfn" or "em" or "i" or "kbd" or "mark" or "q" or "s" or "samp" or "small" or "span" or "strong" or "sub" or "sup" or "time" or "u" or "var"))
             {

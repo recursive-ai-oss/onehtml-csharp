@@ -23,7 +23,7 @@ internal static class TableSupport
             return true;
         }
 
-        foreach (Node d in table.DescendantElements)
+        foreach (Node d in FlatTree.DescendantElements(table))
         {
             if (d.Namespace != ElementNamespace.Html)
             {
@@ -67,7 +67,7 @@ internal static class TableSupport
     /// <summary>True when the cell has text, or contents that stand for something (an image, a control, a graphic).</summary>
     public static bool HasContent(Node cell)
     {
-        foreach (Node d in cell.Descendants)
+        foreach (Node d in cell.FlatDescendants)
         {
             if (d.Kind == NodeKind.Text)
             {

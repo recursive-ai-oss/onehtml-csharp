@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Accessibility.Tree;
 
 namespace RecursiveAI.OneHtml.Accessibility.Aria;
 
@@ -162,7 +163,7 @@ public static class HtmlImplicitProperties
         // att-open-details: reported on the summary element, as HTML-AAM says.
         if (local == "summary")
         {
-            Node parent = element.ParentElement;
+            Node parent = FlatTree.ParentElement(element);
             if (!parent.IsNull && HtmlSemantics.IsHtml(parent, "details"))
             {
                 result.Add(new ImplicitProperty("aria-expanded", HtmlSemantics.Has(parent, "open") ? "true" : "false", "open-details"));

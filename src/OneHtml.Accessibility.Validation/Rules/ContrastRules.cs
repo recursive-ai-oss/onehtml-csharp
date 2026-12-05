@@ -190,7 +190,7 @@ internal static class TextSupport
         {
             var chain = new List<Node>();
             bool result = false;
-            for (Node e = element; !e.IsNull; e = e.ParentElement)
+            for (Node e = element; !e.IsNull; e = FlatTree.ParentElement(e))
             {
                 if (_memo.TryGetValue(e.Index, out bool known))
                 {
@@ -483,7 +483,7 @@ internal sealed class ColorContrastRule : AriaRule
             BackgroundSample? sample = null;
             if (context.Facts is { } sf)
             {
-                for (Node e = element; !e.IsNull && sample is null; e = e.ParentElement)
+                for (Node e = element; !e.IsNull && sample is null; e = FlatTree.ParentElement(e))
                 {
                     if (sf.TryGet(e, out NodeFacts nf2))
                     {
@@ -613,10 +613,10 @@ internal sealed class LinkInTextBlockRule : AriaRule
             }
 
             // The nearest ancestor that is not inline holds the text block.
-            Node block = link.ParentElement;
+            Node block = FlatTree.ParentElement(link);
             while (!block.IsNull && IsInline(context.Styles.GetStyle(block)))
             {
-                block = block.ParentElement;
+                block = FlatTree.ParentElement(block);
             }
 
             if (block.IsNull)
@@ -712,7 +712,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
 
     private static bool HasText(Node link)
     {
-        for (Node n = link.NextInDocumentOrder(link); !n.IsNull; n = n.NextInDocumentOrder(link))
+        for (Node n = FlatTree.Next(link, link); !n.IsNull; n = FlatTree.Next(n, link))
         {
             if (n.Kind == NodeKind.Text && TextSupport.HasVisibleChar(n.Data))
             {
@@ -766,7 +766,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
                     (inLink ? links : other).Add(n.Data);
                     if (!inLink && reference.IsNull && TextSupport.HasVisibleChar(n.Data))
                     {
-                        reference = n.ParentElement;
+                        reference = FlatTree.ParentElement(n);
                     }
 
                     continue;
@@ -843,7 +843,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
             {
                 if (TextSupport.HasVisibleChar(n.Data))
                 {
-                    parentOfText = n.ParentElement;
+                    parentOfText = FlatTree.ParentElement(n);
                     return true;
                 }
 
@@ -873,7 +873,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
     // Text decoration lines propagate to the inline descendants of the element that declares them (CSS Text Decoration 3 section 2).
     private static bool HasLine(CheckContext context, Node from, Node block, bool includeSelf)
     {
-        for (Node e = includeSelf ? from : from.ParentElement; !e.IsNull && e != block; e = e.ParentElement)
+        for (Node e = includeSelf ? from : FlatTree.ParentElement(from); !e.IsNull && e != block; e = FlatTree.ParentElement(e))
         {
             string v = context.Styles.GetStyle(e).GetPropertyValue("text-decoration-line");
             if (v.Contains("underline", StringComparison.OrdinalIgnoreCase) || v.Contains("line-through", StringComparison.OrdinalIgnoreCase) || v.Contains("overline", StringComparison.OrdinalIgnoreCase))

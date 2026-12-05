@@ -499,7 +499,7 @@ public sealed class RenderedFactsBuilder
                 }
 
                 chain.Add(cur);
-                Node parent = _document.GetNode(cur).Parent;
+                Node parent = _document.GetNode(cur).FlatParent;
                 if (parent.IsNull)
                 {
                     break;

@@ -37,7 +37,7 @@ internal sealed class OwnsMap
         bool limitReported = false;
         int visited = 0;
 
-        foreach (Node e in doc.Root.DescendantElements)
+        foreach (Node e in FlatTree.ShadowIncludingElements(doc))
         {
             if ((++visited & 1023) == 0)
             {
@@ -62,7 +62,8 @@ internal sealed class OwnsMap
                 }
 
                 (seen ??= []).Add(token);
-                Node target = doc.GetElementById(token);
+                // The reference resolves in the owner's tree scope (WAI-ARIA 1.2 section 6.6.6; HTML 3.2.6).
+                Node target = e.GetElementById(token);
                 if (target.IsNull)
                 {
                     continue; // reported as a broken reference with the other relations
@@ -138,7 +139,7 @@ internal sealed class OwnsMap
         var p = new int[doc.NodeCount];
         for (int i = 0; i < p.Length; i++)
         {
-            Node par = doc.GetNode(i).Parent;
+            Node par = doc.GetNode(i).FlatParent;
             p[i] = par.IsNull ? -1 : par.Index;
         }
 

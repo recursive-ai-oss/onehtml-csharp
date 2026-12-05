@@ -6,13 +6,20 @@ namespace RecursiveAI.OneHtml.Accessibility.Views;
 /// <summary>The language in effect at a node.</summary>
 internal static class Lang
 {
+    /// <summary>The node the language is inherited from: the parent, or the host for a node at the top of a shadow tree (HTML section 3.2.6.2 "language of a node"). Slotted nodes keep their light tree ancestors.</summary>
+    internal static Node LangParent(Node n)
+    {
+        Node p = n.Parent;
+        return p.IsShadowRoot ? p.Host : p;
+    }
+
     /// <summary>
     /// The value of the nearest <c>lang</c> attribute on the node or an ancestor element (HTML section 3.2.6.2), trimmed;
     /// <see langword="null"/> when there is none, or when the nearest is empty, which declares the language unknown.
     /// </summary>
     public static string? Of(Node dom)
     {
-        Node cur = dom.Kind == NodeKind.Element ? dom : dom.Parent;
+        Node cur = dom.Kind == NodeKind.Element ? dom : LangParent(dom);
         while (!cur.IsNull && cur.IsElement)
         {
             if (cur.GetAttribute("lang") is { } l)
@@ -21,7 +28,7 @@ internal static class Lang
                 return t.Length == 0 ? null : t;
             }
 
-            cur = cur.Parent;
+            cur = LangParent(cur);
         }
 
         return null;
@@ -39,7 +46,7 @@ internal static class Lang
         /// <summary>The same value as <see cref="Lang.Of"/>.</summary>
         public string? Of(Node dom)
         {
-            Node cur = dom.Kind == NodeKind.Element ? dom : dom.Parent;
+            Node cur = dom.Kind == NodeKind.Element ? dom : LangParent(dom);
             _path.Clear();
             string? result = null;
             while (!cur.IsNull && cur.IsElement)
@@ -58,7 +65,7 @@ internal static class Lang
                     break;
                 }
 
-                cur = cur.Parent;
+                cur = LangParent(cur);
             }
 
             foreach (int i in _path)

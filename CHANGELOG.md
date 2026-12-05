@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - **Smaller NativeAOT apps that never adopt a style sheet.** The adopted and element style sheet state of a `MutableDocument`, and the code that resolves `shadowrootadoptedstylesheets` specifiers, are now created only by the first call that uses them (adopting a sheet, setting an element sheet, or setting a specifier resolver); parsing, committing and reading styles no longer reach them, and the LINQ collection expression on that path is a plain loop. A linux-x64 app that only calls `MutableDocument.Parse("<p>x</p>")` is 29,248 bytes smaller (2,185,016 to 2,155,768) and one that also computes a style 16,864 bytes smaller; the AOT smoke app is 4,144 bytes smaller. No behaviour change.
+- **Every logical property group follows the used direction**, with tests over all writing modes, orientations and directions (CSS Writing Modes 4 section 5.1): margin, padding, inset, scroll-margin, scroll-padding, border width, style and colour, the logical shorthands, the four logical corner radii, `overflow-inline|block` and `contain-intrinsic-inline|block-size`. Under `vertical-rl` or `vertical-lr` with `text-orientation: upright` they map as for `ltr`; the `sideways-*` modes keep the specified direction. `ComputedStyle.IsRightToLeft` documents that it reports the used direction. Headless Chrome 156 maps by the computed direction here; the difference is in `docs/cascade.md`.
 
 ## [1.9.0-preview.2] - 2026-12-05
 

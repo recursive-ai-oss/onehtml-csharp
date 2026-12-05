@@ -482,7 +482,7 @@ public sealed class ContentValue
                     return false;
                 }
 
-                if (ValueKinds.In(ValueKinds.ImageFunctions, name))
+                if (ValueKinds.Image(r, i) > 0)
                 {
                     item = new ContentItem(ContentItemKind.Image, Raw(r, i, next));
                     return true;

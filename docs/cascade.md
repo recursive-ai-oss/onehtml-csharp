@@ -131,16 +131,46 @@ substitution, an omitted part resets to `initial`, and an invalid value drops th
   identifier start); `grid-area` without trailing lines that follow from the earlier ones; `font-synthesis` as the kinds that are `auto`, or `none`; `font-variant` as `normal`,
   `none` or the sub-properties' values in order. Longhands that cannot form one value (`font-variant-ligatures: none` beside other sub-properties) give the empty string.
 
+### text-box, grid-template, grid, mask, offset and background boxes
+
+These expand like the shorthands above (a CSS-wide keyword reaches every longhand, `var()` waits for substitution, an omitted part resets, an invalid value drops the
+declaration), with each part checked against the longhand's own value definition (`ValueGrammar`). **What changes for a layout consumer:** before, `grid-template`, `grid`, `mask`
+and `offset` were kept under their own names and set no longhand, so `grid-template-rows`, `grid-template-columns`, `grid-template-areas`, `grid-auto-*`, `mask-*` and `offset-*` read their
+initial values; now they carry the declared values, and the shorthand's own slot is empty and reads back by serialization. `text-box` is now a shorthand in the property table (`text-box-trim`,
+`text-box-edge`; CSS Inline 3), which the generator adds because the pinned extract lists none.
+
+- **`text-box`** (Inline 3): `normal` (= `none auto`) or `<'text-box-trim'> || <'text-box-edge'>`. A lone edge means `trim-both`; a lone trim means edge `auto`. An edge whose second keyword is `text`
+  is written with the first only (`ex text` is `ex`). A lone `alphabetic` is accepted as an edge, as the web-platform-tests shorthand test expects (`alphabetic text` stays invalid).
+- **`grid-template`** (Grid 2 section 7.4): `none`, `<'grid-template-rows'> / <'grid-template-columns'>`, or the area form `[ <line-names>? <string> <track-size>? <line-names>? ]+ [ / <explicit-track-list> ]?`.
+  Rows from the area form get one track per string (`auto` when none is written), and the names between two rows merge into one block (`[b] [c]` is `[b c]`; at most one block after a row and one
+  before the next). An empty `[]` is dropped from every track list the shorthand writes. The strings must have the same number of cells and every named area must be a rectangle (Grid 2 section 7.3), or the
+  declaration is invalid. The areas are written back as `"a a" "b b"`. A subgrid or masonry list keeps its names as written.
+- **`grid`** (Grid 2 section 7.8): the `grid-template` forms, or `<'grid-template-rows'> / [ auto-flow && dense? ] <'grid-auto-columns'>?`, or `[ auto-flow && dense? ] <'grid-auto-rows'>? / <'grid-template-columns'>`.
+  The template form leaves `grid-auto-rows`, `grid-auto-columns` and `grid-auto-flow` at `initial`; the auto-flow forms set the other axis's tracks and the template areas to `none`, and the flow to `column`, `column dense`,
+  `row` or `dense` (`row dense` is written `dense`).
+- **`mask`** (Masking 1 section 6.4): a comma-separated list of layers, `[ none | <image> ] || <position> [ / <bg-size> ]? || <repeat-style> || <coord-box> || [ <coord-box> | no-clip ] || <compositing-operator> || <masking-mode>`.
+  Every `mask-*` longhand gets one value per layer (the defaults fill what a layer omits), the `mask-border-*` longhands reset. One box sets the origin and the clip; two are the origin then the clip; `no-clip` alone leaves
+  the origin at `border-box`; `no-clip` cannot be the origin.
+- **`offset`** (Motion Path 1 section 2.7): `[ <'offset-position'>? [ <'offset-path'> [ <'offset-distance'> || <'offset-rotate'> ]? ]! ]! [ / <'offset-anchor'> ]?`. The position is the longest run of components that forms a
+  `<position>` (`normal` and `auto` stand alone); the path is a shape and a box in either order; a position is written with the horizontal edge first (`top right` is `right top`). An omitted distance is `0px`, as the
+  longhand is written when computed.
+- **`background`**: a layer's position and size (`<position> [ / <bg-size> ]`) fill `background-position-x`, `-y` and `background-size`; `text` and `border-area` (Backgrounds 4) are clip-only keywords, in either order: with
+  no visual box a lone `border-area` makes the origin `border-box`, and a lone `text` leaves it at `padding-box`; a visual box written beside them is the origin; a second visual box beside them is invalid.
+- **Serialization.** `GetPropertyValue` writes these back from the longhands when they allow one value, and gives the empty string when they do not. `text-box` as `normal`, the trim alone (edge `auto`), the edge alone (trim `trim-both`) or both;
+  `offset` without the parts at their initial values (`normal` when all are); `mask` and `background` layer by layer, omitting what is initial (a box written once when origin and clip agree, `none` for an all-initial layer; the `background` colour on the
+  last layer; a list of one value repeats over the layers); `grid-template` as `rows / columns`, or in the area form when the rows pair with the strings one for one and none is a `repeat()`; `grid` as the template form when the implicit tracks and flow are initial,
+  else as one of the two auto-flow forms when the other axis and the areas are `none`.
+
 ### WPT parsing replay
 
 `WptCssParsingTests` replays `test_valid_value`, `test_invalid_value` and `test_shorthand_value` from the `*valid*` and `*shorthand*` files of the `parsing/`
 directories of 43 module directories at the pinned commit (`testdata/wpt/css-parsing`, fetched by `tools/wpt/fetch_css_parsing.py`). A value is valid when
 `DeclarationSupport.IsSupported` accepts it; when the test names a canonical serialization and the specified value (math functions simplified) reads differently, the call counts as
 "serialization differs", not as a failure, because canonicalizing every property's specified value (CSSOM) is not part of the library; those are listed with both texts in the
-run's `wpt-css-parsing-serialization.txt`. Shorthand tests compare each longhand's text. Failures are listed with reasons in `testdata/wpt/css-parsing/expectations.txt`. Baseline before the value definitions below: 4,817 passed, 1,063 failed, 895 serialization differs;
-after: 5,788 passed, 90 failed, 897 serialization differs (396 not applicable in both). What is left is image and gradient argument grammars (`background-image`, `cursor`), `light-dark()` as an image,
-attr()/anchor-size() values the matcher does not decide, a few `calc()` forms (`oblique calc(..)`, `sign()` over container-query units), the `background`, `grid`, `grid-template`, `mask` and `offset`
-shorthands, and `text-box` (not in the property table).
+run's `wpt-css-parsing-serialization.txt`. Shorthand tests compare each longhand's text; a nested shorthand such as `background-position` is written back from its axes. Failures are listed with reasons in `testdata/wpt/css-parsing/expectations.txt`.
+Before the value definitions: 4,817 passed, 1,063 failed, 895 serialization differs; with them: 5,786 passed, 92 failed, 897 serialization differs; with the image grammars, the six shorthands and the math fixes:
+5,868 passed, 9 failed, 898 serialization differs (396 not applicable throughout). What is left is `attr()` and `anchor-size()` values the matcher does not decide, a generic keyword mixed with other identifiers in a font family,
+the keyword `inset` for `outline-offset` (no specification text read defines it), and the animation shorthand's omitted duration, which expands to `0s` as Chrome does.
 
 ## Declaration validators
 

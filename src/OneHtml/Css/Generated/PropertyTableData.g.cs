@@ -6,6 +6,8 @@
 // extract has no row for them; their source is https://drafts.csswg.org/css-grid-3/ (editor's draft of 21 October 2026, which
 // renamed flow-tolerance to fit-tolerance and leaves the orientation property open) and the web-platform-tests tentative parsing
 // tests css/css-grid/grid-lanes/tentative/parsing/ at commit ffc4686d117de150daf1287809302e3edea82dc6.
+// text-box gets its two longhands from the generator's LONGHAND_PATCHES: CSS Inline 3 defines it as a shorthand of text-box-trim and
+// text-box-edge (https://drafts.csswg.org/css-inline-3/#text-box-shorthand), but the extract's row lists none.
 // The data is extracted from the W3C and WHATWG CSS specifications' property definitions; see
 // THIRD-PARTY-NOTICES.md for the licences.
 // </auto-generated>
@@ -895,7 +897,7 @@ internal static class PropertyTableData
         [
         P("text-anchor", "start", 0, 1, "text content elements", "N/A", "as specified", "start | middle | end", null, null, null, null, 0),
         P("text-autospace", "normal", 0, 1, "text", "N/A", "specified keyword(s)", "normal | <autospace> | auto", null, null, null, null, 0),
-        P("text-box", "normal", 0, 0, "block containers, multi-column containers, and inline boxes", "N/A", "the specified keyword", "normal | <'text-box-trim'> || <'text-box-edge'>", null, null, null, null, 0),
+        P("text-box", "normal", 0, 0, "block containers, multi-column containers, and inline boxes", "N/A", "the specified keyword", "normal | <'text-box-trim'> || <'text-box-edge'>", null, "text-box-trim text-box-edge", null, null, 1),
         P("text-box-edge", "auto", 0, 1, "block containers and inline boxes", "N/A", "the specified keyword", "auto | <text-edge>", null, null, null, null, 0),
         P("text-box-trim", "none", 0, 0, "block containers, multi-column containers, and inline boxes", "N/A", "the specified keyword", "none | trim-start | trim-end | trim-both", null, null, null, null, 0),
         P("text-combine-upright", "none", 0, 1, "inline boxes and text", "n/a", "specified keyword, plus integer if digits", "none | all | [ digits <integer [2,4]>? ]", null, null, null, null, 0),

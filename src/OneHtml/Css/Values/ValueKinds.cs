@@ -77,6 +77,27 @@ internal static class ValueKinds
     public static int Number(TokenRange r, int i, bool nonNegative = true) =>
         i < r.To && CssQuantity.TryParse(r, i, QuantityKinds.Number | (nonNegative ? QuantityKinds.NonNegative : 0), null, out _, out int next) ? next : -1;
 
+    /// <summary>The cheap test for an image-shaped component (a url, an image function, or <c>none</c>): it does not look inside the function.</summary>
+    public static bool ImageShape(TokenRange r, int i)
+    {
+        if (i >= r.To)
+        {
+            return false;
+        }
+
+        return r.Kind(i) switch
+        {
+            CssTokenKind.Url => true,
+            CssTokenKind.Function => In(ImageFunctions, r.Name(i, out _)) || r.Name(i, out _).Equals("light-dark", StringComparison.OrdinalIgnoreCase),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Index after the image at <paramref name="i"/> (a url, an image function checked against its Images 4 grammar, or <c>none</c>), else -1.
+    /// A function whose arguments the grammar cannot decide (<c>var()</c>, unknown functions) counts as an image, except <c>light-dark()</c>,
+    /// which may be a colour and is an image only when both arguments are.
+    /// </summary>
     public static int Image(TokenRange r, int i)
     {
         if (i >= r.To)
@@ -89,7 +110,24 @@ internal static class ValueKinds
             case CssTokenKind.Url:
                 return i + 1;
             case CssTokenKind.Function:
-                return In(ImageFunctions, r.Name(i, out _)) ? r.Next(i) : -1;
+            {
+                ReadOnlySpan<char> name = r.Name(i, out _);
+                bool lightDark = name.Equals("light-dark", StringComparison.OrdinalIgnoreCase);
+                if (!lightDark && !In(ImageFunctions, name))
+                {
+                    return -1;
+                }
+
+                int next = r.Next(i);
+                if (name.Equals("url", StringComparison.OrdinalIgnoreCase) || name.Equals("src", StringComparison.OrdinalIgnoreCase))
+                {
+                    return next;
+                }
+
+                ValueGrammar.Outcome o = ValueGrammar.Validate("<image-function>", r.Sub(i, next), 1);
+                return o == ValueGrammar.Outcome.Match || (o == ValueGrammar.Outcome.Unknown && !lightDark) ? next : -1;
+            }
+
             case CssTokenKind.Ident:
                 return r.IsIdent(i, "none") ? i + 1 : -1;
             default:

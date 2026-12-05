@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `GetAttribute`, `HasAttribute`, `RemoveAttribute`, `ToggleAttribute` and `SetAttribute` find an attribute by its qualified name whatever its namespace (`getAttribute("xlink:href")` finds the XLink attribute), and a name is valid when it is a DOM "valid attribute local name" (not empty, no ASCII whitespace, NUL, `/`, `=` or `>`; `<` is allowed). `ToggleAttribute` validates the name like `SetAttribute`.
 - `ElementNamespace.Other` and `AttributeNamespace.Other` are new enum members for namespaces beyond HTML, SVG and MathML (and XLink, XML, XMLNS); parsed documents never contain them. Code that switches over `ElementNamespace` with a default arm should check for `Other`.
 - `DomException` has a public constructor, `DomException(DomExceptionKind, string)`.
+- `DocumentChanges.FlatChildrenChanged` is narrower: a slot whose assigned nodes end a commit as they began (the same nodes assigned again, or nodes moved to another slot and back) is no longer listed, and a slot with assigned nodes is not listed for changes to its fallback content, which is not in the flat tree. Each commit still reports its own changes: an insertion in one commit and its removal in the next are both reported by their commits (only `ChangesSince` nets them out). `SlotsChanged` and slotchange signalling are unchanged.
 
 ### Added
 

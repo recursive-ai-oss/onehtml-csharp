@@ -577,13 +577,20 @@ public class IncrementalScriptTests
     public void A_huge_unfinished_token_fed_in_tiny_pieces_is_not_quadratic(string start, string end)
     {
         // Scaling, not wall-clock time: 16 times the pieces must cost far less than 256 times as much (linear is 16, quadratic 256). The bound is
-        // loose so that a loaded machine does not fail it, and each side is the best of three runs.
+        // loose so that a loaded machine does not fail it, and each side is the best of seven alternating runs.
         const int Small = 25_000;
         const int Large = 16 * Small;
         _ = Best(start, 2000, end);
-        long small = Best(start, Small, end);
-        long large = Best(start, Large, end);
+        // Alternating rounds, so a burst of host load slows both sizes rather than one.
+        long small = long.MaxValue;
+        long large = long.MaxValue;
+        for (int k = 0; k < 7; k++)
+        {
+            small = Math.Min(small, FeedTicks(start, Small, end));
+            large = Math.Min(large, FeedTicks(start, Large, end));
+        }
+
         double ratio = (double)large / Math.Max(small, 1);
-        Assert.True(ratio < 80, "16 times the pieces cost " + ratio.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " times as much");
+        Assert.True(ratio < 100, "16 times the pieces cost " + ratio.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " times as much");
     }
 }

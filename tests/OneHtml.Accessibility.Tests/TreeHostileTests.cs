@@ -31,23 +31,22 @@ public sealed class TreeHostileTests
     private static void ScalesLinearly(int n, Func<int, Action> work)
     {
         work(n / 8)();
-        double Best(int size)
+        Action smallRun = work(n);
+        Action largeRun = work(4 * n);
+        double small = double.MaxValue;
+        double large = double.MaxValue;
+        // Alternating rounds, so a burst of host load slows both sizes rather than one.
+        for (int i = 0; i < 7; i++)
         {
-            Action run = work(size);
-            double best = double.MaxValue;
-            for (int i = 0; i < 3; i++)
-            {
-                var sw = Stopwatch.StartNew();
-                run();
-                best = Math.Min(best, sw.Elapsed.TotalMilliseconds);
-            }
-
-            return best;
+            var sw = Stopwatch.StartNew();
+            smallRun();
+            small = Math.Min(small, sw.Elapsed.TotalMilliseconds);
+            sw.Restart();
+            largeRun();
+            large = Math.Min(large, sw.Elapsed.TotalMilliseconds);
         }
 
-        double small = Best(n);
-        double large = Best(4 * n);
-        Assert.True(large < 150 + 8 * small, $"{n} units took {small:F0} ms, {4 * n} took {large:F0} ms");
+        Assert.True(large < 150 + 10 * small, $"{n} units took {small:F0} ms, {4 * n} took {large:F0} ms");
         Assert.True(large < 120_000, $"{large:F0} ms");
     }
 

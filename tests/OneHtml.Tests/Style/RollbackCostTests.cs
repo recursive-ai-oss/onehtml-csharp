@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Text;
 using RecursiveAI.OneHtml.Css;
 using Xunit;
@@ -12,11 +11,10 @@ namespace RecursiveAI.OneHtml.Tests.Style;
 /// </summary>
 public class RollbackCostTests
 {
-    [Fact]
-    public void Many_layers_of_all_revert_layer_are_cheap_and_roll_back_to_the_first_layer()
+    private static Document Build(int layers)
     {
         var sb = new StringBuilder("<style>@layer a0 { div { color: green; margin-top: 7px } }");
-        for (int i = 1; i <= 16; i++)
+        for (int i = 1; i <= layers; i++)
         {
             sb.Append("@layer a").Append(i).Append(" { div { all: revert-layer } }");
         }
@@ -27,13 +25,23 @@ public class RollbackCostTests
             sb.Append("<div>x</div>");
         }
 
-        var sw = Stopwatch.StartNew();
-        Document doc = Document.Parse(sb.ToString());
-        DocumentStyles styles = DocumentStyles.Create(doc);
+        return Document.Parse(sb.ToString());
+    }
+
+    [Fact]
+    public void Many_layers_of_all_revert_layer_are_cheap_and_roll_back_to_the_first_layer()
+    {
+        // Each rollback used to re-read every rule, which is quadratic in the number of layers: a ratio between two sizes catches it.
+        Scaling.AssertNearLinear("revert-layer layers", 48, layers =>
+        {
+            Document sheet = Build(layers);
+            return () => DocumentStyles.Create(sheet).ComputeAll();
+        });
+
+        Document last = Build(16);
+        DocumentStyles styles = DocumentStyles.Create(last);
         styles.ComputeAll();
-        // Well under a second on a development machine, mostly first-call JIT. The bound allows a slow shared runner and only
-        // catches a hang; the checks below pin the behaviour.
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(15), "took " + sw.Elapsed.TotalSeconds + " s");
+        Document doc = last;
         foreach (Node div in doc.Root.QuerySelectorAll("div"))
         {
             Assert.Equal("green", styles.GetStyle(div).GetPropertyValue("color"));

@@ -226,15 +226,18 @@ public class NodeReadApiTests
     [Fact]
     public void Backtracking_combinators_stay_polynomial()
     {
-        // A chain of descendant combinators that fails at the far left would try every way of picking ancestors.
+        // A chain of descendant combinators that fails at the far left would try every way of picking ancestors: exponential in the chain
+        // length. Memoized matching finishes at once, so a regression does not finish at all; the generous bound only turns that into a failure.
         string deep = "<!DOCTYPE html>" + string.Concat(Enumerable.Repeat("<div>", 1500)) + "<p>x</p>";
         Document d = Document.Parse(deep);
         var sw = Stopwatch.StartNew();
         Assert.Empty(d.Root.QuerySelectorAll("x div div div div div div div div div div p"));
         Assert.Empty(d.Root.QuerySelectorAll("section div > div div > div div div p:not(:first-child)"));
         Assert.Single(d.Root.QuerySelectorAll("div div div div div div div div div div p"));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), sw.Elapsed.ToString());
+        Assert.True(sw.Elapsed < TimeSpan.FromMinutes(5), sw.Elapsed.ToString());
 
+        // Sibling chains are quadratic in the number of siblings by nature (each li looks back along its siblings); what must not happen is
+        // a chain of N combinators costing N-th power time, so this too only needs to finish.
         string flat = "<!DOCTYPE html><ul>" + string.Concat(Enumerable.Repeat("<li>x", 5000)) + "</ul>";
         Document f = Document.Parse(flat);
         sw.Restart();
@@ -242,7 +245,7 @@ public class NodeReadApiTests
         Assert.Equal(4996, f.Root.QuerySelectorAll("li ~ li ~ li ~ li ~ li").Count);
         Assert.Equal(5000, f.Root.QuerySelectorAll("li:nth-child(n)").Count);
         Assert.Equal(2500, f.Root.QuerySelectorAll("li:nth-child(2n of li)").Count);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), sw.Elapsed.ToString());
+        Assert.True(sw.Elapsed < TimeSpan.FromMinutes(5), sw.Elapsed.ToString());
     }
 
     [Fact]

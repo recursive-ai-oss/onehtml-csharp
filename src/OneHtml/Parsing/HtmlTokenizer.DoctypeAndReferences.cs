@@ -25,7 +25,7 @@ public sealed partial class HtmlTokenizer
     // HTML 13.2.5.53 to 13.2.5.68: "<!DOCTYPE" ends at p. The name and identifiers are ranges of the source.
     private bool ParseDoctype(int tagStart, int p)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         bool force = false;
         int nameStart = -1;
@@ -81,7 +81,7 @@ public sealed partial class HtmlTokenizer
 
                     // DOCTYPE name state (13.2.5.55): up to whitespace or ">".
                     nameStart = p;
-                    int stop = t.AsSpan(p).IndexOfAny("\t\n\f >");
+                    int stop = t.Slice(p).IndexOfAny("\t\n\f >");
                     nameEnd = stop < 0 ? len : p + stop;
                     ReportNuls(nameStart, nameEnd);
                     p = nameEnd;
@@ -111,7 +111,7 @@ public sealed partial class HtmlTokenizer
                         return EmitDoctype(tagStart, p + 1, false, force, nameStart, nameEnd, publicStart, publicEnd, systemStart, systemEnd);
                     }
 
-                    ReadOnlySpan<char> rest = t.AsSpan(p);
+                    ReadOnlySpan<char> rest = t.Slice(p);
                     if (rest.StartsWith("PUBLIC", StringComparison.OrdinalIgnoreCase))
                     {
                         p += 6;
@@ -199,7 +199,7 @@ public sealed partial class HtmlTokenizer
 
                 case DoctypeState.PublicIdentifier:
                 {
-                    int stop = t.AsSpan(p).IndexOfAny(quote, '>');
+                    int stop = t.Slice(p).IndexOfAny(quote, '>');
                     publicEnd = stop < 0 ? len : p + stop;
                     ReportNuls(publicStart, publicEnd);
                     p = publicEnd;
@@ -349,7 +349,7 @@ public sealed partial class HtmlTokenizer
 
                 case DoctypeState.SystemIdentifier:
                 {
-                    int stop = t.AsSpan(p).IndexOfAny(quote, '>');
+                    int stop = t.Slice(p).IndexOfAny(quote, '>');
                     systemEnd = stop < 0 ? len : p + stop;
                     ReportNuls(systemStart, systemEnd);
                     p = systemEnd;
@@ -394,7 +394,7 @@ public sealed partial class HtmlTokenizer
                 default:
                 {
                     // Bogus DOCTYPE state (13.2.5.68): everything up to ">" is ignored.
-                    int stop = t.AsSpan(p).IndexOf('>');
+                    int stop = t.Slice(p).IndexOf('>');
                     int end = stop < 0 ? len : p + stop;
                     ReportNuls(p, end);
                     if (stop < 0)
@@ -438,28 +438,28 @@ public sealed partial class HtmlTokenizer
             EnsureBuffer(nameEnd - nameStart);
             for (int i = nameStart; i < nameEnd; i++)
             {
-                char c = _text[i];
+                char c = Text[i];
                 _buf[_bufLen++] = c is >= 'A' and <= 'Z' ? (char)(c + 0x20) : c == '\0' ? '\uFFFD' : c;
             }
 
             _name = new TextRef { Start = 0, Length = nameEnd - nameStart, InBuffer = true, SourceStart = nameStart, SourceEnd = nameEnd };
         }
 
-        _publicId = publicStart >= 0 ? MakeIdentifier(publicStart, publicEnd < 0 ? _text.Length : publicEnd) : null;
-        _systemId = systemStart >= 0 ? MakeIdentifier(systemStart, systemEnd < 0 ? _text.Length : systemEnd) : null;
+        _publicId = publicStart >= 0 ? MakeIdentifier(publicStart, publicEnd < 0 ? TextLength : publicEnd) : null;
+        _systemId = systemStart >= 0 ? MakeIdentifier(systemStart, systemEnd < 0 ? TextLength : systemEnd) : null;
         return true;
     }
 
     private string MakeIdentifier(int start, int end)
     {
-        ReadOnlySpan<char> span = _text.AsSpan(start, end - start);
+        ReadOnlySpan<char> span = Text.Slice(start, end - start);
         return span.IndexOf('\0') < 0 ? span.ToString() : span.ToString().Replace('\0', '\uFFFD');
     }
 
     // HTML 13.2.5.72 to 13.2.5.76: "<?" at tagStart.
     private bool ProcessingInstruction(int tagStart)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         int p = tagStart + 2;
         if (p >= len)
@@ -492,7 +492,7 @@ public sealed partial class HtmlTokenizer
             return BogusComment(tagStart, tagStart + 1);
         }
 
-        ReadOnlySpan<char> target = t.AsSpan(p, q - p);
+        ReadOnlySpan<char> target = t.Slice(p, q - p);
         if (target.Equals("xml", StringComparison.OrdinalIgnoreCase) || target.Equals("xml-stylesheet", StringComparison.OrdinalIgnoreCase))
         {
             ReportError(HtmlParseError.DisallowedProcessingInstructionTarget, q);
@@ -508,7 +508,7 @@ public sealed partial class HtmlTokenizer
         int dataStart = q;
         while (true)
         {
-            int i = t.AsSpan(q).IndexOfAny('?', '>');
+            int i = t.Slice(q).IndexOfAny('?', '>');
             if (i < 0)
             {
                 return PiEof();
@@ -537,9 +537,9 @@ public sealed partial class HtmlTokenizer
 
     private bool PiEof()
     {
-        ReportError(HtmlParseError.EofInProcessingInstruction, _text.Length);
+        ReportError(HtmlParseError.EofInProcessingInstruction, TextLength);
         _state = State.Eof;
-        _pos = _text.Length;
+        _pos = TextLength;
         return false;
     }
 
@@ -564,10 +564,17 @@ public sealed partial class HtmlTokenizer
     // the standard says to flush as text is ordinary text.
     private int ParseCharacterReference(int p, bool inAttribute, out int end)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         end = p + 1;
         int c = p + 1 < len ? t[p + 1] : -1;
+        if (c == -1 && !_final && !inAttribute)
+        {
+            // Streaming: what follows the ampersand decides whether this is a reference.
+            _needMore = true;
+            return 0;
+        }
+
         if (IsAsciiAlnum(c))
         {
             return ParseNamedReference(p, inAttribute, out end);
@@ -575,7 +582,7 @@ public sealed partial class HtmlTokenizer
 
         if (c == '#')
         {
-            return ParseNumericReference(p, out end);
+            return ParseNumericReference(p, inAttribute, out end);
         }
 
         return 0;
@@ -584,14 +591,21 @@ public sealed partial class HtmlTokenizer
     // HTML 13.2.5.78 and 13.2.5.79
     private int ParseNamedReference(int p, bool inAttribute, out int end)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         end = p + 1;
         int window = Math.Min(len - p - 1, NamedCharacterReferences.MaxNameLength);
-        if (NamedCharacterReferences.TryMatch(t.AsSpan(p + 1, window), out int matched, out ReadOnlySpan<char> value))
+        if (NamedCharacterReferences.TryMatch(t.Slice(p + 1, window), out int matched, out ReadOnlySpan<char> value))
         {
             int after = p + 1 + matched;
             bool semicolon = t[after - 1] == ';';
+            if (!_final && !inAttribute && !semicolon && len - p - 1 < NamedCharacterReferences.MaxNameLength)
+            {
+                // Streaming: a longer name may match once more of the text has arrived.
+                _needMore = true;
+                return 0;
+            }
+
             if (inAttribute && !semicolon && after < len && (t[after] == '=' || IsAsciiAlnum(t[after])))
             {
                 // For historical reasons, "&amp=" and "&ampx" in an attribute value are left alone.
@@ -615,6 +629,12 @@ public sealed partial class HtmlTokenizer
             q++;
         }
 
+        if (q >= len && !_final && !inAttribute)
+        {
+            _needMore = true;
+            return 0;
+        }
+
         if (q < len && t[q] == ';')
         {
             ReportError(HtmlParseError.UnknownNamedCharacterReference, q);
@@ -624,9 +644,9 @@ public sealed partial class HtmlTokenizer
     }
 
     // HTML 13.2.5.80 to 13.2.5.84
-    private int ParseNumericReference(int p, out int end)
+    private int ParseNumericReference(int p, bool inAttribute, out int end)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         end = p + 1;
         int q = p + 2;
@@ -650,6 +670,13 @@ public sealed partial class HtmlTokenizer
             // Anything above U+10FFFF is the same error, so the value stops growing there.
             code = code > 0x10FFFF ? code : (code * (hex ? 16 : 10)) + digit;
             q++;
+        }
+
+        if (q >= len && !_final && !inAttribute)
+        {
+            // Streaming: the digits, or the semicolon after them, may not all be here yet.
+            _needMore = true;
+            return 0;
         }
 
         if (q == digits)

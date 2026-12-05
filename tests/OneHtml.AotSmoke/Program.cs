@@ -525,6 +525,18 @@ RecursiveAI.OneHtml.Editing.ReplayResult scopedEditReplay = RecursiveAI.OneHtml.
 bool scopedEditOk = scopedEditJson.Contains("\"scope\"", StringComparison.Ordinal) && scopedEditReplay.Succeeded;
 Console.WriteLine($"scopedEdit={scopedEditOk}");
 
+// XML documents: parse, namespaces, the error document, serialization with a generated prefix, and entity limits.
+RecursiveAI.OneHtml.Mutation.MutableDocument xmlDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.ParseXml("<!DOCTYPE r [ <!ENTITY e 'v'> ]><r xmlns:p='urn:p'><p:a b='&e;'/><![CDATA[<x>]]></r>", "application/xml");
+RecursiveAI.OneHtml.Mutation.MutableDocument xmlBad = RecursiveAI.OneHtml.Mutation.MutableDocument.ParseFromString("<a><b></a>", "text/xml");
+xmlDoc.DocumentElement.FirstChild.SetAttributeNS("urn:q", "c", "1");
+xmlDoc.Commit();
+bool xmlLimit = false;
+try { _ = RecursiveAI.OneHtml.Mutation.MutableDocument.ParseXml("<!DOCTYPE a [ <!ENTITY e 'xxxx'> ]><a>&e;&e;</a>", "text/xml", new RecursiveAI.OneHtml.Mutation.MutableDocumentOptions { MaxEntityExpansionChars = 5 }); }
+catch (RecursiveAI.OneHtml.Mutation.DomException e) { xmlLimit = e.Kind == RecursiveAI.OneHtml.Mutation.DomExceptionKind.LimitExceeded; }
+bool xmlOk = xmlDoc.XmlError is null && xmlDoc.DocumentElement.FirstChild.GetAttribute("b") == "v" && xmlBad.XmlError is not null && xmlBad.DocumentElement.LocalName == "parsererror"
+    && xmlDoc.Root.SerializeToXml() == "<!DOCTYPE r><r xmlns:p=\"urn:p\"><p:a b=\"v\" xmlns:ns1=\"urn:q\" ns1:c=\"1\"/><![CDATA[<x>]]></r>" && xmlLimit && xmlDoc.Snapshot().Document.DocumentElement.QualifiedName == "r";
+Console.WriteLine($"xml={xmlOk}");
+
 // The node model of a script runtime: namespaces and prefixes, attribute nodes, adoption between documents, doctype and token lists.
 RecursiveAI.OneHtml.Mutation.MutableDocument nmA = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><body><div id=src><p>one</p></div>");
 RecursiveAI.OneHtml.Mutation.MutableDocument nmB = RecursiveAI.OneHtml.Mutation.MutableDocument.CreateHtmlDocument("t");
@@ -601,7 +613,7 @@ bool cssomRegisteredOk = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomPage
 bool cssomOk = cssomSheetOk && cssomSelectorOk && cssomSupportOk && cssomRegisteredOk;
 Console.WriteLine($"cssom={cssomOk} sheet={cssomSheetOk} selector={cssomSelectorOk} support={cssomSupportOk} registered={cssomRegisteredOk}");
 
-return cssomOk && formOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+return xmlOk && cssomOk && formOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

@@ -63,7 +63,7 @@ public enum DomExceptionKind
     /// <summary>A qualified name and namespace do not go together. <c>NamespaceError</c>. Thrown by <see cref="MutableDocument.CreateElementNS"/>, <see cref="MutableDocument.CreateAttributeNS"/> and <see cref="MutableNode.SetAttributeNS"/>.</summary>
     NamespaceError = 8,
 
-    /// <summary>The object is in a state that does not allow the operation. <c>InvalidStateError</c>. Reserved: no operation throws it yet.</summary>
+    /// <summary>The object is in a state that does not allow the operation. <c>InvalidStateError</c>. The XML serializer throws it for a tree that cannot be written as well-formed XML.</summary>
     InvalidStateError = 9,
 
     /// <summary>The operation is not supported. <c>NotSupportedError</c>. Thrown by attaching a shadow root to an element that cannot host one or already has one, and by cloning or importing a shadow root.</summary>
@@ -75,10 +75,10 @@ public enum DomExceptionKind
     /// <summary>An attribute node is already in use by another element. <c>InUseAttributeError</c>. Thrown by <see cref="MutableNode.SetAttributeNode"/>.</summary>
     InUseAttributeError = 12,
 
-    /// <summary>The node is of a type the operation cannot use. <c>InvalidNodeTypeError</c>. Reserved: no operation throws it yet.</summary>
+    /// <summary>The node is of a type the operation cannot use. <c>InvalidNodeTypeError</c>. The XML serializer throws it for a tree that cannot be written as well-formed XML.</summary>
     InvalidNodeTypeError = 13,
 
-    /// <summary>The operation is not allowed. <c>NotAllowedError</c>. Reserved: no operation throws it yet.</summary>
+    /// <summary>The operation is not allowed. <c>NotAllowedError</c>. The XML serializer throws it for a tree that cannot be written as well-formed XML.</summary>
     NotAllowedError = 14,
 }
 
@@ -176,6 +176,15 @@ public sealed class MutableDocumentOptions
 
     /// <summary>How many commits back <see cref="MutableDocument.ChangesSince"/> can name nodes precisely. Default 256.</summary>
     public int JournalCommits { get; init; } = 256;
+
+    /// <summary>The longest XML text <see cref="MutableDocument.ParseXml"/> accepts, in characters; longer input is refused before any work. Default 67,108,864.</summary>
+    public int MaxXmlInputLength { get; init; } = 64 * 1024 * 1024;
+
+    /// <summary>The most characters all entity references of one XML parse may expand to, counted as each reference is expanded. Bounds entity-expansion attacks. Default 4,194,304.</summary>
+    public long MaxEntityExpansionChars { get; init; } = 4L * 1024 * 1024;
+
+    /// <summary>The deepest nesting of entity references in one XML parse (an entity whose text refers to another). Default 32.</summary>
+    public int MaxEntityNesting { get; init; } = 32;
 
     /// <summary>The parse limits for <see cref="MutableDocument.ParseFragment(string, MutableNode)"/> and <see cref="MutableNode.SetInnerHtml"/>; <see langword="null"/> means <see cref="ParseLimits.Default"/>.</summary>
     public ParseLimits? FragmentLimits { get; init; }

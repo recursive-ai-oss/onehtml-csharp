@@ -243,14 +243,15 @@ public sealed partial class MutableDocument
 
     /// <summary>
     /// <c>DOMParser.parseFromString</c> for <c>text/html</c>: parses <paramref name="html"/> as a document with scripting disabled and, when asked,
-    /// declarative shadow roots allowed. XML content types need an XML parser, which this library does not have.
+    /// declarative shadow roots allowed. The XML types (<c>application/xml</c>, <c>text/xml</c>, <c>application/xhtml+xml</c>, <c>image/svg+xml</c>) go to
+    /// <see cref="ParseXml"/>, which returns an error document for text that is not well-formed.
     /// </summary>
     /// <param name="html">The markup.</param>
     /// <param name="mimeType">Must be <c>text/html</c>.</param>
     /// <param name="declarativeShadowRoots">Whether <c>template shadowrootmode</c> makes shadow roots (<c>parseHTMLUnsafe</c>).</param>
     /// <param name="options">Limits for the new document, or <see langword="null"/> for the defaults.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="DomException"><see cref="DomExceptionKind.NotSupportedError"/> for an XML type; <see cref="DomExceptionKind.TypeError"/> for an unknown one.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.TypeError"/> for an unknown type; <see cref="DomExceptionKind.LimitExceeded"/> as for <see cref="ParseXml"/>.</exception>
     public static MutableDocument ParseFromString(string html, string mimeType, bool declarativeShadowRoots = false, MutableDocumentOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(html);
@@ -258,7 +259,7 @@ public sealed partial class MutableDocument
         string m = AsciiLower(mimeType);
         if (m is "application/xml" or "text/xml" or "application/xhtml+xml" or "image/svg+xml")
         {
-            throw new DomException(DomExceptionKind.NotSupportedError, "XML documents cannot be parsed: the library has no XML parser.");
+            return ParseXml(html, m, options);
         }
 
         if (m != "text/html")

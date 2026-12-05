@@ -223,6 +223,9 @@ public sealed partial class Document
     /// <summary>True when the parse was given an XML content type (<c>application/xhtml+xml</c>, <c>application/xml</c>, <c>text/xml</c> or <c>+xml</c>); <c>xml:lang</c> then counts for the language.</summary>
     internal bool IsXmlContent { get; init; }
 
+    /// <summary>True for a snapshot of a document the XML parser made (or an XML document made through the DOM): it has no source map, so the editor refuses it.</summary>
+    internal bool IsXmlTree { get; init; }
+
     /// <summary>The parser's "allow declarative shadow roots" flag at the time of the parse; an edit re-parses with the same value.</summary>
     internal bool DeclarativeShadowRoots { get; init; } = true;
 

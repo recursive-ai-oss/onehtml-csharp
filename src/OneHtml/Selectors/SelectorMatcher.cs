@@ -965,7 +965,8 @@ internal static class SelectorMatcher
         }
 
         string local = c.Doc.Names.NameOf(a.Name[el]);
-        return a.Ns[el] == (byte)ElementNamespace.Html
+        // HTML 4.16: only an HTML element of an HTML document matches a type selector's name by ASCII case folding.
+        return a.Ns[el] == (byte)ElementNamespace.Html && !c.Doc.IsXmlContent
             ? string.Equals(local, s.LowerName, StringComparison.Ordinal)
             : string.Equals(local, s.Name, StringComparison.Ordinal);
     }
@@ -982,7 +983,7 @@ internal static class SelectorMatcher
     private static bool MatchAttribute(ref MatchCtx c, Simple s, int el)
     {
         Arena a = c.A;
-        bool htmlEl = a.Ns[el] == (byte)ElementNamespace.Html;
+        bool htmlEl = a.Ns[el] == (byte)ElementNamespace.Html && !c.Doc.IsXmlContent;
         string wanted = htmlEl ? s.LowerName : s.Name;
         int start = a.AttrStart[el];
         int end = start + a.AttrCount[el];

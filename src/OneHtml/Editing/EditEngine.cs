@@ -40,6 +40,11 @@ internal static class EditEngine
             return Fail("editing a fragment snapshot is not supported", outcomes, 0);
         }
 
+        if (doc.IsXmlTree)
+        {
+            return Fail("editing a document the XML parser made is not supported: XML documents have no source map; edit the MutableDocument and serialize it", outcomes, 0);
+        }
+
         if (edits.Count > options.MaxEdits)
         {
             return Fail("the transaction has " + edits.Count + " edits; the limit is " + options.MaxEdits, outcomes, 0);

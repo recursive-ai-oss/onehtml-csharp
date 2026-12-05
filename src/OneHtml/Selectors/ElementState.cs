@@ -1233,6 +1233,12 @@ internal static class ElementState
             return true;
         }
 
+        // A snapshot of a mutable document carries the custom element states; a parsed one has no registry, so every candidate is undefined.
+        if (n.Document!.CustomFacts is { } facts)
+        {
+            return !facts.IsUndefined(n.Index);
+        }
+
         return !(IsValidCustomElementName(n.LocalName) || Has(n, "is"));
     }
 

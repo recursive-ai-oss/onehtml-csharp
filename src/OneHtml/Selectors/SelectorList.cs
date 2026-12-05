@@ -68,6 +68,7 @@ internal enum PseudoKind : byte
     OnlyOfType,
     Scope,
     Defined,
+    State,
     Link,
     AnyLink,
     Hover,

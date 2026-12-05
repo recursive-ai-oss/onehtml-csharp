@@ -547,6 +547,11 @@ public sealed partial class MutableDocument
         ArgumentNullException.ThrowIfNull(localName);
         CheckElementName(localName);
         string n = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
+        if (_ceRegistry is { Count: > 0 })
+        {
+            return CreateElement(n, ns, null);
+        }
+
         int atom = InternName(n);
         int s = NewSlot(NodeKind.Element, ns, atom);
         if (ns == ElementNamespace.Html && atom == N.Template)
@@ -680,7 +685,18 @@ public sealed partial class MutableDocument
     /// <param name="deep">Whether to copy the descendants.</param>
     /// <exception cref="ArgumentException"><paramref name="source"/> is the null node or a document.</exception>
     /// <exception cref="DomException"><see cref="DomExceptionKind.LimitExceeded"/>.</exception>
-    public MutableNode Import(Node source, bool deep = true) => ImportCore(source, deep, allRoots: false);
+    public MutableNode Import(Node source, bool deep = true)
+    {
+        bool own = CeBegin(false);
+        try
+        {
+            return ImportCore(source, deep, allRoots: false);
+        }
+        finally
+        {
+            CeEnd(own);
+        }
+    }
 
     // DOM importNode copies the roots of clonable hosts; the fragment parser's results keep every root the parser attached.
     private MutableNode ImportCore(Node source, bool deep, bool allRoots)
@@ -779,6 +795,11 @@ public sealed partial class MutableDocument
                     AddAttrCore(s, a.Namespace, InternName(a.LocalName.AsSpan()), a.Value);
                 }
 
+                if (_ceRegistry is not null && n.Namespace == ElementNamespace.Html)
+                {
+                    CeFinishCreatedFromMarkup(s, n.GetAttribute("is"));
+                }
+
                 break;
             case NodeKind.Text:
             case NodeKind.Comment:
@@ -818,6 +839,19 @@ public sealed partial class MutableDocument
     /// <param name="deep">Whether to copy the descendants.</param>
     /// <exception cref="DomException"><see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>, <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
     public MutableNode CloneNode(MutableNode node, bool deep = false)
+    {
+        bool own = CeBegin(false);
+        try
+        {
+            return CloneNodeCore(node, deep);
+        }
+        finally
+        {
+            CeEnd(own);
+        }
+    }
+
+    private MutableNode CloneNodeCore(MutableNode node, bool deep)
     {
         int src = Check(node);
         if (_kind[src] == (byte)NodeKind.ShadowRoot)
@@ -968,10 +1002,20 @@ public sealed partial class MutableDocument
         var fc = new FragmentContext((ElementNamespace)_ns[c], _names.NameOf(_name[c]), inForm, (_flags[c] & FIntegration) != 0, _mode);
         Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = declarativeShadowRoots, CustomElementDisablesShadow = CustomElementDisablesShadow });
         MutableNode frag = CreateDocumentFragment();
-        for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
+        // Elements in template contents belong to an inert document with no registry, so nothing there is upgraded (HTML 4.12.3).
+        bool savedSuppress = _ceSuppressImport;
+        _ceSuppressImport = _ceRegistry is not null && CeInTemplateContent(c);
+        try
         {
-            MutableNode imported = ImportCore(n, true, allRoots: true);
-            AppendRaw(frag.Slot, imported.Slot);
+            for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
+            {
+                MutableNode imported = ImportCore(n, true, allRoots: true);
+                AppendRaw(frag.Slot, imported.Slot);
+            }
+        }
+        finally
+        {
+            _ceSuppressImport = savedSuppress;
         }
 
         return frag;

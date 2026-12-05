@@ -833,6 +833,8 @@ internal static class SelectorMatcher
                 return c.Scope >= 0 && c.Scope == el;
             case PseudoKind.Defined:
                 return ElementState.IsDefined(n);
+            case PseudoKind.State:
+                return n.Document!.CustomFacts is { } facts && facts.HasState(n.Index, s.Value);
             case PseudoKind.Link:
             case PseudoKind.AnyLink:
                 return ElementState.IsLink(n);

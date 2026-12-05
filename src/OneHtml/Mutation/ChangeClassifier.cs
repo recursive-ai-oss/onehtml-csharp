@@ -6,7 +6,7 @@ using RecursiveAI.OneHtml.Dom;
 
 namespace RecursiveAI.OneHtml.Mutation;
 
-internal readonly record struct BaseAttr(AttributeNamespace Ns, string Local, string Value);
+internal readonly record struct BaseAttr(AttributeNamespace Ns, string Local, string Value, string? Uri = null);
 
 // What the tree looked like at the start of a transaction, or in an earlier snapshot. Keys are (slot, generation) pairs.
 internal interface IBaseline
@@ -142,7 +142,7 @@ public sealed partial class MutableDocument
             for (int k = 0; k < list.Length; k++)
             {
                 var at = new Attr(e.Document, _a.AttrStart[i] + k);
-                list[k] = new BaseAttr(at.Namespace, at.LocalName, at.Value.ToString());
+                list[k] = new BaseAttr(at.Namespace, at.LocalName, at.Value.ToString(), at.Namespace == AttributeNamespace.Other ? at.NamespaceUri : null);
             }
 
             return list;
@@ -578,13 +578,13 @@ public sealed partial class MutableDocument
         int n = _attrCount[slot];
         int st = _attrStart[slot];
         List<AttributeDelta>? list = null;
-        Dictionary<(AttributeNamespace, string), int>? oldIndex = null;
+        Dictionary<(AttributeNamespace, string, string?), int>? oldIndex = null;
         if (old.Length > 16 || n > 16)
         {
-            oldIndex = new Dictionary<(AttributeNamespace, string), int>(old.Length);
+            oldIndex = new Dictionary<(AttributeNamespace, string, string?), int>(old.Length);
             for (int i = 0; i < old.Length; i++)
             {
-                oldIndex.TryAdd((old[i].Ns, old[i].Local), i);
+                oldIndex.TryAdd((old[i].Ns, old[i].Local, old[i].Uri), i);
             }
         }
 
@@ -596,7 +596,7 @@ public sealed partial class MutableDocument
             int oi = -1;
             if (oldIndex is not null)
             {
-                if (oldIndex.TryGetValue((r.Ns, local), out int f))
+                if (oldIndex.TryGetValue((r.Ns, local, r.Ns == AttributeNamespace.Other ? AttrUriOfRow(r, 0) : null), out int f))
                 {
                     oi = f;
                 }
@@ -605,7 +605,7 @@ public sealed partial class MutableDocument
             {
                 for (int i = 0; i < old.Length; i++)
                 {
-                    if (old[i].Ns == r.Ns && string.Equals(old[i].Local, local, StringComparison.Ordinal))
+                    if (old[i].Ns == r.Ns && string.Equals(old[i].Local, local, StringComparison.Ordinal) && (r.Ns != AttributeNamespace.Other || string.Equals(old[i].Uri, AttrUriOfRow(r, 0), StringComparison.Ordinal)))
                     {
                         oi = i;
                         break;
@@ -618,12 +618,12 @@ public sealed partial class MutableDocument
                 matched[oi] = true;
                 if (!_pool.AsSpan(r.Off, r.Len).SequenceEqual(old[oi].Value))
                 {
-                    (list ??= []).Add(new AttributeDelta(r.Ns, local, old[oi].Value, new string(_pool, r.Off, r.Len)));
+                    (list ??= []).Add(new AttributeDelta(r.Ns, local, old[oi].Value, new string(_pool, r.Off, r.Len)) { NamespaceUri = r.Ns == AttributeNamespace.Other ? AttrUriOfRow(r, 0) : null });
                 }
             }
             else
             {
-                (list ??= []).Add(new AttributeDelta(r.Ns, local, null, new string(_pool, r.Off, r.Len)));
+                (list ??= []).Add(new AttributeDelta(r.Ns, local, null, new string(_pool, r.Off, r.Len)) { NamespaceUri = r.Ns == AttributeNamespace.Other ? AttrUriOfRow(r, 0) : null });
             }
         }
 
@@ -631,7 +631,7 @@ public sealed partial class MutableDocument
         {
             if (!matched[i])
             {
-                (list ??= []).Add(new AttributeDelta(old[i].Ns, old[i].Local, old[i].Value, null));
+                (list ??= []).Add(new AttributeDelta(old[i].Ns, old[i].Local, old[i].Value, null) { NamespaceUri = old[i].Uri });
             }
         }
 

@@ -155,7 +155,7 @@ public readonly partial struct MutableNode
     }
 
     /// <summary><c>getElementsByTagNameNS</c> as a live collection: descendant elements with this namespace URI (<c>*</c> for any) and local name (<c>*</c> for any).</summary>
-    /// <param name="namespaceUri">A namespace URI, <c>*</c>, or null or empty for no namespace (which matches nothing).</param>
+    /// <param name="namespaceUri">A namespace URI, <c>*</c>, or null or empty for elements in no namespace (only elements made with <c>createElementNS</c> are).</param>
     /// <param name="localName">A local name or <c>*</c>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="localName"/> is null.</exception>
     /// <exception cref="DomException">The node was released.</exception>

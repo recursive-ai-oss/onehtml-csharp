@@ -39,6 +39,9 @@ namespace RecursiveAI.OneHtml.Dom
         public const int NsShift = 2;
         public const byte NsMask = 3 << NsShift;
         public const byte ValueSide = 16;
+
+        // The attribute is in a namespace outside the XLink, XML and XMLNS ones the parser makes (AttributeNamespace.Other).
+        public const byte Ext = 32;
     }
 }
 
@@ -331,16 +334,60 @@ namespace RecursiveAI.OneHtml
         public string LocalName => _document.Names.NameOf(_document.Arena.AName[_index]);
 
         /// <summary>The attribute's namespace.</summary>
-        public AttributeNamespace Namespace => (AttributeNamespace)((_document.Arena.AFlags[_index] & Dom.AF.NsMask) >> Dom.AF.NsShift);
-
-        /// <summary>The name as serialized: <c>xlink:href</c>, <c>xml:lang</c>, <c>xmlns</c>, <c>xmlns:xlink</c>, or the local name.</summary>
-        public string QualifiedName => Namespace switch
+        public AttributeNamespace Namespace
         {
-            AttributeNamespace.XLink => "xlink:" + LocalName,
-            AttributeNamespace.Xml => "xml:" + LocalName,
-            AttributeNamespace.Xmlns => LocalName == "xmlns" ? "xmlns" : "xmlns:" + LocalName,
-            _ => LocalName,
-        };
+            get
+            {
+                byte f = _document.Arena.AFlags[_index];
+                return (f & Dom.AF.Ext) != 0 ? AttributeNamespace.Other : (AttributeNamespace)((f & Dom.AF.NsMask) >> Dom.AF.NsShift);
+            }
+        }
+
+        /// <summary>The namespace URI, or <see langword="null"/> for an attribute in no namespace.</summary>
+        public string? NamespaceUri
+        {
+            get
+            {
+                Dom.Arena a = _document.Arena;
+                if ((a.AFlags[_index] & Dom.AF.Ext) != 0)
+                {
+                    return a.Uris![a.AttrUri![_index]];
+                }
+
+                return (AttributeNamespace)((a.AFlags[_index] & Dom.AF.NsMask) >> Dom.AF.NsShift) switch
+                {
+                    AttributeNamespace.XLink => "http://www.w3.org/1999/xlink",
+                    AttributeNamespace.Xml => "http://www.w3.org/XML/1998/namespace",
+                    AttributeNamespace.Xmlns => "http://www.w3.org/2000/xmlns/",
+                    _ => null,
+                };
+            }
+        }
+
+        /// <summary>The namespace prefix: <c>xlink</c>, <c>xml</c> or <c>xmlns</c> for the attributes the parser adjusts, the prefix a script gave, or <see langword="null"/>.</summary>
+        public string? Prefix
+        {
+            get
+            {
+                Dom.Arena a = _document.Arena;
+                if ((a.AFlags[_index] & Dom.AF.Ext) != 0)
+                {
+                    int p = a.AttrPrefix![_index];
+                    return p == 0 ? null : _document.Names.NameOf(p - 1);
+                }
+
+                return Namespace switch
+                {
+                    AttributeNamespace.XLink => "xlink",
+                    AttributeNamespace.Xml => "xml",
+                    AttributeNamespace.Xmlns => LocalName == "xmlns" ? null : "xmlns",
+                    _ => null,
+                };
+            }
+        }
+
+        /// <summary>The name as serialized: <c>xlink:href</c>, <c>xml:lang</c>, <c>xmlns</c>, <c>xmlns:xlink</c>, a script-made prefix and local name, or the local name.</summary>
+        public string QualifiedName => Prefix is { } p ? p + ":" + LocalName : LocalName;
 
         /// <summary>The decoded value; empty when the attribute has none. A slice of the source text where the source holds the value verbatim.</summary>
         public ReadOnlySpan<char> Value

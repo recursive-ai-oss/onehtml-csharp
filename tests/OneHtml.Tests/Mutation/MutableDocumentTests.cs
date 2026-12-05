@@ -348,7 +348,8 @@ public class MutableDocumentTests
         Assert.Throws<DomException>(() => d.Release(Find(d, "p")));
         Assert.Throws<DomException>(() => d.Release(d.Root));
         MutableNode other = MutableDocument.Parse("<p>").Root;
-        Assert.Equal(DomExceptionKind.WrongDocument, Assert.Throws<DomException>(() => Find(d, "a").AppendChild(other)).Kind);
+        // A document node of another document cannot be inserted (a node of another document that is not a document is adopted).
+        Assert.Equal(DomExceptionKind.HierarchyRequest, Assert.Throws<DomException>(() => Find(d, "a").AppendChild(other)).Kind);
     }
 
     // ---- validity ----

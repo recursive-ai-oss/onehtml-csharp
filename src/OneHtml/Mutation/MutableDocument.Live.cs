@@ -221,9 +221,16 @@ public sealed partial class MutableDocument
         a.AValOff = _aOff;
         a.AValLen = _aLen;
         a.AttrTotal = _attrLen;
+        // Namespaces beyond the three of the parser: the columns exist only once a document has used one, and the arena reads them as they are.
+        a.NodeUri = _uriOf;
+        a.NodePrefix = _pfxOf;
+        a.AttrUri = _aUri;
+        a.AttrPrefix = _aPfx;
+        a.Uris = UrisForArena();
         a.Side = _pool;
         a.SideLen = _poolLen;
-        Document d = _liveDoc ??= new Document(a, _names, s_emptySource, _mode, _kind[0] == (byte)NodeKind.DocumentFragment, -1, -1, _publicId, _systemId, [])
+        (string livePublicId, string liveSystemId) = DocumentDoctypeIds();
+        Document d = _liveDoc ??= new Document(a, _names, s_emptySource, _mode, _kind[0] == (byte)NodeKind.DocumentFragment, -1, -1, livePublicId, liveSystemId, [])
         {
             ScriptingEnabled = _scripting,
             LiveOwner = this,
@@ -252,6 +259,38 @@ public sealed partial class MutableDocument
         }
 
         return result;
+    }
+
+    private string?[]? _urisArray;
+
+    // The URI table as the arena wants it (a copy that grows when the table does); null while no namespace was used.
+    private string?[]? UrisForArena()
+    {
+        if (_uris.Count <= 1)
+        {
+            return null;
+        }
+
+        if (_urisArray is null || _urisArray.Length != _uris.Count)
+        {
+            _urisArray = _uris.ToArray();
+        }
+
+        return _urisArray;
+    }
+
+    // The identifiers of the document's doctype child (the parser records them on the document as it reads the token).
+    private (string Public, string System) DocumentDoctypeIds()
+    {
+        for (int c = _first[0]; c >= 0; c = _next[c])
+        {
+            if (_kind[c] == (byte)NodeKind.DocumentType)
+            {
+                return DoctypeIdsOf(c);
+            }
+        }
+
+        return (_publicId, _systemId);
     }
 
     internal Node LiveNode(MutableNode node) => new(LiveDocument(), Check(node));

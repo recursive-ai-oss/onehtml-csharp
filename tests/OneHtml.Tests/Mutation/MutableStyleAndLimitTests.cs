@@ -371,7 +371,13 @@ public class MutableStyleAndLimitTests
     {
         MutableDocument d = Doc("<div id=a></div>");
         MutableDocument e = Doc("<div id=a></div>");
-        Assert.Equal(DomExceptionKind.WrongDocument, Assert.Throws<DomException>(() => MutableDocumentTests.Find(d, "a").AppendChild(e.CreateElement("p"))).Kind);
+        // A node of another document is adopted, not refused.
+        MutableNode foreign = e.CreateElement("p");
+        MutableNode adopted = MutableDocumentTests.Find(d, "a").AppendChild(foreign);
+        Assert.Same(d, adopted.Document);
+        Assert.True(foreign.IsStale);
+        // Reads and writes that name a node of another document still refuse it.
+        Assert.Equal(DomExceptionKind.WrongDocument, Assert.Throws<DomException>(() => d.SerializeNode(e.Root)).Kind);
         MutableNode n = d.CreateElement("p");
         d.Release(n);
         Assert.True(n.IsStale);

@@ -989,7 +989,7 @@ internal static class SelectorMatcher
         NameTable names = c.Doc.Names;
         for (int i = start; i < end; i++)
         {
-            var ans = (AttributeNamespace)((a.AFlags[i] & AF.NsMask) >> AF.NsShift);
+            var ans = (a.AFlags[i] & AF.Ext) != 0 ? AttributeNamespace.Other : (AttributeNamespace)((a.AFlags[i] & AF.NsMask) >> AF.NsShift);
             switch (s.Ns)
             {
                 case NsKind.Unspecified:
@@ -1007,7 +1007,7 @@ internal static class SelectorMatcher
 
                     break;
                 case NsKind.Specific:
-                    if (AttributeNamespaceUri(ans) != s.NsUri)
+                    if ((ans == AttributeNamespace.Other ? a.Uris![a.AttrUri![i]] : AttributeNamespaceUri(ans)) != s.NsUri)
                     {
                         continue;
                     }

@@ -1047,6 +1047,7 @@ public static partial class Shorthands
                 // edge [offset] edge [offset]
                 int k = 0;
                 string? ex = null, ey = null;
+                int centers = 0;
                 while (k < c.Count)
                 {
                     if (r.Kind(c[k].From) != CssTokenKind.Ident)
@@ -1083,25 +1084,32 @@ public static partial class Shorthands
                     }
                     else
                     {
-                        // center takes the axis not yet filled
-                        if (ex is null)
-                        {
-                            ex = "center";
-                        }
-                        else if (ey is null)
-                        {
-                            ey = "center";
-                        }
-                        else
-                        {
-                            return false;
-                        }
+                        // `center` takes whichever axis the other keyword leaves, so it is placed after the loop,
+                        // when both edge keywords are known (CSS Backgrounds 3 section 3.6).
+                        centers++;
                     }
 
                     k += used;
                 }
 
-                if (ex is null || ey is null)
+                if (centers != (ex is null ? 1 : 0) + (ey is null ? 1 : 0) || (ex is null && ey is null))
+                {
+                    return false;
+                }
+
+                if (ex is null)
+                {
+                    ex = "center";
+                    centers--;
+                }
+
+                if (ey is null)
+                {
+                    ey = "center";
+                    centers--;
+                }
+
+                if (centers != 0)
                 {
                     return false;
                 }

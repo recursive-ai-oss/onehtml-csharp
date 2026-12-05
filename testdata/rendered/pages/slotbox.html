@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Slots with boxes</title></head>
+<body>
+<p>A slot gets a box when an author style gives it a display other than contents.</p>
+<x-a><template shadowrootmode="open" shadowrootserializable><style>slot.blk { display: block } slot.ib { display: inline-block }</style>
+<div><slot class="blk"></slot></div>
+<div><slot class="blk" name="unused"></slot></div>
+<div><slot class="ib" name="unused2"></slot></div>
+<div><slot name="plain"></slot></div>
+</template>assigned text</x-a>
+<x-b><template shadowrootmode="open" shadowrootserializable><style>slot { display: block }</style><button><slot name="icon"></slot><slot></slot></button></template>Label</x-b>
+</body></html>

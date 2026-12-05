@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Material surfaces</title>
+<style>body { font-family: Roboto, sans-serif; margin: 16px; } .row { margin: 12px 0; } #anchor { position: relative; display: inline-block; }</style>
+<script type="module" src="/material.js"></script>
+</head>
+<body>
+<h1 class="md-typescale-headline-medium">Material surfaces</h1>
+<div class="row"><md-tabs><md-primary-tab>Videos</md-primary-tab><md-primary-tab active>Photos</md-primary-tab><md-primary-tab>Audio</md-primary-tab></md-tabs></div>
+<div class="row"><md-tabs><md-secondary-tab>One</md-secondary-tab><md-secondary-tab active>Two</md-secondary-tab></md-tabs></div>
+<div class="row"><md-list style="max-width:320px"><md-list-item><div slot="headline">First</div><div slot="supporting-text">Supporting</div></md-list-item><md-divider></md-divider><md-list-item type="link" href="#x"><div slot="headline">Link item</div></md-list-item><md-list-item type="button" disabled><div slot="headline">Disabled</div></md-list-item></md-list></div>
+<div class="row"><span id="anchor"><md-outlined-button id="menu-btn">Open menu</md-outlined-button><md-menu id="menu" anchor="menu-btn" open><md-menu-item><div slot="headline">Cut</div></md-menu-item><md-menu-item><div slot="headline">Copy</div></md-menu-item><md-menu-item disabled><div slot="headline">Paste</div></md-menu-item></md-menu></span></div>
+</body>
+</html>

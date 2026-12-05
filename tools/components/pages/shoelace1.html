@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" class="sl-theme-light">
+<head>
+<meta charset="utf-8">
+<title>Shoelace forms</title>
+<style>@@SHOELACE_LIGHT@@</style>
+<style>body { font-family: var(--sl-font-sans); margin: 16px; } .row { margin: 12px 0; } sl-button::part(base) { letter-spacing: 0.5px; }</style>
+<script type="module" src="/shoelace.js"></script>
+</head>
+<body>
+<h1>Shoelace forms</h1>
+<div class="row"><sl-button>Default</sl-button> <sl-button variant="primary">Primary</sl-button> <sl-button variant="danger" outline>Danger</sl-button> <sl-button variant="text" size="small">Text</sl-button> <sl-button disabled>Disabled</sl-button> <sl-button loading>Loading</sl-button> <sl-button pill size="large">Pill</sl-button></div>
+<div class="row"><sl-button-group label="Alignment"><sl-button>Left</sl-button><sl-button>Center</sl-button><sl-button>Right</sl-button></sl-button-group></div>
+<div class="row"><sl-input label="Name" help-text="What should we call you?" placeholder="Type here" clearable></sl-input></div>
+<div class="row"><sl-input type="password" label="Password" password-toggle value="secret"></sl-input></div>
+<div class="row"><sl-textarea label="Comments" rows="2" value="Hello"></sl-textarea></div>
+<div class="row"><sl-checkbox checked>Checked</sl-checkbox> <sl-checkbox>Unchecked</sl-checkbox> <sl-checkbox indeterminate>Indeterminate</sl-checkbox> <sl-checkbox disabled>Disabled</sl-checkbox></div>
+<div class="row"><sl-switch checked>Wi-Fi</sl-switch> <sl-switch>Bluetooth</sl-switch></div>
+<div class="row"><sl-radio-group label="Size" name="size" value="m"><sl-radio value="s">Small</sl-radio><sl-radio value="m">Medium</sl-radio><sl-radio value="l">Large</sl-radio></sl-radio-group></div>
+<div class="row"><sl-radio-group label="Mode" name="mode" value="a"><sl-radio-button value="a">A</sl-radio-button><sl-radio-button value="b">B</sl-radio-button></sl-radio-group></div>
+<div class="row"><sl-select label="Fruit" value="pear"><sl-option value="apple">Apple</sl-option><sl-option value="pear">Pear</sl-option><sl-option value="plum" disabled>Plum</sl-option></sl-select></div>
+<div class="row"><sl-range label="Volume" min="0" max="10" value="4"></sl-range></div>
+<div class="row"><sl-rating label="Rating" value="3"></sl-rating></div>
+</body>
+</html>

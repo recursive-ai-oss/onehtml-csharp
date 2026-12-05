@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Light DOM control</title>
+<style>
+body { font: 16px/1.5 sans-serif; margin: 16px; }
+.card { border: 1px solid #ccc; border-radius: 8px; padding: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+button.fancy { padding: 4px 12px; border: 2px solid rebeccapurple; border-radius: 6px; background: white; color: rebeccapurple; }
+button:focus-visible { outline: 3px solid orange; }
+.row { display: flex; gap: 8px; align-items: center; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; }
+ul.plain { list-style: none; padding: 0; }
+.done { text-decoration: line-through; color: gray; }
+h2 { margin: 0 0 8px; font-size: 18px; color: darkslateblue; }
+svg.icon { width: 24px; height: 24px; fill: currentColor; }
+input[type=range] { width: 200px; }
+.track { width: 36px; height: 18px; border-radius: 9px; background: #bbb; position: relative; }
+.thumb { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: white; }
+.ghost { opacity: .5; user-select: none; }
+.rem { line-height: 2.25rem; }
+</style>
+</head>
+<body>
+<h1>Light DOM control</h1>
+<p><button>Plain button</button> <button class="fancy">Count <span class="count">3</span></button> <button disabled>Off</button> <input type="submit" value="Go"> <input type="reset"></p>
+<div class="card"><h2>Card</h2><p>Body with <a href="#a">a link</a>, <em>em</em>, <strong>strong</strong>, <code>code</code>.</p></div>
+<form>
+<fieldset><legend>Fields</legend>
+<label for="t">Text</label> <input id="t" value="Ada"> <input type="password" value="x"> <input type="email" placeholder="mail"> <input type="search"> <input type="number" value="3">
+<input type="checkbox" checked> <input type="checkbox" disabled> <input type="radio" name="r" checked> <input type="radio" name="r">
+<input type="range" value="4" max="10"> <input type="color"> <input type="date"> <input type="file">
+<textarea rows="2">Hello</textarea>
+<select><option>One</option><option selected>Two</option><optgroup label="G"><option>Three</option></optgroup></select>
+<select multiple size="2"><option>A</option><option>B</option></select>
+<progress value="40" max="100"></progress> <meter value="0.6"></meter>
+</fieldset>
+</form>
+<ul class="plain"><li>One</li><li class="done">Two</li></ul>
+<ol><li>First</li><li>Second</li></ol>
+<dl><dt>Term</dt><dd>Definition</dd></dl>
+<table><caption>Cap</caption><thead><tr><th>H</th></tr></thead><tbody><tr><td>Cell</td></tr></tbody></table>
+<details open><summary>Summary</summary>Hidden details.</details>
+<dialog open>Dialog body</dialog>
+<div class="row"><span>One</span><span>Two</span></div>
+<div class="grid"><span>A</span><span>B</span></div>
+<p><svg class="icon" viewBox="0 0 24 24"><path d="M3 3h18v18H3z"/></svg> <svg width="20" height="20"><circle cx="10" cy="10" r="8"/></svg></p>
+<div class="track"><div class="thumb"></div></div>
+<p class="ghost">Ghost <span>child</span></p>
+<p class="rem">Tall line</p>
+<img alt="x" width="4" height="4" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">
+<hr>
+<pre>pre text</pre>
+<blockquote>Quote</blockquote>
+<p hidden>Hidden</p>
+<label><input type="checkbox"> Wrapped label</label>
+</body>
+</html>

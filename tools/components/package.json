@@ -1,0 +1,11 @@
+{
+  "name": "onehtml-component-samples",
+  "private": true,
+  "description": "Pinned component libraries used as sample pages for the Chrome parity harness. Fetched into a scratch directory, never committed.",
+  "dependencies": {
+    "lit": "3.3.3",
+    "@shoelace-style/shoelace": "2.20.1",
+    "@material/web": "2.5.0",
+    "esbuild": "0.25.0"
+  }
+}

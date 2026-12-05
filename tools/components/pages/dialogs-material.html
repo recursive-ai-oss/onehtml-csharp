@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Material dialog</title>
+<style>body { font-family: Roboto, sans-serif; margin: 16px; } .row { margin: 12px 0; } #anchor { position: relative; display: inline-block; }</style>
+<script type="module" src="/material.js"></script>
+</head>
+<body>
+<h1 class="md-typescale-headline-medium">Material dialog</h1>
+<p><md-filled-button>Behind the dialog</md-filled-button></p>
+<md-dialog open><div slot="headline">Delete?</div><form slot="content" id="f" method="dialog">This cannot be undone.</form><div slot="actions"><md-text-button form="f">Cancel</md-text-button><md-filled-button form="f">Delete</md-filled-button></div></md-dialog>
+</body>
+</html>

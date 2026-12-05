@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" class="sl-theme-light">
+<head>
+<meta charset="utf-8">
+<title>Shoelace content</title>
+<style>@@SHOELACE_LIGHT@@</style>
+<style>body { font-family: var(--sl-font-sans); margin: 16px; } .row { margin: 12px 0; } sl-card { max-width: 300px; }</style>
+<script type="module" src="/shoelace.js"></script>
+</head>
+<body>
+<h1>Shoelace content</h1>
+<div class="row"><sl-tab-group><sl-tab slot="nav" panel="general">General</sl-tab><sl-tab slot="nav" panel="custom">Custom</sl-tab><sl-tab slot="nav" panel="off" disabled>Disabled</sl-tab><sl-tab-panel name="general">General content</sl-tab-panel><sl-tab-panel name="custom">Custom content</sl-tab-panel><sl-tab-panel name="off">Off</sl-tab-panel></sl-tab-group></div>
+<div class="row"><sl-card><img slot="image" alt="Landscape" width="300" height="100" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><strong>Card</strong><br>Details here<div slot="footer"><sl-button variant="primary" pill>More</sl-button><sl-rating></sl-rating></div></sl-card></div>
+<div class="row"><sl-alert variant="primary" open><sl-icon slot="icon" name="info-circle"></sl-icon><strong>Heads up</strong><br>This is an alert.</sl-alert></div>
+<div class="row"><sl-alert variant="danger" open closable>Something failed.</sl-alert></div>
+<div class="row"><sl-badge variant="success">OK</sl-badge> <sl-badge variant="warning" pill pulse>Warn</sl-badge> <sl-tag variant="primary" removable>Tag</sl-tag></div>
+<div class="row"><sl-details summary="Toggle me" open>Hidden details.</sl-details><sl-details summary="Closed">Not shown.</sl-details></div>
+<div class="row"><sl-progress-bar value="60" label="Upload">60%</sl-progress-bar></div>
+<div class="row"><sl-progress-ring value="40" label="Ring"></sl-progress-ring> <sl-spinner></sl-spinner> <sl-avatar label="User" initials="AB"></sl-avatar></div>
+<div class="row"><sl-breadcrumb label="Trail"><sl-breadcrumb-item>Home</sl-breadcrumb-item><sl-breadcrumb-item>Library</sl-breadcrumb-item><sl-breadcrumb-item>Data</sl-breadcrumb-item></sl-breadcrumb></div>
+<div class="row"><sl-dropdown open><sl-button slot="trigger" caret>Menu</sl-button><sl-menu><sl-menu-item value="cut">Cut</sl-menu-item><sl-menu-item value="copy">Copy</sl-menu-item><sl-divider></sl-divider><sl-menu-item type="checkbox" checked>Wrap</sl-menu-item><sl-menu-item disabled>Paste</sl-menu-item></sl-menu></sl-dropdown></div>
+<div class="row" style="height:120px"></div>
+<div class="row"><sl-tooltip content="Helpful tip" open><sl-button>Hover target</sl-button></sl-tooltip></div>
+<div class="row"><sl-icon-button name="gear" label="Settings"></sl-icon-button> <sl-divider vertical style="height:20px"></sl-divider> <sl-skeleton effect="none" style="width:100px"></sl-skeleton></div>
+<div class="row"><sl-tree><sl-tree-item expanded>Root<sl-tree-item>Leaf A</sl-tree-item><sl-tree-item selected>Leaf B</sl-tree-item></sl-tree-item></sl-tree></div>
+</body>
+</html>

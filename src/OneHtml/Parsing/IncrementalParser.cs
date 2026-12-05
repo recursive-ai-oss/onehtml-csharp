@@ -102,7 +102,7 @@ public sealed class IncrementalParserOptions
     /// <summary>Input and tree bounds. Default <see cref="ParseLimits.Default"/>. <see cref="ParseLimits.MaxInputLength"/> counts every character fed or written.</summary>
     public ParseLimits? Limits { get; init; }
 
-    /// <summary>The limits of the working document. Default: its defaults.</summary>
+    /// <summary>The limits of the working document. Default: its defaults, except that one text node or attribute value may be as long as the input limit allows, since a page can hold a long run of text.</summary>
     public MutableDocumentOptions? DocumentOptions { get; init; }
 
     /// <summary>The transport <c>Content-Type</c>, for <see cref="IncrementalParser.Feed(ReadOnlySpan{byte}, CancellationToken)"/>.</summary>
@@ -172,7 +172,7 @@ public sealed class IncrementalParser
     {
         _options = options ?? new IncrementalParserOptions();
         _limits = _options.Limits ?? ParseLimits.Default;
-        _doc = MutableDocument.CreateForParser(_options.DocumentOptions ?? new MutableDocumentOptions(), _options.ScriptingEnabled);
+        _doc = MutableDocument.CreateForParser(_options.DocumentOptions ?? new MutableDocumentOptions { MaxValueLength = _limits.MaxInputLength, FragmentLimits = _limits }, _options.ScriptingEnabled);
         _tz = new HtmlTokenizer(_limits);
         var parse = new ParseOptions { ScriptingEnabled = _options.ScriptingEnabled, DeclarativeShadowRoots = _options.DeclarativeShadowRoots, Limits = _limits };
         _tb = new TreeBuilder(_doc, _tz, parse, _limits)

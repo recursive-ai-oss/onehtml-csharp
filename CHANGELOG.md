@@ -22,6 +22,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `SpecifiedValueText.Serialize` writes a value with its math functions simplified (`calc(1px + 2PX)` is `calc(3px)`); `GetComputedValue` resolves a length-valued math function to px.
 - System colors compute to sRGB in `GetComputedValue` (the initial `color` is `rgb(0, 0, 0)`), and `StyleContext.DefaultFontFamily` (`"Times New Roman"` by default) is the computed `font-family` when none is declared.
 - **Registered custom properties** (CSS Properties and Values API 1): `StyleContext.WithRegisteredProperties(...)`, `StyleContext.RegisteredProperties`, `RegisteredProperty` and `@property` rules. Registered properties compute typed values, inherit only when told to, start from their initial values and fall back to `unset` when a value does not match.
+- A declaration of a registered custom property whose value does not match the syntax (and has no `var()`) is dropped at parse time, so an earlier valid declaration stands (Properties and Values API 1 section 2.2); `var()` of a registered property reads its computed value (`--a: 2em` as `<length>` is `20px` in `var(--a)`).
+- Fuzz target `registered` (registration syntax, `@property`, value-definition matching, `var()` between registered properties).
 
 ## [1.8.0-preview.3] - 2026-12-05
 

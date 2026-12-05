@@ -240,6 +240,28 @@ public class CssomSupportTests
     }
 
     [Fact]
+    public void A_registered_declaration_that_does_not_match_is_dropped_so_an_earlier_one_stands()
+    {
+        Document doc = Page("<style>#a{--x:5px} #a{--x:bogus} #b{--x:6px} #b{--x:var(--none)} #c{--x:7px} #c{--x:inherit}</style><div id=a></div><div id=b></div><div id=c></div>");
+        DocumentStyles st = DocumentStyles.Create(doc, Registered(("--x", "<length>", false, "4px")));
+        // A declaration with no var() that does not match never takes part in the cascade; one with var() wins and is invalid at computed-value time.
+        Assert.Equal("5px", Prop(st, doc, "a", "--x"));
+        Assert.Equal("4px", Prop(st, doc, "b", "--x"));
+        Assert.Equal("4px", Prop(st, doc, "c", "--x"));
+    }
+
+    [Fact]
+    public void A_var_that_names_a_registered_property_reads_its_computed_value()
+    {
+        Document doc = Page("<div id=a style='font-size:10px;--l:2em;--m:var(--l);--bad:x;--n:var(--bad,fallback)'></div>");
+        DocumentStyles st = DocumentStyles.Create(doc, Registered(("--l", "<length>", false, "0px"), ("--bad", "<length>", false, "0px")));
+        Assert.Equal("20px", Prop(st, doc, "a", "--m"));
+        // --bad does not match, so it is dropped at parse time and --n reads its initial value.
+        Assert.Equal("0px", Prop(st, doc, "a", "--bad"));
+        Assert.Equal("0px", Prop(st, doc, "a", "--n"));
+    }
+
+    [Fact]
     public void Computed_values_follow_the_syntax()
     {
         Document doc = Page("<body style=font-size:10px><div id=a style='--l:2em;--a:0.5turn;--t:500ms;--c:Blue;--list:1px 2em;--csv:1px, 2px;--k:foo'></div>");

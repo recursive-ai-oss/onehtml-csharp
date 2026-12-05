@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -39,6 +40,29 @@ internal sealed class PropertyRegistry
 
     /// <summary>The registrations that do not inherit, ordered by name.</summary>
     public RegisteredProperty[] NonInheriting { get; }
+
+    private readonly ConcurrentDictionary<StyleValue, bool> _accepted = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// Whether a custom property declaration survives parse time (CSS Properties and Values API 1 section 2.2: a declaration of a registered property
+    /// whose value does not match the syntax is dropped when it is parsed, so an earlier valid one stands). Values with <c>var()</c>, CSS-wide keywords
+    /// and properties that are not registered or have the universal syntax always survive; the first two are checked at computed-value time.
+    /// </summary>
+    public bool Survives(StyleValue v, string name)
+    {
+        if (v.Keyword != CssWideKeyword.None || !_byName.TryGetValue(name, out RegisteredProperty? rp) || rp.IsUniversal || VarSubstitution.ContainsVar(v.Tokens))
+        {
+            return true;
+        }
+
+        return _accepted.GetOrAdd(v, static (value, p) =>
+        {
+            SubstitutionResult text = VarSubstitution.Substitute(value.Tokens, EmptyLookup);
+            return text.IsValid && p.Compute(text.Text, LengthContext.Default) is not null;
+        }, rp);
+    }
+
+    private static readonly Dictionary<string, string> EmptyLookup = new(StringComparer.Ordinal);
 
     public bool TryGet(string name, out RegisteredProperty? property) => _byName.TryGetValue(name, out property);
 

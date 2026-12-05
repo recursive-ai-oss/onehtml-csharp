@@ -16,6 +16,7 @@ internal static class Targets
         ["incremental"] = IncrementalTarget.Run,
         ["editjson"] = EditJsonTarget.Run,
         ["noop"] = static _ => { },
+        ["registered"] = RegisteredTarget.Run,
         ["selectors"] = SelectorTarget.Run,
         ["style"] = StyleTarget.Run,
         ["tokenize"] = Tokenize,

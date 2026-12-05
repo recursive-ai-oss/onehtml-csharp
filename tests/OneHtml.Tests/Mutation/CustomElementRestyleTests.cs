@@ -135,6 +135,7 @@ public class CustomElementRestyleTests
             ["CustomElementRestyleTests"] = typeof(CustomElementRestyleTests),
             ["ScopedRegistryTests"] = typeof(ScopedRegistryTests),
             ["ScopedRegistryAdoptionTests"] = typeof(ScopedRegistryAdoptionTests),
+            ["ScopedRegistryDocumentTests"] = typeof(ScopedRegistryDocumentTests),
         };
         int named = 0;
         foreach (string line in lines.Skip(1))

@@ -243,14 +243,15 @@ public sealed partial class MutableDocument
         for (int i = 0; i < pairs.Count; i++)
         {
             CeData? sd = src.CeGet(pairs[i].Old);
-            if (sd is not null && src._kind[pairs[i].Old] is (byte)NodeKind.Element or (byte)NodeKind.ShadowRoot)
+            if (src._kind[pairs[i].Old] is (byte)NodeKind.Element or (byte)NodeKind.ShadowRoot)
             {
-                // DOM 4.5 "adopt": a scoped registry and a null registry that is kept null go with the node; a global registry becomes the new document's.
-                RegSel keep = ImportedSel(src, pairs[i].Old, pairs[i].New, out bool keepNull);
-                if (keep.Mode != RegMode.Global)
+                // DOM 4.5 "adopt": a scoped registry and a null registry that is kept null go with the node; a global registry becomes the new
+                // document's effective global registry; another null registry follows the node's new parent.
+                RegSel keep = ImportedSel(src, pairs[i].Old, pairs[i].New, out bool keepNull, default, adopt: true);
+                CeSetSel(pairs[i].New, keep);
+                if (keepNull)
                 {
-                    CeSetSel(pairs[i].New, keep);
-                    CeEnsure(pairs[i].New).KeepNull = keepNull;
+                    CeEnsure(pairs[i].New).KeepNull = true;
                 }
             }
 
@@ -475,14 +476,15 @@ public sealed partial class MutableDocument
         for (int i = 0; i < pairs.Count; i++)
         {
             CeData? sd = src.CeGet(pairs[i].Old);
-            if (sd is not null && src._kind[pairs[i].Old] is (byte)NodeKind.Element or (byte)NodeKind.ShadowRoot)
+            if (src._kind[pairs[i].Old] is (byte)NodeKind.Element or (byte)NodeKind.ShadowRoot)
             {
-                // DOM 4.5 "adopt": a scoped registry and a null registry that is kept null go with the node; a global registry becomes the new document's.
-                RegSel keep = ImportedSel(src, pairs[i].Old, pairs[i].New, out bool keepNull);
-                if (keep.Mode != RegMode.Global)
+                // DOM 4.5 "adopt": a scoped registry and a null registry that is kept null go with the node; a global registry becomes the new
+                // document's effective global registry; another null registry follows the node's new parent.
+                RegSel keep = ImportedSel(src, pairs[i].Old, pairs[i].New, out bool keepNull, default, adopt: true);
+                CeSetSel(pairs[i].New, keep);
+                if (keepNull)
                 {
-                    CeSetSel(pairs[i].New, keep);
-                    CeEnsure(pairs[i].New).KeepNull = keepNull;
+                    CeEnsure(pairs[i].New).KeepNull = true;
                 }
             }
 
@@ -654,45 +656,41 @@ public sealed partial class MutableDocument
 
     // ---- importNode and cloning across documents ----
 
-    // The registry an imported or adopted copy has (DOM 4.5 "clone a node"): the original's scoped registry, a null registry that is kept null, and
-    // otherwise the global registry. A null registry that is only inherited follows the copy's parent.
-    private RegSel ImportedSel(MutableDocument src, int old, int nw, out bool keepNull, RegSel fallback = default)
+    // The registry an imported or adopted copy has (DOM 4.5 "clone a node" and "adopt"): the original's scoped registry; a null registry that is kept
+    // null; a global registry becomes this document's effective global registry (null when the document's registry is null or scoped). Another null
+    // registry takes the fallback registry when cloning, and when adopting follows the copy's new parent (parents are handled before their children).
+    private RegSel ImportedSel(MutableDocument src, int old, int nw, out bool keepNull, RegSel fallback, bool adopt = false)
     {
-        if (fallback.Mode == RegMode.Global)
+        keepNull = false;
+        RegSel own = src.CeSelOf(old);
+        if (own.Mode == RegMode.Scoped)
         {
-            fallback = RegSel.Global;
+            return own;
         }
 
-        keepNull = false;
-        CeData? sd = src.CeGet(old);
-        if (sd is null)
+        if (own.Mode == RegMode.Global)
+        {
+            return EffectiveGlobal(DocSel);
+        }
+
+        if (src.CeGet(old)?.KeepNull == true)
+        {
+            keepNull = true;
+            return RegSel.Null;
+        }
+
+        if (!adopt)
         {
             return fallback;
         }
 
-        if (sd.Mode == RegMode.Scoped)
+        int p = _parent[nw];
+        if (p >= 0 && _kind[nw] == (byte)NodeKind.Element && _kind[p] != (byte)NodeKind.DocumentFragment)
         {
-            return new RegSel(RegMode.Scoped, sd.Scoped);
+            return EffectiveGlobal(CeSelOf(p));
         }
 
-        if (sd.Mode == RegMode.Null)
-        {
-            if (sd.KeepNull)
-            {
-                keepNull = true;
-                return RegSel.Null;
-            }
-
-            // DOM 4.5 "adopt": a null registry that is not kept null becomes the effective global registry of the one the parent now has: the
-            // global registry under a global parent or a fragment, null under a scoped or kept-null one. (Parents are handled before their children.)
-            int p = _parent[nw];
-            if (p >= 0 && _kind[nw] == (byte)NodeKind.Element && _kind[p] != (byte)NodeKind.DocumentFragment && CeSelOf(p).Mode != RegMode.Global)
-            {
-                return RegSel.Null;
-            }
-        }
-
-        return fallback;
+        return EffectiveGlobal(DocSel);
     }
 
     /// <summary>
@@ -706,10 +704,7 @@ public sealed partial class MutableDocument
     /// <exception cref="DomException"><see cref="DomExceptionKind.NotSupportedError"/> for a document or a shadow root, or a registry of another document; <see cref="DomExceptionKind.StaleNode"/>; <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
     public MutableNode ImportNode(MutableNode node, bool deep = false, CustomElementRegistry? registry = null)
     {
-        if (registry is not null && !ReferenceEquals(registry.Document, this))
-        {
-            throw new DomException(DomExceptionKind.NotSupportedError, "The registry belongs to another document.");
-        }
+        CeCheckRegistryArgument(registry);
 
         if (node.IsNull)
         {
@@ -723,7 +718,7 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.NotSupportedError, "A document or a shadow root cannot be imported.");
         }
 
-        RegSel fallback = registry is null ? RegSel.Global : RegSel.Of(registry);
+        RegSel fallback = registry is null ? DocSel : RegSel.Of(registry);
         if (ReferenceEquals(src, this))
         {
             bool ownSame = CeBegin(false);
@@ -754,11 +749,11 @@ public sealed partial class MutableDocument
                 }
 
                 RegSel sel = ImportedSel(src, old, nw, out bool keepNull, fallback);
-                if (isElement && _ns[nw] == (byte)ElementNamespace.Html && (_ceRegistry is not null || sel.Mode != RegMode.Global))
+                if (isElement && _ns[nw] == (byte)ElementNamespace.Html && (_ceRegistry is not null || !IsDocDefault(sel)))
                 {
                     CeFinishCreatedFromMarkup(nw, src.CeGet(old)?.IsValue, sel);
                 }
-                else if (sel.Mode != RegMode.Global)
+                else
                 {
                     CeSetSel(nw, sel);
                 }
@@ -829,10 +824,25 @@ public sealed partial class MutableDocument
         MutableDocument d = NewEmpty(_opt, _mode, _xml, _contentType);
         if (deep)
         {
+            var pairs = new List<(int Old, int New)>();
             for (int c = _first[0]; c >= 0; c = _next[c])
             {
-                int copy = d.TransferSubtree(this, c, true, true, null, null);
+                int copy = d.TransferSubtree(this, c, true, true, pairs, null);
                 d.AppendRaw(0, copy);
+            }
+
+            // The copy has a null registry: its elements keep a scoped registry or a kept-null one, and the others have none (DOM 4.5 "clone a node").
+            foreach ((int old, int nw) in pairs)
+            {
+                if (d._kind[nw] is (byte)NodeKind.Element or (byte)NodeKind.ShadowRoot)
+                {
+                    RegSel sel = d.ImportedSel(this, old, nw, out bool keepNull, RegSel.Null);
+                    d.CeSetSel(nw, sel);
+                    if (keepNull)
+                    {
+                        d.CeEnsure(nw).KeepNull = true;
+                    }
+                }
             }
         }
 

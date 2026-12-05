@@ -377,8 +377,21 @@ var langDoc = RecursiveAI.OneHtml.Document.Parse("<style>p::FIRST-LINE{color:inh
 var langStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(langDoc);
 bool langOk = langDoc.GetElementById("p").Language == "fr"
     && langStyles.GetPseudoStyle(langDoc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.FirstLine)!.IsExplicitInherit("color");
-Console.WriteLine($"customElements={ceOk} scoped={ceScopedOk} firstLine={partOk} lang={langOk}");
-ceOk = ceOk && ceScopedOk && partOk && langOk;
+// The document-level registry: a document made without a browsing context has none, and gets one with Initialize(document); adoption into it
+// makes a global registry null and keeps a scoped one.
+var regDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.CreateHtmlDocument();
+var regScoped = regDoc.CreateScopedCustomElementRegistry();
+var regLoose = regDoc.CreateElement("x-loose");
+var regInner = regDoc.DocumentElement.LastChild.AppendChild(regDoc.CreateElement("x-inner"));
+bool docRegOk = regDoc.Root.CustomElementRegistry is null && regLoose.CustomElementRegistry is null
+    && ceDoc.Root.CustomElementRegistry is not null;
+regScoped.Initialize(regDoc.Root);
+docRegOk = docRegOk && ReferenceEquals(regDoc.Root.CustomElementRegistry, regScoped) && ReferenceEquals(regInner.CustomElementRegistry, regScoped)
+    && regLoose.CustomElementRegistry is null && ReferenceEquals(regDoc.CreateElement("p").CustomElementRegistry, regScoped);
+var regMoved = regDoc.DocumentElement.LastChild.AppendChild(ceDoc.CreateElement("p"));
+docRegOk = docRegOk && regMoved.CustomElementRegistry is null && ReferenceEquals(regDoc.ImportNode(ceDoc.CreateElement("p", RecursiveAI.OneHtml.ElementNamespace.Html, null, scoped)).CustomElementRegistry, scoped);
+Console.WriteLine($"customElements={ceOk} scoped={ceScopedOk} firstLine={partOk} lang={langOk} documentRegistry={docRegOk}");
+ceOk = ceOk && ceScopedOk && partOk && langOk && docRegOk;
 mutationOk = mutationOk && ceOk;
 
 Console.WriteLine($"mutation={mutationOk} version={mdoc.Version}");

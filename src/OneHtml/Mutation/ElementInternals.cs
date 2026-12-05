@@ -141,7 +141,7 @@ public sealed class ElementInternals
         _doc = doc;
         _slot = slot;
         _key = key;
-        States = new CustomStateSet(doc.CeStateSetChanged);
+        States = new CustomStateSet(() => doc.CeStateSetChanged(slot));
     }
 
     /// <summary>The element the internals belong to.</summary>
@@ -293,7 +293,7 @@ public sealed class ElementInternals
             _aria[name] = value;
         }
 
-        _doc.CeStateSetChanged();
+        _doc.CeStateSetChanged(_slot);
     }
 
     private void RequireFace()

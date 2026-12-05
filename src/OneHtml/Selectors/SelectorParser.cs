@@ -1248,7 +1248,7 @@ internal static class SelectorParser
         var s = new Simple { Kind = SimpleKind.PseudoClass, Pseudo = kind, Name = lower, Specificity = new Specificity(0, 1, 0), Scope = lower == "host" ? ScopeKind.Host : ScopeKind.None, MentionsHost = lower == "host" };
         s.Deps = kind switch
         {
-            PseudoKind.Root or PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Defined or PseudoKind.State or PseudoKind.HeadingAny or PseudoKind.HasSlotted => SelectorDependencies.None,
+            PseudoKind.Root or PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.HeadingAny or PseudoKind.HasSlotted => SelectorDependencies.None,
             PseudoKind.Empty => SelectorDependencies.Empty,
             PseudoKind.FirstChild or PseudoKind.LastChild or PseudoKind.OnlyChild or PseudoKind.FirstOfType or PseudoKind.LastOfType or PseudoKind.OnlyOfType => SelectorDependencies.Structural,
             PseudoKind.Scope => SelectorDependencies.Scope,
@@ -1257,6 +1257,7 @@ internal static class SelectorParser
             PseudoKind.Focus or PseudoKind.FocusVisible => SelectorDependencies.Focus,
             PseudoKind.FocusWithin => SelectorDependencies.FocusWithin,
             PseudoKind.Target or PseudoKind.TargetWithin => SelectorDependencies.Target,
+            PseudoKind.Defined or PseudoKind.State => SelectorDependencies.CustomState,
             PseudoKind.Never => SelectorDependencies.NeverMatches,
             PseudoKind.Checked or PseudoKind.Disabled or PseudoKind.Enabled or PseudoKind.Indeterminate or PseudoKind.ReadOnly or PseudoKind.ReadWrite
                 => SelectorDependencies.FormState | SelectorDependencies.ScriptFormState,
@@ -1372,7 +1373,7 @@ internal static class SelectorParser
                     Value = args[a].Token.Value,
                     ArgText = CssText.Ident(args[a].Token.Value),
                     Specificity = new Specificity(0, 1, 0),
-                    Deps = SelectorDependencies.None,
+                    Deps = SelectorDependencies.CustomState,
                 };
             }
 

@@ -60,6 +60,8 @@ public sealed partial class MutableDocument
     private bool _ceFormsDirty;
     private int _ceDepth;
     private bool _ceSuppressImport;
+    private HashSet<int>? _ceTxnChanged;
+    private List<int>? _ceTxnOrder;
 
     /// <summary>
     /// The custom element registry of this document (HTML 4.13.4), created on first use. A document that never reads this property and never
@@ -695,8 +697,7 @@ public sealed partial class MutableDocument
         }
 
         d.State = CustomElementState.Custom;
-        _dirty = true;
-        _treeVersion++;
+        CeStateSetChanged(s);
     }
 
     // ---- reactions ----
@@ -1098,10 +1099,37 @@ public sealed partial class MutableDocument
 
     internal bool CeHasStateSlot(int s, string state) => CeGet(s)?.Internals?.States.Contains(state) == true;
 
-    internal void CeStateSetChanged()
+    internal void CeStateSetChanged(int slot)
     {
+        CeNoteChanged(slot);
         _dirty = true;
         _treeVersion++;
+    }
+
+    // The elements whose custom element state or custom states changed in this transaction, in the order they changed.
+    private void CeNoteChanged(int slot)
+    {
+        _ceTxnChanged ??= [];
+        if (_ceTxnChanged.Add(slot))
+        {
+            (_ceTxnOrder ??= []).Add(slot);
+        }
+    }
+
+    private List<MutableNode> CeTakeChanged()
+    {
+        var list = new List<MutableNode>();
+        foreach (int s in _ceTxnOrder!)
+        {
+            if ((_flags[s] & FLive) != 0)
+            {
+                list.Add(Make(s));
+            }
+        }
+
+        _ceTxnChanged!.Clear();
+        _ceTxnOrder.Clear();
+        return list;
     }
 
     internal bool CeIsFormAssociated(int s) => CeGet(s) is { State: CustomElementState.Custom or CustomElementState.Precustomized, Def.CapturedFormAssociated: true };

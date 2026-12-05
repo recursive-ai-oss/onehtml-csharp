@@ -486,7 +486,7 @@ internal sealed class RuleDatabase
                 Add(ByAttribute, a, r);
                 Add(ByClass, c, r);
                 Add(ById, i, r);
-                if ((r.Selectors.Dependencies & (SelectorDependencies.FormState | SelectorDependencies.LangOrDir)) != 0)
+                if ((r.Selectors.Dependencies & (SelectorDependencies.FormState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState)) != 0)
                 {
                     Stateful.Add(r);
                 }

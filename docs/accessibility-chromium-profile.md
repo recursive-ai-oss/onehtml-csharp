@@ -807,8 +807,8 @@ The entries below belong to the accessibility tree (`docs/accessibility-tree.md`
 ## `reference-target`
 
 - **Topic:** ARIA reference target (shadowrootreferencetarget, ShadowRoot.referenceTarget)
-- **Choice:** Not implemented, and a known deviation. Chrome 156 enables it by default: when the root of a host has a reference target (the shadowrootreferencetarget attribute, ShadowRoot.referenceTarget), a label's for or an ID reference that names the host resolves to the element of the root with that id (and on, through nested hosts), so the control inside the root is labelled by the label and the host is not. We resolve such a reference to the host itself and ignore the attribute. Chrome 149 does not do this, so the behaviour is new in 156.
-- **Matches:** Chrome 156 output on testdata/shadow-ax/reference-target.html: a label for a host gives the input inside its root the name and the labelledby relation (our name and relation are absent), and an aria-labelledby on a group naming a host with a target has no relation in Chrome. The 15 WPT files under shadow-dom/reference-target (tentative) are not run.
+- **Choice:** A reference to a shadow host whose root has a reference target (the shadowrootreferencetarget attribute, ShadowRoot.referenceTarget) resolves to the element of the root with that id, through nested hosts, for aria-labelledby, aria-describedby, aria-controls, aria-details, aria-errormessage, aria-flowto, aria-activedescendant, label for, form and list; a label wrapping a host labels the labelable element the host resolves to, the first such host only. A target that is empty, names nothing or breaks anywhere in the chain leaves the reference unresolved (not the host); a root with no target leaves the host as the target. aria-owns is not followed (undecided in the specifications). Chrome 149 does not do any of this; Chrome 156 does.
+- **Matches:** Chrome 156.0.8078.47 output on testdata/shadow-ax/reference-target.html and reference-target-nested.html: label for through two layers of roots (A B C D E F), a wrapping label, three nested hosts under aria-labelledby, a described and controlled host, a missing target and a target that is null, all with the same names and relations as ours except one relation (see the differential section).
 - **Evidence:** **observed in Chrome output**
 
 ## `inert-across-shadow`
@@ -820,28 +820,28 @@ The entries below belong to the accessibility tree (`docs/accessibility-tree.md`
 
 ## Shadow roots against Chrome 156
 
-Twelve small pages in `testdata/shadow-ax` (open and closed roots, named and default slots, fallback content, unassigned light children, nested and forwarded slots, ID references in and across scopes, hidden, `aria-hidden` and `inert` hosts, `display: contents`, delegated focus, radio groups, lists and tables through slots, `aria-owns` in a root, landmarks in a root, and probes for the entries above) were loaded in the pinned Chrome for Testing 156.0.8078.47 by `tools/capture`, which serializes serializable roots as declarative `<template shadowrootmode>`, and compared by `OneHtml.Differential ax` (`docs/chrome-ax-differential.md`). 291 Chrome nodes, 290 of ours, 269 matched (16 by the anonymous-node rule). No snapshot was refused. Mismatch rate per field, with rendered facts:
+Thirteen small pages in `testdata/shadow-ax` (open and closed roots, named and default slots, fallback content, unassigned light children, nested and forwarded slots, ID references in and across scopes, hidden, `aria-hidden` and `inert` hosts, `display: contents`, delegated focus, radio groups, lists and tables through slots, `aria-owns` in a root, landmarks in a root, and probes for the entries above) were loaded in the pinned Chrome for Testing 156.0.8078.47 by `tools/capture`, which serializes serializable roots as declarative `<template shadowrootmode>`, and compared by `OneHtml.Differential ax` (`docs/chrome-ax-differential.md`). 346 Chrome nodes, 342 of ours, 319 matched (20 by the anonymous-node rule). No snapshot was refused. Mismatch rate per field, with rendered facts:
 
 | field | compared | mismatches | rate |
 |---|---:|---:|---:|
-| ignored, hidden, ignoredReasons, role, nameSource, parent, exposedParent, childOrder | 269, 269, 52, 217, 132, 269, 269, 36 | 0 | 0% |
-| name | 217 | 10 | 4.6% |
-| description | 217 | 5 | 2.3% |
-| prop.focusable, level, checked, editable, required, url | 50, 11, 3, 12, 1, 14 | 0 | 0% |
-| rel.labelledby | 14 | 2 | 14.3% |
-| rel.describedby, rel.owns | 1, 1 | 0 | 0% |
-| chromeOnly / oursOnly (exposed nodes) | 219 / 224 | 2 / 7 | 0.9% / 3.1% |
-| chromeOnlyIgnored / oursOnlyIgnored | 72 / 66 | 20 / 14 | 27.8% / 21.2% |
+| ignored, hidden, ignoredReasons, role, nameSource, parent, exposedParent, childOrder | 319, 319, 55, 264, 155, 319, 319, 41 | 0 | 0% |
+| name | 264 | 9 | 3.4% |
+| description | 264 | 5 | 1.9% |
+| prop.focusable, level, checked, editable, required, url | 57, 11, 3, 20, 1, 14 | 0 | 0% |
+| rel.labelledby | 18 | 1 | 5.6% |
+| rel.describedby, rel.controls, rel.owns | 2, 1, 1 | 0 | 0% |
+| chromeOnly / oursOnly (exposed nodes) | 266 / 273 | 2 / 9 | 0.8% / 3.3% |
+| chromeOnlyIgnored / oursOnlyIgnored | 80 / 69 | 25 / 14 | 31.3% / 20.3% |
 
 Without rendered facts the same pages show `ignored` 6.2% and `exposedParent` 12.4% (list markers and white space, which only layout decides), and 0% for role and focusable.
 
 Every mismatch, with its cause:
 
-- **name, description: a custom element with a `title` (9 of the 10 names, all 5 descriptions, 5 pages' hosts).** Chrome names a generic custom element (`x-a`, with or without a root) from its `title`; for a `div` it makes the title the description, as we do for every generic. It happens with no shadow root too (`<x-c title=t>`), so it is not a shadow-DOM difference, and it is left as it is (a follow-up: custom-element name from title).
-- **name: a link with an image and text (3).** `<a><img alt="logo alt"><span>text</span></a>` is named `logo alt text` by Chrome and `logo alttext` by us, in the document and in a root alike (the space after an image's alternative text); pre-existing, left as it is.
-- **name and rel.labelledby: reference target (3 of the 5 label-related mismatches, `reference-target.html`).** Entry `reference-target`.
+- **name, description: a custom element with a `title` (5 of the 9 names, all 5 descriptions).** Chrome names a generic custom element (`x-a`, with or without a root) from its `title`; for a `div` it makes the title the description, as we do for every generic. It happens with no shadow root too (`<x-c title=t>`), so it is not a shadow-DOM difference, and it is left as it is (a follow-up: custom-element name from title).
+- **name: a link with an image and text (4).** `<a><img alt="logo alt"><span>text</span></a>` is named `logo alt text` by Chrome and `logo alttext` by us, in the document and in a root alike (the space after an image's alternative text); pre-existing, left as it is.
+- **rel.labelledby (1): a group whose `aria-labelledby` names a host whose reference target resolves to an empty button** (`reference-target.html`). Chrome states no relation; we state the relation to the button. The accessible name agrees (empty).
 - **chromeOnly (2): list markers** of list items that an `aria-owns` moved (`ListMarker` in Chrome, a `StaticText` bullet in ours at the document level); the same occurs with no root.
-- **oursOnly (7): list marker text (2), the text of a `display: contents` host (1, a known `display: contents` difference), and nodes under inert and `aria-hidden` hosts that Chrome leaves out (4).**
-- **chromeOnlyIgnored (20), oursOnlyIgnored (14): ignored nodes only.** Chrome has ignored `none` nodes for uninteresting wrappers, for the contents of `hidden` hosts and for presentational list markers; we have ignored nodes for slots (entry `slot-transparent`), for hosts inside a button and for `aria-hidden` and inert subtrees that Chrome has no node for. An ignored node is not part of the exposed tree, and `exposedParent` and `childOrder` agree on all pages.
+- **oursOnly (9): list marker text (2), white-space text between inline labels and spans (4, a known white-space class), the text of a `display: contents` host (1), and nodes under inert and `aria-hidden` hosts that Chrome leaves out (4 of the ignored kind).**
+- **chromeOnlyIgnored (25), oursOnlyIgnored (14): ignored nodes only.** Chrome has ignored `none` nodes for uninteresting wrappers (hosts and spans in roots), for the contents of `hidden` hosts and for presentational list markers; we have ignored nodes for slots (entry `slot-transparent`), for hosts inside a button and for `aria-hidden` and inert subtrees that Chrome has no node for. An ignored node is not part of the exposed tree, and `exposedParent` and `childOrder` agree on all pages.
 
-Entries adopted from this run: `flat-tree-structure`, `slot-transparent`, `unslotted-not-rendered`, `id-reference-scope`, `delegates-focus-host`, `shadow-id-uninteresting`, `inert-across-shadow`. Run before the entries: `prop.focusable` 1 mismatch (delegating host), `hidden` 1 (the inert reason), `ignored` 2 and `exposedParent` 2 (an id-only span in a root).
+Entries adopted from this run: `flat-tree-structure`, `slot-transparent`, `unslotted-not-rendered`, `id-reference-scope`, `delegates-focus-host`, `shadow-id-uninteresting`, `inert-across-shadow`, `reference-target`. Run before the entries: `prop.focusable` 1 mismatch (delegating host), `hidden` 1 (the inert reason), `ignored` 2 and `exposedParent` 2 (an id-only span in a root). Before reference targets were built, the reference-target pages showed a name mismatch (a label for a host) and two `rel.labelledby` mismatches.

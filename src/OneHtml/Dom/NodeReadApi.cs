@@ -1089,6 +1089,8 @@ public sealed partial class Document
         return i < 0 ? default : new Node(this, i);
     }
 
+    internal void ResetIndex() => System.Threading.Volatile.Write(ref _index, null);
+
     /// <summary>The lazily built, thread-safe side tables of this snapshot.</summary>
     internal DocumentIndex Index
     {

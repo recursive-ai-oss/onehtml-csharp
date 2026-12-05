@@ -34,7 +34,16 @@ public sealed partial class HtmlTokenizer
 {
     private const int MaxTagNameLetters = 64;
 
-    private readonly string _text;
+    // Batch input: the whole text. Streaming input: null, and the text is _sbuf[0.._slen).
+    private readonly string? _text;
+    private char[]? _sbuf;
+    private int _slen;
+    private int _sphys;
+    private bool _final = true;
+    private bool _needMore;
+    private int _backoffUntil;
+    private readonly long _streamMax;
+    private long _streamTotal;
     private readonly ParseLimits _limits;
     private readonly List<ParseError>? _errors;
     private List<ParseError>? _preErrors;
@@ -85,6 +94,20 @@ public sealed partial class HtmlTokenizer
         {
             _errors = new List<ParseError>();
             _preErrors = FindInputStreamErrors(_text);
+        }
+    }
+
+    /// <summary>Creates a tokenizer that reads input as it arrives (see <see cref="AppendInput"/>).</summary>
+    internal HtmlTokenizer(ParseLimits limits, bool recordErrors = false)
+    {
+        _limits = limits;
+        Source = SourceText.FromString(string.Empty, limits);
+        _sbuf = new char[256];
+        _final = false;
+        _streamMax = limits.MaxInputLength;
+        if (recordErrors)
+        {
+            _errors = new List<ParseError>();
         }
     }
 
@@ -272,7 +295,7 @@ public sealed partial class HtmlTokenizer
     }
 
     private ReadOnlySpan<char> Resolve(TextRef r) =>
-        r.InBuffer ? _buf.AsSpan(r.Start, r.Length) : _text.AsSpan(r.Start, r.Length);
+        r.InBuffer ? _buf.AsSpan(r.Start, r.Length) : Text.Slice(r.Start, r.Length);
 
     // Runs one step of the state machine. Returns true when a token has been produced.
     private bool Step()
@@ -281,8 +304,8 @@ public sealed partial class HtmlTokenizer
         {
             case State.Eof:
                 _kind = HtmlTokenKind.EndOfFile;
-                _start = _end = _text.Length;
-                _pos = _text.Length;
+                _start = _end = TextLength;
+                _pos = TextLength;
                 return true;
             default:
                 return TextStep();

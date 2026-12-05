@@ -110,7 +110,7 @@ public sealed partial class MutableDocument
             var list = new BaseAttr[_attrCount[e]];
             for (int k = 0; k < list.Length; k++)
             {
-                AttrRec a = _attrs[_attrStart[e] + k];
+                AttrRec a = AttrRecAt(_attrStart[e] + k);
                 list[k] = new BaseAttr(a.Ns, _names.NameOf(a.Name), new string(_pool, a.Off, a.Len));
             }
 
@@ -348,6 +348,17 @@ public sealed partial class MutableDocument
             return;
         }
 
+        if (_lrOn)
+        {
+            // DOM 4.2.3 "remove": the live range and NodeIterator pre-remove steps run while the node is still in place.
+            LrPreRemove(n, p);
+        }
+
+        if (_idIndexes is not null)
+        {
+            IdUnlinking(p, n);
+        }
+
         // A node taken out of template content is still a node of the template contents owner document until it is inserted elsewhere.
         bool fromTemplate = (_ceData is not null || _ceRegistry is not null) && CeInTemplateContent(n);
 
@@ -394,6 +405,7 @@ public sealed partial class MutableDocument
             OnUnlinked(p, n);
         }
         _treeVersion++;
+        _structVersion++;
     }
 
     private void LinkBefore(int p, int n, int reference)
@@ -453,7 +465,13 @@ public sealed partial class MutableDocument
         {
             OnLinked(p, n);
         }
+        if (_idIndexes is not null)
+        {
+            IdLinked(n);
+        }
+
         _treeVersion++;
+        _structVersion++;
     }
 
     internal void InsertNode(int parent, int node, int reference, int replacing = -1, bool suppress = false)
@@ -497,6 +515,12 @@ public sealed partial class MutableDocument
                 MoQueueChildList(node, null, kids, -1, -1, kidsH);
             }
 
+            if (_lrOn)
+            {
+                // DOM 4.2.3 "insert" step 5, before any node goes in.
+                LrInsert(parent, reference, kids.Count);
+            }
+
             foreach (int c in kids)
             {
                 LinkInserted(parent, c, ref reference, post);
@@ -511,6 +535,12 @@ public sealed partial class MutableDocument
         else
         {
             MoRemoveNode(node, false);
+            if (_lrOn)
+            {
+                // The node has left its old place first, so a move within one parent counts its removal before the insertion.
+                LrInsert(parent, reference, 1);
+            }
+
             LinkInserted(parent, node, ref reference, post);
             if (observed && !suppress)
             {
@@ -554,7 +584,7 @@ public sealed partial class MutableDocument
         }
 
         // Replacing a child with itself changes nothing, but an observer still sees it leave and come back (DOM 4.2.3 "replace").
-        if (node == old && !MoOn)
+        if (node == old && !MoOn && !_lrOn)
         {
             return;
         }
@@ -585,6 +615,11 @@ public sealed partial class MutableDocument
                 // The node is adopted first: it leaves its old place with a record of its own, before the child is removed.
                 MoRemoveNode(node, false);
             }
+        }
+        else if (_lrOn && !IsFragmentLike(node))
+        {
+            // DOM 4.2.3 "replace" adopts the node before the child is removed, and that removal moves live ranges.
+            MoRemoveNode(node, false);
         }
 
         List<int>? removed = null;
@@ -692,7 +727,18 @@ public sealed partial class MutableDocument
         }
     }
 
+    // DOM 4.10 "set data": replace data of the node with offset 0, its whole length and the new data.
     internal void SetData(int slot, string data)
+    {
+        int old = _dataLen[slot];
+        SetDataCore(slot, data);
+        if (_lrOn)
+        {
+            LrReplaceData(slot, 0, old, data.Length);
+        }
+    }
+
+    private void SetDataCore(int slot, string data)
     {
         if (_kind[slot] is not ((byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction))
         {
@@ -814,7 +860,11 @@ public sealed partial class MutableDocument
         offset = Math.Min(offset, current.Length);
         count = Math.Min(Math.Max(count, 0), current.Length - offset);
         CheckValue(checked(current.Length - count + data.Length));
-        SetData(slot, string.Concat(current.AsSpan(0, offset), data, current.AsSpan(offset + count)));
+        SetDataCore(slot, string.Concat(current.AsSpan(0, offset), data, current.AsSpan(offset + count)));
+        if (_lrOn)
+        {
+            LrReplaceData(slot, offset, count, data.Length);
+        }
     }
 
     // DOM 4.4 "normalize": a node's own data takes the data of the text nodes that follow it directly, which are then removed.
@@ -872,7 +922,18 @@ public sealed partial class MutableDocument
                 sb.Append(DataOf(s));
             }
 
+            int mergedLength = _dataLen[n];
             ReplaceData(n, int.MaxValue, 0, sb.ToString());
+            if (_lrOn)
+            {
+                // Points inside a following text node, or just before it in the parent, move into this node before those nodes go.
+                foreach (int s in run)
+                {
+                    LrMerge(s, n, mergedLength);
+                    mergedLength += _dataLen[s];
+                }
+            }
+
             foreach (int s in run)
             {
                 if (MoOn)
@@ -892,7 +953,7 @@ public sealed partial class MutableDocument
         int st = _attrStart[e];
         for (int k = 0; k < _attrCount[e]; k++)
         {
-            ref AttrRec r = ref _attrs[st + k];
+            AttrRec r = AttrRecAt(st + k);
             if (r.Name == atom && r.Ns == ns)
             {
                 return st + k;
@@ -915,7 +976,7 @@ public sealed partial class MutableDocument
         int st = _attrStart[e];
         for (int k = 0; k < _attrCount[e]; k++)
         {
-            ref AttrRec r = ref _attrs[st + k];
+            AttrRec r = AttrRecAt(st + k);
             if (r.Ns != AttributeNamespace.None)
             {
                 continue;
@@ -954,14 +1015,14 @@ public sealed partial class MutableDocument
 
             int newCap = Math.Min(Math.Max(4, _attrCap[e] * 2), _opt.MaxAttributesPerElement);
             EnsureAttrs(newCap);
-            Array.Copy(_attrs, _attrStart[e], _attrs, _attrLen, _attrCount[e]);
+            CopyAttrRows(_attrStart[e], _attrLen, _attrCount[e]);
             _attrDead += _attrCap[e];
             _attrStart[e] = _attrLen;
             _attrCap[e] = newCap;
             _attrLen += newCap;
         }
 
-        _attrs[_attrStart[e] + _attrCount[e]] = new AttrRec { Name = atom, Ns = ns, Off = off, Len = value.Length };
+        SetAttrRow(_attrStart[e] + _attrCount[e], atom, ns, off, value.Length);
         _attrCount[e]++;
         _attrLive++;
     }
@@ -978,14 +1039,16 @@ public sealed partial class MutableDocument
         CheckValue(value.Length);
         int atom = InternName(n);
         int i = FindAttr(e, ns, atom);
+        bool idIndexed = _idIndexes is not null && ns == AttributeNamespace.None && atom == N.Id;
+        string? oldIdForIndex = idIndexed && i >= 0 ? IdOf(e) : null;
         string? previous = _rootCount > 0 && ns == AttributeNamespace.None && (atom == _atomSlotAttr || atom == _atomNameAttr) && i >= 0
-            ? new string(_pool, _attrs[i].Off, _attrs[i].Len)
+            ? new string(_pool, _aOff[i], _aLen[i])
             : null;
         bool hooked = _hooks is not null;
         string? oldValue = null;
         if (i >= 0 && (hooked || MoOn))
         {
-            oldValue = new string(_pool, _attrs[i].Off, _attrs[i].Len);
+            oldValue = new string(_pool, _aOff[i], _aLen[i]);
         }
 
         if (MoOn && (i >= 0 || (_attrCount[e] < _opt.MaxAttributesPerElement && _attrLive < _opt.MaxTotalAttributes)))
@@ -997,7 +1060,7 @@ public sealed partial class MutableDocument
 
         if (i >= 0)
         {
-            if (_pool.AsSpan(_attrs[i].Off, _attrs[i].Len).SequenceEqual(value))
+            if (_pool.AsSpan(_aOff[i], _aLen[i]).SequenceEqual(value))
             {
                 // The same value still counts as a change for the version counters and the attribute change steps (DOM 4.9 "change").
                 BumpAttribute(atom);
@@ -1011,15 +1074,20 @@ public sealed partial class MutableDocument
 
             TouchAttrs(e);
             int off = PoolAdd(value);
-            PoolKill(_attrs[i].Len);
+            PoolKill(_aLen[i]);
             i = FindAttr(e, ns, atom);
-            _attrs[i].Off = off;
-            _attrs[i].Len = value.Length;
+            _aOff[i] = off;
+            _aLen[i] = value.Length;
         }
         else
         {
             TouchAttrs(e);
             AddAttrCore(e, ns, atom, value);
+        }
+
+        if (idIndexed)
+        {
+            IdChanging(e, oldIdForIndex, value.Length == 0 ? null : value);
         }
 
         _dirty = true;
@@ -1046,17 +1114,22 @@ public sealed partial class MutableDocument
         if (MoOn)
         {
             MoPrecheck();
-            MoQueueAttribute(e, _attrs[i].Ns, _names.NameOf(_attrs[i].Name), new string(_pool, _attrs[i].Off, _attrs[i].Len));
+            MoQueueAttribute(e, AttrNs(i), _names.NameOf(_aName[i]), new string(_pool, _aOff[i], _aLen[i]));
         }
 
         TouchAttrs(e);
         int idx = i - _attrStart[e];
-        int removedAtom = _attrs[i].Name;
-        AttributeNamespace removedNs = _attrs[i].Ns;
-        string? removedValue = _hooks is not null || _rootCount > 0 ? new string(_pool, _attrs[i].Off, _attrs[i].Len) : null;
-        PoolKill(_attrs[i].Len);
+        int removedAtom = _aName[i];
+        AttributeNamespace removedNs = AttrNs(i);
+        string? removedValue = _hooks is not null || _rootCount > 0 ? new string(_pool, _aOff[i], _aLen[i]) : null;
+        if (_idIndexes is not null && removedAtom == N.Id && removedNs == AttributeNamespace.None)
+        {
+            IdChanging(e, IdOf(e), null);
+        }
+
+        PoolKill(_aLen[i]);
         int count = _attrCount[e];
-        Array.Copy(_attrs, i + 1, _attrs, i, count - idx - 1);
+        CopyAttrRows(i + 1, i, count - idx - 1);
         _attrCount[e] = count - 1;
         _attrLive--;
         _attrDead++;
@@ -1078,7 +1151,7 @@ public sealed partial class MutableDocument
     internal string? AttrValue(int e, string name)
     {
         int i = FindAttrByName(e, name);
-        return i < 0 ? null : new string(_pool, _attrs[i].Off, _attrs[i].Len);
+        return i < 0 ? null : new string(_pool, _aOff[i], _aLen[i]);
     }
 
     // ---- class list (DOM DOMTokenList over the class attribute) ----
@@ -1263,7 +1336,7 @@ public sealed partial class MutableDocument
 
                 for (int k = 0; k < _attrCount[s]; k++)
                 {
-                    PoolKill(_attrs[_attrStart[s] + k].Len);
+                    PoolKill(_aLen[_attrStart[s] + k]);
                 }
 
                 _attrLive -= _attrCount[s];
@@ -1285,6 +1358,14 @@ public sealed partial class MutableDocument
             _flags[s] = 0;
             _live--;
             _pendingFree.Add(s);
+        }
+
+        // Collections rooted in or holding the released subtree must notice it is gone.
+        _structVersion++;
+        _liveEpoch++;
+        if (_lrOn)
+        {
+            LrRelease(order);
         }
 
         // Remember which released nodes had a sheet-relevant node in their subtree, so a commit can still classify the removal after the

@@ -260,7 +260,7 @@ internal sealed partial class TreeBuilder
     {
         Tok s = SynthStart(N.Html, pos);
         int html = CreateElement(ref s, Html, N.Html, Adjust.None);
-        _a.Insert(0, -1, html);
+        LinkInsert(0, -1, html);
         Push(html);
     }
 
@@ -316,11 +316,15 @@ internal sealed partial class TreeBuilder
         int d = _a.AddNode(NodeKind.DocumentType, Html, _names.Intern(_tz.Name));
         _a.SrcStart[d] = _tz.Start;
         _a.SrcEnd[d] = _tz.End;
-        _a.Insert(0, -1, d);
+        LinkInsert(0, -1, d);
         _doctype = d;
         _publicId = pub ?? string.Empty;
         _systemId = sys ?? string.Empty;
         _quirks = Quirks.FromDoctype(_tz.ForceQuirks, _tz.Name, pub, sys);
+        if (_doc is not null)
+        {
+            _doc.ParserSetDoctype(_quirks, _publicId, _systemId);
+        }
     }
 
     private bool BeforeHtmlMode(ref Tok t)
@@ -337,7 +341,7 @@ internal sealed partial class TreeBuilder
                 return false;
             case HtmlTokenKind.StartTag when t.Name == N.Html:
                 int html = CreateElement(ref t, Html, N.Html, Adjust.None);
-                _a.Insert(0, -1, html);
+                LinkInsert(0, -1, html);
                 Push(html);
                 _mode = Mode.BeforeHead;
                 return false;
@@ -478,7 +482,7 @@ internal sealed partial class TreeBuilder
     /// <summary>HTML 13.2.6.4.4, "meta": a declared encoding changes a tentative one (HTML 13.2.3.4).</summary>
     private void ChangeEncodingFromMeta()
     {
-        if (_source.Confidence != EncodingConfidence.Tentative)
+        if (_doc is not null ? !_metaEncodingTentative : _source!.Confidence != EncodingConfidence.Tentative)
         {
             return;
         }
@@ -501,7 +505,13 @@ internal sealed partial class TreeBuilder
             return;
         }
 
-        EncodingChange change = _source.ChangeEncoding(enc, _ct);
+        if (_doc is not null)
+        {
+            OnMetaEncoding?.Invoke(enc);
+            return;
+        }
+
+        EncodingChange change = _source!.ChangeEncoding(enc, _ct);
         if (change.RestartRequired)
         {
             _restart = change.Text;
@@ -634,8 +644,15 @@ internal sealed partial class TreeBuilder
                 _mode = _origMode;
                 return true;
             case HtmlTokenKind.EndTag:
-                MarkEnd(Pop());
+                int closed = Pop();
+                MarkEnd(closed);
                 _mode = _origMode;
+                if (_doc is not null && IsHtmlNamed(closed, N.Script))
+                {
+                    // HTML 13.2.6.4.8 "text": the script element is popped and the host may now prepare it.
+                    _scriptReady = closed;
+                }
+
                 return false;
             default:
                 return false;

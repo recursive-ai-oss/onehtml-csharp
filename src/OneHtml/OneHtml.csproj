@@ -3,4 +3,8 @@
     <Description>HTML and CSS parsing, selectors, cascade and lossless editing: a WHATWG-conformant parser, an immutable arena DOM with a byte-exact source map, Selectors Level 4, CSS cascade under a style context, and edits that change only the bytes they touch. Pure C#, safe code, NativeAOT-compatible.</Description>
     <PackageTags>html html5 parser dom css selectors cascade lossless-editing nativeaot</PackageTags>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The tests drive the streaming tokenizer directly: it has no public surface of its own. -->
+    <InternalsVisibleTo Include="OneHtml.Tests" />
+  </ItemGroup>
 </Project>

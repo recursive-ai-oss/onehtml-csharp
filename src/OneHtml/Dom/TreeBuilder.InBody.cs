@@ -64,7 +64,7 @@ internal sealed partial class TreeBuilder
                     return false;
                 }
 
-                _a.Detach(_stack[1]);
+                LinkDetach(_stack[1]);
                 while (_sp > 1)
                 {
                     Pop();
@@ -413,6 +413,11 @@ internal sealed partial class TreeBuilder
             }
 
             AddTokenAttribute(av, Adjust.None);
+            if (_doc is not null)
+            {
+                _doc.ParserAddAttributeIfMissing(RealOf(element), atom, av.Value);
+            }
+
             added++;
         }
 
@@ -733,21 +738,19 @@ internal sealed partial class TreeBuilder
                     bookmarkMoved = true;
                 }
 
-                _a.Detach(last);
-                _a.Insert(node, -1, last);
+                LinkInsert(node, -1, last);
                 _a.Flags[last] |= F.Reparented;
                 last = node;
             }
 
             Place(common, out int target, out int refNode, out bool fostered);
-            _a.Detach(last);
-            _a.Insert(target, refNode, last);
+            LinkInsert(target, refNode, last);
             _a.Flags[last] |= F.Reparented;
             _ = fostered;
 
             int newElement = CloneElement(fe);
             MoveChildren(fb, newElement);
-            _a.Insert(fb, -1, newElement);
+            LinkInsert(fb, -1, newElement);
 
             // The list: drop the old element, put the new one at the bookmark.
             int oldIdx = AfeIndexOf(fe);
@@ -769,6 +772,12 @@ internal sealed partial class TreeBuilder
 
     private void MoveChildren(int from, int to)
     {
+        if (_doc is not null)
+        {
+            MoveChildrenLive(from, to);
+            return;
+        }
+
         int c = _a.First[from];
         if (c < 0)
         {

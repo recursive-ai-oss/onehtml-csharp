@@ -1143,6 +1143,28 @@ public class CustomElementTests
 
     // ---- element-internals-shadowroot.html ----
 
+    [Fact]
+    public void Live_defined_and_state_queries_default_to_the_documents_own_registry_state()
+    {
+        MutableDocument d = Doc("<x-a id=a></x-a><x-b id=b></x-b><p id=p></p>");
+        var def = new Def("x-a");
+        def.OnConstruct = e => d.CustomElements.AttachInternals(e).States.Add("open");
+        d.CustomElements.Define(def);
+        MutableNode a = MutableDocumentTests.Find(d, "a");
+        MutableNode b = MutableDocumentTests.Find(d, "b");
+        Assert.True(a.Matches(":defined"));
+        Assert.False(b.Matches(":defined")); // a valid custom element name with no definition
+        Assert.True(MutableDocumentTests.Find(d, "p").Matches(":defined"));
+        Assert.True(a.Matches(":state(open)"));
+        Assert.False(b.Matches(":state(open)"));
+
+        // The snapshot's facts say the same.
+        d.Commit();
+        Document snap = d.Snapshot().Document;
+        Assert.Equal(["x-a", "p"], snap.Root.QuerySelectorAll("x-a:defined, x-b:defined, p:defined").Select(n => n.LocalName).ToArray());
+        Assert.Single(snap.Root.QuerySelectorAll(":state(open)"));
+    }
+
     [Theory]
     [InlineData(ShadowRootMode.Open)]
     [InlineData(ShadowRootMode.Closed)]

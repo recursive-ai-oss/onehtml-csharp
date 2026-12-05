@@ -1,0 +1,32 @@
+<!DOCTYPE html><html lang="en"><head><title>Reference targets</title></head>
+<body>
+<label id="la" for="x-outer">A</label>
+<x-outer id="x-outer"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="x-inner">
+  <label for="x-inner">B</label>
+  <x-inner id="x-inner"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="input3">
+    <label for="input3">C</label><input id="input3"><label for="input3">D</label>
+  </template></x-inner>
+  <label for="x-inner">E</label>
+</template></x-outer>
+<label for="x-outer">F</label>
+
+<label>Wrapped <fancy-input id="fancy"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="real"><input id="real"></template></fancy-input> text</label>
+
+<div id="outer_host"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="middle_host">
+  <span>level 1</span>
+  <div id="middle_host"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="inner_host">
+    <div id="inner_host"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="real_label1">
+      <span>level 3</span> <label id="real_label1">Real Label 1</label> <label id="real_label2">Real Label 2</label>
+    </template></div>
+  </template></div>
+</template></div>
+<input id="nested-input" aria-labelledby="outer_host">
+
+<x-desc id="d"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="t"><p id="t">Described text</p></template></x-desc>
+<input id="described" aria-describedby="d" aria-controls="d">
+
+<x-bad id="bad"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="missing"><span id="s">Hidden label</span></template></x-bad>
+<button id="bad-button" aria-labelledby="bad">fallback</button>
+<x-null id="nul"><template shadowrootmode="open" shadowrootserializable><span>Host label</span></template></x-null>
+<button id="null-button" aria-labelledby="nul"></button>
+</body></html>

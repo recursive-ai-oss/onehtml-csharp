@@ -89,13 +89,13 @@ internal sealed partial class TreeBuilder
     private const byte MathMl = (byte)ElementNamespace.MathMl;
     private const byte Svg = (byte)ElementNamespace.Svg;
 
-    private SourceText _source;
-    private readonly string _text;
+    private SourceText? _source;
+    private readonly string? _text;
     private readonly ParseOptions _options;
     private readonly ParseLimits _limits;
     private readonly HtmlTokenizer _tz;
     private readonly Arena _a;
-    private readonly NameTable _names = new();
+    private readonly NameTable _names;
     private readonly bool _fragment;
     private readonly bool _scripting;
 
@@ -152,12 +152,13 @@ internal sealed partial class TreeBuilder
 
     public TreeBuilder(SourceText source, ParseOptions options, FragmentContext? context)
     {
+        _names = new NameTable();
         _source = source;
         _text = source.Text;
         _options = options;
         _limits = options.Limits ?? source.Limits;
         _scripting = options.ScriptingEnabled;
-        int estimate = Math.Clamp(_text.Length / 16, 16, 1 << 20);
+        int estimate = Math.Clamp(Txt.Length / 16, 16, 1 << 20);
         _a = new Arena(estimate, estimate / 2, _limits.MaxNodes, _limits.MaxTotalAttributes);
         _tz = new HtmlTokenizer(source, new HtmlTokenizerOptions { RecordErrors = options.RecordErrors, Limits = _limits });
         if (context is not null)
@@ -184,36 +185,7 @@ internal sealed partial class TreeBuilder
         {
             _tz.InForeignContent = AdjustedIsForeign();
             HtmlTokenKind kind = _tz.Next(cancellationToken);
-            bool skipLf = _skipLf;
-            _skipLf = false;
-            _tokStart = _tz.Start;
-            _tokEnd = _tz.End;
-            _tokIsEnd = false;
-            var t = new Tok { Kind = kind, Start = _tokStart, End = _tokEnd };
-            switch (kind)
-            {
-                case HtmlTokenKind.Character:
-                    HandleCharacterToken(skipLf);
-                    break;
-                case HtmlTokenKind.StartTag:
-                    t.Name = _names.Intern(_tz.Name);
-                    t.SelfClosing = _tz.SelfClosing;
-                    Dispatch(ref t);
-                    break;
-                case HtmlTokenKind.EndTag:
-                    t.Name = _names.Intern(_tz.Name);
-                    _tokIsEnd = true;
-                    Dispatch(ref t);
-                    break;
-                case HtmlTokenKind.EndOfFile:
-                    t.Start = t.End = _tokStart = _tokEnd = _text.Length;
-                    Dispatch(ref t);
-                    _stop = true;
-                    break;
-                default:
-                    Dispatch(ref t);
-                    break;
-            }
+            ProcessCurrentToken(kind);
 
             if (_restart is not null)
             {
@@ -223,6 +195,40 @@ internal sealed partial class TreeBuilder
         }
 
         return Finish();
+    }
+
+    private void ProcessCurrentToken(HtmlTokenKind kind)
+    {
+        bool skipLf = _skipLf;
+        _skipLf = false;
+        _tokStart = _tz.Start;
+        _tokEnd = _tz.End;
+        _tokIsEnd = false;
+        var t = new Tok { Kind = kind, Start = _tokStart, End = _tokEnd };
+        switch (kind)
+        {
+            case HtmlTokenKind.Character:
+                HandleCharacterToken(skipLf);
+                break;
+            case HtmlTokenKind.StartTag:
+                t.Name = _names.Intern(_tz.Name);
+                t.SelfClosing = _tz.SelfClosing;
+                Dispatch(ref t);
+                break;
+            case HtmlTokenKind.EndTag:
+                t.Name = _names.Intern(_tz.Name);
+                _tokIsEnd = true;
+                Dispatch(ref t);
+                break;
+            case HtmlTokenKind.EndOfFile:
+                t.Start = t.End = _tokStart = _tokEnd = Txt.Length;
+                Dispatch(ref t);
+                _stop = true;
+                break;
+            default:
+                Dispatch(ref t);
+                break;
+        }
     }
 
     private void Init()
@@ -271,6 +277,7 @@ internal sealed partial class TreeBuilder
 
     private Document Finish()
     {
+        System.Diagnostics.Debug.Assert(_doc is null, "the incremental parser does not build a snapshot");
         while (_sp > 0)
         {
             Pop();
@@ -298,7 +305,7 @@ internal sealed partial class TreeBuilder
         }
 
         IReadOnlyList<ParseError> errors = _tz.Errors is { } list ? list.ToArray() : [];
-        var document = new Document(_a, _names, _source, _quirks, _fragment, documentElement, _doctype, _publicId, _systemId, errors)
+        var document = new Document(_a, _names, _source!, _quirks, _fragment, documentElement, _doctype, _publicId, _systemId, errors)
         {
             ScriptingEnabled = _scripting,
             DeclarativeShadowRoots = _options.DeclarativeShadowRoots,
@@ -410,7 +417,7 @@ internal sealed partial class TreeBuilder
         ReadOnlySpan<char> data = _tz.Data;
         int start = _tz.Start;
         int end = _tz.End;
-        bool exact = data.Length == end - start && (data.Length != 1 || data[0] == _text[start]);
+        bool exact = data.Length == end - start && (data.Length != 1 || data[0] == Txt[start]);
         if (skipLf && data.Length > 0 && data[0] == '\n')
         {
             data = data[1..];
@@ -504,7 +511,7 @@ internal sealed partial class TreeBuilder
             _lastTt = _ttPrev[_sp];
         }
 
-        if (_a.Name[node] == N.Option && _a.Ns[node] == Html)
+        if (_doc is null && _a.Name[node] == N.Option && _a.Ns[node] == Html)
         {
             OnOptionPopped(node);
         }
@@ -786,9 +793,9 @@ internal sealed partial class TreeBuilder
             {
                 target = lt;
             }
-            else if (_a.Parent[lt] >= 0)
+            else if (ParentOf(lt) >= 0)
             {
-                target = _a.Parent[lt];
+                target = ParentOf(lt);
                 before = lt;
             }
             else
@@ -821,7 +828,13 @@ internal sealed partial class TreeBuilder
 
     private void InsertNode(int parent, int before, int node, bool fostered)
     {
-        _a.Insert(parent, before, node);
+        if (_doc is not null && _a.Kind[node] == (byte)NodeKind.Element && _a.Kind[parent] == (byte)NodeKind.Document && _doc.ParserHasElementChild(RealOf(parent)))
+        {
+            // HTML 13.2.6.1: an element cannot go into a document that already has one; it is made and pushed but not inserted.
+            return;
+        }
+
+        LinkInsert(parent, before, node);
         if (fostered)
         {
             _a.Flags[node] |= F.Reparented;
@@ -838,9 +851,37 @@ internal sealed partial class TreeBuilder
     {
         int e = CreateElement(ref t, ns, name, adjust);
         Place(-1, out int parent, out int before, out bool fostered);
-        InsertNode(parent, before, e, fostered);
+        if (_doc is not null && _doc.ParserCeActive)
+        {
+            // HTML 13.2.6.1 "insert an element at the adjusted insertion location": the element is made first (a custom element is
+            // constructed there), then the insertion runs inside its own custom element reactions queue.
+            _registryParent = parent >= 0 ? RealOf(parent) : -1;
+            try
+            {
+                _ = RealOf(e);
+            }
+            finally
+            {
+                _registryParent = -1;
+            }
+
+            _doc.ParserPushQueue();
+            try
+            {
+                InsertNode(parent, before, e, fostered);
+            }
+            finally
+            {
+                _doc.ParserPopQueue();
+            }
+        }
+        else
+        {
+            InsertNode(parent, before, e, fostered);
+        }
+
         Push(e);
-        if (ns == Html)
+        if (ns == Html && _doc is null)
         {
             if (name == N.Option)
             {
@@ -990,7 +1031,7 @@ internal sealed partial class TreeBuilder
         _a.AValEnd[row] = av.ValueEnd;
         ReadOnlySpan<char> value = av.Value;
         int len = value.Length;
-        if (len == av.ValueEnd - av.ValueStart && _text.AsSpan(av.ValueStart, len).SequenceEqual(value))
+        if (_doc is null && len == av.ValueEnd - av.ValueStart && Txt.Slice(av.ValueStart, len).SequenceEqual(value))
         {
             _a.AValOff[row] = av.ValueStart;
             _a.AValLen[row] = len;
@@ -1033,6 +1074,12 @@ internal sealed partial class TreeBuilder
         Place(-1, out int parent, out int before, out bool fostered);
         if (_a.Kind[parent] == (byte)NodeKind.Document)
         {
+            return;
+        }
+
+        if (_doc is not null)
+        {
+            InsertCharsLive(parent, before, s);
             return;
         }
 
@@ -1088,7 +1135,7 @@ internal sealed partial class TreeBuilder
             {
                 int cap = (int)Math.Min(Math.Max(16L, ((long)len + need) * 2), Array.MaxLength / 2);
                 int off = _a.ReserveSide(cap);
-                ReadOnlySpan<char> old = side ? _a.Side.AsSpan(_a.DataOff[t], len) : _text.AsSpan(_a.DataOff[t], len);
+                ReadOnlySpan<char> old = side ? _a.Side.AsSpan(_a.DataOff[t], len) : Txt.Slice(_a.DataOff[t], len);
                 old.CopyTo(_a.Side.AsSpan(off));
                 _a.DataOff[t] = off;
                 _a.Aux[t] = off + cap;
@@ -1119,10 +1166,16 @@ internal sealed partial class TreeBuilder
     private void InsertComment(int overrideTarget)
     {
         Place(overrideTarget, out int parent, out int before, out bool fostered);
+        if (_doc is not null)
+        {
+            InsertDataLive(parent, before, NodeKind.Comment, 0, _tz.Data);
+            return;
+        }
+
         int c = _a.AddNode(NodeKind.Comment, Html, -1);
         _a.SrcStart[c] = _tz.Start;
         _a.SrcEnd[c] = _tz.End;
-        int candidate = _tz.Start + (_text.AsSpan(_tz.Start).StartsWith("<!--") ? 4 : 2);
+        int candidate = _tz.Start + (Txt.Slice(_tz.Start).StartsWith("<!--") ? 4 : 2);
         SetData(c, _tz.Data, candidate);
         InsertNode(parent, before, c, fostered);
     }
@@ -1130,6 +1183,12 @@ internal sealed partial class TreeBuilder
     private void InsertProcessingInstruction(int overrideTarget)
     {
         Place(overrideTarget, out int parent, out int before, out bool fostered);
+        if (_doc is not null)
+        {
+            InsertDataLive(parent, before, NodeKind.ProcessingInstruction, _names.Intern(_tz.Name), _tz.Data);
+            return;
+        }
+
         int p = _a.AddNode(NodeKind.ProcessingInstruction, Html, _names.Intern(_tz.Name));
         _a.SrcStart[p] = _tz.Start;
         _a.SrcEnd[p] = _tz.End;
@@ -1139,7 +1198,7 @@ internal sealed partial class TreeBuilder
 
     private void SetData(int node, ReadOnlySpan<char> data, int candidate)
     {
-        if (candidate >= 0 && candidate + data.Length <= _text.Length && _text.AsSpan(candidate, data.Length).SequenceEqual(data))
+        if (candidate >= 0 && candidate + data.Length <= Txt.Length && Txt.Slice(candidate, data.Length).SequenceEqual(data))
         {
             _a.DataOff[node] = candidate;
         }
@@ -1363,7 +1422,7 @@ internal sealed partial class TreeBuilder
     private ReadOnlySpan<char> AttrValue(int at) =>
         (_a.AFlags[at] & AF.ValueSide) != 0
             ? _a.Side.AsSpan(_a.AValOff[at], _a.AValLen[at])
-            : _text.AsSpan(_a.AValOff[at], _a.AValLen[at]);
+            : Txt.Slice(_a.AValOff[at], _a.AValLen[at]);
 
     private bool SameFamily(int x, int y)
     {

@@ -59,7 +59,14 @@ internal sealed partial class TreeBuilder
 
                 if (t.Name == N.Script && _a.Ns[Cur] == Svg && _a.Name[Cur] == N.Script)
                 {
-                    MarkEnd(Pop());
+                    int svgScript = Pop();
+                    MarkEnd(svgScript);
+                    if (_doc is not null)
+                    {
+                        // HTML 13.2.6.5: an SVG script element is prepared the same way as an HTML one.
+                        _scriptReady = svgScript;
+                    }
+
                     return false;
                 }
 

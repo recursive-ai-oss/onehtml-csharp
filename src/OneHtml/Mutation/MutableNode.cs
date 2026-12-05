@@ -10,7 +10,7 @@ namespace RecursiveAI.OneHtml.Mutation;
 /// until the node is released. Reads are live (they see pending edits) and belong to the writer thread; <see cref="Key"/>, equality
 /// and <see cref="IsNull"/> need no synchronization.
 /// </summary>
-public readonly struct MutableNode : IEquatable<MutableNode>
+public readonly partial struct MutableNode : IEquatable<MutableNode>
 {
     private readonly MutableDocument? _doc;
     // The index is declared after the other int on purpose: with the index in the low half of a struct passed by value, a
@@ -111,7 +111,7 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     /// </summary>
     public CustomElementRegistry? CustomElementRegistry => D.GetCustomElementRegistry(this);
 
-    /// <summary><c>getElementById</c> of a tree scope: the first element in tree order below this node (a document, fragment, shadow root or element) whose id is exactly <paramref name="id"/>, or the null node. Never looks into a shadow root or template content.</summary>
+    /// <summary><c>getElementById</c> of a tree scope: the first element in tree order below this node (a document, fragment, shadow root or element) whose id is exactly <paramref name="id"/>, or the null node. Never looks into a shadow root or template content. For a document, fragment or shadow root the answer comes from a table kept current as nodes are inserted, removed and re-identified (built on the first call for that tree), so it costs the same however large the tree is; for an element it walks the subtree.</summary>
     /// <param name="id">An id; the empty string never matches.</param>
     public MutableNode GetElementById(string id)
     {
@@ -119,6 +119,13 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         if (id.Length == 0)
         {
             return default;
+        }
+
+        // The root of a tree scope is answered from the id table the document keeps current; an element walks its own subtree.
+        int self = S;
+        if (D.KindOf(self) is (byte)NodeKind.Document or (byte)NodeKind.DocumentFragment or (byte)NodeKind.ShadowRoot)
+        {
+            return D.Make(D.FirstElementWithId(self, id));
         }
 
         for (MutableNode n = FirstChild; !n.IsNull;)
@@ -174,6 +181,23 @@ public readonly struct MutableNode : IEquatable<MutableNode>
 
     /// <summary>For a shadow root, its slot assignment mode.</summary>
     public SlotAssignmentMode SlotAssignment => D.RootFlag(S, Dom.ShadowBits.Manual) ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named;
+
+    /// <summary>
+    /// For a shadow root, its reference target (<c>ShadowRoot.referenceTarget</c>): the id of the element of the root that a reference to the
+    /// host by id stands for (see <see cref="RecursiveAI.OneHtml.Node.ResolveReferenceTarget"/>). <see langword="null"/> means none and the empty string
+    /// makes the reference unresolved. Setting it on a node that is not a shadow root throws.
+    /// </summary>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.HierarchyRequest"/> when the node is not a shadow root.</exception>
+    public string? ReferenceTarget
+    {
+        get => D.RefTargetOf(S);
+        set => D.ChangeRefTarget(S, value);
+    }
+
+    /// <summary>Sets <see cref="ReferenceTarget"/>; for call chains such as <c>host.ShadowRoot.SetReferenceTarget("id")</c>, where the property setter cannot be used on a returned value.</summary>
+    /// <param name="value">The id, the empty string, or <see langword="null"/> for none.</param>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.HierarchyRequest"/> when the node is not a shadow root.</exception>
+    public void SetReferenceTarget(string? value) => D.ChangeRefTarget(S, value);
 
     /// <summary>For a shadow root, its clonable flag.</summary>
     public bool Clonable => D.RootFlag(S, Dom.ShadowBits.Clonable);
@@ -754,6 +778,26 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         try
         {
             D.Normalize(S);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
+
+    /// <summary>
+    /// DOM <c>splitText</c>: moves the characters from <paramref name="offset"/> to the end into a new text node that follows this one in
+    /// the same parent (or is detached when this node has no parent). Registered live ranges follow DOM Standard 4.11.
+    /// </summary>
+    /// <param name="offset">A UTF-16 offset, from 0 to the length of the data.</param>
+    /// <returns>The new text node.</returns>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.HierarchyRequest"/> when this is not a text node; <see cref="DomExceptionKind.IndexSizeError"/> when the offset is past the end; limits as for an insertion.</exception>
+    public MutableNode SplitText(int offset)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            return D.SplitText(S, offset);
         }
         finally
         {

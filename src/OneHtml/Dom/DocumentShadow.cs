@@ -12,7 +12,14 @@ public sealed partial class Document
     /// Slot assignments for the mutable layer's manual slot assignment: slot index to the indices of the nodes
     /// assigned to it, in order. Null for a parsed document.
     /// </summary>
-    internal IReadOnlyDictionary<int, int[]>? ManualSlotAssignments { get; init; }
+    internal IReadOnlyDictionary<int, int[]>? ManualSlotAssignments { get; set; }
+
+    /// <summary>Forgets the side tables built from the columns; a live view calls this when its tree changed.</summary>
+    internal void ResetLiveTables()
+    {
+        System.Threading.Volatile.Write(ref _shadow, null);
+        ResetIndex();
+    }
 
     /// <summary>The slot assignments and flat tree navigation of this snapshot; built on first use.</summary>
     internal ShadowData Shadow

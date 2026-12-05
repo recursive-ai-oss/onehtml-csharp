@@ -195,7 +195,7 @@ public sealed partial class MutableDocument
 
         for (int k = 0; k < _attrCount[s]; k++)
         {
-            AttrRec r = _attrs[_attrStart[s] + k];
+            AttrRec r = AttrRecAt(_attrStart[s] + k);
             if (r.Name == atom && r.Ns == AttributeNamespace.None)
             {
                 return new string(_pool, r.Off, r.Len);
@@ -1077,7 +1077,7 @@ public sealed partial class MutableDocument
         MutableNode self = Make(s);
         for (int k = 0; k < _attrCount[s]; k++)
         {
-            AttrRec r = _attrs[_attrStart[s] + k];
+            AttrRec r = AttrRecAt(_attrStart[s] + k);
             CeEnqueueAttributeChanged(s, _names.NameOf(r.Name), null, new string(_pool, r.Off, r.Len), r.Ns);
         }
 

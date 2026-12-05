@@ -17,7 +17,7 @@ public sealed partial class HtmlTokenizer
     // error is reported or state changed before the flush.
     private bool TextStep()
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         int runStart = _pos;
         int p = _pos;
@@ -27,7 +27,7 @@ public sealed partial class HtmlTokenizer
             {
                 case State.Data:
                 {
-                    int i = t.AsSpan(p).IndexOfAny(_errors is null ? s_dataStops : s_dataStopsNul);
+                    int i = t.Slice(p).IndexOfAny(_errors is null ? s_dataStops : s_dataStopsNul);
                     if (i < 0)
                     {
                         return EndText(runStart, len);
@@ -51,6 +51,12 @@ public sealed partial class HtmlTokenizer
                         }
 
                         int n = ParseCharacterReference(p, inAttribute: false, out int end);
+                        if (_needMore)
+                        {
+                            _needMore = false;
+                            return NeedMoreAt(runStart, p);
+                        }
+
                         if (n == 0)
                         {
                             p = end;
@@ -62,6 +68,12 @@ public sealed partial class HtmlTokenizer
 
                     // c is '<'. HTML 13.2.5.6 "tag open", 13.2.5.7 "end tag open".
                     int c1 = p + 1 < len ? t[p + 1] : -1;
+                    if (!_final && (c1 == -1 || (c1 == '/' && p + 2 >= len)))
+                    {
+                        // Streaming: whether this is a tag depends on what comes next.
+                        return NeedMoreAt(runStart, p);
+                    }
+
                     if (c1 == '!' || c1 == '?' || IsAsciiAlpha(c1) || (c1 == '/' && p + 2 < len))
                     {
                         if (p > runStart)
@@ -89,7 +101,7 @@ public sealed partial class HtmlTokenizer
 
                 case State.Rcdata:
                 {
-                    int i = t.AsSpan(p).IndexOfAny(s_dataStopsNul);
+                    int i = t.Slice(p).IndexOfAny(s_dataStopsNul);
                     if (i < 0)
                     {
                         return EndText(runStart, len);
@@ -115,6 +127,12 @@ public sealed partial class HtmlTokenizer
                         }
 
                         int n = ParseCharacterReference(p, inAttribute: false, out int end);
+                        if (_needMore)
+                        {
+                            _needMore = false;
+                            return NeedMoreAt(runStart, p);
+                        }
+
                         if (n == 0)
                         {
                             p = end;
@@ -125,6 +143,11 @@ public sealed partial class HtmlTokenizer
                     }
 
                     // HTML 13.2.5.9 to 13.2.5.11: "</" and a name that matches the last start tag ends the text.
+                    if (!_final && p + 1 >= len)
+                    {
+                        return NeedMoreAt(runStart, p);
+                    }
+
                     if (p + 1 < len && t[p + 1] == '/' && MatchesAppropriateEndTag(p))
                     {
                         if (p > runStart)
@@ -135,13 +158,20 @@ public sealed partial class HtmlTokenizer
                         return ParseTag(p, isEnd: true, p + 2);
                     }
 
+                    if (_needMore)
+                    {
+                        _needMore = false;
+                        return NeedMoreAt(runStart, p);
+                    }
+
+
                     p++;
                     continue;
                 }
 
                 case State.Rawtext:
                 {
-                    int i = t.AsSpan(p).IndexOfAny(s_rawStopsNul);
+                    int i = t.Slice(p).IndexOfAny(s_rawStopsNul);
                     if (i < 0)
                     {
                         return EndText(runStart, len);
@@ -159,6 +189,11 @@ public sealed partial class HtmlTokenizer
                     }
 
                     // HTML 13.2.5.12 to 13.2.5.14
+                    if (!_final && p + 1 >= len)
+                    {
+                        return NeedMoreAt(runStart, p);
+                    }
+
                     if (p + 1 < len && t[p + 1] == '/' && MatchesAppropriateEndTag(p))
                     {
                         if (p > runStart)
@@ -169,13 +204,20 @@ public sealed partial class HtmlTokenizer
                         return ParseTag(p, isEnd: true, p + 2);
                     }
 
+                    if (_needMore)
+                    {
+                        _needMore = false;
+                        return NeedMoreAt(runStart, p);
+                    }
+
+
                     p++;
                     continue;
                 }
 
                 case State.Plaintext:
                 {
-                    int i = t.AsSpan(p).IndexOf('\0');
+                    int i = t.Slice(p).IndexOf('\0');
                     if (i < 0)
                     {
                         return EndText(runStart, len);
@@ -193,9 +235,16 @@ public sealed partial class HtmlTokenizer
                 case State.CdataSection:
                 {
                     // HTML 13.2.5.69 to 13.2.5.71: everything up to "]]>" is text; NUL is left to the tree builder.
-                    int i = t.AsSpan(p).IndexOf("]]>", StringComparison.Ordinal);
+                    int i = t.Slice(p).IndexOf("]]>", StringComparison.Ordinal);
                     if (i < 0)
                     {
+                        if (!_final)
+                        {
+                            // Streaming: a trailing "]" or "]]" may be the start of the end marker.
+                            int keep = len > runStart && t[len - 1] == ']' ? (len - 1 > runStart && t[len - 2] == ']' ? 2 : 1) : 0;
+                            return EndText(runStart, len - keep);
+                        }
+
                         ReportError(HtmlParseError.EofInCdata, len);
                         return EndText(runStart, len);
                     }
@@ -214,7 +263,7 @@ public sealed partial class HtmlTokenizer
 
                 case State.ScriptData:
                 {
-                    int i = t.AsSpan(p).IndexOfAny(s_rawStopsNul);
+                    int i = t.Slice(p).IndexOfAny(s_rawStopsNul);
                     if (i < 0)
                     {
                         return EndText(runStart, len);
@@ -232,6 +281,11 @@ public sealed partial class HtmlTokenizer
                     }
 
                     int c1 = p + 1 < len ? t[p + 1] : -1;
+                    if (!_final && (c1 == -1 || (c1 == '!' && (p + 2 >= len || (t[p + 2] == '-' && p + 3 >= len)))))
+                    {
+                        return NeedMoreAt(runStart, p);
+                    }
+
                     if (c1 == '/')
                     {
                         if (MatchesAppropriateEndTag(p))
@@ -242,6 +296,12 @@ public sealed partial class HtmlTokenizer
                             }
 
                             return ParseTag(p, isEnd: true, p + 2);
+                        }
+
+                        if (_needMore)
+                        {
+                            _needMore = false;
+                            return NeedMoreAt(runStart, p);
                         }
 
                         p++;
@@ -277,7 +337,7 @@ public sealed partial class HtmlTokenizer
 
                 case State.ScriptDataEscaped:
                 {
-                    int i = t.AsSpan(p).IndexOfAny(s_scriptEscapedStops);
+                    int i = t.Slice(p).IndexOfAny(s_scriptEscapedStops);
                     if (i < 0)
                     {
                         return EndScriptComment(runStart);
@@ -367,7 +427,7 @@ public sealed partial class HtmlTokenizer
                     int c;
                     if (_state == State.ScriptDataDoubleEscaped)
                     {
-                        int i = t.AsSpan(p).IndexOfAny(s_scriptEscapedStops);
+                        int i = t.Slice(p).IndexOfAny(s_scriptEscapedStops);
                         if (i < 0)
                         {
                             return EndScriptComment(runStart);
@@ -399,6 +459,29 @@ public sealed partial class HtmlTokenizer
 
                     if (c == '<')
                     {
+                        if (!_final)
+                        {
+                            // Streaming: the letters after "</" and the character that ends them must be in the buffer.
+                            if (p + 1 >= len)
+                            {
+                                return NeedMoreAt(runStart, p);
+                            }
+
+                            if (t[p + 1] == '/')
+                            {
+                                int qq = p + 2;
+                                while (qq < len && IsAsciiAlpha(t[qq]))
+                                {
+                                    qq++;
+                                }
+
+                                if (qq >= len)
+                                {
+                                    return NeedMoreAt(runStart, p);
+                                }
+                            }
+                        }
+
                         // HTML 13.2.5.30 and 13.2.5.31: "</" followed by letters and a terminator.
                         p++;
                         _state = State.ScriptDataDoubleEscaped;
@@ -412,7 +495,7 @@ public sealed partial class HtmlTokenizer
 
                             if (q < len && t[q] is '\t' or '\n' or '\f' or ' ' or '/' or '>')
                             {
-                                if (t.AsSpan(p + 1, q - p - 1).Equals("script", StringComparison.OrdinalIgnoreCase))
+                                if (t.Slice(p + 1, q - p - 1).Equals("script", StringComparison.OrdinalIgnoreCase))
                                 {
                                     _state = State.ScriptDataEscaped;
                                 }
@@ -460,10 +543,38 @@ public sealed partial class HtmlTokenizer
     // return `done` now (a token was produced, or the run was flushed); false to go on with p moved.
     private bool EscapedLessThan(int runStart, ref int p, out bool done)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         done = false;
         int c1 = p + 1 < len ? t[p + 1] : -1;
+        if (!_final)
+        {
+            // Streaming: decide nothing until every character the decision reads is in the buffer.
+            bool wait = c1 == -1;
+            if (c1 == '/')
+            {
+                _ = MatchesAppropriateEndTag(p);
+                wait = _needMore;
+                _needMore = false;
+            }
+            else if (IsAsciiAlpha(c1))
+            {
+                int qq = p + 1;
+                while (qq < len && IsAsciiAlpha(t[qq]))
+                {
+                    qq++;
+                }
+
+                wait = qq >= len;
+            }
+
+            if (wait)
+            {
+                done = NeedMoreAt(runStart, p);
+                return true;
+            }
+        }
+
         if (c1 == '/')
         {
             _state = State.ScriptDataEscaped;
@@ -486,7 +597,7 @@ public sealed partial class HtmlTokenizer
 
             if (q < len && t[q] is '\t' or '\n' or '\f' or ' ' or '/' or '>')
             {
-                _state = t.AsSpan(p + 1, q - p - 1).Equals("script", StringComparison.OrdinalIgnoreCase)
+                _state = t.Slice(p + 1, q - p - 1).Equals("script", StringComparison.OrdinalIgnoreCase)
                     ? State.ScriptDataDoubleEscaped
                     : State.ScriptDataEscaped;
                 p = q + 1;
@@ -521,19 +632,22 @@ public sealed partial class HtmlTokenizer
             return false;
         }
 
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int q = p + 2;
-        if (q + _lastStartLength >= t.Length)
-        {
-            return false;
-        }
-
-        for (int k = 0; k < _lastStartLength; k++)
+        int have = Math.Min(_lastStartLength, t.Length - q);
+        for (int k = 0; k < have; k++)
         {
             if ((t[q + k] | 0x20) != _lastStart[k])
             {
                 return false;
             }
+        }
+
+        if (q + _lastStartLength >= t.Length)
+        {
+            // The name matches as far as it goes, but the character after it is not here yet.
+            _needMore = !_final;
+            return false;
         }
 
         return t[q + _lastStartLength] is '\t' or '\n' or '\f' or ' ' or '/' or '>';
@@ -542,14 +656,33 @@ public sealed partial class HtmlTokenizer
     // The input ended inside the script's HTML-comment-like text.
     private bool EndScriptComment(int runStart)
     {
-        ReportError(HtmlParseError.EofInScriptHtmlCommentLikeText, _text.Length);
-        return EndText(runStart, _text.Length);
+        if (!_final)
+        {
+            return EndText(runStart, TextLength);
+        }
+
+        ReportError(HtmlParseError.EofInScriptHtmlCommentLikeText, TextLength);
+        return EndText(runStart, TextLength);
     }
 
     private bool EndText(int runStart, int end)
     {
+        if (!_final)
+        {
+            // Streaming: more text may follow in the same state.
+            _pos = end;
+            if (end > runStart)
+            {
+                EmitCharacters(runStart, end);
+                return true;
+            }
+
+            _needMore = true;
+            return true;
+        }
+
         _state = State.Eof;
-        _pos = _text.Length;
+        _pos = TextLength;
         if (end > runStart)
         {
             EmitCharacters(runStart, end);

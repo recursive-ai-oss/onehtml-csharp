@@ -473,7 +473,7 @@ internal static class FormFields
             Node target = default;
             if (label.GetAttribute("for") is { } f)
             {
-                Node t = f.Length == 0 ? default : label.GetElementById(f);
+                Node t = f.Length == 0 ? default : label.GetReferencedElement(f);
                 if (!t.IsNull && IsLabelable(t))
                 {
                     target = t;
@@ -482,8 +482,21 @@ internal static class FormFields
             else
             {
                 // Labels nested in labels could make this quadratic; the scan has a shared budget like the tree's own.
-                for (Node d = FlatTree.Next(label, label); !d.IsNull && budget-- > 0; d = FlatTree.Next(d, label))
+                // The label's own tree, in order; a host with a reference target stands for the element it resolves to.
+                for (Node d = label.NextInDocumentOrder(label); !d.IsNull && budget-- > 0; d = d.NextInDocumentOrder(label))
                 {
+                    if (d.IsElement && d.ShadowRoot is { IsNull: false } r && r.ReferenceTarget is not null)
+                    {
+                        Node resolved = d.ResolveReferenceTarget();
+                        if (IsLabelable(resolved))
+                        {
+                            target = resolved;
+                            break;
+                        }
+
+                        continue;
+                    }
+
                     if (IsLabelable(d))
                     {
                         target = d;

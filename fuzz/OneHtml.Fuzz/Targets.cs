@@ -13,6 +13,7 @@ internal static class Targets
         ["css"] = CssTarget.Run,
         ["domsnapshot"] = SnapshotTarget.Run,
         ["edit"] = EditTarget.Run,
+        ["incremental"] = IncrementalTarget.Run,
         ["editjson"] = EditJsonTarget.Run,
         ["noop"] = static _ => { },
         ["selectors"] = SelectorTarget.Run,

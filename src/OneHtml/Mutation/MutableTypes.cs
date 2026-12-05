@@ -165,6 +165,9 @@ public sealed class MutableDocumentOptions
     /// <summary>The most mutation records that may wait for <see cref="MutableDocument.NotifyMutationObservers"/> across the observers of the document. Checked before each edit while any observer is registered, so one edit can pass it by the records that edit queues. Default 1,048,576.</summary>
     public int MaxQueuedMutationRecords { get; init; } = 1024 * 1024;
 
+    /// <summary>The most live ranges and node iterators that may be registered at once (<see cref="MutableDocument.LiveRanges"/>). Every removal visits each of them, so this also bounds the work one mutation does. Default 1,048,576.</summary>
+    public int MaxLiveRanges { get; init; } = 1024 * 1024;
+
     /// <summary>The deepest nesting of custom element work: constructors that construct other custom elements, and reaction scopes pushed inside reactions. Default 256.</summary>
     public int MaxCustomElementNesting { get; init; } = 256;
 

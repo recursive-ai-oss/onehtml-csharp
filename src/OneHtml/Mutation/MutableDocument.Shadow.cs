@@ -28,6 +28,7 @@ public sealed class ShadowRootInit
             SlotAssignment = root.SlotAssignment,
             Clonable = root.Clonable,
             Serializable = root.Serializable,
+            ReferenceTarget = root.ReferenceTarget,
         };
     }
 
@@ -39,6 +40,12 @@ public sealed class ShadowRootInit
 
     /// <summary>The root's slot assignment mode. Default <see cref="SlotAssignmentMode.Named"/>.</summary>
     public SlotAssignmentMode SlotAssignment { get; init; }
+
+    /// <summary>
+    /// The root's reference target (<c>ShadowRootInit.referenceTarget</c>): the id of the element in the root that a reference to the host
+    /// stands for. <see langword="null"/> (the default) means none; the empty string makes references to the host unresolved.
+    /// </summary>
+    public string? ReferenceTarget { get; init; }
 
     /// <summary>The root's clonable flag. Default <see langword="false"/>.</summary>
     public bool Clonable { get; init; }
@@ -155,6 +162,38 @@ public sealed partial class MutableDocument
 
     internal int HostOfRoot(int s) => _kind[s] == (byte)NodeKind.ShadowRoot ? _owner[s] : -1;
 
+    private Dictionary<int, string>? _refTargets;
+
+    internal string? RefTargetOf(int s) => _refTargets is not null && _refTargets.TryGetValue(s, out string? v) ? v : null;
+
+    internal void SetRefTarget(int s, string? value)
+    {
+        if (value is null)
+        {
+            _refTargets?.Remove(s);
+            return;
+        }
+
+        (_refTargets ??= [])[s] = value;
+    }
+
+    /// <summary>Sets the reference target of a root; the commit that follows reports the change through a new snapshot.</summary>
+    internal void ChangeRefTarget(int root, string? value)
+    {
+        if (_kind[root] != (byte)NodeKind.ShadowRoot)
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequest, "Only a shadow root has a reference target.");
+        }
+
+        if (string.Equals(RefTargetOf(root), value, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        SetRefTarget(root, value);
+        _dirty = true;
+    }
+
     internal bool RootFlag(int s, int bit) => _kind[s] == (byte)NodeKind.ShadowRoot && (_dataOff[s] & bit) != 0;
 
     internal bool IsRootSlot(int s) => _kind[s] == (byte)NodeKind.ShadowRoot;
@@ -178,7 +217,7 @@ public sealed partial class MutableDocument
     private string AttrOrEmpty(int e, int atom)
     {
         int i = FindAttr(e, AttributeNamespace.None, atom);
-        return i < 0 ? string.Empty : new string(_pool, _attrs[i].Off, _attrs[i].Len);
+        return i < 0 ? string.Empty : new string(_pool, _aOff[i], _aLen[i]);
     }
 
     // The slot name of a slot, or the slottable name of a slottable (DOM 4.2.2.1).
@@ -568,6 +607,11 @@ public sealed partial class MutableDocument
 
             RemoveAllChildren(existing);
             _dataOff[existing] &= ~ShadowBits.Declarative;
+            if (init.ReferenceTarget is not null)
+            {
+                SetRefTarget(existing, init.ReferenceTarget);
+            }
+
             _dirty = true;
             return Make(existing);
         }
@@ -621,11 +665,13 @@ public sealed partial class MutableDocument
         {
             CeSetSel(root, RegSel.Of(init.CustomElementRegistry));
         }
+        SetRefTarget(root, init.ReferenceTarget);
 
         // The root did not exist when the transaction began, so nodes put into it are not "attached" in the baseline.
         Rec(root);
         _owner[root] = e;
         _aux[e] = root;
+        _aux[root] = e;
         _rootCount++;
         _txnRoots.Add(root);
         _txnFlat.Add(e);

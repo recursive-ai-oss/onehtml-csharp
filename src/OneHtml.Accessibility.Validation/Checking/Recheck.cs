@@ -107,6 +107,7 @@ public sealed partial class Checker
             : previous.LimitReached ? "the previous report dropped results at the per-rule limit"
             : restyle.FullRecompute ? "the restyle was a full recompute"
             : !updatedTree.Context.Equals(previous.Tree.Context) ? "the style context changed"
+            : UsesReferenceTargets(previous.Document) || UsesReferenceTargets(newDoc) ? "the document uses shadow root reference targets"
             : null;
         if (why is not null)
         {
@@ -115,6 +116,21 @@ public sealed partial class Checker
         }
 
         return new Rechecker(this, previous, changes, newDoc, restyle, updatedTree, options, ct).Run();
+    }
+
+    // Results that read a reference through a host depend on the element inside it, which the rule scopes do not follow.
+    private static bool UsesReferenceTargets(Document doc)
+    {
+        for (int i = 1; i < doc.NodeCount; i++)
+        {
+            Node n = doc.GetNode(i);
+            if (n.IsShadowRoot && n.ReferenceTarget is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>One incremental re-check: the affected nodes, each rule's widened view of them, and the merge.</summary>

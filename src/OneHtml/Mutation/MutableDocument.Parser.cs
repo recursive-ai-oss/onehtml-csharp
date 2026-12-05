@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Encodings;
+
+namespace RecursiveAI.OneHtml.Mutation;
+
+// The operations the incremental parser needs from the working tree, by slot. They follow the DOM Standard's steps for
+// the parser (HTML 13.2.6.1 "create an element for a token", "insert a character", "insert a comment"): the nodes are
+// made and linked without the pre-insertion validity checks that a script's calls get, because the tree
+// construction rules already decide where everything goes, and the same hooks, mutation records and version counters
+// run as for any other change.
+public sealed partial class MutableDocument
+{
+    /// <summary>A working document with only a document node, for the incremental parser.</summary>
+    internal static MutableDocument CreateForParser(MutableDocumentOptions options, bool scripting)
+    {
+        var arena = new Arena(8, 8, options.MaxNodes, options.MaxTotalAttributes);
+        arena.AddNode(NodeKind.Document, (byte)ElementNamespace.Html, -1);
+        var empty = new Document(arena, new NameTable(), SourceText.FromString(string.Empty), QuirksMode.NoQuirks, false, -1, -1, string.Empty, string.Empty, [])
+        {
+            ScriptingEnabled = scripting,
+        };
+        return Create(empty, options);
+    }
+
+    internal NameTable ParserNames => _names;
+
+    internal NodeKind ParserKind(int s) => (NodeKind)_kind[s];
+
+    internal byte ParserNs(int s) => _ns[s];
+
+    internal int ParserName(int s) => _name[s];
+
+    internal int ParserParent(int s) => _parent[s];
+
+    internal int ParserFirst(int s) => _first[s];
+
+    internal int ParserLast(int s) => _last[s];
+
+    internal int ParserNext(int s) => _next[s];
+
+    internal int ParserPrev(int s) => _prev[s];
+
+    internal int ParserAux(int s) => _aux[s];
+
+    internal bool ParserIsIntegration(int s) => (_flags[s] & FIntegration) != 0;
+
+    internal bool ParserAlive(ulong key) => Alive(key);
+
+    internal int ParserDataLength(int s) => _dataLen[s];
+
+    internal bool ParserHasElementChild(int s)
+    {
+        for (int c = _first[s]; c >= 0; c = _next[c])
+        {
+            if (_kind[c] == (byte)NodeKind.Element)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>True when the document has custom element definitions, so parser-made elements go through "create an element for a token" of the registry.</summary>
+    internal bool ParserCeActive => CeActive;
+
+    /// <summary>True once the document has a custom element registry (a script asked for it): parser-made elements then take their registry from where they go.</summary>
+    internal bool ParserHasRegistry => _ceRegistry is not null;
+
+    internal bool ParserDynamicMarkupBlocked => _ceRegistry is { ThrowOnDynamicMarkupInsertionCounter: > 0 };
+
+    internal void ParserPushQueue() => CePush();
+
+    internal void ParserPopQueue() => CePopAndInvoke();
+
+    internal int ParserCreateForToken(string localName, ElementNamespace ns, IReadOnlyList<MutableAttr> attributes, bool integrationPoint, int registryParent)
+    {
+        int s = (registryParent >= 0
+            ? CeCreateForToken(localName, ns, attributes, forFragment: false, Make(registryParent), parentGiven: true)
+            : CeCreateForToken(localName, ns, attributes, forFragment: false)).Slot;
+        if (integrationPoint)
+        {
+            _flags[s] |= FIntegration;
+        }
+
+        return s;
+    }
+
+    internal int ParserAttributeCount(int s) => _attrCount[s];
+
+    internal void ParserSetDoctype(QuirksMode mode, string publicId, string systemId)
+    {
+        _mode = mode;
+        _publicId = publicId;
+        _systemId = systemId;
+    }
+
+    internal int ParserCreateElement(ElementNamespace ns, int atom, bool integrationPoint)
+    {
+        int s = CreateElementAtom(ns, atom);
+        if (integrationPoint)
+        {
+            _flags[s] |= FIntegration;
+        }
+
+        return s;
+    }
+
+    // DOM 4.9 "append an attribute": the element is new, so no observer can see it and nothing is journaled.
+    internal void ParserAddAttribute(int e, AttributeNamespace ns, int atom, ReadOnlySpan<char> value)
+    {
+        AddAttrCore(e, ns, atom, value);
+        BumpAttribute(atom);
+        if (_hooks is not null)
+        {
+            FireAttribute(e, _names.NameOf(atom), ns, null, new string(value));
+        }
+    }
+
+    // The same, for an element that is in the tree: the attribute is added only when it is not there yet.
+    internal void ParserAddAttributeIfMissing(int e, int atom, ReadOnlySpan<char> value)
+    {
+        if (FindAttr(e, AttributeNamespace.None, atom) >= 0)
+        {
+            return;
+        }
+
+        string name = _names.NameOf(atom);
+        string text = new(value);
+        if (MoOn)
+        {
+            MoPrecheck();
+            MoQueueAttribute(e, AttributeNamespace.None, name, null);
+        }
+
+        TouchAttrs(e);
+        AddAttrCore(e, AttributeNamespace.None, atom, value);
+        _dirty = true;
+        BumpAttribute(atom);
+        if (_hooks is not null)
+        {
+            FireAttribute(e, name, AttributeNamespace.None, null, text);
+        }
+    }
+
+    internal int ParserCreateData(NodeKind kind, int nameAtom, ReadOnlySpan<char> data)
+    {
+        CheckValue(data.Length);
+        int s = NewSlot(kind, ElementNamespace.Html, nameAtom);
+        try
+        {
+            _dataOff[s] = PoolAdd(data);
+        }
+        catch
+        {
+            ReleaseSlotNow(s);
+            throw;
+        }
+
+        _dataLen[s] = data.Length;
+        return s;
+    }
+
+    internal int ParserCreateDoctype(int nameAtom) => NewSlot(NodeKind.DocumentType, ElementNamespace.Html, nameAtom);
+
+    // DOM 4.2.3 "insert" for one node, as the parser does it (HTML 13.2.6.1 "insert an element at the adjusted insertion location").
+    internal void ParserInsert(int parent, int node, int reference)
+    {
+        if (MoOn)
+        {
+            MoPrecheck();
+        }
+
+        bool observed = MoOn;
+        int previous = observed ? (reference >= 0 ? _prev[reference] : _last[parent]) : -1;
+        List<int>? post = _hooks is not null ? [] : null;
+        MoRemoveNode(node, false);
+        LinkInserted(parent, node, ref reference, post);
+        if (observed)
+        {
+            MoQueueChildList(parent, [node], null, previous, reference);
+        }
+
+        if (post is not null)
+        {
+            FireChildrenChanged(parent);
+            FirePostConnection(post);
+        }
+    }
+
+    internal void ParserRemove(int node)
+    {
+        int p = _parent[node];
+        if (p >= 0)
+        {
+            RemoveNode(p, node);
+        }
+    }
+
+    // DOM 4.10 "replace data" with offset = length and count = 0: how "insert a character" adds to an existing text node.
+    // The data is extended in place when it is the last thing in the pool, so a long text that arrives in many small
+    // pieces costs time in proportion to its length, not to its length times the number of pieces.
+    internal void ParserAppendText(int slot, ReadOnlySpan<char> data)
+    {
+        int oldLen = _dataLen[slot];
+        CheckValue(checked(oldLen + data.Length));
+        if (MoOn)
+        {
+            MoPrecheck();
+            MoQueueCharacterData(slot, DataOf(slot));
+        }
+
+        TouchText(slot);
+        int off = PoolAdd(data);
+        if (off == _dataOff[slot] + oldLen)
+        {
+            _dataLen[slot] = oldLen + data.Length;
+        }
+        else
+        {
+            string whole = string.Concat(_pool.AsSpan(_dataOff[slot], oldLen), data);
+            PoolKill(data.Length);
+            int moved = PoolAdd(whole);
+            PoolKill(oldLen);
+            _dataOff[slot] = moved;
+            _dataLen[slot] = whole.Length;
+        }
+
+        _dirty = true;
+        _treeVersion++;
+    }
+
+    // DOM 4.2.14 "attach a shadow root", for a declarative shadow root (HTML 13.2.6.4.4): the same steps as attachShadow, with the declarative flag.
+    internal int ParserAttachShadow(int host, int bits, string? referenceTarget)
+    {
+        var init = new ShadowRootInit((bits & ShadowBits.Closed) != 0 ? ShadowRootMode.Closed : ShadowRootMode.Open)
+        {
+            DelegatesFocus = (bits & ShadowBits.DelegatesFocus) != 0,
+            Clonable = (bits & ShadowBits.Clonable) != 0,
+            Serializable = (bits & ShadowBits.Serializable) != 0,
+            SlotAssignment = (bits & ShadowBits.Manual) != 0 ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
+        };
+        int root = AttachShadowRoot(host, init, declarative: true).Slot;
+        // HTML 13.2.6.4.4: the root is available to the host's element internals, and shadowrootcustomelementregistry gives it a null registry that stays null.
+        _dataOff[root] |= ShadowBits.AvailableToInternals | (bits & ShadowBits.NullRegistry);
+        if (_ceRegistry is not null)
+        {
+            if ((bits & ShadowBits.NullRegistry) != 0)
+            {
+                CeSetSel(root, RegSel.Null);
+                CeEnsure(root).KeepNull = true;
+            }
+            else if (CeInTemplateContent(host))
+            {
+                CeSetSel(root, RegSel.Null);
+            }
+        }
+
+        SetRefTarget(root, referenceTarget);
+        return root;
+    }
+}

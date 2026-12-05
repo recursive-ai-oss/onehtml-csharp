@@ -247,7 +247,7 @@ internal static class ElementState
         if (f >= 0)
         {
             // The id is looked up in the control's own tree scope; a host found there stands for the form its root's reference target names.
-            Node target = n.GetReferencedElement(n.AttrValue(f).ToString());
+            Node target = n.ReferencedElementOf(n.AttrValue(f));
             return IsHtml(target, "form") ? target.Index : -1;
         }
 

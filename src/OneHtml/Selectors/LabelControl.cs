@@ -49,7 +49,7 @@ internal static class LabelControl
 
         if (label.TryGetAttributeValue("for", out ReadOnlySpan<char> forId))
         {
-            Node t = forId.IsEmpty ? default : label.GetReferencedElement(forId.ToString());
+            Node t = label.ReferencedElementOf(forId);
             return IsLabelable(t) ? t : default;
         }
 

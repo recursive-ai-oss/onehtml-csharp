@@ -63,6 +63,18 @@ public readonly partial struct Node
         return IsNull ? default : GetElementById(id).ResolveReferenceTarget();
     }
 
+    // The lookup of GetReferencedElement for an id held as a span, so the hover and active states of a label allocate nothing.
+    internal Node ReferencedElementOf(System.ReadOnlySpan<char> id)
+    {
+        if (IsNull || id.IsEmpty)
+        {
+            return default;
+        }
+
+        int i = Document!.Index.FirstWithId(RootIndex(Index), id);
+        return i < 0 ? default : new Node(Document, i).ResolveReferenceTarget();
+    }
+
     /// <summary>
     /// For an HTML <c>label</c>, its labeled control (HTML 4.10.4, <c>HTMLLabelElement.control</c>); the null node otherwise or when there
     /// is none. With a <c>for</c> attribute the label's reference (<see cref="GetReferencedElement"/>) must be labelable. Without one it is

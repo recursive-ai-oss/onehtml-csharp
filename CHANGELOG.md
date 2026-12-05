@@ -30,7 +30,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `MutableDocument.TreeVersion` and `GetAttributeVersion(name)`: cheap monotonic change counters, readable mid-transaction.
 - `DomExceptionKind` members for every DOM exception name (`HierarchyRequestError`, `NotFoundError`, `InvalidCharacterError`, `WrongDocumentError` as aliases of the existing members, and new `IndexSizeError`, `SyntaxError`, `NamespaceError`, `InvalidStateError`, `NotSupportedError`, `InUseAttributeError`, `InvalidNodeTypeError`, `NotAllowedError`, `TypeError`), and `DomException.Name`. See `docs/mutation-hooks.md`, which also lists the exception each mutating method throws and the order of its checks.
 
+- **Custom elements** over the mutable layer (HTML Standard 4.13): `MutableDocument.CustomElements` (`CustomElementRegistry`: `Define`, `Get`, `GetName`, `Upgrade`, element states, `:defined`), `CustomElementDefinition` (the host's class: observed attributes, callbacks, `disabledFeatures`, `formAssociated`, `Construct`), the custom element reactions stack with the backup element queue and its host microtask hook, synchronous construction for `CreateElement(name, ns, isValue)` and the parser's "create an element for a token" (`CreateElementForToken`), the HTML element constructor steps (`ConstructHtmlElement`), upgrades with the construction stack, customized built-ins (`is`), form-associated callbacks, and `ElementInternals` with `CustomStateSet`, validity and form value. `:state(name)` now matches in snapshots of a mutable document, and `:defined` follows the element's state there. `MutableDocument.CustomElementDisablesShadow` is joined by the registry's own `disabledFeatures` check in `AttachShadow`. A document with no definitions allocates nothing extra per edit. See `docs/custom-elements.md`.
+- `MutableDocumentOptions.MaxCustomElementNesting` bounds nested reaction scopes and constructors.
+
 ### Fixed
+
+- `a-` is a valid custom element name (the production allows an empty tail); it was refused as a declarative shadow host and by `:defined`.
 
 - Inserting an element or fragment with one element into a document with a doctype and no element, with no reference child, was refused as if a doctype followed the reference.
 

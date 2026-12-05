@@ -1233,26 +1233,16 @@ internal static class ElementState
             return true;
         }
 
+        // A snapshot of a mutable document carries the custom element states; a parsed one has no registry, so every candidate is undefined.
+        if (n.Document!.CustomFacts is { } facts)
+        {
+            return !facts.IsUndefined(n.Index);
+        }
+
         return !(IsValidCustomElementName(n.LocalName) || Has(n, "is"));
     }
 
-    private static bool IsValidCustomElementName(string s)
-    {
-        if (s.Length < 3 || s[0] is not (>= 'a' and <= 'z') || s.IndexOf('-', StringComparison.Ordinal) < 0)
-        {
-            return false;
-        }
-
-        foreach (char c in s)
-        {
-            if (c is >= 'A' and <= 'Z')
-            {
-                return false;
-            }
-        }
-
-        return s is not ("annotation-xml" or "color-profile" or "font-face" or "font-face-src" or "font-face-uri" or "font-face-format" or "font-face-name" or "missing-glyph");
-    }
+    private static bool IsValidCustomElementName(string s) => Dom.TreeBuilder.IsValidCustomElementName(s);
 
     public static bool IsLink(Node n) => n.Namespace == ElementNamespace.Html && (IsHtml(n, "a") || IsHtml(n, "area")) && Has(n, "href");
 

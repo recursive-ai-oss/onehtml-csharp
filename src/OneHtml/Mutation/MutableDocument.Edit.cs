@@ -1274,6 +1274,7 @@ public sealed partial class MutableDocument
             }
 
             MoForgetSlot(s);
+            CeForget(s);
             _gen[s]++;
             _flags[s] = 0;
             _live--;

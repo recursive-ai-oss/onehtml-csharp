@@ -536,7 +536,7 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.NotSupportedError, "<" + name + "> cannot host a shadow root.");
         }
 
-        if (IsValidCustomName(name) && CustomElementDisablesShadow is { } disables && disables(name))
+        if ((IsValidCustomName(name) && CustomElementDisablesShadow is { } disables && disables(name)) || CeShadowDisabled(e))
         {
             throw new DomException(DomExceptionKind.NotSupportedError, "The custom element definition for <" + name + "> disables shadow roots.");
         }

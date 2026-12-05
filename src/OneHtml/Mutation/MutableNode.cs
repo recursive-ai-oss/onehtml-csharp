@@ -294,7 +294,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public MutableNode AppendChild(MutableNode child)
     {
         int p = S;
-        D.InsertNode(p, D.Check(child), -1);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.InsertNode(p, D.Check(child), -1);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
         return child;
     }
 
@@ -305,7 +313,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public MutableNode PrependChild(MutableNode child)
     {
         int p = S;
-        D.InsertNode(p, D.Check(child), D.FirstOf(p));
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.InsertNode(p, D.Check(child), D.FirstOf(p));
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
         return child;
     }
 
@@ -317,7 +333,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public MutableNode InsertBefore(MutableNode child, MutableNode reference)
     {
         int p = S;
-        D.InsertNode(p, D.Check(child), reference.IsNull ? -1 : D.CheckChild(reference));
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.InsertNode(p, D.Check(child), reference.IsNull ? -1 : D.CheckChild(reference));
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
         return child;
     }
 
@@ -329,7 +353,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public MutableNode ReplaceChild(MutableNode newChild, MutableNode oldChild)
     {
         int p = S;
-        D.ReplaceNode(p, D.Check(newChild), D.CheckChild(oldChild));
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.ReplaceNode(p, D.Check(newChild), D.CheckChild(oldChild));
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
         return oldChild;
     }
 
@@ -340,7 +372,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public MutableNode RemoveChild(MutableNode child)
     {
         int p = S;
-        D.RemoveNode(p, D.CheckChild(child));
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.RemoveNode(p, D.CheckChild(child));
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
         return child;
     }
 
@@ -352,7 +392,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         int p = D.ParentOf(s);
         if (p >= 0)
         {
-            D.RemoveNode(p, s);
+            bool ceOwn = D.CeBegin(false);
+            try
+            {
+                D.RemoveNode(p, s);
+            }
+            finally
+            {
+                D.CeEnd(ceOwn);
+            }
         }
     }
 
@@ -368,7 +416,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
             slots[i] = D.Check(nodes[i]);
         }
 
-        D.ReplaceAllChildren(p, slots);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.ReplaceAllChildren(p, slots);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
     }
 
     /// <summary>Sets the DOM <c>textContent</c>: the data of character data, or all children replaced by one text node (none for the empty string).</summary>
@@ -377,7 +433,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public void SetTextContent(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        D.SetText(S, text);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.SetText(S, text);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
     }
 
     /// <summary>Replaces the children with the nodes the HTML fragment parser makes from <paramref name="html"/> in this element's context (a template's content for a template).</summary>
@@ -387,7 +451,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public void SetInnerHtml(string html)
     {
         ArgumentNullException.ThrowIfNull(html);
-        D.SetInnerHtml(S, html);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.SetInnerHtml(S, html);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
     }
 
     /// <summary>
@@ -400,7 +472,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public void SetHtmlUnsafe(string html)
     {
         ArgumentNullException.ThrowIfNull(html);
-        D.SetInnerHtml(S, html, true);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.SetInnerHtml(S, html, true);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
     }
 
     /// <summary>
@@ -419,7 +499,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public void InsertAdjacentHtml(InsertPosition position, string html)
     {
         ArgumentNullException.ThrowIfNull(html);
-        D.InsertAdjacentHtml(S, position, html);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.InsertAdjacentHtml(S, position, html);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
     }
 
     // ---- attributes ----
@@ -432,7 +520,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        D.SetAttrValue(S, AttributeNamespace.None, name, value);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.SetAttrValue(S, AttributeNamespace.None, name, value);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
     }
 
     /// <summary>Sets an attribute in a namespace (<c>xlink:href</c> on an SVG element is namespace XLink, local name <c>href</c>).</summary>
@@ -444,7 +540,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     {
         ArgumentNullException.ThrowIfNull(localName);
         ArgumentNullException.ThrowIfNull(value);
-        D.SetAttrValue(S, ns, localName, value);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.SetAttrValue(S, ns, localName, value);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
     }
 
     /// <summary>Removes the attribute with no namespace and this name.</summary>
@@ -453,7 +557,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public bool RemoveAttribute(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return D.RemoveAttrByName(S, name);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            return D.RemoveAttrByName(S, name);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
     }
 
     /// <summary>DOM <c>toggleAttribute</c>: adds the attribute with an empty value when absent, removes it when present, or forces one outcome.</summary>
@@ -466,13 +578,21 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         int s = S;
         bool has = D.FindAttrByName(s, name) >= 0;
         bool want = force ?? !has;
-        if (want && !has)
+        bool ceOwn = D.CeBegin(false);
+        try
         {
-            D.SetAttrValue(s, AttributeNamespace.None, name, string.Empty);
+            if (want && !has)
+            {
+                D.SetAttrValue(s, AttributeNamespace.None, name, string.Empty);
+            }
+            else if (!want && has)
+            {
+                D.RemoveAttrByName(s, name);
+            }
         }
-        else if (!want && has)
+        finally
         {
-            D.RemoveAttrByName(s, name);
+            D.CeEnd(ceOwn);
         }
 
         return want;
@@ -485,12 +605,34 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     /// <param name="value">The value.</param>
     /// <param name="important">Whether the declaration is <c>!important</c>.</param>
     /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacter"/> when the declaration cannot be written.</exception>
-    public void SetStyleProperty(string property, string value, bool important = false) => D.SetStyleProp(S, property, value, important);
+    public void SetStyleProperty(string property, string value, bool important = false)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.SetStyleProp(S, property, value, important);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 
     /// <summary>Removes one declaration from the <c>style</c> attribute; does nothing when it is not declared.</summary>
     /// <param name="property">The property name.</param>
     /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacter"/> for a malformed property name.</exception>
-    public void RemoveStyleProperty(string property) => D.RemoveStyleProp(S, property);
+    public void RemoveStyleProperty(string property)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.RemoveStyleProp(S, property);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 
     // ---- class list ----
 
@@ -498,20 +640,53 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     /// <param name="token">A token without whitespace.</param>
     /// <returns>True when the token was added.</returns>
     /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacter"/> for an empty token or one with whitespace.</exception>
-    public bool AddClass(string token) => D.ClassEdit(S, token, 0, null);
+    public bool AddClass(string token)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            return D.ClassEdit(S, token, 0, null);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 
     /// <summary>Removes a class token (DOMTokenList <c>remove</c>).</summary>
     /// <param name="token">A token without whitespace.</param>
     /// <returns>True when the token was removed.</returns>
     /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacter"/> for an empty token or one with whitespace.</exception>
-    public bool RemoveClass(string token) => D.ClassEdit(S, token, 1, null);
+    public bool RemoveClass(string token)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            return D.ClassEdit(S, token, 1, null);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 
     /// <summary>Toggles a class token (DOMTokenList <c>toggle</c>).</summary>
     /// <param name="token">A token without whitespace.</param>
     /// <param name="force">True to make it present, false to make it absent, <see langword="null"/> to flip.</param>
     /// <returns>True when the token is present afterwards.</returns>
     /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacter"/> for an empty token or one with whitespace.</exception>
-    public bool ToggleClass(string token, bool? force = null) => D.ClassEdit(S, token, 2, force);
+    public bool ToggleClass(string token, bool? force = null)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            return D.ClassEdit(S, token, 2, force);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 
     /// <summary>True when the class attribute holds the token.</summary>
     /// <param name="token">A token without whitespace.</param>
@@ -567,7 +742,18 @@ public readonly struct MutableNode : IEquatable<MutableNode>
 
     /// <summary>DOM <c>normalize</c>: removes empty text nodes below this node and merges runs of adjacent text nodes into the first of each run (not inside <c>template</c> content).</summary>
     /// <exception cref="DomException">A limit would be exceeded.</exception>
-    public void Normalize() => D.Normalize(S);
+    public void Normalize()
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.Normalize(S);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 
     /// <inheritdoc/>
     public bool Equals(MutableNode other) => ReferenceEquals(_doc, other._doc) && _slot == other._slot && _gen == other._gen;

@@ -189,6 +189,9 @@ public sealed partial class Document
     /// <summary>The parser's "allow declarative shadow roots" flag at the time of the parse; an edit re-parses with the same value.</summary>
     internal bool DeclarativeShadowRoots { get; init; } = true;
 
+    /// <summary>Custom element states of the mutable document this snapshot was taken from, when it has any; null for a parsed document.</summary>
+    internal CustomElementFacts? CustomFacts { get; init; }
+
     internal NameTable Names { get; }
 
     internal int DocumentElementIndex { get; }

@@ -1248,7 +1248,7 @@ internal static class SelectorParser
         var s = new Simple { Kind = SimpleKind.PseudoClass, Pseudo = kind, Name = lower, Specificity = new Specificity(0, 1, 0), Scope = lower == "host" ? ScopeKind.Host : ScopeKind.None, MentionsHost = lower == "host" };
         s.Deps = kind switch
         {
-            PseudoKind.Root or PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Defined or PseudoKind.HeadingAny or PseudoKind.HasSlotted => SelectorDependencies.None,
+            PseudoKind.Root or PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Defined or PseudoKind.State or PseudoKind.HeadingAny or PseudoKind.HasSlotted => SelectorDependencies.None,
             PseudoKind.Empty => SelectorDependencies.Empty,
             PseudoKind.FirstChild or PseudoKind.LastChild or PseudoKind.OnlyChild or PseudoKind.FirstOfType or PseudoKind.LastOfType or PseudoKind.OnlyOfType => SelectorDependencies.Structural,
             PseudoKind.Scope => SelectorDependencies.Scope,
@@ -1367,11 +1367,12 @@ internal static class SelectorParser
                 return new Simple
                 {
                     Kind = SimpleKind.PseudoClass,
-                    Pseudo = PseudoKind.Never,
+                    Pseudo = PseudoKind.State,
                     Name = "state",
+                    Value = args[a].Token.Value,
                     ArgText = CssText.Ident(args[a].Token.Value),
                     Specificity = new Specificity(0, 1, 0),
-                    Deps = SelectorDependencies.NeverMatches,
+                    Deps = SelectorDependencies.None,
                 };
             }
 

@@ -121,7 +121,7 @@ internal sealed partial class TreeBuilder
     /// <summary>HTML 4.13.3 "valid custom element name": the PotentialCustomElementName production, minus the reserved names.</summary>
     internal static bool IsValidCustomElementName(string s)
     {
-        if (s.Length < 3 || s[0] is not (>= 'a' and <= 'z') || s.IndexOf('-', StringComparison.Ordinal) < 0)
+        if (s.Length < 2 || s[0] is not (>= 'a' and <= 'z') || s.IndexOf('-', StringComparison.Ordinal) < 0)
         {
             return false;
         }

@@ -51,10 +51,6 @@ internal static class ParserDriver
 /// <summary>The tree construction suite through <see cref="IncrementalParser"/>, whatever the size of the pieces the input arrives in.</summary>
 public class IncrementalTreeConstructionTests
 {
-    // The selectedcontent element's copy of the selected option is made by the DOM's insertion and removal steps for that element
-    // (HTML 4.10.17), not by the tree builder; the batch parser does it inside the builder as a shortcut, the incremental parser leaves it to those steps.
-    private const string SelectedContent = "selectedcontent is filled by DOM steps for the element; the incremental parser does not run them";
-
     public static IEnumerable<object[]> Cases()
     {
         foreach (string file in TreeConstructionSuite.Files())
@@ -80,7 +76,7 @@ public class IncrementalTreeConstructionTests
     public void Builds_the_expected_tree(string file, int index, string chunking)
     {
         TreeCase c = TreeConstructionSuite.Load(file)[index];
-        if (TreeConstructionKnownDifferences.Cases.ContainsKey($"{file}|{index}") || c.Data.Contains("selectedcontent", StringComparison.Ordinal))
+        if (TreeConstructionKnownDifferences.Cases.ContainsKey($"{file}|{index}"))
         {
             return;
         }
@@ -93,7 +89,4 @@ public class IncrementalTreeConstructionTests
             Assert.True(c.Expected == actual, $"{file} #{index} (scripting {scripting}, {chunking}), data: {c.Data}\n--- expected\n{c.Expected}\n--- actual\n{actual}");
         }
     }
-
-    [Fact]
-    public void The_selectedcontent_exclusion_names_its_reason() => Assert.NotEmpty(SelectedContent);
 }

@@ -242,6 +242,11 @@ public sealed partial class MutableDocument
         }
 
         LinkBefore(parent, node, reference);
+        if (_scEver)
+        {
+            ScAfterInsert(node);
+        }
+
         if (post is null)
         {
             return;

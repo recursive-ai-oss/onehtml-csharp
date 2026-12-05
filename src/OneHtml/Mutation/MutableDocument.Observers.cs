@@ -387,6 +387,20 @@ public sealed partial class MutableDocument
     // a single node goes in as it is, so a node that is already a child is simply part of the removed and added lists.
     private void ReplaceAllObserved(int parent, ReadOnlySpan<int> nodes)
     {
+        // The select updates a replace-all would cause run once, after its last child.
+        ScBeginDefer();
+        try
+        {
+            ReplaceAllObservedCore(parent, nodes);
+        }
+        finally
+        {
+            ScEndDefer();
+        }
+    }
+
+    private void ReplaceAllObservedCore(int parent, ReadOnlySpan<int> nodes)
+    {
         bool observed = MoOn;
         var added = new List<int>();
         bool single = nodes.Length == 1;

@@ -200,6 +200,11 @@ public sealed partial class MutableDocument
             {
                 d._sheetNodes++;
             }
+
+            if (a.Kind[i] == (byte)NodeKind.Element && a.Ns[i] == (byte)ElementNamespace.Html && a.Name[i] == N.Selectedcontent)
+            {
+                d._scEver = true;
+            }
         }
 
         for (int i = 0; i < a.Count; i++)
@@ -349,6 +354,11 @@ public sealed partial class MutableDocument
         _owner[s] = -1;
         _height[s] = 0;
         _live++;
+        if (kind == NodeKind.Element && ns == ElementNamespace.Html && name == N.Selectedcontent)
+        {
+            _scEver = true;
+        }
+
         if (kind == NodeKind.DocumentType || (kind == NodeKind.Element && (name == _atomStyle || name == _atomLink || name == _atomBase)))
         {
             _sheetNodes++;

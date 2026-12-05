@@ -397,6 +397,10 @@ public sealed partial class MutableDocument
         }
         _treeVersion++;
         _structVersion++;
+        if (_scEver)
+        {
+            ScAfterRemove(p, n);
+        }
     }
 
     private void LinkBefore(int p, int n, int reference)
@@ -654,9 +658,17 @@ public sealed partial class MutableDocument
 
     private void RemoveAllChildren(int parent)
     {
-        while (_first[parent] >= 0)
+        ScBeginDefer();
+        try
         {
-            UnlinkFromParent(_first[parent]);
+            while (_first[parent] >= 0)
+            {
+                UnlinkFromParent(_first[parent]);
+            }
+        }
+        finally
+        {
+            ScEndDefer();
         }
     }
 
@@ -1035,6 +1047,11 @@ public sealed partial class MutableDocument
 
         _dirty = true;
         BumpAttribute(atom);
+        if (_scEver)
+        {
+            ScAttributeChanged(e, atom);
+        }
+
         if (_rootCount > 0 && ns == AttributeNamespace.None && (atom == _atomSlotAttr || atom == _atomNameAttr))
         {
             OnAttributeChanged(e, atom, previous, value);
@@ -1078,6 +1095,11 @@ public sealed partial class MutableDocument
         _attrDead++;
         _dirty = true;
         BumpAttribute(removedAtom);
+        if (_scEver)
+        {
+            ScAttributeChanged(e, removedAtom);
+        }
+
         if (_rootCount > 0 && (removedAtom == _atomSlotAttr || removedAtom == _atomNameAttr))
         {
             OnAttributeChanged(e, removedAtom, removedValue, null);

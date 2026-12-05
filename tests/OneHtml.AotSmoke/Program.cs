@@ -349,8 +349,18 @@ bool shadowOk = shadowHost.IsShadowHost && shadowHost.ShadowRoot.Serializable &&
     && shadowHtml.StartsWith("<template shadowrootmode=\"open\" shadowrootserializable=\"\">", StringComparison.Ordinal)
     && shadowDoc.ToLosslessBytes().Length == shadowDoc.Source.Text.Length;
 Console.WriteLine($"shadow={shadowOk} flat={flatCount} slotted={slotted}");
+RecursiveAI.OneHtml.Document scopedDoc = RecursiveAI.OneHtml.Document.Parse("<!doctype html><style>x-a::part(p){color:green} x-a::slotted(b){color:red}</style><x-a id=h><template shadowrootmode=open><style>:host{display:block} ::slotted(b){color:blue}</style><span id=s part=p><slot></slot></span></template><b id=b>t</b></x-a>");
+RecursiveAI.OneHtml.Node scopedRoot = scopedDoc.GetElementById("h").ShadowRoot;
+var adopted = new Dictionary<RecursiveAI.OneHtml.Node, IReadOnlyList<RecursiveAI.OneHtml.Css.ConstructedStyleSheet>> { [scopedRoot] = [RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("span{opacity:.5}")] };
+RecursiveAI.OneHtml.Css.DocumentStyles scopedStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(scopedDoc, null, new RecursiveAI.OneHtml.Css.StyleSourceOptions { ShadowAdoptedStyleSheets = adopted });
+bool scopedOk = scopedStyles.GetStyle(scopedRoot.GetElementById("s")).GetPropertyValue("color") == "green"
+    && scopedStyles.GetStyle(scopedRoot.GetElementById("s")).GetPropertyValue("opacity") == ".5"
+    && scopedStyles.GetStyle(scopedDoc.GetElementById("b")).GetPropertyValue("color") == "blue"
+    && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(":host(.a) ::slotted(p)").GetScope(0).HasSlotted;
+Console.WriteLine($"scoped={scopedOk}");
 
-return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk ? 0 : 1;
+
+return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && scopedOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

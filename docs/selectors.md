@@ -57,10 +57,10 @@ methods); this file records what those texts leave open or what this library add
   `div:host`, `:host:hover` and `:host:not(div)` can never match it, while `:is(:host)` nests and is resolved through the
   nested list), whether it has `::slotted()`, and the `::part()` names in written order. Internally each simple selector
   carries its scoping kind and its argument list (one compound), and each compound its host, slotted and part members.
-- **Matching in this library.** Outside a shadow tree every `:host` form fails to match, and `::slotted()` and `::part()`
-  never match (they are pseudo-elements). Matching across shadow boundaries (the host as the context element, the slot's
-  assigned nodes for `::slotted()`, exported part names for `::part()`) belongs to the shadow-aware cascade, which builds
-  on the model above; `:host-context()` will walk the flat-tree ancestors of the host there.
+- **Matching.** `Node.Matches` and the queries never match `:host` forms (the document's tree has no host), and never match
+  `::slotted()` and `::part()` (pseudo-elements). The cascade matches them across shadow boundaries; see the shadow section of
+  `cascade.md`. `:has-slotted` (CSS Scoping 1 §3.4; the plain, non-functional form) matches a slot that has flattened assigned
+  nodes, text included, a slot's fallback content standing in for an empty nested slot.
 - The column combinator `||` parses and never matches.
 - Limits, checked while parsing and before allocating: 65,536 characters; nesting of `:is/:where/:not/:has/:nth-… of`
   16; 128 compounds per complex selector; 4,096 complex selectors per list; 16,384 simple selectors. Exceeding one

@@ -589,9 +589,9 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.NotSupportedError, "Only an HTML element can host a shadow root.");
         }
 
-        if (init.CustomElementRegistryIsSet && init.CustomElementRegistry is { } given && !ReferenceEquals(given.Document, this))
+        if (init.CustomElementRegistryIsSet)
         {
-            throw new DomException(DomExceptionKind.NotSupportedError, "The registry belongs to another document.");
+            CeCheckRegistryArgument(init.CustomElementRegistry);
         }
 
         string name = _names.NameOf(_name[e]);

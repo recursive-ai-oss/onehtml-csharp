@@ -131,6 +131,8 @@ public sealed partial class MutableDocument
         {
             _xml = xml,
             _contentType = contentType,
+            // A document made without a browsing context has a null custom element registry (DOM 4.5 Document).
+            _ceDocMode = RegMode.Null,
         };
         d._count = 1;
         d._live = 1;
@@ -264,7 +266,9 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.TypeError, "The MIME type is not a supported document type.");
         }
 
-        return Create(Document.Parse(html, new ParseOptions { ScriptingEnabled = false, DeclarativeShadowRoots = declarativeShadowRoots }), options);
+        MutableDocument d = Create(Document.Parse(html, new ParseOptions { ScriptingEnabled = false, DeclarativeShadowRoots = declarativeShadowRoots }), options);
+        d.CeUseNullDocumentRegistry();
+        return d;
     }
 
     // ---- node type queries ----

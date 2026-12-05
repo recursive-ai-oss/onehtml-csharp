@@ -397,7 +397,7 @@ public sealed partial class MutableDocument
             bool own = CeBegin(false);
             try
             {
-                s = CeCreate(local, en, isValue, true, RegSel.Global);
+                s = CeCreate(local, en, isValue, true, DocSel);
             }
             finally
             {

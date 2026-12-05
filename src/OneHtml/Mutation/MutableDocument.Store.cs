@@ -845,7 +845,7 @@ public sealed partial class MutableDocument
         bool own = CeBegin(false);
         try
         {
-            return ImportCore(source, deep, allRoots: false, RegSel.Global);
+            return ImportCore(source, deep, allRoots: false, DocSel);
         }
         finally
         {
@@ -904,7 +904,7 @@ public sealed partial class MutableDocument
         int r = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
         _dataOff[r] = ShadowBitsOf(root) | (root.Document!.Arena.DataOff[root.Index] & ShadowBits.AvailableToInternals);
         // A declarative root made from a template with shadowrootcustomelementregistry has a null registry and keeps it (HTML 13.2.6.4.4).
-        registry = RegSel.Global;
+        registry = DocSel;
         if (root.Document!.Arena.DataOff[root.Index] is var rb && (rb & ShadowBits.NullRegistry) != 0)
         {
             registry = RegSel.Null;
@@ -994,7 +994,7 @@ public sealed partial class MutableDocument
                     sel = RegSel.Null;
                 }
 
-                if (_ceRegistry is not null || sel.Mode != RegMode.Global)
+                if (_ceRegistry is not null || !IsDocDefault(sel))
                 {
                     CeFinishCreatedFromMarkup(s, n.Namespace == ElementNamespace.Html ? n.GetAttribute("is") : null, sel);
                     if (nullMarker)
@@ -1228,7 +1228,7 @@ public sealed partial class MutableDocument
 
     // The registry the parser gives the new elements: the one looked up for the node the markup goes into (HTML 13.4 step "create an element given ... the result of looking up a custom element registry given target").
     // The content of a template belongs to an inert document, so its elements have a null registry.
-    private RegSel CeContextSel(int c) => (_ceData is null && _ceRegistry is null) ? RegSel.Global : CeIsHtml(c, "template") || CeInTemplateContent(c) ? RegSel.Null : CeSelOf(c);
+    private RegSel CeContextSel(int c) => (_ceData is null && _ceRegistry is null && _ceDocMode == RegMode.Global) ? RegSel.Global : CeIsHtml(c, "template") || CeInTemplateContent(c) ? RegSel.Null : CeSelOf(c);
 
     private MutableNode ParseFragmentCore(string html, int c, bool declarativeShadowRoots, RegSel registry)
     {

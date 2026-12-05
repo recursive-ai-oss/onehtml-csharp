@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.0-preview.4] - 2026-12-05
+
 ### Changed
 
 - `DeclarationSupport.IsSupported` (and `CSS.supports`, style setters) now rejects invalid values for about 100 properties that used to accept anything their table entry could not decide, from hand-written value definitions: blend modes, `isolation`, background and mask layers, `box-shadow`, `text-shadow`, grid track lists, line names and areas, filters, transforms, `clip-path`/`shape-outside`/`offset-path` shapes, `offset`, counters, `content`, `list-style`, `cursor`, `will-change`, font feature and variation settings, `font-palette`, `aspect-ratio`, `contain-intrinsic-*`, column rules, `scroll-padding`, text-box and text-spacing properties, `animation-range-*`, and more. It also accepts values it refused: `ruby-overhang: none`, `outline-color: auto`, `text-emphasis-position: auto`, `line-clamp` with a continue keyword, `contain-intrinsic-size: auto 1px 1px`, polygon corner rounding. See `docs/cssom-support.md` section 3.

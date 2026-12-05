@@ -1,4 +1,5 @@
 using System;
+using RecursiveAI.OneHtml.Css;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -212,6 +213,26 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     {
         ArgumentNullException.ThrowIfNull(init);
         return D.AttachShadowRoot(S, init, declarative: false);
+    }
+
+    /// <summary>
+    /// The constructed style sheets this document node or shadow root has adopted (<c>adoptedStyleSheets</c>), applied after its own sheets in this order.
+    /// Empty by default. They are not part of a commit's change set: make styles from <see cref="MutableDocument.CreateStyleSourceOptions"/> after changing them.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Set on a node that is neither the document nor a shadow root.</exception>
+    /// <exception cref="ArgumentNullException">Set to null, or a null sheet in the list.</exception>
+    public IReadOnlyList<ConstructedStyleSheet> AdoptedStyleSheets
+    {
+        get => D.AdoptedOf(S);
+        set
+        {
+            if (Kind is not (NodeKind.Document or NodeKind.ShadowRoot))
+            {
+                throw new InvalidOperationException("Only a document or a shadow root adopts style sheets.");
+            }
+
+            D.SetAdopted(S, value);
+        }
     }
 
     /// <summary>For an element or text node that is a child of a shadow host, the slot it is assigned to (live); the null node otherwise.</summary>

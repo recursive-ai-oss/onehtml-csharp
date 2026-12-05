@@ -328,8 +328,11 @@ public sealed class DocumentStyles
 
         Arena a = _doc.Arena;
 
+        // Values inherit along the flat tree (CSS Scoping 1 §2.2): a slotted element from its slot, a shadow tree's top level from the host.
+        bool flat = _doc.Shadow.HasRoots;
+
         // The usual case in a walk in document order: the parent's style is already there, so there is nothing to collect first.
-        int up = a.Parent[index];
+        int up = flat ? _doc.Shadow.FlatParent(a, index) : a.Parent[index];
         if (up < 0 || a.Kind[up] != (byte)NodeKind.Element)
         {
             return ComputeAndShare(index, null);
@@ -346,7 +349,7 @@ public sealed class DocumentStyles
         while (true)
         {
             pending.Add(k);
-            int p = a.Parent[k];
+            int p = flat ? _doc.Shadow.FlatParent(a, k) : a.Parent[k];
             if (p < 0 || a.Kind[p] != (byte)NodeKind.Element)
             {
                 break;
@@ -399,6 +402,13 @@ public sealed class DocumentStyles
         if (!context.Media.Equals(_context.Media))
         {
             return Create(_doc, context, _options, cancellationToken);
+        }
+
+        if (_doc.Shadow.HasRoots)
+        {
+            // A rule of one tree can read state that moved in another (a host's :focus, ::part() with :hover), and the focus anchors follow plain
+            // parents, so a document with shadow roots recomputes (lazily, per element, sharing the rule database).
+            return new DocumentStyles(_doc, context, _options, _engine, null);
         }
 
         var view = new DocumentStyles(_doc, context, _options, _engine, this);
@@ -703,6 +713,12 @@ public sealed class DocumentStyles
         }
 
         StyleContext newContext = Rebind(_context, newDocument, oldToNew);
+        if (_doc.Shadow.HasRoots || newDocument.Shadow.HasRoots)
+        {
+            // Shadow roots: a rule of one tree styles elements of others (:host, ::slotted(), ::part()), so the dependents are found by recomputing.
+            return new RestyleResult(Create(newDocument, newContext, options, cancellationToken), [], true);
+        }
+
         bool sameShape = SameShape(_doc, newDocument);
         if (!sameShape && oldToNew is null)
         {

@@ -306,6 +306,24 @@ internal sealed class RuleDatabase
     public int OrderCount;
 
     public readonly List<StyleRule> Rules = [];
+
+    /// <summary>The rank of each shadow tree in shadow-including tree order (see <see cref="StyleRule.ContextRank"/>), by the root's arena index. The document is 0 and is not listed.</summary>
+    public readonly Dictionary<int, int> ContextRanks = [];
+
+    /// <summary>
+    /// Selectors of shadow-tree style sheets that need more than the rightmost-key index, by the arena index of the root the sheet belongs to (-1 for the document,
+    /// for <c>::part()</c>): those whose subject mentions <c>:host</c>, those ending in <c>::slotted()</c>, and those ending in <c>::part()</c>.
+    /// </summary>
+    public readonly Dictionary<int, List<RuleSel>> HostRules = [];
+
+    public readonly Dictionary<int, List<RuleSel>> SlottedRules = [];
+    public readonly Dictionary<int, List<RuleSel>> PartRules = [];
+
+    /// <summary>As <see cref="SlottedRules"/> and <see cref="PartRules"/> for a selector that goes on to a pseudo-element, by root and the pseudo-element's canonical name.</summary>
+    public readonly Dictionary<(int Root, string Pseudo), List<RuleSel>> ScopedPseudoRules = [];
+
+    public bool HasScopedRules;
+
     public readonly List<StyleSheetInfo> Sheets = [];
     public readonly List<StyleDiagnostic> Diagnostics = [];
     public readonly LayerTree Layers = new();
@@ -510,6 +528,14 @@ internal sealed class RuleGatherer
     private int _ruleCount;
     private bool _limitReported;
 
+    // The tree whose sheets are being gathered: the shadow root's arena index (-1 for the document), its rank in shadow-including tree order,
+    // and the layer node that holds its layers, so each tree has its own layer names (CSS Cascade 5 §6.1: layers are per tree context).
+    private int _scopeRoot = -1;
+    private int _scopeRank;
+    private int _scopeLayer = -1;
+    private bool _constructed;
+    private readonly Dictionary<int, int> _scopeLayers = [];
+
     public RuleGatherer(Document doc, StyleContext ctx, StyleSourceOptions opts, CancellationToken ct)
     {
         _doc = doc;
@@ -538,6 +564,9 @@ internal sealed class RuleGatherer
         public int Depth;
         public SheetCtx? Parent;
         public SelectorParseOptions? Selectors;
+
+        /// <summary>A constructed sheet: it cannot import other sheets.</summary>
+        public bool Constructed;
     }
 
     private enum FrameKind : byte
@@ -707,21 +736,141 @@ internal sealed class RuleGatherer
 
     private void GatherAuthor(Stack<Frame> frames)
     {
-        foreach (Node e in _doc.Root.DescendantElements)
+        if (!_doc.Shadow.HasRoots)
         {
-            _ct.ThrowIfCancellationRequested();
-            if (e.Namespace == ElementNamespace.Html || e.Namespace == ElementNamespace.Svg)
+            foreach (Node e in _doc.Root.DescendantElements)
             {
-                string name = e.LocalName;
-                if (name == "style")
-                {
-                    GatherStyleElement(frames, e);
-                }
-                else if (name == "link" && e.Namespace == ElementNamespace.Html)
-                {
-                    GatherLinkElement(frames, e);
-                }
+                _ct.ThrowIfCancellationRequested();
+                GatherSource(frames, e);
             }
+
+            GatherAdopted(frames);
+            return;
+        }
+
+        // Style sources in shadow-including tree order (DOM 4.2.2.x, CSS Scoping 1 §3): a host's shadow tree comes before the host's children. Each tree's
+        // sheets get their own rank, layer namespace and scope; adopted sheets follow the tree's own sheets (CSSOM: adoptedStyleSheets come last).
+        Arena a = _doc.Arena;
+        var work = new Stack<(int Root, int Cur)>();
+        int docRoot = _doc.Root.Index;
+        work.Push((docRoot, docRoot));
+        int nextRank = 0;
+        int steps = 0;
+        while (work.Count > 0)
+        {
+            (int root, int cur) = work.Pop();
+            int i = Node.NextPreorder(a, cur, root);
+            if (i < 0)
+            {
+                EnterTree(root, docRoot);
+                GatherAdopted(frames);
+                continue;
+            }
+
+            work.Push((root, i));
+            if ((++steps & 1023) == 0)
+            {
+                _ct.ThrowIfCancellationRequested();
+            }
+
+            if (a.Kind[i] != (byte)NodeKind.Element)
+            {
+                continue;
+            }
+
+            EnterTree(root, docRoot);
+            GatherSource(frames, new Node(_doc, i));
+            int shadow = a.Aux[i];
+            if (shadow >= 0 && a.Kind[shadow] == (byte)NodeKind.ShadowRoot)
+            {
+                _db.ContextRanks[shadow] = ++nextRank;
+                _db.HasScopedRules = true;
+                work.Push((shadow, shadow));
+            }
+        }
+
+        EnterTree(docRoot, docRoot);
+    }
+
+    private void EnterTree(int root, int docRoot)
+    {
+        if (root == docRoot)
+        {
+            (_scopeRoot, _scopeRank, _scopeLayer) = (-1, 0, -1);
+            return;
+        }
+
+        _scopeRoot = root;
+        _scopeRank = _db.ContextRanks[root];
+        if (!_scopeLayers.TryGetValue(root, out int layer))
+        {
+            layer = _db.Layers.CreateAnonymous(LayerTree.RootOf(StyleOrigin.Author), _opts.MaxLayers);
+            _scopeLayers[root] = layer;
+        }
+
+        _scopeLayer = layer;
+    }
+
+    private void GatherSource(Stack<Frame> frames, Node e)
+    {
+        if (e.Namespace == ElementNamespace.Html || e.Namespace == ElementNamespace.Svg)
+        {
+            string name = e.LocalName;
+            if (name == "style")
+            {
+                GatherStyleElement(frames, e);
+            }
+            else if (name == "link" && e.Namespace == ElementNamespace.Html)
+            {
+                GatherLinkElement(frames, e);
+            }
+        }
+    }
+
+    // Constructed style sheets adopted by the tree being gathered (CSSOM "adoptedStyleSheets"): after the tree's own sheets, in the order given.
+    private void GatherAdopted(Stack<Frame> frames)
+    {
+        IReadOnlyList<ConstructedStyleSheet>? sheets = null;
+        if (_scopeRoot < 0)
+        {
+            sheets = _opts.DocumentAdoptedStyleSheets;
+        }
+        else if (_opts.ShadowAdoptedStyleSheets is { } map)
+        {
+            map.TryGetValue(new Node(_doc, _scopeRoot), out sheets);
+        }
+
+        if (sheets is null)
+        {
+            return;
+        }
+
+        foreach (ConstructedStyleSheet cs in sheets)
+        {
+            if (cs is null || cs.Disabled || !CheckSheetLimit())
+            {
+                continue;
+            }
+
+            if (cs.Media is { Length: > 0 } media && !MediaQueryList.Parse(media).Matches(_ctx.Media))
+            {
+                continue;
+            }
+
+            Stylesheet sheet;
+            try
+            {
+                sheet = cs.Parsed(_parse, _ct);
+            }
+            catch (CssLimitExceededException ex)
+            {
+                Report(StyleDiagnosticKind.LimitExceeded, "An adopted style sheet exceeds a CSS parse limit: " + ex.Message);
+                continue;
+            }
+
+            _constructed = true;
+            Run(frames, sheet, StyleOrigin.Author, default, null, null);
+            _constructed = false;
         }
     }
 
@@ -861,7 +1010,7 @@ internal sealed class RuleGatherer
 
     private void Run(Stack<Frame> frames, Stylesheet sheet, StyleOrigin origin, Node owner, string? url, SheetCtx? parent)
     {
-        int layer = LayerTree.RootOf(origin);
+        int layer = origin == StyleOrigin.Author && _scopeLayer >= 0 ? _scopeLayer : LayerTree.RootOf(origin);
         PushSheet(frames, sheet, origin, owner, url, parent, layer);
         Drain(frames);
     }
@@ -870,7 +1019,7 @@ internal sealed class RuleGatherer
     {
         _sheetCount++;
         _db.Sheets.Add(new StyleSheetInfo(sheet, origin, owner, url, parent is not null));
-        var sc = new SheetCtx { Origin = origin, Sheet = sheet, Owner = owner, Url = url, Parent = parent, Depth = parent is null ? 0 : parent.Depth + 1 };
+        var sc = new SheetCtx { Origin = origin, Sheet = sheet, Owner = owner, Url = url, Parent = parent, Depth = parent is null ? 0 : parent.Depth + 1, Constructed = _constructed || (parent?.Constructed ?? false) };
         Dictionary<string, string>? ns = null;
         foreach (CssNode n in sheet.Rules)
         {
@@ -967,6 +1116,8 @@ internal sealed class RuleGatherer
             Layers = _db.Layers,
             Dynamic = IsDynamic(list),
             Validator = _opts.DeclarationValidator,
+            ScopeRoot = sc.Origin == StyleOrigin.Author ? _scopeRoot : StyleRule.EveryTree,
+            ContextRank = sc.Origin == StyleOrigin.Author ? _scopeRank : 0,
         };
         _db.Rules.Add(rule);
     }
@@ -1335,6 +1486,12 @@ internal sealed class RuleGatherer
 
     private void Import(Stack<Frame> frames, Frame f, CssNode n)
     {
+        // CSSOM replaceSync(): @import rules in a constructed sheet are ignored.
+        if (f.Sheet.Constructed)
+        {
+            return;
+        }
+
         ImportRule ir = n.AsImport()!.Value;
         if (ir.Url is null)
         {
@@ -1435,6 +1592,12 @@ internal sealed class RuleGatherer
             SelectorList list = r.Selectors!;
             for (int i = 0; i < list.Count; i++)
             {
+                ComplexSelector scoped = list.Items[i];
+                if (r.ScopeRoot != StyleRule.EveryTree && !scoped.Invalid)
+                {
+                    AddScoped(r, i, list, scoped);
+                }
+
                 if (list.HasPseudoElement(i))
                 {
                     // Only a plain ::before, ::after, ::marker, ::selection, ::placeholder or range slider part (or a browser's name for it)
@@ -1531,6 +1694,53 @@ internal sealed class RuleGatherer
         _db.HasSidewaysFocus = (sh?.HasSidewaysFocus ?? false) || focusAnchors.Exists(a => a.HasSideways);
         _db.Signatures = sigs;
         _db.LayerSignature = _db.Layers.Signature();
+    }
+
+    // Files a selector of a style sheet in the scoped lists: those the rightmost-key index cannot serve because the element they
+    // style is not the one their rightmost compound matches (::slotted() and ::part()), or because the element is the featureless host.
+    private void AddScoped(StyleRule r, int i, SelectorList list, ComplexSelector cs)
+    {
+        Compound last = cs.Compounds[^1];
+        var rs = new RuleSel(r, i, list.GetSpecificity(i));
+        Simple? target = last.Slotted ?? last.Part;
+        if (target is null)
+        {
+            if (cs.SubjectMentionsHost && !cs.HasPseudoElement)
+            {
+                AddTo(_db.HostRules, r.ScopeRoot, rs);
+            }
+
+            return;
+        }
+
+        Simple tail = last.Parts[^1];
+        bool pseudoAfter = tail.Kind == SimpleKind.PseudoElement && !ReferenceEquals(tail, target);
+        if (!pseudoAfter)
+        {
+            AddTo(target.Scope == ScopeKind.Slotted ? _db.SlottedRules : _db.PartRules, r.ScopeRoot, rs);
+        }
+        else if (PseudoNames.Canonical(tail.Name) is { } pn)
+        {
+            var key = (target.Scope == ScopeKind.Slotted ? r.ScopeRoot : -1000 - r.ScopeRoot, pn);
+            if (!_db.ScopedPseudoRules.TryGetValue(key, out List<RuleSel>? l))
+            {
+                _db.ScopedPseudoRules[key] = l = [];
+            }
+
+            l.Add(rs);
+        }
+
+        _db.HasScopedRules = true;
+    }
+
+    private static void AddTo(Dictionary<int, List<RuleSel>> map, int root, RuleSel rs)
+    {
+        if (!map.TryGetValue(root, out List<RuleSel>? l))
+        {
+            map[root] = l = [];
+        }
+
+        l.Add(rs);
     }
 
     // The state a rule can read that is not in the document's attributes: interaction state, and form state scripts and users change.

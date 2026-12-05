@@ -574,8 +574,14 @@ public sealed class LiveDocumentStyles
         _bulk?.InvalidateInteraction();
         _stateVersion++;
         RuleDatabase db = _engine.Db;
-        if (db.DynamicIndex.Count == 0)
+        if (db.DynamicIndex.Count == 0 && !_doc.Shadow.HasRoots)
         {
+            return;
+        }
+
+        if (_doc.Shadow.HasRoots)
+        {
+            RestyleWholeDocument();
             return;
         }
 
@@ -641,6 +647,12 @@ public sealed class LiveDocumentStyles
             _bulk?.InvalidateInteraction();
             RuleDatabase db = _engine.Db;
             _stateVersion++;
+            if (_doc.Shadow.HasRoots)
+            {
+                RestyleWholeDocument();
+                return;
+            }
+
             if (db.DynamicIndex.Count == 0)
             {
                 return;
@@ -956,6 +968,35 @@ public sealed class LiveDocumentStyles
         }
 
         return true;
+    }
+
+    // A document with shadow roots recomputes every element on a state change: a rule in one tree can read a state that moved in another (a host's
+    // :focus, ::slotted() and ::part() with :hover, :focus-within along the flat tree), and the anchors that narrow the work follow plain parents.
+    // The styles are shared objects, so an element whose style did not change keeps its object and is not reported.
+    private void RestyleWholeDocument()
+    {
+        DocumentStyles view = ToSnapshot();
+        for (int i = 0; i < _styles.Length; i++)
+        {
+            if (_a.Kind[i] != (byte)NodeKind.Element)
+            {
+                continue;
+            }
+
+            ComputedStyle fresh = view.StyleOf(i);
+            if (ReferenceEquals(fresh, _styles[i]))
+            {
+                continue;
+            }
+
+            _styles[i] = fresh;
+            if (_changedCount == _changed.Length)
+            {
+                Array.Resize(ref _changed, _changed.Length * 2);
+            }
+
+            _changed[_changedCount++] = i;
+        }
     }
 
     // ---- recomputing the affected elements, parents first, and what inheritance carries below ----

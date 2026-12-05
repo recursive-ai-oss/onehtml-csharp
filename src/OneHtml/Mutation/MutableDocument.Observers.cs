@@ -528,9 +528,8 @@ public sealed partial class MutableDocument
     {
         // 1. Clear the queued flag, so records queued by callbacks request a new notification.
         _moQueued = false;
-        if (_moPending.Count == 0)
+        if (_moPending.Count == 0 && _signalSlots.Count == 0)
         {
-            FireSlotChanges();
             return;
         }
 
@@ -539,8 +538,10 @@ public sealed partial class MutableDocument
         _moPending.Clear();
         notify.Sort(static (a, b) => a.Sequence.CompareTo(b.Sequence));
 
-        // 3. The signal-slot set (slotchange) is taken here and fired after the observers (step 6).
-        MutableNode[]? signals = TakeSignalSlots();
+        // 3, 4. The signal slots are taken and the list emptied (DOM 4.2.2.5); their slotchange is fired after the observers ran (step 6).
+        List<int> signalSet = [.. _signalSlots];
+        _signalSlots.Clear();
+        _signalSet.Clear();
         List<Exception>? errors = null;
         foreach (MutationObserver mo in notify)
         {
@@ -573,7 +574,15 @@ public sealed partial class MutableDocument
             }
         }
 
-        FireSlotChanges(signals);
+        // 6. Fire slotchange at each signalled slot that is still there.
+        foreach (int slot in signalSet)
+        {
+            if ((_flags[slot] & FLive) != 0)
+            {
+                FireSlotChange(slot);
+            }
+        }
+
         if (errors is not null)
         {
             throw errors.Count == 1 ? errors[0] : new AggregateException(errors);

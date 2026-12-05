@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Events;
 
@@ -46,58 +45,12 @@ public sealed partial class MutableDocument
         set => Events.Hooks = value;
     }
 
-    /// <summary>
-    /// DOM 4.2.2 "signal a slot change": adds the slot to the document's signal slots and asks the host for a notification at its next
-    /// microtask checkpoint (the same request a queued mutation record makes). <see cref="NotifyMutationObservers"/> then fires
-    /// <c>slotchange</c> at each slot, once. Slot assignment code calls this when a slot's assigned nodes change.
-    /// </summary>
-    /// <param name="slot">The slot element.</param>
-    public void SignalSlotChange(MutableNode slot)
+    // DOM 4.3.1 step 6: slotchange bubbles, is not composed, and is fired at each signalled slot that is still alive. Listener errors go
+    // to the event hooks, so one slot cannot stop the next. Called from NotifyMutationObservers before the slot-change hooks run.
+    private void FireSlotChangeEvent(MutableNode slot)
     {
-        Check(slot);
-        List<MutableNode> list = Events.SignalSlots ??= [];
-        if (!list.Contains(slot))
+        if (!slot.IsStale && EventDispatcher.HasListeners(slot, "slotchange"))
         {
-            list.Add(slot);
-        }
-
-        if (!_moQueued)
-        {
-            _moQueued = true;
-            MutationObserverMicrotaskRequested?.Invoke();
-        }
-    }
-
-    private MutableNode[]? TakeSignalSlots()
-    {
-        List<MutableNode>? list = _events?.SignalSlots;
-        if (list is null || list.Count == 0)
-        {
-            return null;
-        }
-
-        MutableNode[] a = list.ToArray();
-        list.Clear();
-        return a;
-    }
-
-    private void FireSlotChanges(MutableNode[]? signals = null)
-    {
-        signals ??= TakeSignalSlots();
-        if (signals is null)
-        {
-            return;
-        }
-
-        // DOM 4.3.1 step 6: slotchange is a bubbling event, not composed, fired at each slot that is still alive. Listener errors are
-        // reported through the event hooks, so one slot cannot stop the next.
-        foreach (MutableNode slot in signals)
-        {
-            if (slot.IsStale || !EventDispatcher.HasListeners(slot, "slotchange"))
-            {
-                continue;
-            }
-
             EventDispatcher.Dispatch(slot, new DomEvent("slotchange", bubbles: true));
         }
     }

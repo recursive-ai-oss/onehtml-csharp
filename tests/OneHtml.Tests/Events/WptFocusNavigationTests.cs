@@ -309,4 +309,24 @@ public partial class WptFocusNavigationTests
         Assert.Equal(["forwarder"], Walk(d, "in1", true, 1));
         Assert.Equal(["in23"], Walk(d, "in22", true, 1));
     }
+
+    [Fact] // focus-reverse-unassignable-slot.html (the order has both inputs, so Shift+Tab from the second reaches the first)
+    public void Reverse_in_slots_without_a_shadow_root()
+    {
+        MutableDocument d = MutableDocument.Parse(Body(Path.Combine(Dir, "focus-reverse-unassignable-slot.html")));
+        Assert.Equal(["input1", "input2"], Order(d));
+        Assert.Equal(["input1"], Walk(d, "input2", false, 1));
+    }
+
+    [Fact] // focus-navigation-web-component-radio.html, with declarative shadow roots in place of the custom element
+    public void Delegating_hosts_are_visited_through_their_inner_focusable()
+    {
+        const string Shadow = "<template shadowrootmode=open shadowrootdelegatesfocus><span tabindex=0>o</span><slot></slot></template>";
+        MutableDocument d = EV.Doc("<div tabindex=0 id=start>OUT</div><form><div id=A>" + Shadow + "A</div><div id=B>" + Shadow + "B</div></form>" +
+            "<form><div id=C>" + Shadow + "C</div><div id=D>" + Shadow + "D</div></form><div tabindex=0 id=end>OUT</div>");
+        var order = new List<MutableNode>();
+        Focus.SequentialOrder(d.Root, order);
+        // Each host is represented by its delegate: the span inside its shadow root, whose host is the id Tab reports.
+        Assert.Equal(["start", "A", "B", "C", "D", "end"], order.Select(n => n.IsShadowRoot || !n.Parent.IsNull && n.Parent.IsShadowRoot ? n.Parent.Host.GetAttribute("id")! : n.GetAttribute("id")!));
+    }
 }

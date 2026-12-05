@@ -283,4 +283,23 @@ public class WptFocusBehaviourTests
         d = Page("<div id=host><div id=slotted tabindex=1></div><template shadowrootmode=open shadowrootdelegatesfocus><div id=spacer></div><div id=aboveSlot tabindex=2></div><slot id=slot tabindex=1></slot></template></div><div id=outside></div>");
         Assert.Equal("aboveSlot", Focus.FocusDelegate(El(d, "host"), FocusTrigger.Click, Hooks).GetAttribute("id"));
     }
+
+    [Fact] // focus-within-shadow.html: clearing the light DOM does not clear a focus inside the shadow root
+    public void Focus_inside_the_root_survives_light_dom_changes()
+    {
+        MutableDocument d = Page("<div id=host><template shadowrootmode=open><button id=b><slot></slot></button></template><span>Content</span></div>");
+        Assert.True(Focus_(El(d, "b")));
+        Assert.Equal("host", Active(d.Root));
+        El(d, "host").SetTextContent("New Content");
+        Assert.Equal("host", Active(d.Root));
+    }
+
+    [Fact] // click-focus-delegatesFocus-tabindex-zero.html: the delegate for a click skips the spacer without a tabindex
+    public void Click_delegate_with_all_tabindex_zero_except_the_spacer()
+    {
+        MutableDocument d = Page("<div id=host tabindex=0><div id=slotted tabindex=0></div><template shadowrootmode=open shadowrootdelegatesfocus><div id=spacer></div><div id=aboveSlot tabindex=0></div><slot id=slot tabindex=0></slot></template></div><div id=outside tabindex=0></div>");
+        Assert.Equal("aboveSlot", Focus.FocusDelegate(El(d, "host"), FocusTrigger.Click, Hooks).GetAttribute("id"));
+        Assert.True(Focus_(El(d, "host")));
+        Assert.Equal("aboveSlot", Active(EV.RootOf(d, "host")));
+    }
 }

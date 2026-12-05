@@ -131,6 +131,9 @@ unmodified and are not part of the published packages. Used in:
   specificity files of `css/selectors/`, the computed-value files of `css/css-fonts/parsing/`, `css-display/parsing/`,
   `css-position/parsing/`, `css-overflow/parsing/`, `css-ui/parsing/`, and the shared `css/support/*.css`.
   `testdata/css/wpt-style/SHA256SUMS` lists each file.
+- `testdata/wpt/shadow/`: the Shadow DOM and CSS Shadow suites, unmodified, from commit `ffc4686d117de150daf1287809302e3edea82dc6`: all of
+  `shadow-dom/` and `css/css-shadow/` except `META.yml` and `WEB_FEATURES.yml`, plus three shared pages in `css/reference/`. `testdata/wpt/shadow/SHA256SUMS` lists each file;
+  `inventory.tsv` and `expectations.txt` beside them are ours.
 
 Licence text, copied from <https://github.com/web-platform-tests/wpt/blob/68d964a5f292bc4b2c2eba2f21e2b916190b6ad2/LICENSE.md>
 (also kept unchanged as `testdata/wpt/LICENSE.md`):

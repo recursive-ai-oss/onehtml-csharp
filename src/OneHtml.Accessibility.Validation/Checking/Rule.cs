@@ -131,6 +131,12 @@ public sealed class CheckContext
     /// <summary>The style context (viewport, media features, interaction state) the tree was computed under.</summary>
     public StyleContext StyleContext => Tree.Context;
 
+    /// <summary>
+    /// The form state of the context the tree was built under, or <see langword="null"/> for none: what a user or script changed in checkedness,
+    /// selectedness, disabled state and values. A rule that reads a control's state asks it before the content attribute.
+    /// </summary>
+    internal RecursiveAI.OneHtml.Selectors.FormStateOverrides? FormState => StyleContext.HasFormState ? StyleContext.FormState : null;
+
     /// <summary>The tree's node for an element, or <see langword="null"/> when it is not in the tree (not rendered).</summary>
     /// <param name="element">An element of <see cref="Document"/>.</param>
     public AxNode? Find(Node element) => Tree.Find(element);

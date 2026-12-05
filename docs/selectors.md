@@ -108,11 +108,13 @@ to a pseudo-class, `:where` is zero, pseudo-elements count in C.
 
 `:valid`/`:invalid` are decided where static: `required`, `email`, `url` (absolute URL parse), `pattern` (the BCL
 ECMAScript-mode regex with a 50 ms timeout; a pattern that does not compile, is over 4,096 characters or times out is ignored, as an invalid pattern is), number/range/date-time `min`/`max`, and
-number `step`. There is no dirty flag and no custom validity, so script-set state is invisible.
+number `step`. There is no custom validity.
 
-The one exception is checkedness, disabledness and the `indeterminate` property: `InteractionState.FormState` (a `FormStateOverrides`)
-replaces what the attributes say for `:checked`, `:disabled`, `:enabled`, `:indeterminate`, `:read-only` and `:read-write`. See
-`cascade.md`, "Form state from script". Their selectors report `SelectorDependencies.ScriptFormState`.
+The exception is state a user or script changed: `InteractionState.FormState` (a `FormStateOverrides`) replaces what the attributes say for
+`:checked`, `:disabled`, `:enabled`, `:indeterminate`, `:read-only` and `:read-write` (checkedness, selectedness, disabled state, the
+`indeterminate` property), and the value of an `input` or `textarea` (the dirty value flag, `FormStateKind.Value`) for `:placeholder-shown`,
+`:in-range`, `:out-of-range`, `:valid` and `:invalid`. A `required` checkbox, radio group or select reads the same checkedness and selectedness.
+See `cascade.md`, "Form state from script". These selectors report `SelectorDependencies.ScriptFormState`.
 
 ## Query members
 

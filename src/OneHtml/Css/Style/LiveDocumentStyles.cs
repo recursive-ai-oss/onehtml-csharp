@@ -500,7 +500,7 @@ public sealed class LiveDocumentStyles
             if (_pseudo.TryGetValue(key, out PseudoSlot slot)
                 && ReferenceEquals(slot.Origin, origin)
                 && ReferenceEquals(slot.HighlightParent, highlightParent)
-                && (!_engine.Db.PseudoElementDynamic || slot.Version == _stateVersion))
+                && (!_engine.Db.PseudoAnyDynamic || slot.Version == _stateVersion))
             {
                 style = slot.Style;
                 return true;
@@ -640,7 +640,7 @@ public sealed class LiveDocumentStyles
         _formRoots.Clear();
         foreach (FormStateChange c in changes)
         {
-            if (_formCur.Set(c.Element.Index, c.Kind, c.Value))
+            if (c.Kind == FormStateKind.Value ? _formCur.SetText(c.Element.Index, c.Text) : _formCur.Set(c.Element.Index, c.Kind, c.Value))
             {
                 _formTouchedIndex.Add(c.Element.Index);
                 _formTouchedKind.Add(c.Kind);
@@ -695,7 +695,14 @@ public sealed class LiveDocumentStyles
             // The state the next change is compared against is the one just applied.
             for (int i = 0; i < _formTouchedIndex.Count; i++)
             {
-                _formPrev.Set(_formTouchedIndex[i], _formTouchedKind[i], _formCur.ValueOf(_formTouchedIndex[i], _formTouchedKind[i]));
+                if (_formTouchedKind[i] == FormStateKind.Value)
+                {
+                    _formPrev.SetText(_formTouchedIndex[i], _formCur.TextOf(_formTouchedIndex[i]));
+                }
+                else
+                {
+                    _formPrev.Set(_formTouchedIndex[i], _formTouchedKind[i], _formCur.ValueOf(_formTouchedIndex[i], _formTouchedKind[i]));
+                }
             }
         }
     }

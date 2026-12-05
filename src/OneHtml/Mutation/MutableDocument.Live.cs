@@ -141,6 +141,7 @@ public sealed partial class MutableDocument
         _formStates = null;
         _formOverrides = null;
         _formDirty = null;
+        _formValues = null;
     }
 
     /// <summary>
@@ -173,6 +174,17 @@ public sealed partial class MutableDocument
         if (_kind[s] != (byte)NodeKind.Element)
         {
             throw new ArgumentException("The node is not an element.", nameof(element));
+        }
+
+        if (kind == FormStateKind.Value)
+        {
+            if (value is not null)
+            {
+                throw new ArgumentException("A value is text: set MutableNode.Value.", nameof(value));
+            }
+
+            SetFormValue(element, null);
+            return;
         }
 
         SetFormFlag(element.Key, kind, value);
@@ -404,6 +416,11 @@ public sealed partial class MutableDocument
                 {
                     changes.Add(new FormStateChange(n, (FormStateKind)k, v));
                 }
+            }
+
+            if (_formValues is not null && _formValues.TryGetValue(kv.Key, out string? text))
+            {
+                changes.Add(FormStateChange.InputValue(n, text));
             }
         }
 

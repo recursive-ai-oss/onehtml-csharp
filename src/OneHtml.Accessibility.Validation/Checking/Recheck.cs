@@ -75,6 +75,35 @@ public sealed partial class Checker
         return RecheckCore(previous, batch.Changes, batch.Document ?? previous.Document, restyle, updatedTree, facts, cancellationToken);
     }
 
+    /// <summary>
+    /// Checks the same document under other form state (checkedness, selectedness, disabled state and values a user or script set), equal to
+    /// <see cref="Check(AccessibilityTree, CheckOptions?, CancellationToken)"/> on <paramref name="updatedTree"/> with the options of <paramref name="previous"/>, but re-running
+    /// each rule only where the state reached: the controls whose state differs, the elements whose style it changed and the nodes whose tree node differs, widened by each rule's scope.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="updatedTree"/> comes from <c>previous.Tree.WithFormState(...)</c> or <c>WithContext(...)</c> with a context that differs from the previous one only in
+    /// <see cref="StyleContext.FormState"/>. The whole check runs again, and <see cref="CheckReport.Recheck"/> says why, when the previous report used rendered facts, dropped results at
+    /// <see cref="CheckOptions.MaxResultsPerRule"/>, or the context differs in anything else.
+    /// </remarks>
+    /// <param name="previous">The report of the tree before the change, made by this checker.</param>
+    /// <param name="updatedTree">The tree of the same document under the new form state.</param>
+    /// <param name="cancellationToken">Observed between rules and inside long loops.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The tree is of another document than the previous report, or a rule of <paramref name="previous"/> is not one of this checker's.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public CheckReport Recheck(CheckReport previous, AccessibilityTree updatedTree, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(updatedTree);
+        if (!ReferenceEquals(updatedTree.Document, previous.Document))
+        {
+            throw new ArgumentException("The tree is not of the previous report's document.", nameof(updatedTree));
+        }
+
+        var restyle = new RestyleResult(updatedTree.Styles, updatedTree.Styles.ChangedElements, false);
+        return RecheckCore(previous, null, previous.Document, restyle, updatedTree, null, cancellationToken);
+    }
+
     private CheckReport RecheckCore(CheckReport previous, ChangeSet? changes, Document newDoc, RestyleResult restyle, AccessibilityTree updatedTree, RenderedFacts? facts, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(restyle);
@@ -106,7 +135,7 @@ public sealed partial class Checker
             : facts is not null ? "rendered facts were supplied for the edited document"
             : previous.LimitReached ? "the previous report dropped results at the per-rule limit"
             : restyle.FullRecompute ? "the restyle was a full recompute"
-            : !updatedTree.Context.Equals(previous.Tree.Context) ? "the style context changed"
+            : !updatedTree.Context.Equals(previous.Tree.Context) && !OnlyFormStateDiffers(previous.Tree.Context, updatedTree.Context, changes) ? "the style context changed"
             : UsesReferenceTargets(previous.Document) || UsesReferenceTargets(newDoc) ? "the document uses shadow root reference targets"
             : null;
         if (why is not null)
@@ -115,8 +144,32 @@ public sealed partial class Checker
             return new CheckReport(full.Tree, full.Profile, full.RulesRun, full.Results, full.LimitReached, full.Options, full.Slices, new RecheckInfo(false, why, full.RulesRun.Count, 0, 0, newDoc.NodeCount));
         }
 
-        return new Rechecker(this, previous, changes, newDoc, restyle, updatedTree, options, ct).Run();
+        var formDirty = new List<int>();
+        if (changes is null && !updatedTree.Context.FormState.Equals(previous.Tree.Context.FormState))
+        {
+            foreach (Node e in previous.Tree.Context.FormState.GetDifferences(updatedTree.Context.FormState))
+            {
+                formDirty.Add(e.Index);
+                if (e.Namespace == ElementNamespace.Html && e.LocalName is "option" or "optgroup")
+                {
+                    for (Node a = e.ParentElement; !a.IsNull; a = a.ParentElement)
+                    {
+                        if (a.Namespace == ElementNamespace.Html && a.LocalName == "select")
+                        {
+                            formDirty.Add(a.Index);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        return new Rechecker(this, previous, changes, newDoc, restyle, updatedTree, options, ct) { FormDirty = formDirty }.Run();
     }
+
+    // A context that differs from the previous one in nothing but form state of the same document: the re-check follows the controls whose state differs.
+    private static bool OnlyFormStateDiffers(StyleContext before, StyleContext after, ChangeSet? changes) =>
+        changes is null && (before with { FormState = Selectors.FormStateOverrides.Empty }).Equals(after with { FormState = Selectors.FormStateOverrides.Empty });
 
     // Results that read a reference through a host depend on the element inside it, which the rule scopes do not follow.
     private static bool UsesReferenceTargets(Document doc)
@@ -161,6 +214,9 @@ public sealed partial class Checker
         private bool[]? _refDirty;
         private readonly List<int> _removedParents = [];
         private readonly Dictionary<int, (TaskImpact Impact, string? Reason, SourceRange Range)> _targetFacts = [];
+
+        /// <summary>Controls whose form state differs from the previous tree's: dirty like a changed node.</summary>
+        public List<int> FormDirty { get; init; } = [];
 
         public Rechecker(Checker checker, CheckReport previous, ChangeSet? changes, Document doc, RestyleResult restyle, AccessibilityTree tree, CheckOptions options, CancellationToken ct)
         {
@@ -467,6 +523,12 @@ public sealed partial class Checker
             foreach (int i in _restyle.RestyledElements)
             {
                 _dirty[i] = true;
+            }
+
+            foreach (int i in FormDirty)
+            {
+                _dirty[i] = true;
+                _anyChange = true;
             }
 
             if (_restyle.PseudoElementsMayDiffer is { } pseudo)

@@ -232,6 +232,16 @@ Measured on a page of 35,892 DOM nodes (32,624 tree nodes), one `aria-label` edi
 host: restyle 2 ms and update 27 ms (45 MB allocated, 6 of 16,313 element names recomputed), against 58 ms and 52 MB for
 a build of the new document. The rest of the update is the linear passes above and the tree's own objects.
 
+## Updating after a form-state change
+
+Checking a box, disabling a control or typing in a field is not an edit, so no change set reports it. `StyleContext.FormState` carries it
+(`MutableDocument.GetFormStateOverrides`), and the tree reads it wherever it would read the attribute: `aria-checked` and `aria-selected`, the disabled
+state of controls, fieldsets, optgroups and options (also focusability, since a disabled control is not a tab stop), the option a one-row select shows,
+constraint validity (a required select, checkbox, radio group), the `value` state of text boxes, pickers and selects, `aria-valuenow` of number and range inputs, the
+text an embedded control contributes to a name, and the inner editor text. `tree.WithFormState(form)` (or `WithContext` with a context that has it) returns
+the tree under other state, equal to `Build` with that state; the controls whose state differs are the seeds of the name recomputation, with the `select`
+an option or optgroup belongs to, and their readers follow as for an edit. The change is incremental whenever `WithContext` is.
+
 ## Differences between trees
 
 `tree.Diff(laterTree, changeSet?)` returns a `TreeDiff`. Nodes are matched by identity: for one document (two style

@@ -27,9 +27,9 @@ internal static class FormDependents
                 }
             }
         }
-        else if (kind == FormStateKind.Valid)
+        else if (kind is FormStateKind.Valid or FormStateKind.Value)
         {
-            // A form or fieldset is :valid when none of its controls is invalid, so a control's validity reaches its ancestor fieldsets and its form owner.
+            // A form or fieldset is :valid when none of its controls is invalid, so a control's validity (and its value, which decides it) reaches its ancestor fieldsets and its form owner.
             for (Node a = element.ParentElement; !a.IsNull; a = a.ParentElement)
             {
                 if (ElementState.IsHtml(a, "fieldset") || ElementState.IsHtml(a, "form"))

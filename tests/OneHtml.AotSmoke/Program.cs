@@ -595,6 +595,23 @@ bool formOk = !formC.Checked && formC.CheckednessIsDirty && formC.HasAttribute("
     && formStyles.Focus.Equals(formSnap.ToNode(formC));
 Console.WriteLine($"formState={formOk}");
 
+// Input values on the node (the dirty value flag), their form state channel, and a tree and a check that follow a form-state-only change.
+var valueDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<input id=t placeholder=p aria-label=T required><select id=s required aria-label=S><option value=''>Choose<option id=o value=a>A</select>");
+var valueT = valueDoc.Root.QuerySelector("#t");
+bool valueClean = valueT.Value.Length == 0 && !valueT.ValueIsDirty && valueT.Matches(":placeholder-shown");
+valueT.Value = "typed";
+valueDoc.Root.QuerySelector("#o").Checked = true;
+RecursiveAI.OneHtml.Mutation.WorkingSnapshot valueSnap = valueDoc.Snapshot();
+RecursiveAI.OneHtml.Selectors.FormStateOverrides valueForm = valueDoc.GetFormStateOverrides(valueSnap);
+var valueTreeBefore = RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(valueSnap.Document, RecursiveAI.OneHtml.Css.DocumentStyles.Create(valueSnap.Document));
+var valueTree = valueTreeBefore.WithFormState(valueForm);
+var valueChecker = new RecursiveAI.OneHtml.Accessibility.Validation.Checker();
+var valueRecheck = valueChecker.Recheck(valueChecker.Check(valueTreeBefore), valueTree);
+bool valueOk = valueClean && valueT.ValueIsDirty && valueT.Value == "typed" && !valueT.Matches(":placeholder-shown") && valueForm.GetValue(valueSnap.ToNode(valueT)) == "typed"
+    && valueTree.Find(valueSnap.ToNode(valueT))!.States.Value == "typed" && valueTreeBefore.ToChromeJson().Contains("\"name\":\"invalid\"", StringComparison.Ordinal) && !valueTree.ToChromeJson().Contains("\"name\":\"invalid\"", StringComparison.Ordinal)
+    && valueForm.GetDifferences(RecursiveAI.OneHtml.Selectors.FormStateOverrides.Empty).Count >= 2 && valueRecheck.Recheck is not null;
+Console.WriteLine($"formValue={valueOk}");
+
 // CSSOM support: a sheet set on an element, selector text, declaration validity, calc simplification and registered custom properties.
 RecursiveAI.OneHtml.Mutation.MutableDocument cssomDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><style id=s>p{color:red}</style><body><p id=a>x</p>");
 RecursiveAI.OneHtml.Mutation.DocumentCommit cssomFirst = cssomDoc.Commit();
@@ -613,7 +630,7 @@ bool cssomRegisteredOk = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomPage
 bool cssomOk = cssomSheetOk && cssomSelectorOk && cssomSupportOk && cssomRegisteredOk;
 Console.WriteLine($"cssom={cssomOk} sheet={cssomSheetOk} selector={cssomSelectorOk} support={cssomSupportOk} registered={cssomRegisteredOk}");
 
-return xmlOk && cssomOk && formOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+return xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

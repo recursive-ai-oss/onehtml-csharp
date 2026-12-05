@@ -158,7 +158,7 @@ internal sealed class AutocompleteValidRule : AriaRule
                 continue;
             }
 
-            if (IsDisabled(el) || el.LocalName == "input" && el.GetAttribute("type") is { } type
+            if (IsDisabled(el, context.FormState) || el.LocalName == "input" && el.GetAttribute("type") is { } type
                 && (type.Equals("hidden", StringComparison.OrdinalIgnoreCase) || type.Equals("button", StringComparison.OrdinalIgnoreCase)
                     || type.Equals("submit", StringComparison.OrdinalIgnoreCase) || type.Equals("reset", StringComparison.OrdinalIgnoreCase)))
             {
@@ -189,9 +189,9 @@ internal sealed class AutocompleteValidRule : AriaRule
     }
 
     // The "disabled element" of ACT 73f2c2: disabled by the disabled attribute (own or through a disabled fieldset) or aria-disabled="true".
-    private static bool IsDisabled(Node el)
+    private static bool IsDisabled(Node el, RecursiveAI.OneHtml.Selectors.FormStateOverrides? form)
     {
-        if (el.HasAttribute("disabled"))
+        if (form?.GetDisabled(el) ?? el.HasAttribute("disabled"))
         {
             return true;
         }
@@ -204,7 +204,7 @@ internal sealed class AutocompleteValidRule : AriaRule
             }
 
             Node parent = FlatTree.ParentElement(a);
-            if (!parent.IsNull && parent.LocalName == "fieldset" && parent.Namespace == ElementNamespace.Html && parent.HasAttribute("disabled"))
+            if (!parent.IsNull && parent.LocalName == "fieldset" && parent.Namespace == ElementNamespace.Html && (form?.GetDisabled(parent) ?? parent.HasAttribute("disabled")))
             {
                 // Controls inside the fieldset's first legend child are not disabled by it (HTML 4.10.18.5 "Enabling and disabling form controls").
                 Node firstLegend = default;

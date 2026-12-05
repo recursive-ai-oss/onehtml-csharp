@@ -566,7 +566,13 @@ internal static class ElementState
         return ((t != InputType.NotInput && PlaceholderApplies(t)) || IsHtml(n, "textarea")) && AttrSpan(n, "placeholder").Length > 0;
     }
 
-    public static bool IsPlaceholderShown(Node n)
+    public static bool IsPlaceholderShown(Node n) => IsPlaceholderShown(n, null);
+
+    /// <summary>
+    /// <c>:placeholder-shown</c>: the control has a non-empty placeholder and its value is empty. The value is the one a user or script set
+    /// (<see cref="FormStateKind.Value"/>) when the overrides have it, else the <c>value</c> attribute (a <c>textarea</c>'s text).
+    /// </summary>
+    public static bool IsPlaceholderShown(Node n, FormStateOverrides? ov)
     {
         InputType t = GetInputType(n);
         bool isTextarea = IsHtml(n, "textarea");
@@ -580,12 +586,23 @@ internal static class ElementState
             return false;
         }
 
-        return isTextarea ? (n.TextContent ?? string.Empty).Length == 0 : InputValue(n, t).Length == 0;
+        return isTextarea ? TextareaValue(n, ov).Length == 0 : InputValue(n, t, ov).Length == 0;
     }
 
-    private static string InputValue(Node n, InputType t)
+    /// <summary>The value a <c>textarea</c> has: what a user or script set, else its text with newlines normalized (HTML 4.10.11 API value).</summary>
+    internal static string TextareaValue(Node n, FormStateOverrides? ov) =>
+        ov?.GetValue(n) is { } set ? set : NormalizeNewlines(n.TextContent ?? string.Empty);
+
+    internal static string NormalizeNewlines(string s) =>
+        s.Contains('\r', StringComparison.Ordinal) ? s.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n') : s;
+
+    /// <summary>
+    /// The value of an <c>input</c> of a type whose value mode is "value" (HTML 4.10.5.4): what a user or script set, else the <c>value</c> attribute,
+    /// then the value sanitization algorithm of the type.
+    /// </summary>
+    internal static string InputValue(Node n, InputType t, FormStateOverrides? ov)
     {
-        string v = AttrString(n, "value");
+        string v = ov?.GetValue(n) ?? AttrString(n, "value");
         return Sanitize(t, v);
     }
 
@@ -614,6 +631,124 @@ internal static class ElementState
             default:
                 return v;
         }
+    }
+
+    /// <summary>
+    /// HTML 4.10.5.4: how <c>input.value</c> behaves for a type, its value mode: 0 "value" (the element has its own value, with a dirty flag), 1 "default"
+    /// (the <c>value</c> attribute), 2 "default/on" (the attribute, or "on"), 3 "filename".
+    /// </summary>
+    internal static int ValueMode(InputType t) => t switch
+    {
+        InputType.Hidden or InputType.Submit or InputType.Image or InputType.Reset or InputType.Button => 1,
+        InputType.Checkbox or InputType.Radio => 2,
+        InputType.File => 3,
+        _ => 0,
+    };
+
+    /// <summary>
+    /// The value sanitization algorithm of every type with the "value" mode (HTML 4.10.5.1.1 to 4.10.5.1.20), applied to a value a user or script sets.
+    /// Unlike <see cref="Sanitize"/>, which the cascade uses to decide emptiness, this also builds the values that need the element: a range's
+    /// clamped, step-aligned number, a color's lowercase form, an e-mail list without its spaces and a normalized local date and time.
+    /// </summary>
+    internal static string SanitizeForSet(Node n, InputType t, string v)
+    {
+        switch (t)
+        {
+            case InputType.Email when Has(n, "multiple"):
+            {
+                string flat = v.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
+                string[] parts = flat.Split(',');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    parts[i] = parts[i].Trim(' ', '\t', '\f');
+                }
+
+                return string.Join(',', parts);
+            }
+
+            case InputType.Color:
+                return v.Length == 7 && v[0] == '#' && IsAllHex(v.AsSpan(1)) ? v.ToLowerInvariant() : "#000000";
+            case InputType.DatetimeLocal:
+                return TryParseTemporal(t, v, out _) ? NormalizeLocalDateTime(v) : string.Empty;
+            case InputType.Range:
+                return SanitizeRange(n, v);
+            default:
+                return Sanitize(t, v);
+        }
+    }
+
+    private static bool IsAllHex(ReadOnlySpan<char> s)
+    {
+        foreach (char c in s)
+        {
+            if (!char.IsAsciiHexDigit(c))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // HTML 2.3.5.5: the shortest form of a local date and time: a T between the parts, and seconds only when they or their fraction are not zero.
+    private static string NormalizeLocalDateTime(string s)
+    {
+        int sep = s.IndexOfAny(['T', ' ']);
+        string date = s[..sep];
+        string time = s[(sep + 1)..];
+        if (time.Length > 5)
+        {
+            string secs = time[6..];
+            int dot = secs.IndexOf('.', StringComparison.Ordinal);
+            string whole = dot < 0 ? secs : secs[..dot];
+            string frac = dot < 0 ? string.Empty : secs[(dot + 1)..].TrimEnd('0');
+            time = whole == "00" && frac.Length == 0 ? time[..5] : frac.Length == 0 ? time[..8] : time[..8] + "." + frac;
+        }
+
+        return date + "T" + time;
+    }
+
+    // HTML 4.10.5.1.13: an invalid value becomes the default (the middle of the range), then the value is clamped and moved to the nearest step.
+    private static string SanitizeRange(Node n, string v)
+    {
+        double min = TryParseNumber(AttrString(n, "min"), out double mn) ? mn : 0;
+        double max = TryParseNumber(AttrString(n, "max"), out double mx) ? mx : 100;
+        if (max < min)
+        {
+            max = min;
+        }
+
+        double step = 1;
+        bool any = false;
+        string stepAttr = AttrString(n, "step");
+        if (stepAttr.Equals("any", StringComparison.OrdinalIgnoreCase))
+        {
+            any = true;
+        }
+        else if (stepAttr.Length > 0 && TryParseNumber(stepAttr, out double st) && st > 0)
+        {
+            step = st;
+        }
+
+        if (!TryParseNumber(v, out double value))
+        {
+            value = min + ((max - min) / 2);
+        }
+
+        value = Math.Clamp(value, min, max);
+        if (!any)
+        {
+            double q = Math.Round((value - min) / step, MidpointRounding.AwayFromZero);
+            double snapped = min + (q * step);
+            if (snapped > max)
+            {
+                snapped = min + (Math.Floor((max - min) / step) * step);
+            }
+
+            value = Math.Clamp(snapped, min, max);
+        }
+
+        return value.ToString("R", CultureInfo.InvariantCulture);
     }
 
     // ---- :default ----
@@ -757,19 +892,19 @@ internal static class ElementState
         ov is not null && FormStateOverrides.UserInteractedOf(ov.Get(n.Index)) is true && IsCandidate(n) && IsValidMatch(n, wantValid, ov);
 
     private static bool IsControlValid(Node n, FormStateOverrides? ov) =>
-        ov is not null && FormStateOverrides.ValidOf(ov.Get(n.Index)) is { } g ? g : IsControlValid(n);
+        ov is not null && FormStateOverrides.ValidOf(ov.Get(n.Index)) is { } g ? g : ComputeControlValid(n, ov);
 
-    private static bool IsControlValid(Node n)
+    private static bool ComputeControlValid(Node n, FormStateOverrides? ov)
     {
         InputType t = GetInputType(n);
         if (IsHtml(n, "select"))
         {
-            return !(Has(n, "required") && SelectValueMissing(n));
+            return !(Has(n, "required") && SelectValueMissing(n, ov));
         }
 
         if (IsHtml(n, "textarea"))
         {
-            return !(Has(n, "required") && (n.TextContent ?? string.Empty).Length == 0);
+            return !(Has(n, "required") && TextareaValue(n, ov).Length == 0);
         }
 
         if (t == InputType.NotInput)
@@ -777,12 +912,12 @@ internal static class ElementState
             return true;
         }
 
-        if (Has(n, "required") && RequiredApplies(t) && ValueMissing(n, t))
+        if (Has(n, "required") && RequiredApplies(t) && ValueMissing(n, t, ov))
         {
             return false;
         }
 
-        string value = t is InputType.Checkbox or InputType.Radio or InputType.File ? string.Empty : InputValue(n, t);
+        string value = t is InputType.Checkbox or InputType.Radio or InputType.File ? string.Empty : InputValue(n, t, ov);
         if (value.Length == 0)
         {
             return true;
@@ -822,7 +957,7 @@ internal static class ElementState
             return false;
         }
 
-        return RangeState(n, t) == 0 && StepOk(n, t, value);
+        return RangeState(n, t, ov) == 0 && StepOk(n, t, value);
     }
 
     /// <summary>
@@ -854,18 +989,23 @@ internal static class ElementState
         }
     }
 
-    private static bool ValueMissing(Node n, InputType t)
+    private static bool ValueMissing(Node n, InputType t, FormStateOverrides? ov)
     {
         switch (t)
         {
             case InputType.Checkbox:
-                return !Has(n, "checked");
+                return !CheckednessOf(n, ov);
             case InputType.Radio:
             {
                 string name = AttrString(n, "name");
                 if (name.Length == 0)
                 {
-                    return !Has(n, "checked");
+                    return !CheckednessOf(n, ov);
+                }
+
+                if (ov is not null && n.Document!.Index.Forms is { } groups && groups.RadioGroupOf.TryGetValue(n.Index, out int group))
+                {
+                    return groups.RadioGroupBaseChecked[group] + ov.GroupDelta(group) <= 0;
                 }
 
                 var key = (FormOwner(n), Node.RootIndex(n.Document!.Arena, n.Index), name);
@@ -875,11 +1015,11 @@ internal static class ElementState
             case InputType.File:
                 return true;
             default:
-                return InputValue(n, t).Length == 0;
+                return InputValue(n, t, ov).Length == 0;
         }
     }
 
-    private static bool SelectValueMissing(Node select)
+    private static bool SelectValueMissing(Node select, FormStateOverrides? ov)
     {
         bool multiple = Has(select, "multiple");
         bool any = false;
@@ -892,7 +1032,7 @@ internal static class ElementState
                 first = o;
             }
 
-            if (IsSelectedOption(o))
+            if (IsChecked(o, ov))
             {
                 any = true;
                 if (!multiple && o == first && IsHtml(Parent(o), "select") && OptionValue(o).Length == 0 && DisplaySize(select) == 1)
@@ -947,14 +1087,14 @@ internal static class ElementState
     // ---- ranges ----
 
     /// <summary>0 in range or no limits; -1 underflow; 1 overflow. Only for types with range limitations.</summary>
-    private static int RangeState(Node n, InputType t)
+    private static int RangeState(Node n, InputType t, FormStateOverrides? ov)
     {
         if (!HasRange(t))
         {
             return 0;
         }
 
-        string raw = Sanitize(t, AttrString(n, "value"));
+        string raw = InputValue(n, t, ov);
         double? min = ParseLimit(n, t, "min");
         double? max = ParseLimit(n, t, "max");
         if (t == InputType.Range)
@@ -989,7 +1129,10 @@ internal static class ElementState
     private static bool HasRange(InputType t) =>
         t is InputType.Number or InputType.Range or InputType.Date or InputType.Month or InputType.Week or InputType.Time or InputType.DatetimeLocal;
 
-    public static bool IsInOutOfRange(Node n, bool wantOut)
+    public static bool IsInOutOfRange(Node n, bool wantOut) => IsInOutOfRange(n, wantOut, null);
+
+    /// <summary><c>:in-range</c> and <c>:out-of-range</c>, reading the value a user or script set when the overrides have it.</summary>
+    public static bool IsInOutOfRange(Node n, bool wantOut, FormStateOverrides? ov)
     {
         InputType t = GetInputType(n);
         if (!HasRange(t) || !IsCandidate(n))
@@ -1003,7 +1146,7 @@ internal static class ElementState
             return false;
         }
 
-        bool out_ = RangeState(n, t) != 0;
+        bool out_ = RangeState(n, t, ov) != 0;
         return out_ == wantOut;
     }
 

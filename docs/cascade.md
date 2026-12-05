@@ -239,12 +239,15 @@ live.ApplyFormState([FormStateChange.Checked(box, true), FormStateChange.Disable
   `Indeterminate` is the `indeterminate` property of a checkbox. An override on another kind of element has no effect. Overrides are
   literal: checking a radio button does not uncheck its group mates and selecting an option does not deselect the others, so a caller
   that mirrors a browser states each element that changed. Without overrides nothing changes: every value is what it was.
+  `Value` (`FormStateKind.Value`, text in `FormStateChange.Text`, `WithValue`, `GetValue`) replaces the `value` attribute of an `input` whose type has the
+  "value" mode, and the text of a `textarea` (HTML 4.10.5.4: the dirty value flag; the stored text is already sanitized by the setter).
 - **What follows** (HTML 4.16.3): `:enabled` is the complement of `:disabled`; a disabled `fieldset` disables the controls in it except
   those in its first `legend`, and a disabled `optgroup` its options; `:read-only` and `:read-write` follow disabledness; a radio button
   in a named group is `:indeterminate` when no member of the group is checked (counting the overrides), and one without a name when it is
-  not checked itself. **What does not follow:** `:default` (it is defined by content attributes), `:required`, `:optional`,
-  `:placeholder-shown`, `:in-range` and `:out-of-range`, which keep reading attributes. `:valid` and `:invalid` read attributes unless the host
-  states a validity (`FormStateKind.Valid`); `:user-valid` and `:user-invalid` need the host's `UserInteracted` flag; `:popover-open` and `:modal`
+  not checked itself; `:placeholder-shown` is true while the value (the override, else the attribute or a `textarea`'s text) is empty, and
+  `:in-range`, `:out-of-range`, `:valid` and `:invalid` judge that value, with a `required` checkbox, radio group or select judged by the
+  checkedness and selectedness overrides. **What does not follow:** `:default` (it is defined by content attributes), `:required`, `:optional`. `:valid` and `:invalid` use the
+  attribute-based approximation (now over those values) unless the host states a validity (`FormStateKind.Valid`); `:user-valid` and `:user-invalid` need the host's `UserInteracted` flag; `:popover-open` and `:modal`
   read `FormStateKind.PopoverOpen` and `Modal` (`mutable-document.md` section 15). Chrome 156 also treats the options and optgroups of a disabled `select` as `:disabled`; the HTML Standard's definition,
   which the library follows, does not.
 - **Snapshot path.** `StyleContext.FormState` holds the overrides (immutable, content-equal, tied to one document). `WithContext` with a
@@ -261,10 +264,13 @@ live.ApplyFormState([FormStateChange.Checked(box, true), FormStateChange.Disable
 - **Rules with `:checked`, `:disabled`, `:enabled`, `:indeterminate`, `:read-only` or `:read-write` are now dynamic rules** (their selectors
   report `SelectorDependencies.ScriptFormState`): they are matched again for each element's cascade instead of once per document. The
   values they give are the same without overrides.
-- **The accessibility tree ignores form-state overrides.** It reads checkedness, disabledness and selectedness from attributes in many
-  places (implicit properties, names that read a select's value, constraint validity, the dependency index of incremental recompute),
-  and an override is not part of an `Apply` change set, so honouring it would need a second invalidation path. Build the tree from a
-  document whose attributes say what the page shows (an edit makes that) when the tree must follow script state.
+- **The accessibility tree and the checker read the same overrides** through `StyleContext.FormState`: checkedness (`aria-checked`, the
+  radio group's required check), selectedness and disabledness of options and optgroups (a select's value, which option is first enabled,
+  `option` focusability), the disabled state of controls and fieldsets (focusability, `aria-disabled`, constraint validity), and values
+  (the `value` state of text boxes and pickers, `aria-valuenow` of number and range inputs, embedded control text in names, a select's
+  required check). A form-state change is no edit, so `AccessibilityTree.WithFormState(form)` (or `WithContext`) moves a tree to other state,
+  recomputing the names that read it, and `Checker.Recheck(previous, tree)` re-checks incrementally; both equal a fresh build and check
+  (`accessibility-tree.md`, "Updating after a form-state change").
 - **Selector API.** `InteractionState.FormState` carries the overrides into `Matches` and the queries.
 
 ## Restyle after a change

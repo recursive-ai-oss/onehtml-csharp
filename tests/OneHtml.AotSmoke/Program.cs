@@ -319,6 +319,26 @@ using (mdoc.AddMutationHooks(new HookProbe(hookLog), "li"))
     mutationOk = mutationOk && observerOk && hooksOk && kindOk;
 }
 
+// Live ranges and node iterators: boundary points follow insertions, removals, data changes and splits.
+{
+    RecursiveAI.OneHtml.Mutation.MutableNode lrHost = mdoc.CreateElement("div");
+    RecursiveAI.OneHtml.Mutation.MutableNode lrA = lrHost.AppendChild(mdoc.CreateElement("a"));
+    RecursiveAI.OneHtml.Mutation.MutableNode lrText = lrHost.AppendChild(mdoc.CreateTextNode("hello"));
+    RecursiveAI.OneHtml.Mutation.LiveRange lrRange = mdoc.LiveRanges.Register(
+        new RecursiveAI.OneHtml.Mutation.BoundaryPoint(lrText, 4), new RecursiveAI.OneHtml.Mutation.BoundaryPoint(lrHost, 2));
+    RecursiveAI.OneHtml.Mutation.LiveNodeIterator lrIter = mdoc.LiveRanges.RegisterIterator(lrHost, lrText, true);
+    lrA.Remove();
+    RecursiveAI.OneHtml.Mutation.MutableNode lrTail = lrText.SplitText(2);
+    bool lrOk = lrRange.StartNode == lrTail && lrRange.StartOffset == 2 && lrRange.EndNode == lrHost && lrRange.EndOffset == 2;
+    lrText.Remove();
+    lrOk = lrOk && lrIter.Reference == lrTail && lrIter.PointerBeforeReference && lrRange.EndOffset == 1;
+    lrRange.Unregister();
+    lrIter.Unregister();
+    lrOk = lrOk && mdoc.LiveRanges.RangeCount == 0 && mdoc.LiveRanges.IteratorCount == 0;
+    Console.WriteLine($"liveRanges={lrOk}");
+    mutationOk = mutationOk && lrOk;
+}
+
 static RecursiveAI.OneHtml.Mutation.DomException Capture(Action a)
 {
     try { a(); }

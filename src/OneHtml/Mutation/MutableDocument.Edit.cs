@@ -348,6 +348,12 @@ public sealed partial class MutableDocument
             return;
         }
 
+        if (_lrOn)
+        {
+            // DOM 4.2.3 "remove": the live range and NodeIterator pre-remove steps run while the node is still in place.
+            LrPreRemove(n, p);
+        }
+
         if (_idIndexes is not null)
         {
             IdUnlinking(p, n);
@@ -501,6 +507,12 @@ public sealed partial class MutableDocument
                 MoQueueChildList(node, null, kids, -1, -1, kidsH);
             }
 
+            if (_lrOn)
+            {
+                // DOM 4.2.3 "insert" step 5, before any node goes in.
+                LrInsert(parent, reference, kids.Count);
+            }
+
             foreach (int c in kids)
             {
                 LinkInserted(parent, c, ref reference, post);
@@ -515,6 +527,12 @@ public sealed partial class MutableDocument
         else
         {
             MoRemoveNode(node, false);
+            if (_lrOn)
+            {
+                // The node has left its old place first, so a move within one parent counts its removal before the insertion.
+                LrInsert(parent, reference, 1);
+            }
+
             LinkInserted(parent, node, ref reference, post);
             if (observed && !suppress)
             {
@@ -558,7 +576,7 @@ public sealed partial class MutableDocument
         }
 
         // Replacing a child with itself changes nothing, but an observer still sees it leave and come back (DOM 4.2.3 "replace").
-        if (node == old && !MoOn)
+        if (node == old && !MoOn && !_lrOn)
         {
             return;
         }
@@ -589,6 +607,11 @@ public sealed partial class MutableDocument
                 // The node is adopted first: it leaves its old place with a record of its own, before the child is removed.
                 MoRemoveNode(node, false);
             }
+        }
+        else if (_lrOn && !IsFragmentLike(node))
+        {
+            // DOM 4.2.3 "replace" adopts the node before the child is removed, and that removal moves live ranges.
+            MoRemoveNode(node, false);
         }
 
         List<int>? removed = null;
@@ -696,7 +719,18 @@ public sealed partial class MutableDocument
         }
     }
 
+    // DOM 4.10 "set data": replace data of the node with offset 0, its whole length and the new data.
     internal void SetData(int slot, string data)
+    {
+        int old = _dataLen[slot];
+        SetDataCore(slot, data);
+        if (_lrOn)
+        {
+            LrReplaceData(slot, 0, old, data.Length);
+        }
+    }
+
+    private void SetDataCore(int slot, string data)
     {
         if (_kind[slot] is not ((byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction))
         {
@@ -818,7 +852,11 @@ public sealed partial class MutableDocument
         offset = Math.Min(offset, current.Length);
         count = Math.Min(Math.Max(count, 0), current.Length - offset);
         CheckValue(checked(current.Length - count + data.Length));
-        SetData(slot, string.Concat(current.AsSpan(0, offset), data, current.AsSpan(offset + count)));
+        SetDataCore(slot, string.Concat(current.AsSpan(0, offset), data, current.AsSpan(offset + count)));
+        if (_lrOn)
+        {
+            LrReplaceData(slot, offset, count, data.Length);
+        }
     }
 
     // DOM 4.4 "normalize": a node's own data takes the data of the text nodes that follow it directly, which are then removed.
@@ -876,7 +914,18 @@ public sealed partial class MutableDocument
                 sb.Append(DataOf(s));
             }
 
+            int mergedLength = _dataLen[n];
             ReplaceData(n, int.MaxValue, 0, sb.ToString());
+            if (_lrOn)
+            {
+                // Points inside a following text node, or just before it in the parent, move into this node before those nodes go.
+                foreach (int s in run)
+                {
+                    LrMerge(s, n, mergedLength);
+                    mergedLength += _dataLen[s];
+                }
+            }
+
             foreach (int s in run)
             {
                 if (MoOn)
@@ -1306,6 +1355,10 @@ public sealed partial class MutableDocument
         // Collections rooted in or holding the released subtree must notice it is gone.
         _structVersion++;
         _liveEpoch++;
+        if (_lrOn)
+        {
+            LrRelease(order);
+        }
 
         // Remember which released nodes had a sheet-relevant node in their subtree, so a commit can still classify the removal after the
         // slots are gone. Children come after their parent in the pre-order list, so one reverse pass propagates upward (cost: the subtree).

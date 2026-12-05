@@ -762,6 +762,26 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
         }
     }
 
+    /// <summary>
+    /// DOM <c>splitText</c>: moves the characters from <paramref name="offset"/> to the end into a new text node that follows this one in
+    /// the same parent (or is detached when this node has no parent). Registered live ranges follow DOM Standard 4.11.
+    /// </summary>
+    /// <param name="offset">A UTF-16 offset, from 0 to the length of the data.</param>
+    /// <returns>The new text node.</returns>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.HierarchyRequest"/> when this is not a text node; <see cref="DomExceptionKind.IndexSizeError"/> when the offset is past the end; limits as for an insertion.</exception>
+    public MutableNode SplitText(int offset)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            return D.SplitText(S, offset);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
+
     /// <inheritdoc/>
     public bool Equals(MutableNode other) => ReferenceEquals(_doc, other._doc) && _slot == other._slot && _gen == other._gen;
 

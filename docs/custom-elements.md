@@ -113,7 +113,7 @@ The host owns `checkValidity`/`reportValidity` events, `labels`, focusing of anc
 
 ## 10. ElementInternals.shadowRoot
 
-`ElementInternals.ShadowRoot` returns the host's shadow root, open or closed, when the root is **available to element internals** (HTML 4.13.7, DOM 4.9): the host was `Precustomized` or `Custom` when the root was attached (`AttachShadow` called from its constructor or later), or the parser made the root from a declarative template. A root attached before the upgrade is not available, and neither is one that a cloned host gets from an element that was not yet custom when it was cloned (a clone of a declarative root keeps the flag of the original). `MutableNode.ShadowRoot` keeps returning closed roots too, since the library is the user agent.
+`ElementInternals.ShadowRoot` returns the host's shadow root, open or closed, when the root is **available to element internals** (HTML 4.13.7, DOM 4.9): the host was `Precustomized` or `Custom` when the root was attached (`AttachShadow` called from its constructor or later), or the parser made the root from a declarative template. A root attached before the upgrade is not available. The root of a cloned host takes the flag of the original's root (the WPT tests read a cloned declarative root through the internals of the upgraded copy). `MutableNode.ShadowRoot` keeps returning closed roots too, since the library is the user agent.
 
 ## 11. Scoped registries
 

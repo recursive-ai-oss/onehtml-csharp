@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using RecursiveAI.OneHtml.Mutation;
 
 namespace RecursiveAI.OneHtml.Events;
 
@@ -352,6 +354,28 @@ public class InputEvent : UiEvent
     /// <summary>The input type ("insertText", "deleteContentBackward").</summary>
     public string InputType { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The ranges the host says the edit will change (Input Events 2, <c>getTargetRanges()</c>). The host fills it before it dispatches
+    /// <c>beforeinput</c>; <see cref="GetTargetRanges"/> is what a listener reads. Null or empty means none. <see cref="DomEvent.Reset"/> clears it.
+    /// </summary>
+    public IReadOnlyList<StaticRange>? TargetRanges { get; set; }
+
+    /// <summary>
+    /// The target ranges of the event, in the order the host gave them. Empty unless the event type is <c>beforeinput</c> and the event
+    /// is cancelable (Input Events 2: a <c>beforeinput</c> that cannot be canceled, such as one fired during composition, and every
+    /// <c>input</c> event report none), and empty for an event the host made without ranges.
+    /// </summary>
+    /// <returns>The ranges, or an empty list. Allocates nothing.</returns>
+    public IReadOnlyList<StaticRange> GetTargetRanges()
+    {
+        if (TargetRanges is null || !Cancelable || !string.Equals(Type, "beforeinput", StringComparison.Ordinal))
+        {
+            return Array.Empty<StaticRange>();
+        }
+
+        return TargetRanges;
+    }
+
     /// <inheritdoc/>
     protected override void ResetPayload()
     {
@@ -359,6 +383,7 @@ public class InputEvent : UiEvent
         Data = null;
         IsComposing = false;
         InputType = string.Empty;
+        TargetRanges = null;
     }
 }
 

@@ -12,6 +12,8 @@ Not here: hit testing, the UI Events input state machine and default actions (th
 - The library reads no clock and decides no trust: the host sets `IsTrusted` and `TimeStamp` before dispatch. `Reset` clears both.
 - `Dispatch` throws `DomException` (`InvalidStateError`) when the event is already being dispatched or was never initialized. `InitEvent` does nothing while dispatching.
 
+- **Target ranges (Input Events 2).** `InputEvent.TargetRanges` holds the `StaticRange`s the host computed for a `beforeinput`; the library models and dispatches them and never edits. `GetTargetRanges()` returns them only when the type is `beforeinput` and the event is cancelable; it returns an empty list for `input`, for a `beforeinput` that is not cancelable (for example during composition) and for an event made without ranges. The ranges stay readable after dispatch (the spec's clearing is a script-visible detail the host can do by setting `TargetRanges` to null), and `Reset` clears them. A `StaticRange` (`RecursiveAI.OneHtml.Mutation`) is two boundary points that never change and are not validated against node lengths; only a document type container is refused (`InvalidNodeTypeError`), since the library has no attribute nodes for the spec's second refusal.
+
 ## 2. Listeners
 
 - Listeners are kept per document, indexed by node slot; a node with none costs nothing, and a reused slot starts empty. A listener is (type, callback, capture, once, passive, key). The duplicate check and removal use the key (the callback unless the caller passes one: a script runtime passes its callback object).

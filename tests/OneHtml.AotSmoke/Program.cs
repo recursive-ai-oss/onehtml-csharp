@@ -514,6 +514,20 @@ RecursiveAI.OneHtml.Events.Focus.SequentialOrder(evDoc.Root, evOrder);
 bool eventsOk = string.Join(",", evLog) == "7,host,handler,window";
 Console.WriteLine($"events={eventsOk} focus={evFocus} order={evOrder.Count} log={string.Join(",", evLog)}");
 
+// StaticRange and InputEvent.GetTargetRanges.
+var srText = evHost;
+var srRange = new RecursiveAI.OneHtml.Mutation.StaticRange(new RecursiveAI.OneHtml.Mutation.StaticRangeInit(srText, 0, srText, 1));
+var srEvent = new RecursiveAI.OneHtml.Events.InputEvent("beforeinput", bubbles: true, cancelable: true) { TargetRanges = [srRange] };
+IReadOnlyList<RecursiveAI.OneHtml.Mutation.StaticRange>? srSeen = null;
+evHost.AddEventListener("beforeinput", e => srSeen = ((RecursiveAI.OneHtml.Events.InputEvent)e).GetTargetRanges());
+evHost.DispatchEvent(srEvent);
+bool srDoctype = false;
+try { _ = new RecursiveAI.OneHtml.Mutation.StaticRange(new RecursiveAI.OneHtml.Mutation.StaticRangeInit(evDoc.CreateDocumentType("html", "", ""), 0, srText, 0)); }
+catch (RecursiveAI.OneHtml.Mutation.DomException ex) { srDoctype = ex.Name == "InvalidNodeTypeError"; }
+bool srOk = srSeen is { Count: 1 } && srSeen[0] == srRange && !srRange.Collapsed && srDoctype
+    && new RecursiveAI.OneHtml.Events.InputEvent("input") { TargetRanges = [srRange] }.GetTargetRanges().Count == 0;
+Console.WriteLine($"staticRange={srOk}");
+
 // Shadow DOM in the mutable layer: attachShadow, named and manual slotting, assign, the slot signal list, serialization with roots, a scoped saved edit.
 RecursiveAI.OneHtml.Mutation.MutableDocument msdoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><body><div id=host><b slot=x>one</b><i>two</i></div><div id=m><u>a</u><u>b</u></div>");
 RecursiveAI.OneHtml.Mutation.MutableNode sbody = msdoc.DocumentElement.LastChild;

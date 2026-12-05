@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`StaticRange` and `InputEvent.GetTargetRanges()`** (DOM 5.4, Input Events 2): `StaticRange` is a fixed pair of boundary points over `MutableNode` (`Collapsed`, `Start`, `End`), made from a `StaticRangeInit`; a document type container throws `InvalidNodeTypeError`, offsets are not validated, and it never follows the tree. `InputEvent.TargetRanges` is filled by the host; `GetTargetRanges()` returns it only for a cancelable `beforeinput` and an empty list otherwise. The WPT `dom/ranges/StaticRange-constructor.html` cases are translated.
+
 ### Changed
 
 - **Smaller NativeAOT apps that never adopt a style sheet.** The adopted and element style sheet state of a `MutableDocument`, and the code that resolves `shadowrootadoptedstylesheets` specifiers, are now created only by the first call that uses them (adopting a sheet, setting an element sheet, or setting a specifier resolver); parsing, committing and reading styles no longer reach them, and the LINQ collection expression on that path is a plain loop. A linux-x64 app that only calls `MutableDocument.Parse("<p>x</p>")` is 29,248 bytes smaller (2,185,016 to 2,155,768) and one that also computes a style 16,864 bytes smaller; the AOT smoke app is 4,144 bytes smaller. No behaviour change.

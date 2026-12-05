@@ -723,6 +723,11 @@ public sealed partial class MutableDocument
     // HTML 4.13.4 initialize(root).
     internal void CeInitialize(CustomElementRegistry reg, MutableNode rootNode)
     {
+        if (!rootNode.IsNull && !ReferenceEquals(rootNode.Document, this))
+        {
+            throw new DomException(DomExceptionKind.NotSupportedError, "A registry initializes nodes of its own document only.");
+        }
+
         int root = Check(rootNode);
         _ = CustomElements;
         bool own = CeBegin(true);

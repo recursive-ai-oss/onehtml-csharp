@@ -27,6 +27,7 @@ internal static class ValueGrammar
     private const int MaxGrammarLength = 1024;
     private const int MaxAndOrKids = 7;
     private const int MaxNesting = 6;
+    private const int MaxRefDepth = 8;
 
     private enum GKind : byte
     {
@@ -77,13 +78,55 @@ internal static class ValueGrammar
         }
 
         GNode? g = Cache.GetOrAdd(syntax, static s => Parse(s));
-        if (g is null)
+        if (g is null || HasArbitrarySubstitution(r))
         {
             return Outcome.Unknown;
         }
 
         var m = new Matcher { Nesting = nesting };
         return m.Run(g, r.Trim());
+    }
+
+    // Functions whose result replaces part of the value before it is checked against the grammar (CSS Values 5, arbitrary substitution
+    // functions, and the ones that choose among values). What stands in their place is unknown here, so a value that contains one anywhere
+    // cannot be decided.
+    private static readonly string[] SubstitutionFunctions = ["attr", "env", "if", "first-valid", "inherit", "toggle", "random", "random-item", "sibling-index", "sibling-count", "var"];
+
+    internal static bool HasArbitrarySubstitution(TokenRange r)
+    {
+        for (int i = r.From; i < r.To; i++)
+        {
+            if (r.Kind(i) != CssTokenKind.Function)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> name = r.Name(i, out _);
+            foreach (string f in SubstitutionFunctions)
+            {
+                if (name.Equals(f, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // Functions the type checks do not model: where a type rejects one of these, the answer is "unknown", not "no".
+    private static bool IsOpaqueFunction(TokenRange r, int i)
+    {
+        if (r.Kind(i) != CssTokenKind.Function)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> name = r.Name(i, out _);
+        return name.Equals("calc-size", StringComparison.OrdinalIgnoreCase) || name.Equals("anchor", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("anchor-size", StringComparison.OrdinalIgnoreCase) || name.Equals("mix", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("progress", StringComparison.OrdinalIgnoreCase) || name.Equals("light-dark", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("contrast-color", StringComparison.OrdinalIgnoreCase) || name.StartsWith("-", StringComparison.Ordinal);
     }
 
     /// <summary>True when <paramref name="r"/> matches the type this class defines under <paramref name="name"/> (for example <c>transform-function</c>).</summary>
@@ -104,6 +147,18 @@ internal static class ValueGrammar
         private int _steps;
         private bool _imprecise;
         private bool _overrun;
+        private int _refDepth;
+
+        private static bool TryPropertyGrammar(string name, out GNode? grammar)
+        {
+            grammar = null;
+            if (PropertyTable.TryGet(name, out PropertyInfo? info) && PropertyTable.ResolveAlias(info).Syntax is { Length: <= MaxGrammarLength } syntax)
+            {
+                grammar = Cache.GetOrAdd(syntax, static t => Parse(t));
+            }
+
+            return grammar is not null;
+        }
 
         public Outcome Run(GNode g, TokenRange r)
         {
@@ -189,6 +244,15 @@ internal static class ValueGrammar
                     return EvalAndOr(n, s, start);
                 case GKind.Repeat:
                     return EvalRepeat(n, s, start);
+                case GKind.PropRef when _refDepth < MaxRefDepth && TryPropertyGrammar(n.Text, out GNode? sub):
+                {
+                    // <'property'> stands for the property's whole value definition, which may span several component values.
+                    _refDepth++;
+                    bool[] res = Eval(sub!, s, start);
+                    _refDepth--;
+                    return res;
+                }
+
                 default:
                     return EvalLeaf(n, s, start);
             }
@@ -381,10 +445,34 @@ internal static class ValueGrammar
         private bool TypeMatches(GNode n, TokenRange r, int i)
         {
             string name = n.Text;
+            if (name is "custom-ident" or "dashed-ident" or "ident")
+            {
+                // CSS Values 4 sections 4.2 and 4.3: an identifier that is not a CSS-wide keyword (nor "default") for <custom-ident>; one that starts
+                // with two hyphens for <dashed-ident>. Keywords that the grammar itself lists beside the type are matched by their own alternatives.
+                if (r.Kind(i) != CssTokenKind.Ident)
+                {
+                    return false;
+                }
+
+                ReadOnlySpan<char> word = r.Name(i, out _);
+                if (name == "dashed-ident")
+                {
+                    return word.StartsWith("--", StringComparison.Ordinal);
+                }
+
+                return name == "ident" || (CssWideKeywords.FromName(word) == CssWideKeyword.None && !word.Equals("default", StringComparison.OrdinalIgnoreCase));
+            }
+
             if (SimpleSyntax.Supported(name))
             {
                 if (!SimpleSyntax.Matches(name, n.NonNegative, r, i))
                 {
+                    if (IsOpaqueFunction(r, i))
+                    {
+                        _imprecise = true;
+                        return true;
+                    }
+
                     return false;
                 }
 

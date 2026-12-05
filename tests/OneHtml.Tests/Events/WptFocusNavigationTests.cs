@@ -161,4 +161,152 @@ public partial class WptFocusNavigationTests
         d = MutableDocument.Parse(Body(Path.Combine(Dir, "focus-unassignable-slot.html")));
         Assert.Equal(["input1", "input2"], Order(d));
     }
+
+    private static readonly string[] FlatOrder = ["aboveHost", "host", "aboveSlot", "slotAbove", "slottedAbove", "slotBelow", "slottedBelow", "belowSlot", "belowHost"];
+
+    // shadow-dom/focus/resources/shadow-utils.js prepareDOM, with the variable names as ids.
+    private static MutableDocument PrepareDom(bool delegatesFocus)
+    {
+        MutableDocument d = EV.Doc(string.Empty);
+        MutableNode body = d.DocumentElement.LastChild;
+        MutableNode Make(string name, string tag = "div")
+        {
+            MutableNode n = d.CreateElement(tag);
+            n.SetAttribute("id", name);
+            return n;
+        }
+
+        MutableNode aboveHost = Make("aboveHost"), host = Make("host"), belowHost = Make("belowHost");
+        MutableNode slottedBelow = Make("slottedBelow"), slottedAbove = Make("slottedAbove");
+        slottedBelow.SetAttribute("slot", "below");
+        slottedAbove.SetAttribute("slot", "above");
+        body.AppendChild(aboveHost);
+        body.AppendChild(host);
+        body.AppendChild(belowHost);
+        host.AppendChild(slottedBelow);
+        host.AppendChild(slottedAbove);
+        MutableNode root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open) { DelegatesFocus = delegatesFocus });
+        MutableNode slotAbove = Make("slotAbove", "slot"), slotBelow = Make("slotBelow", "slot");
+        slotAbove.SetAttribute("name", "above");
+        slotBelow.SetAttribute("name", "below");
+        root.AppendChild(Make("aboveSlot"));
+        root.AppendChild(slotAbove);
+        root.AppendChild(slotBelow);
+        root.AppendChild(Make("belowSlot"));
+        d.Commit();
+        return d;
+    }
+
+    private static List<string> Names(string list) => Regex.Matches(list, @"\w+").Select(m => m.Value).ToList();
+
+    [Fact] // shadow-dom/focus/focus-tabindex-order-shadow-*.html: the prepareDOM based pages
+    public void Tabindex_order_pages_with_prepare_dom()
+    {
+        string dir = Path.Combine(TestPaths.TestData, "wpt", "shadow", "shadow-dom", "focus");
+        int cases = 0;
+        foreach (string file in Directory.GetFiles(dir, "focus-tabindex-order-*.html").Order(StringComparer.Ordinal))
+        {
+            string script = Script(file);
+            if (!script.Contains("prepareDOM(", StringComparison.Ordinal))
+            {
+                continue; // varying-tabindex-2 and -3 build hosts by hand and use Tab from a forwarding listener
+            }
+
+            Match prep = Regex.Match(script, @"prepareDOM\(document\.body,\s*(true|false)\)");
+            MutableDocument d = PrepareDom(prep.Groups[1].Value == "true");
+            foreach (string stmt in script.Split(';'))
+            {
+                string t = Regex.Replace(stmt, @"//[^\n]*", string.Empty).Trim();
+                Match m;
+                if ((m = Regex.Match(t, @"^setTabIndex\((elementsInFlatTreeOrder|\[[^\]]*\]),\s*(-?\d+)\)")).Success)
+                {
+                    foreach (string n in m.Groups[1].Value == "elementsInFlatTreeOrder" ? [.. FlatOrder] : Names(m.Groups[1].Value))
+                    {
+                        EV.In(d, n).SetAttribute("tabindex", m.Groups[2].Value);
+                    }
+                }
+                else if ((m = Regex.Match(t, @"^removeTabIndex\((\[[^\]]*\])\)")).Success)
+                {
+                    foreach (string n in Names(m.Groups[1].Value))
+                    {
+                        EV.In(d, n).RemoveAttribute("tabindex");
+                    }
+                }
+                else if ((m = Regex.Match(t, @"(\w+)\.tabIndex = (-?\d+)$")).Success)
+                {
+                    EV.In(d, m.Groups[1].Value).SetAttribute("tabindex", m.Groups[2].Value);
+                }
+                else if ((m = Regex.Match(t, @"assertFocusOrder\((.*)\)\s*\}?", RegexOptions.Singleline)).Success)
+                {
+                    string expr = m.Groups[1].Value;
+                    List<string> expected;
+                    if (expr.StartsWith("elementsInFlatTreeOrder.filter", StringComparison.Ordinal))
+                    {
+                        var excluded = Regex.Matches(expr, @"el !== (\w+)").Select(x => x.Groups[1].Value).ToHashSet();
+                        expected = FlatOrder.Where(n => !excluded.Contains(n)).ToList();
+                    }
+                    else
+                    {
+                        expected = Names(expr.Substring(0, expr.IndexOf(']', StringComparison.Ordinal)));
+                    }
+
+                    Assert.True(expected.SequenceEqual(Order(d)), Path.GetFileName(file) + ": expected " + string.Join(",", expected) + " got " + string.Join(",", Order(d)));
+                    cases++;
+                }
+            }
+        }
+
+        Assert.Equal(12, cases);
+    }
+
+    private static List<string?> Walk(MutableDocument d, string startId, bool forward, int steps)
+    {
+        var seen = new List<string?>();
+        MutableNode cur = EV.In(d, startId);
+        for (int i = 0; i < steps; i++)
+        {
+            cur = Focus.NextSequential(d.Root, cur, forward, new NoSlotHooks());
+            seen.Add(cur.IsNull ? null : cur.GetAttribute("id"));
+            if (cur.IsNull)
+            {
+                break;
+            }
+        }
+
+        return seen;
+    }
+
+    [Fact] // focus-with-negative-index.html, second test: Tab and Shift+Tab from elements that are not in the order
+    public void Navigation_from_elements_outside_the_order_negative_index()
+    {
+        MutableDocument d = MutableDocument.Parse(Body(Path.Combine(Dir, "focus-with-negative-index.html")));
+        Assert.Equal(["ignored-input-in-shadow-host2", "j6"], Walk(d, "ignored-input-in-shadow-host1", true, 2));
+        Assert.Equal(["ignored-input-in-shadow-host1", "k0"], Walk(d, "ignored-input-in-shadow-host2", false, 2));
+    }
+
+    [Fact] // focus-negative-tabindex-at-end-of-shadow-tree.html
+    public void Tab_leaves_the_shadow_tree_from_a_negative_tabindex_end()
+    {
+        MutableDocument d = MutableDocument.Parse(Body(Path.Combine(Dir, "focus-negative-tabindex-at-end-of-shadow-tree.html")));
+        Assert.Equal(["after"], Walk(d, "last", true, 1));
+        Assert.Equal(["before"], Walk(d, "first", false, 1));
+    }
+
+    [Fact] // shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-2.html and -3.html
+    public void Tab_from_inside_a_negative_tabindex_host()
+    {
+        MutableDocument d = EV.Doc(
+            "<div id=host1><template shadowrootmode=open><input id=in1></template></div><div id=forwarder tabindex=0></div>" +
+            "<div id=host2 tabindex=-1><template shadowrootmode=open><input id=in2></template></div><div id=host3><template shadowrootmode=open><input id=in3></template></div>");
+        Assert.Equal(["forwarder"], Walk(d, "in1", true, 1));
+        Assert.Equal(["in3"], Walk(d, "in2", true, 1));
+        d = EV.Doc(
+            "<div id=host1><template shadowrootmode=open><input id=in1></template></div><div id=forwarder tabindex=0></div>" +
+            "<div id=host2 tabindex=-1><template shadowrootmode=open>" +
+            "<div id=h21><template shadowrootmode=open><input id=in21></template></div>" +
+            "<div id=h22 tabindex=-1><template shadowrootmode=open><input id=in22></template></div>" +
+            "<div id=h23><template shadowrootmode=open><input id=in23></template></div></template></div>");
+        Assert.Equal(["forwarder"], Walk(d, "in1", true, 1));
+        Assert.Equal(["in23"], Walk(d, "in22", true, 1));
+    }
 }

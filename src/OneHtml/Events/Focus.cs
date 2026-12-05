@@ -58,6 +58,21 @@ public static class Focus
         FocusAlgo<MutableNode, MutableNav>.SequentialOrder(root, hooks.IsFocusable, into, maxItems);
     }
 
+    /// <summary>
+    /// The element Tab (<paramref name="forward"/>) or Shift+Tab moves focus to from <paramref name="start"/> (HTML 6.6.5 "sequential
+    /// navigation search algorithm"), or the null node at either end. Works from an element that is not in the order too: it is placed by
+    /// tree order within its scope, then within the scope of the host or slot it climbs to.
+    /// </summary>
+    /// <param name="root">The document.</param>
+    /// <param name="start">The element that has focus.</param>
+    /// <param name="forward">True for Tab.</param>
+    /// <param name="hooks">Supplies the focusability test; null uses the document's hooks.</param>
+    public static MutableNode NextSequential(MutableNode root, MutableNode start, bool forward = true, EventHostHooks? hooks = null)
+    {
+        hooks ??= root.Document!.EventHooks ?? s_defaults;
+        return FocusAlgo<MutableNode, MutableNav>.NextSequential(root, start, forward, hooks.IsFocusable);
+    }
+
     /// <summary>The element that has focus in the document, or the null node; a focused element that was released or left the document is not reported.</summary>
     /// <param name="document">The document.</param>
     public static MutableNode FocusedElement(MutableDocument document)

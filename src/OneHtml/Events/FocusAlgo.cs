@@ -245,19 +245,28 @@ internal static class FocusAlgo<T, TNav>
 
     public static void SequentialOrder(T root, Func<T, bool> isFocusable, List<T> output, int maxItems)
     {
-        // 1. Bucket every element under its focus navigation owner. The key is the owner node; the Document (root) is the default.
         var buckets = new Dictionary<T, List<T>>();
+        Build(root, buckets, null);
+        FlattenScope(root, buckets, isFocusable, output, maxItems);
+    }
+
+    // Buckets every element under its focus navigation owner (HTML 6.6.2). The key is the owner node; the root is the default owner.
+    private static void Build(T root, Dictionary<T, List<T>> buckets, Dictionary<T, T>? ownerOf)
+    {
         var trees = new Stack<(T Root, T Owner)>();
         trees.Push((root, root));
         while (trees.Count > 0)
         {
             (T treeRoot, T treeOwner) = trees.Pop();
-            Walk(treeRoot, treeOwner, buckets, trees);
+            Walk(treeRoot, treeOwner, buckets, trees, ownerOf);
         }
+    }
 
-        // 2. Flatten from the root's own tabindex-ordered scope.
+    // The flattened tabindex-ordered focus navigation scope of an owner (HTML 6.6.2), appended to output.
+    private static void FlattenScope(T owner, Dictionary<T, List<T>> buckets, Func<T, bool> isFocusable, List<T> output, int maxItems)
+    {
         var work = new Stack<(List<T> Items, int Index)>();
-        work.Push((OrderedScope(root, buckets, isFocusable), 0));
+        work.Push((OrderedScope(owner, buckets, isFocusable), 0));
         while (work.Count > 0)
         {
             (List<T> items, int idx) = work.Pop();
@@ -268,8 +277,7 @@ internal static class FocusAlgo<T, TNav>
 
             T item = items[idx];
             work.Push((items, idx + 1));
-            bool focusable = isFocusable(item);
-            if (focusable && output.Count < maxItems)
+            if (isFocusable(item) && output.Count < maxItems)
             {
                 output.Add(item);
             }
@@ -281,8 +289,110 @@ internal static class FocusAlgo<T, TNav>
         }
     }
 
+    /// <summary>
+    /// The sequential navigation search algorithm (HTML 6.6.5) for the element Tab or Shift+Tab moves to from <paramref name="start"/>. A start
+    /// in the order moves to its neighbour. A start that is not (a negative tabindex, or inside a scope whose owner was left out) is
+    /// placed by tree order within its own scope, then within the scope of the owner it climbs to, as browsers do: from the end of a
+    /// shadow tree focus goes on to what follows the host. Null when nothing is left in that direction.
+    /// </summary>
+    public static T NextSequential(T root, T start, bool forward, Func<T, bool> isFocusable)
+    {
+        var buckets = new Dictionary<T, List<T>>();
+        var ownerOf = new Dictionary<T, T>();
+        Build(root, buckets, ownerOf);
+        var flat = new List<T>();
+        FlattenScope(root, buckets, isFocusable, flat, int.MaxValue);
+        int at = flat.IndexOf(start);
+        if (at >= 0)
+        {
+            int n = forward ? at + 1 : at - 1;
+            return n >= 0 && n < flat.Count ? flat[n] : default;
+        }
+
+        T cur = start;
+        for (int guard = 0; guard < 100_000 && !TNav.IsNull(cur); guard++)
+        {
+            if (!ownerOf.TryGetValue(cur, out T owner))
+            {
+                return default;
+            }
+
+            List<T> top = OrderedScope(owner, buckets, isFocusable);
+            int idx = top.IndexOf(cur);  // one scan per climbed level
+            if (idx < 0)
+            {
+                // Not in the scope's tabindex order: take the nearest scope item by tree order.
+                List<T> members = buckets[owner];
+                var position = new Dictionary<T, int>(members.Count);
+                for (int i = 0; i < members.Count; i++)
+                {
+                    position[members[i]] = i;
+                }
+
+                int pos = position[cur];
+                int best = -1;
+                int bestPos = 0;
+                for (int i = 0; i < top.Count; i++)
+                {
+                    int p = position[top[i]];
+                    if (forward ? p > pos && (best < 0 || p < bestPos) : p < pos && (best < 0 || p > bestPos))
+                    {
+                        best = i;
+                        bestPos = p;
+                    }
+                }
+
+                if (best >= 0)
+                {
+                    T found = EdgeOf(top[best], forward, buckets, isFocusable);
+                    if (!TNav.IsNull(found))
+                    {
+                        return found;
+                    }
+                }
+            }
+            else
+            {
+                for (int i = forward ? idx + 1 : idx - 1; i >= 0 && i < top.Count; i += forward ? 1 : -1)
+                {
+                    T found = EdgeOf(top[i], forward, buckets, isFocusable);
+                    if (!TNav.IsNull(found))
+                    {
+                        return found;
+                    }
+                }
+            }
+
+            if (owner.Equals(root))
+            {
+                return default;
+            }
+
+            cur = owner;
+        }
+
+        return default;
+    }
+
+    // First (forward) or last (backward) focusable area of an item and its scope.
+    private static T EdgeOf(T item, bool forward, Dictionary<T, List<T>> buckets, Func<T, bool> isFocusable)
+    {
+        var list = new List<T>();
+        if (isFocusable(item))
+        {
+            list.Add(item);
+        }
+
+        if (IsScopeOwner(item))
+        {
+            FlattenScope(item, buckets, isFocusable, list, int.MaxValue);
+        }
+
+        return list.Count == 0 ? default : forward ? list[0] : list[^1];
+    }
+
     // Walks one tree depth-first, giving each element its focus navigation owner; hosts push their shadow root's tree as a new frame.
-    private static void Walk(T treeRoot, T treeOwner, Dictionary<T, List<T>> buckets, Stack<(T Root, T Owner)> trees)
+    private static void Walk(T treeRoot, T treeOwner, Dictionary<T, List<T>> buckets, Stack<(T Root, T Owner)> trees, Dictionary<T, T>? ownerMap)
     {
         bool inShadowTree = TNav.IsShadowRoot(treeRoot);
         T cur = TNav.FirstChild(treeRoot);
@@ -317,6 +427,10 @@ internal static class FocusAlgo<T, TNav>
                     }
 
                     list.Add(cur);
+                    if (ownerMap is not null)
+                    {
+                        ownerMap[cur] = owner;
+                    }
                 }
 
                 T sr = TNav.ShadowRootOf(cur);

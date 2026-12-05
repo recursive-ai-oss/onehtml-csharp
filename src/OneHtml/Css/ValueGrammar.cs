@@ -13,7 +13,7 @@ namespace RecursiveAI.OneHtml.Css;
 /// entered only as deep as the grammar nests them). A type it has no definition for matches exactly one component value and the answer
 /// is then <see cref="Outcome.Unknown"/> unless the value matches anyway, so a gap here never rejects a valid declaration.
 /// </summary>
-internal static class ValueGrammar
+internal static partial class ValueGrammar
 {
     public enum Outcome : byte
     {
@@ -42,6 +42,7 @@ internal static class ValueGrammar
         Comma,
         Slash,
         PropRef,
+        Block,
     }
 
     private sealed class GNode
@@ -64,7 +65,7 @@ internal static class ValueGrammar
         ["line-width"] = "<length [0,\u221E]> | thin | medium | thick",
         ["line-style"] = "none | hidden | dotted | dashed | solid | double | groove | ridge | inset | outset",
         ["box-size"] = "min-content | max-content | fit-content | fit-content(<length-percentage [0,\u221E]>) | stretch | contain | -webkit-fill-available | -moz-available | <length-percentage [0,\u221E]>",
-        ["transform-function"] = "matrix(<number>#) | matrix3d(<number>#) | translate(<length-percentage>#) | translatex(<length-percentage>) | translatey(<length-percentage>) | translatez(<length>) | translate3d(<length-percentage>#) | scale(<number-or-percentage>#) | scalex(<number-or-percentage>) | scaley(<number-or-percentage>) | scalez(<number-or-percentage>) | scale3d(<number-or-percentage>#) | rotate(<angle>|<zero>) | rotatex(<angle>|<zero>) | rotatey(<angle>|<zero>) | rotatez(<angle>|<zero>) | rotate3d(<number>#) | skew(<angle-or-zero>#) | skewx(<angle-or-zero>) | skewy(<angle-or-zero>) | perspective(<length> | none)",
+        ["transform-function"] = "matrix(<number>#{6}) | matrix3d(<number>#{16}) | translate(<length-percentage>#{1,2}) | translatex(<length-percentage>) | translatey(<length-percentage>) | translatez(<length>) | translate3d(<length-percentage> , <length-percentage> , <length>) | scale(<number-or-percentage>#{1,2}) | scalex(<number-or-percentage>) | scaley(<number-or-percentage>) | scalez(<number-or-percentage>) | scale3d(<number-or-percentage>#{3}) | rotate(<angle>|<zero>) | rotatex(<angle>|<zero>) | rotatey(<angle>|<zero>) | rotatez(<angle>|<zero>) | rotate3d(<number> , <number> , <number> , [ <angle> | <zero> ]) | skew(<angle-or-zero>#{1,2}) | skewx(<angle-or-zero>) | skewy(<angle-or-zero>) | perspective([ <length [0,∞]> | none ])",
         ["number-or-percentage"] = "<number> | <percentage>",
         ["angle-or-zero"] = "<angle> | <zero>",
     };
@@ -253,9 +254,55 @@ internal static class ValueGrammar
                     return res;
                 }
 
+                case GKind.Type when _refDepth < MaxRefDepth && NamedGrammar(n.Text) is { } named:
+                {
+                    // A type defined here in terms of the grammar stands for its definition, which may span several component values.
+                    _refDepth++;
+                    bool[] res = Eval(named, s, start);
+                    _refDepth--;
+                    return res;
+                }
+
+                case GKind.Block:
+                    return EvalBlock(n, s, start);
                 default:
                     return EvalLeaf(n, s, start);
             }
+        }
+
+        private bool[] EvalBlock(GNode n, Seq s, bool[] start)
+        {
+            var res = new bool[start.Length];
+            for (int p = 0; p < s.Count; p++)
+            {
+                if (!start[p] || s.Range.Kind(s.Comps[p]) != CssTokenKind.LeftBracket)
+                {
+                    continue;
+                }
+
+                int i = s.Comps[p];
+                if (s.Range.Close(i) >= s.Range.To)
+                {
+                    continue; // unclosed
+                }
+
+                Seq? inner = Split(s.Range.Inner(i));
+                if (inner is null)
+                {
+                    _imprecise = true;
+                    res[p + 1] = true;
+                    continue;
+                }
+
+                bool[] st = new bool[inner.Count + 1];
+                st[0] = true;
+                if (Eval(n.Kids[0], inner, st)[inner.Count])
+                {
+                    res[p + 1] = true;
+                }
+            }
+
+            return res;
         }
 
         private bool[] EvalAndOr(GNode n, Seq s, bool[] start)
@@ -463,6 +510,12 @@ internal static class ValueGrammar
                 return name == "ident" || (CssWideKeywords.FromName(word) == CssWideKeyword.None && !word.Equals("default", StringComparison.OrdinalIgnoreCase));
             }
 
+            bool special = SpecialType(name, r, i, out bool handled);
+            if (handled)
+            {
+                return special;
+            }
+
             if (SimpleSyntax.Supported(name))
             {
                 if (!SimpleSyntax.Matches(name, n.NonNegative, r, i))
@@ -478,25 +531,6 @@ internal static class ValueGrammar
 
                 // A minimum of 1 (an <integer [1,∞]>) is the one other bound the table uses.
                 return n.RangeMin <= 0 || r.Kind(i) != CssTokenKind.Number || r.Number(i) >= n.RangeMin;
-            }
-
-            if (Named.TryGetValue(name, out string? def))
-            {
-                if (Nesting + 1 > MaxNesting)
-                {
-                    _imprecise = true;
-                    return true;
-                }
-
-                TokenRange one = r.Sub(i, r.Next(i));
-                Outcome o = Validate(def, one, Nesting + 1);
-                if (o == Outcome.Unknown)
-                {
-                    _imprecise = true;
-                    return true;
-                }
-
-                return o == Outcome.Match;
             }
 
             // A type with no definition here (<position>, <inset-value>, ...): it matches one component value.
@@ -664,7 +698,7 @@ internal static class ValueGrammar
             while (true)
             {
                 SkipWs();
-                if (AtEnd || t[_i] is ']' or ')' || Peek("|") || Peek("&&"))
+                if (AtEnd || t[_i] is ']' or ')' || Peek("|") || Peek("&&") || Peek("']'"))
                 {
                     break;
                 }
@@ -771,6 +805,26 @@ internal static class ValueGrammar
         private GNode ParsePrimary(int depth)
         {
             char c = t[_i];
+            if (c == '\'')
+            {
+                // A literal square-bracket block, written '[' ... ']' as in the specifications' grammars.
+                if (!Peek("'['"))
+                {
+                    throw new FormatException();
+                }
+
+                _i += 3;
+                GNode body = ParseAlt(depth + 1);
+                SkipWs();
+                if (!Peek("']'"))
+                {
+                    throw new FormatException();
+                }
+
+                _i += 3;
+                return new GNode { Kind = GKind.Block, Kids = [body] };
+            }
+
             if (c == '[')
             {
                 _i++;

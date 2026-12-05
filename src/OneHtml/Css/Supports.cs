@@ -272,6 +272,19 @@ public static class DeclarationSupport
             return true;
         }
 
+        // Value definitions written out where the table's entry cannot be matched as it stands decide the value when they can; the older
+        // checks below decide the rest.
+        if (strict && ValueGrammar.PropertyDefinition(info.Name) is { } definition)
+        {
+            switch (ValueGrammar.Validate(definition, r, 0))
+            {
+                case ValueGrammar.Outcome.NoMatch:
+                    return false;
+                case ValueGrammar.Outcome.Match:
+                    return true;
+            }
+        }
+
         if (TypedProperties.IsTyped(info.Name) || info.Name is "content" or "clip-path" or "background-image" or "speak-as")
         {
             return TypedProperties.IsValid(info.Name, value);

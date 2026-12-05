@@ -870,77 +870,13 @@ internal static class ContainerEvaluator
         return true;
     }
 
-    // attr( <attr-name> <attr-type>? [, <declaration-value>]? ) on the container (CSS Values 5 attr()). With type(<syntax>) or a unit the attribute is a typed value;
-    // without either it is a string, which is no quantity. A missing attribute takes the fallback, and without one the function is invalid.
+    // attr() on the container (CSS Values 5 section 8.7), read the way a declaration reads it (AttrFunction): a typed value substitutes as the attribute
+    // holds it, an untyped one is a string, which is no quantity, and a missing attribute takes the fallback, or is invalid when it has none.
     private static string? ResolveAttr(TokenRange args, int container, ContainerEnv env)
     {
-        int j = args.SkipWs(args.From);
-        if (j >= args.To || args.Kind(j) != CssTokenKind.Ident)
-        {
-            return null;
-        }
-
-        string name = args.IdentString(j);
-        j = args.SkipWs(args.Next(j));
-        int typeAt = -1;
-        if (j < args.To && args.Kind(j) != CssTokenKind.Comma)
-        {
-            typeAt = j;
-            j = args.SkipWs(args.Next(j));
-        }
-
-        string? fallback = null;
-        if (j < args.To)
-        {
-            if (args.Kind(j) != CssTokenKind.Comma)
-            {
-                return null;
-            }
-
-            fallback = args.Sub(args.SkipWs(args.Next(j)), args.To).Trim().RawText();
-        }
-
-        string? value = new Node(env.Document, container).GetAttribute(name);
-        if (value is not null && typeAt >= 0)
-        {
-            if (args.IsFunction(typeAt, "type"))
-            {
-                TokenRange syntax = args.Inner(typeAt).Trim();
-                if (syntax.Next(syntax.From) == syntax.To || syntax.Kind(syntax.From) == CssTokenKind.Delim)
-                {
-                    QuantityKinds kinds = SyntaxKinds(syntax.RawText());
-                    if (kinds != QuantityKinds.None && CssQuantity.TryParse(CssTree.ParseComponentValueList(value).Values, kinds, out _))
-                    {
-                        return value;
-                    }
-                }
-            }
-            else if (args.Kind(typeAt) == CssTokenKind.Ident && !args.IsIdent(typeAt, "raw-string"))
-            {
-                // A unit keyword: the attribute holds a number in that unit.
-                string joined = value.Trim() + args.IdentString(typeAt);
-                if (CssQuantity.TryParse(CssTree.ParseComponentValueList(joined).Values, AnyQuantity, out _))
-                {
-                    return joined;
-                }
-            }
-        }
-
-        return fallback;
+        var node = new Node(env.Document, container);
+        return AttrFunction.EvaluateFlat(args, node.GetAttribute);
     }
-
-    private static QuantityKinds SyntaxKinds(string syntax) => syntax.Trim() switch
-    {
-        "<number>" => QuantityKinds.Number,
-        "<percentage>" => QuantityKinds.Percentage,
-        "<length>" => QuantityKinds.Length,
-        "<length-percentage>" => QuantityKinds.LengthPercentage,
-        "<angle>" => QuantityKinds.Angle,
-        "<time>" => QuantityKinds.Time,
-        "<frequency>" => QuantityKinds.Frequency,
-        "<resolution>" => QuantityKinds.Resolution,
-        _ => QuantityKinds.None,
-    };
 
     private static Tri EvaluateStyleFeature(ContainerLeaf leaf, ComputedStyle style)
     {

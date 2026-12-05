@@ -108,7 +108,7 @@ public static partial class Shorthands
             return new ShorthandExpansion(ShorthandStatus.Expanded, all);
         }
 
-        if (VarSubstitution.ContainsVar(value))
+        if (VarSubstitution.ContainsSubstitution(value))
         {
             var pending = new List<ExpandedLonghand>();
             Leaves(info, CssWideKeyword.None, pending, 0);

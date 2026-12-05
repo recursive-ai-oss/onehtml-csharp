@@ -49,7 +49,7 @@ public class ChainedMarkerTests
         ComputedStyle marker = s.GetPseudoStyle(div, PseudoElementKind.AfterMarker)!;
         Assert.Equal("blue", marker.GetPropertyValue("color"));
         Assert.Equal("700", marker.GetComputedValue("font-weight"));
-        Assert.Contains("attr(data-mark", marker.GetPropertyValue("content"));
+        Assert.Equal("\"PASS \"", marker.GetComputedValue("content"));
         Assert.Equal("green", s.GetPseudoStyle(div, PseudoElementKind.After)!.GetPropertyValue("color"));
         Assert.Null(s.GetPseudoStyle(div, PseudoElementKind.BeforeMarker));
         Assert.Null(s.GetPseudoStyle(div, PseudoElementKind.Marker));

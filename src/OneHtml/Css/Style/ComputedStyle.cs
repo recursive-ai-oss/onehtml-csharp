@@ -158,11 +158,15 @@ internal sealed class CustomProps
 {
     public static readonly CustomProps Empty = new(new Dictionary<string, string>(StringComparer.Ordinal), null);
 
-    public CustomProps(Dictionary<string, string> values, Dictionary<string, StyleValue>? winners)
+    public CustomProps(Dictionary<string, string> values, Dictionary<string, StyleValue>? winners, HashSet<string>? tainted = null)
     {
         Values = values;
         Winners = winners;
+        Tainted = tainted;
     }
+
+    /// <summary>The names whose values hold text an <c>attr()</c> produced (CSS Values 5 section 8.7.2), or null when none do; such a value may not become a URL however it is passed on.</summary>
+    public HashSet<string>? Tainted { get; }
 
     /// <summary>All computed (valid) custom properties, own and inherited.</summary>
     public Dictionary<string, string> Values { get; }

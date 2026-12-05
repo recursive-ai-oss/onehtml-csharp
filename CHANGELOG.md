@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- `attr()` is substituted at computed-value time in every property, standard or custom, on elements and pseudo-elements (`::part()` rules read the host): `type(<syntax>)`, `raw-string`, `number` and unit keywords, fallbacks, cycles, and the rule that attribute text cannot become a URL. `content: attr()` now computes to the substituted string, so its items are text. A var() naming a custom property that is declared but invalid is now invalid, not empty.
+
 ## [1.9.0-preview.1] - 2026-12-05
 
 ### Fixed

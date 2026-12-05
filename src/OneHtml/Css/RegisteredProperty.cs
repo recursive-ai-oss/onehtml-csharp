@@ -192,6 +192,61 @@ public sealed class RegisteredProperty
     /// </summary>
     internal string? Compute(string text, in LengthContext context) => _alternatives is null ? text : ComputeCore(text, in context, independentOnly: false);
 
+    /// <summary>Whether a string is a syntax <c>attr()</c>'s <c>type()</c> accepts: <c>*</c> or a syntax definition with no <c>&lt;url&gt;</c> in it.</summary>
+    internal static bool IsAttrSyntax(string syntax)
+    {
+        string trimmed = syntax.Trim(' ', '\t', '\n', '\r', '\f');
+        if (trimmed == "*")
+        {
+            return true;
+        }
+
+        if (trimmed.Length > MaxSyntaxLength || !TryParseSyntax(trimmed, out Alternative[]? alts))
+        {
+            return false;
+        }
+
+        foreach (Alternative a in alts!)
+        {
+            if (a.Type == "url")
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether a text matches a syntax string as <c>attr()</c>'s <c>type()</c> reads it (CSS Values 5 section 8.7): <c>*</c> takes anything, and
+    /// <c>&lt;url&gt;</c> is not a component, since an attribute value may not become a URL. A syntax that does not parse matches nothing. Lengths are
+    /// checked against a default context only; the value substitutes as written.
+    /// </summary>
+    internal static bool MatchesSyntax(string syntax, string text)
+    {
+        string trimmed = syntax.Trim(' ', '\t', '\n', '\r', '\f');
+        if (trimmed == "*")
+        {
+            return true;
+        }
+
+        if (trimmed.Length > MaxSyntaxLength || !TryParseSyntax(trimmed, out Alternative[]? alts))
+        {
+            return false;
+        }
+
+        foreach (Alternative a in alts!)
+        {
+            if (a.Type == "url")
+            {
+                return false;
+            }
+        }
+
+        var shell = new RegisteredProperty("--attr", syntax, false, null, alts, null);
+        return shell.ComputeCore(text, LengthContext.Default, independentOnly: false) is not null;
+    }
+
     // ---- syntax ----
 
     private enum Mult : byte

@@ -16,6 +16,9 @@ internal static class ShadowBits
 
     /// <summary>The root has a null custom element registry and keeps it null (the template had <c>shadowrootcustomelementregistry</c>).</summary>
     public const int NullRegistry = 64;
+
+    /// <summary>The root is "available to element internals": a custom element's own <c>attachInternals().shadowRoot</c> returns it even when it is closed (DOM 4.9).</summary>
+    public const int AvailableToInternals = 128;
 }
 
 /// <summary>

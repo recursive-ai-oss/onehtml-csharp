@@ -1,0 +1,578 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Mutation;
+using Xunit;
+
+namespace RecursiveAI.OneHtml.Tests.Mutation;
+
+/// <summary>
+/// Scoped custom element registries (HTML 4.13.4, 4.13.6; DOM 4.5, 4.9), translated from the web-platform-tests files of
+/// <c>custom-elements/registries/</c> (pin ffc4686d). Each region names its file. The library has one document per <see cref="MutableDocument"/> and no
+/// browsing contexts, so the parts of those files that need a second document, an iframe, a window or <c>adoptNode</c> are not translated; the ledger
+/// (<c>docs/wpt-custom-elements.md</c>) says which.
+/// </summary>
+public class ScopedRegistryTests
+{
+    private sealed class Plain(string name) : CustomElementDefinition(name)
+    {
+        public override CustomElementCallbacks Callbacks => CustomElementCallbacks.Connected;
+        public int Connected1 { get; private set; }
+        public Action<MutableNode>? OnConstruct { get; set; }
+
+        public override MutableNode Construct(MutableDocument document)
+        {
+            MutableNode e = document.CustomElements.ConstructHtmlElement(this);
+            OnConstruct?.Invoke(e);
+            return e;
+        }
+
+        public override void Connected(MutableNode element) => Connected1++;
+    }
+
+    // A definition whose class is identified by an object, so one "class" can be defined in several registries.
+    private sealed class Cls(string name, object ctor) : CustomElementDefinition(name)
+    {
+        public override object ConstructorIdentity => ctor;
+
+        public override MutableNode Construct(MutableDocument document) => document.CustomElements.ConstructHtmlElement(this);
+    }
+
+    private static MutableDocument Doc(string body = "") => MutableDocument.Parse("<!doctype html><html><head></head><body>" + body + "</body></html>");
+
+    private static MutableDocument Page(string body)
+    {
+        MutableDocument d = Doc(body);
+        _ = d.CustomElements;
+        return d;
+    }
+
+    private static MutableNode Body(MutableDocument d) => d.DocumentElement.LastChild;
+
+    private static MutableNode Id(MutableDocument d, string id) => d.Root.GetElementById(id);
+
+    // querySelector(name) in one tree: the first element in tree order with that local name, not entering shadow roots.
+    private static MutableNode Q(MutableNode root, string localName)
+    {
+        var stack = new Stack<MutableNode>();
+        for (MutableNode c = root.LastChild; !c.IsNull; c = c.PreviousSibling)
+        {
+            stack.Push(c);
+        }
+
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            if (n.Kind == NodeKind.Element && n.LocalName == localName)
+            {
+                return n;
+            }
+
+            for (MutableNode c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            {
+                stack.Push(c);
+            }
+        }
+
+        return default;
+    }
+
+    private static void Same(CustomElementRegistry? expected, MutableNode node)
+    {
+        if (expected is null)
+        {
+            Assert.Null(node.CustomElementRegistry);
+        }
+        else
+        {
+            Assert.Same(expected, node.CustomElementRegistry);
+        }
+    }
+
+    private static bool IsInstance(MutableDocument d, MutableNode e, CustomElementDefinition def) =>
+        d.CustomElements.GetState(e) == CustomElementState.Custom && ReferenceEquals(d.CustomElements.GetDefinition(e), def);
+
+    private static void ThrowsKind(DomExceptionKind kind, Action a) => Assert.Equal(kind, Assert.Throws<DomException>(a).Kind);
+
+    private static ShadowRootInit Open(CustomElementRegistry? registry, bool set = true, ShadowRootMode mode = ShadowRootMode.Open, bool clonable = false) =>
+        new(mode) { CustomElementRegistry = registry, CustomElementRegistryIsSet = set, Clonable = clonable };
+
+    // ---- CustomElementRegistry-define.html ----
+
+    [Fact]
+    public void Define_a_scoped_registry_is_not_the_global_one_and_definitions_stay_apart()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        Assert.NotSame(registry, d.CustomElements);
+        Assert.True(registry.IsScoped);
+        Assert.False(d.CustomElements.IsScoped);
+        d.CustomElements.Define(new Plain("a-b"));
+        Assert.Null(registry.Get("a-b")); // Defining an element in the global registry does not add a definition to a scoped CustomElementRegistry
+        registry.Define(new Plain("b-c"));
+        Assert.Null(d.CustomElements.Get("b-c")); // ... and the other way round
+    }
+
+    // ---- CustomElementRegistry-multi-register.html ----
+
+    [Fact]
+    public void The_same_constructor_can_be_registered_in_different_registries_but_not_twice_in_one()
+    {
+        MutableDocument d = Page("");
+        object ctor = new();
+        CustomElementRegistry r1 = d.CreateScopedCustomElementRegistry();
+        CustomElementRegistry r2 = d.CreateScopedCustomElementRegistry();
+        d.CustomElements.Define(new Cls("my-custom", ctor));
+        r1.Define(new Cls("my-custom", ctor));
+        r2.Define(new Cls("my-custom", ctor));
+        Assert.NotNull(d.CustomElements.Get("my-custom"));
+        Assert.NotNull(r1.Get("my-custom"));
+        Assert.Equal("my-custom", r2.GetName(ctor));
+        object other = new();
+        CustomElementRegistry r3 = d.CreateScopedCustomElementRegistry();
+        r3.Define(new Cls("custom-a", other));
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => r3.Define(new Cls("custom-b", other)));
+    }
+
+    [Fact]
+    public void A_scoped_registry_does_not_take_a_customized_built_in()
+    {
+        // define-customized-builtins.html: extends on a scoped registry is NotSupportedError.
+        MutableDocument d = Page("");
+        CustomElementRegistry r = d.CreateScopedCustomElementRegistry();
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => r.Define(new Plain2("my-button", "button")));
+    }
+
+    private sealed class Plain2(string name, string? extends) : CustomElementDefinition(name, extends)
+    {
+        public override MutableNode Construct(MutableDocument document) => document.CustomElements.ConstructHtmlElement(this);
+    }
+
+    // ---- Document-createElement.html (single-document tests) ----
+
+    [Fact]
+    public void CreateElement_uses_the_global_registry_by_default_and_the_given_one_when_asked()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry scoped = d.CreateScopedCustomElementRegistry();
+        CustomElementRegistry other = d.CreateScopedCustomElementRegistry();
+        var global = new Plain("a-b");
+        var local = new Plain("a-b");
+        d.CustomElements.Define(global);
+        scoped.Define(local);
+        Assert.True(IsInstance(d, d.CreateElement("a-b"), global)); // createElement should use the global registry by default
+        Assert.True(IsInstance(d, d.CreateElement("a-b", ElementNamespace.Html, null, scoped), local)); // ... the specified scoped registry
+        Assert.True(IsInstance(d, d.CreateElement("a-b", ElementNamespace.Html, null, d.CustomElements), global)); // ... the specified global registry
+        foreach (string name in new[] { "div", "form", "span", "table", "unknown" })
+        {
+            MutableNode a = d.CreateElement(name, ElementNamespace.Html, null, scoped);
+            Same(scoped, a);
+            MutableNode b = d.CreateElement(name, ElementNamespace.Html, null, d.CustomElements);
+            Same(d.CustomElements, b);
+            Same(d.CustomElements, d.CreateElement(name));
+        }
+
+        MutableNode candidate = d.CreateElement("a-b", ElementNamespace.Html, null, other);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(candidate)); // an upgrade candidate when there is no definition in the registry
+        Same(other, candidate);
+    }
+
+    [Fact]
+    public void CreateElement_with_a_null_registry_makes_elements_that_are_never_upgraded()
+    {
+        MutableDocument d = Page("");
+        d.CustomElements.Define(new Plain("a-b"));
+        Assert.Null(d.CreateElement("div", ElementNamespace.Html, null, null).CustomElementRegistry);
+        Assert.Null(d.CreateElement("c-d", ElementNamespace.Html, null, null).CustomElementRegistry);
+        MutableNode ab = d.CreateElement("a-b", ElementNamespace.Html, null, null);
+        Assert.Null(ab.CustomElementRegistry);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(ab)); // even though there is a definition of the same name
+    }
+
+    [Fact]
+    public void CreateElement_candidates_of_a_scoped_registry_upgrade_when_defined_and_connected()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        MutableNode cd = d.CreateElement("c-d", ElementNamespace.Html, null, registry);
+        var def = new Plain("c-d");
+        registry.Define(def);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(cd)); // not yet upgraded since it is disconnected
+        Body(d).AppendChild(cd);
+        Assert.True(IsInstance(d, cd, def));
+    }
+
+    [Fact]
+    public void CreateElement_options_conflict_and_foreign_registries_are_refused()
+    {
+        MutableDocument d = Page("");
+        MutableDocument other = Page("");
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CreateElement("a-b", ElementNamespace.Html, "x-y", d.CustomElements));
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CreateElement("a-b", ElementNamespace.Html, null, other.CustomElements));
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CreateElement("a-b", ElementNamespace.Html, null, other.CreateScopedCustomElementRegistry()));
+    }
+
+    // ---- Element-customElementRegistry.html ----
+
+    private const string HostMarkup =
+        "<div id=host-window><template shadowrootmode=open shadowrootclonable=true><a-b></a-b></template></div>" +
+        "<div id=host-null><template shadowrootmode=open shadowrootclonable=true shadowrootcustomelementregistry=\"\"><a-b></a-b></template></div>";
+
+    [Fact]
+    public void Element_registry_defaults_follow_the_document_and_declarative_roots()
+    {
+        MutableDocument d = Page(HostMarkup);
+        Same(d.CustomElements, d.CreateElement("div")); // on a newly constructed element
+        MutableNode sr = Id(d, "host-window").ShadowRoot;
+        Same(d.CustomElements, sr);
+        Same(d.CustomElements, Q(sr, "a-b")); // inside a declarative shadow DOM
+        MutableNode nullRoot = Id(d, "host-null").ShadowRoot;
+        Assert.Null(nullRoot.CustomElementRegistry); // with shadowrootcustomelementregistry
+        Assert.Null(Q(nullRoot, "a-b").CustomElementRegistry);
+    }
+
+    [Fact]
+    public void A_clone_of_a_null_registry_shadow_tree_stays_null_until_it_is_inserted_or_initialized()
+    {
+        MutableDocument d = Page(HostMarkup);
+        MutableNode clone = d.CloneNode(Id(d, "host-null"), true);
+        Assert.Null(clone.ShadowRoot.CustomElementRegistry); // on a clone of a declarative shadow tree with shadowrootcustomelementregistry
+        MutableNode ab = Q(clone.ShadowRoot, "a-b");
+        Assert.Null(ab.CustomElementRegistry);
+        Body(d).AppendChild(ab); // moved within the same document: the registry does not change
+        Assert.Null(ab.CustomElementRegistry);
+
+        var registry = d.CreateScopedCustomElementRegistry();
+        MutableNode sr = Id(d, "host-null").ShadowRoot;
+        registry.Initialize(sr);
+        Same(registry, sr);
+        Same(registry, Q(sr, "a-b")); // after calling initialize
+    }
+
+    [Fact]
+    public void Element_registry_of_createElement_results_and_inside_constructors()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        Same(registry, d.CreateElement("div", ElementNamespace.Html, null, registry));
+        Same(registry, d.CreateElement("non-existent", ElementNamespace.Html, null, registry));
+        Same(registry, d.CreateElement("nonexistent", ElementNamespace.Html, null, registry));
+        var def = new Plain("custom-element");
+        registry.Define(def);
+        MutableNode e = d.CreateElement("custom-element", ElementNamespace.Html, null, registry);
+        Same(registry, e);
+        Assert.True(IsInstance(d, e, def));
+
+        CustomElementRegistry? inConstructor = null;
+        var check = new Plain("check-registry-in-constructor") { OnConstruct = n => inConstructor = n.CustomElementRegistry };
+        registry.Define(check);
+        MutableNode made = d.CreateElement("check-registry-in-constructor", ElementNamespace.Html, null, registry);
+        Assert.Same(registry, inConstructor); // inside a custom element constructor
+        Same(registry, made);
+    }
+
+    // ---- Element-customElementRegistry-exceptions.html ----
+
+    private sealed class Throws(string name) : CustomElementDefinition(name)
+    {
+        public override MutableNode Construct(MutableDocument document)
+        {
+            document.CustomElements.ConstructHtmlElement(this);
+            throw new InvalidOperationException("TypeError");
+        }
+    }
+
+    private sealed class ReturnsOther(string name) : CustomElementDefinition(name)
+    {
+        public override MutableNode Construct(MutableDocument document)
+        {
+            document.CustomElements.ConstructHtmlElement(this);
+            return document.CreateElement("span");
+        }
+    }
+
+    [Fact]
+    public void A_failed_element_keeps_its_registry()
+    {
+        MutableDocument d = Page("");
+        d.CustomElements.ExceptionReporter = _ => { };
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        registry.Define(new Throws("constructor-throws-exception"));
+        registry.Define(new ReturnsOther("constructor-returns-different-element"));
+        MutableNode a = d.CreateElement("constructor-throws-exception", ElementNamespace.Html, null, registry);
+        MutableNode b = d.CreateElement("constructor-returns-different-element", ElementNamespace.Html, null, registry);
+        Same(registry, a);
+        Same(registry, b);
+        Assert.Equal(CustomElementState.Failed, d.CustomElements.GetState(a));
+        Assert.Equal(CustomElementState.Failed, d.CustomElements.GetState(b)); // the constructor returned another element
+        // innerHTML of an element of the scoped registry makes failed elements of the same registry.
+        MutableNode container = d.CreateElement("div", ElementNamespace.Html, null, registry);
+        container.SetInnerHtml("<constructor-throws-exception></constructor-throws-exception><constructor-returns-different-element></constructor-returns-different-element>");
+        Same(registry, Q(container, "constructor-throws-exception"));
+        Same(registry, Q(container, "constructor-returns-different-element"));
+    }
+
+    // ---- ShadowRoot-init-customElementRegistry.html ----
+
+    [Fact]
+    public void AttachShadow_registry_defaults_to_the_global_one_and_takes_the_option()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        d.CustomElements.Define(new Plain("a-b"));
+        Same(d.CustomElements, d.CreateElement("div").AttachShadow(Open(null, set: false, ShadowRootMode.Closed)));
+        MutableNode host = Body(d).AppendChild(d.CreateElement("div"));
+        Same(d.CustomElements, host.AttachShadow(Open(null, set: false, ShadowRootMode.Closed)));
+        MutableNode customHost = d.CreateElement("div", ElementNamespace.Html, null, registry);
+        Same(d.CustomElements, customHost.AttachShadow(Open(null, set: false))); // even if the host uses a custom registry
+
+        CustomElementRegistry r2 = d.CreateScopedCustomElementRegistry();
+        MutableNode outerHost = Body(d).AppendChild(d.CreateElement("div"));
+        MutableNode outerShadow = outerHost.AttachShadow(Open(r2, set: true, ShadowRootMode.Closed));
+        outerShadow.SetInnerHtml("<div></div>");
+        MutableNode inner = Q(outerShadow, "div");
+        Same(r2, inner);
+        Same(d.CustomElements, inner.AttachShadow(Open(null, set: false, ShadowRootMode.Closed))); // even if the host is within a tree that uses a custom registry
+
+        Same(registry, d.CreateElement("div").AttachShadow(Open(registry, true, ShadowRootMode.Closed))); // explicitly specified
+        Same(registry, Body(d).AppendChild(d.CreateElement("div")).AttachShadow(Open(registry, true, ShadowRootMode.Closed)));
+    }
+
+    [Fact]
+    public void AttachShadow_with_a_null_registry_gives_a_null_registry_root()
+    {
+        MutableDocument d = Page("");
+        d.CustomElements.Define(new Plain("a-b"));
+        CustomElementRegistry custom = d.CreateScopedCustomElementRegistry();
+        Assert.Null(Body(d).AppendChild(d.CreateElement("div")).AttachShadow(Open(null)).CustomElementRegistry);
+        Assert.Null(Body(d).AppendChild(d.CreateElement("div", ElementNamespace.Html, null, custom)).AttachShadow(Open(null)).CustomElementRegistry);
+        Assert.Null(d.CreateElement("div").AttachShadow(Open(null)).CustomElementRegistry); // builtin
+        Assert.Null(d.CreateElement("c-d").AttachShadow(Open(null)).CustomElementRegistry); // custom element candidate
+        Assert.Null(d.CreateElement("a-b").AttachShadow(Open(null)).CustomElementRegistry); // custom element
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CreateElement("div").AttachShadow(Open(Page("").CreateScopedCustomElementRegistry())));
+    }
+
+    [Fact]
+    public void AttachShadow_null_registry_on_a_null_registry_host_from_template_content()
+    {
+        MutableDocument d = Page("<template id=t></template>");
+        MutableNode t = Id(d, "t");
+        t.SetInnerHtml("<div></div>");
+        MutableNode host = d.CloneNode(t.TemplateContent, true).FirstChild;
+        Assert.Null(host.CustomElementRegistry); // a clone of template content has a null registry
+        MutableNode sr = host.AttachShadow(Open(null, true, ShadowRootMode.Open, clonable: true));
+        Assert.Null(sr.CustomElementRegistry);
+        sr.SetInnerHtml("<span></span>");
+        Assert.Null(Q(sr, "span").CustomElementRegistry);
+        MutableNode cloneHost = d.CloneNode(host, true);
+        Assert.Null(cloneHost.CustomElementRegistry);
+        Assert.Null(cloneHost.ShadowRoot.CustomElementRegistry);
+        Assert.Null(Q(cloneHost.ShadowRoot, "span").CustomElementRegistry);
+    }
+
+    // ---- ShadowRoot-init-declarative.html ----
+
+    [Fact]
+    public void A_null_registry_declarative_root_gives_attachShadow_the_documents_registry()
+    {
+        MutableDocument d = Page("<div id=host><template shadowrootmode=open shadowrootcustomelementregistry><custom-element></custom-element><div></div></template></div>");
+        MutableNode host = Id(d, "host");
+        MutableNode customElement = host.ShadowRoot.FirstChild;
+        while (customElement.Kind != NodeKind.Element)
+        {
+            customElement = customElement.NextSibling;
+        }
+
+        Assert.Null(customElement.CustomElementRegistry);
+        customElement.AttachShadow(Open(null, set: false));
+        Assert.Null(customElement.CustomElementRegistry);
+        Same(d.CustomElements, customElement.ShadowRoot);
+        MutableNode div = Q(host.ShadowRoot, "div");
+        Assert.Null(div.CustomElementRegistry);
+        div.AttachShadow(Open(null, set: false));
+        Assert.Null(div.CustomElementRegistry);
+        Same(d.CustomElements, div.ShadowRoot);
+
+        MutableNode container = d.CreateElement("div");
+        container.SetHtmlUnsafe("<div><template shadowrootmode=open shadowrootcustomelementregistry><div></div></template></div>");
+        Assert.Null(Q(container.FirstChild.ShadowRoot, "div").CustomElementRegistry); // parsed via setHTMLUnsafe
+    }
+
+    // ---- CustomElementRegistry-initialize.html (the single-document tests) ----
+
+    private const string InitMarkup =
+        "<div id=host><template shadowrootmode=open shadowrootclonable=true shadowrootcustomelementregistry>" +
+        "<a-b><template shadowrootmode=open shadowrootclonable=true shadowrootcustomelementregistry><c-d></c-d></template></a-b><ef></ef></template></div>" +
+        "<div id=host-with-registry><template shadowrootmode=open shadowrootclonable=true><a-b></a-b><ef></ef></template></div>";
+
+    [Fact]
+    public void Initialize_throws_for_the_global_registry_on_a_document_and_works_on_trees()
+    {
+        MutableDocument d = Page(InitMarkup);
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CustomElements.Initialize(d.Root));
+        Assert.True(d.CustomElements.IsScoped is false && d.CreateScopedCustomElementRegistry().IsScoped);
+    }
+
+    [Fact]
+    public void Initialize_sets_the_global_registry_on_a_null_registry_tree_but_not_on_nested_roots()
+    {
+        MutableDocument d = Page(InitMarkup);
+        MutableNode clone = d.CloneNode(Id(d, "host"), true);
+        MutableNode sr = clone.ShadowRoot;
+        Assert.Null(sr.CustomElementRegistry);
+        Assert.Null(Q(sr, "a-b").CustomElementRegistry);
+        Assert.Null(Q(sr, "ef").CustomElementRegistry);
+        d.CustomElements.Initialize(sr);
+        Same(d.CustomElements, sr);
+        Same(d.CustomElements, Q(sr, "a-b"));
+        Same(d.CustomElements, Q(sr, "ef"));
+        MutableNode nested = Q(sr, "a-b").ShadowRoot; // a different tree: unchanged
+        Assert.Null(nested.CustomElementRegistry);
+        Assert.Null(Q(nested, "c-d").CustomElementRegistry);
+    }
+
+    [Fact]
+    public void Initialize_with_a_scoped_registry_is_permanent_and_skips_elements_that_have_one()
+    {
+        MutableDocument d = Page(InitMarkup);
+        MutableNode clone = d.CloneNode(Id(d, "host"), true);
+        MutableNode sr = clone.ShadowRoot;
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        registry.Initialize(sr);
+        Same(registry, sr);
+        Same(registry, Q(sr, "a-b"));
+        Same(registry, Q(sr, "ef"));
+        Assert.Null(Q(sr, "a-b").ShadowRoot.CustomElementRegistry); // nested shadow tree is not set
+        d.CustomElements.Initialize(sr); // does not set descendants whose registry is already another registry
+        Same(registry, sr);
+        Same(registry, Q(sr, "a-b"));
+        Body(d).AppendChild(clone); // permanently
+        Same(registry, sr);
+        Same(registry, Q(sr, "ef"));
+    }
+
+    [Fact]
+    public void Initialize_is_a_no_op_on_a_subtree_with_a_non_null_registry()
+    {
+        MutableDocument d = Page(InitMarkup);
+        MutableNode sr = d.CloneNode(Id(d, "host-with-registry"), true).ShadowRoot;
+        Same(d.CustomElements, sr);
+        d.CreateScopedCustomElementRegistry().Initialize(sr);
+        Same(d.CustomElements, sr);
+        Same(d.CustomElements, Q(sr, "a-b"));
+        Same(d.CustomElements, Q(sr, "ef"));
+    }
+
+    [Fact]
+    public void Initialize_sets_the_registry_of_shadow_root_descendants_with_no_registry()
+    {
+        MutableDocument d = Page(InitMarkup);
+        MutableNode sr = d.CloneNode(Id(d, "host"), true).ShadowRoot;
+        MutableNode ab = Q(sr, "a-b");
+        MutableNode ef = Q(sr, "ef");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        ab.SetInnerHtml("<dummy></dummy><div></div>"); // parsed under a null-registry element: null
+        registry.Initialize(ab);
+        Same(registry, ab);
+        Same(registry, ab.FirstChild);
+        Same(registry, ab.LastChild);
+        ef.SetInnerHtml("<dummy></dummy><div></div>");
+        registry.Initialize(ef);
+        Same(registry, ef);
+        registry.Initialize(sr);
+        Same(registry, ab.FirstChild);
+        Same(registry, ef.LastChild);
+    }
+
+    // ---- CustomElementRegistry-upgrade.html ----
+
+    private const string UpgradeMarkup =
+        "<some-host id=host><template shadowrootmode=closed shadowrootclonable=true shadowrootcustomelementregistry>" +
+        "<a-b><template shadowrootmode=closed shadowrootclonable=true shadowrootcustomelementregistry>" +
+        "<c-d><template shadowrootmode=closed shadowrootclonable=true><a-b></a-b></template></c-d></template></a-b></template></some-host>";
+
+    private sealed class WithInternals(string name) : CustomElementDefinition(name)
+    {
+        public ElementInternals? Internals { get; private set; }
+
+        public override MutableNode Construct(MutableDocument document)
+        {
+            MutableNode e = document.CustomElements.ConstructHtmlElement(this);
+            Internals = document.CustomElements.AttachInternals(e);
+            return e;
+        }
+    }
+
+    [Fact]
+    public void Upgrade_only_touches_candidates_of_the_registry_it_is_called_on()
+    {
+        MutableDocument d = Page(UpgradeMarkup);
+        d.CustomElements.Define(new WithInternals("some-host"));
+        var globalAb = new Plain("a-b");
+        var globalCd = new Plain("c-d");
+        d.CustomElements.Define(globalAb);
+        d.CustomElements.Define(globalCd);
+
+        // A shadow root with no association: a no-op.
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var scopedAb = new WithInternals("a-b");
+        registry.Define(scopedAb);
+        MutableNode clone = d.CloneNode(Id(d, "host"), true);
+        MutableNode root = d.CustomElements.GetDefinition(clone) is null ? default : clone.ShadowRoot;
+        registry.Upgrade(clone.ShadowRoot);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(Q(clone.ShadowRoot, "a-b")));
+        Assert.False(root.IsNull);
+
+        // An element associated with a different registry: a no-op, and it is not :defined.
+        CustomElementRegistry r1 = d.CreateScopedCustomElementRegistry();
+        CustomElementRegistry r2 = d.CreateScopedCustomElementRegistry();
+        MutableNode element = d.CreateElement("a-b", ElementNamespace.Html, null, r1);
+        r1.Define(new Plain("a-b"));
+        Assert.False(d.CustomElements.IsDefined(element));
+        r2.Upgrade(element);
+        Assert.False(d.CustomElements.IsDefined(element));
+
+        // A root with an association: candidates of the registry upgrade, other trees do not.
+        MutableNode clone2 = d.CloneNode(Id(d, "host"), true);
+        registry.Initialize(clone2.ShadowRoot);
+        registry.Upgrade(clone2.ShadowRoot);
+        MutableNode ab = Q(clone2.ShadowRoot, "a-b");
+        Assert.True(IsInstance(d, ab, scopedAb));
+        MutableNode innerRoot = ab.ShadowRoot;
+        Assert.Null(innerRoot.CustomElementRegistry);
+        MutableNode cd = Q(innerRoot, "c-d");
+        Assert.Null(cd.CustomElementRegistry);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(cd));
+    }
+
+    [Fact]
+    public void Upgrade_leaves_candidates_without_a_registry_alone_and_later_definitions_apply()
+    {
+        MutableDocument d = Page(UpgradeMarkup);
+        d.CustomElements.Define(new WithInternals("some-host"));
+        d.CustomElements.Define(new Plain("a-b"));
+        d.CustomElements.Define(new Plain("c-d"));
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var scopedAb = new WithInternals("a-b");
+        registry.Define(scopedAb);
+        MutableNode clone = d.CloneNode(Id(d, "host"), true);
+        registry.Initialize(clone.ShadowRoot);
+        registry.Upgrade(clone.ShadowRoot);
+        MutableNode ab = Q(clone.ShadowRoot, "a-b");
+        Assert.True(IsInstance(d, ab, scopedAb));
+        registry.Initialize(ab.ShadowRoot);
+        Same(registry, ab.ShadowRoot);
+        MutableNode cd = Q(ab.ShadowRoot, "c-d");
+        Same(registry, cd);
+        var scopedCd = new WithInternals("c-d");
+        registry.Define(scopedCd);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(cd)); // detached from the document: define does not reach it
+        registry.Upgrade(ab.ShadowRoot);
+        Assert.True(IsInstance(d, cd, scopedCd));
+        Same(registry, cd);
+        Same(d.CustomElements, scopedCd.Internals!.ShadowRoot); // a root attached by the parser: the document's registry
+        MutableNode innerAb = Q(scopedCd.Internals.ShadowRoot, "a-b");
+        Same(d.CustomElements, innerAb);
+    }
+}

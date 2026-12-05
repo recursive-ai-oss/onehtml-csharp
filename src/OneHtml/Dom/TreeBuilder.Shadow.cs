@@ -68,7 +68,7 @@ internal sealed partial class TreeBuilder
         _a.Aux[template] = -1;
         _a.Aux[root] = host;
         _a.Aux[host] = root;
-        int bits = ShadowBits.Declarative;
+        int bits = ShadowBits.Declarative | ShadowBits.AvailableToInternals;
         if (closed)
         {
             bits |= ShadowBits.Closed;

@@ -81,7 +81,7 @@ internal static class HtmlSerializer
         return -1;
     }
 
-    private static void WriteRootOpen(Arena a, int root, StringBuilder sb)
+    private static void WriteRootOpen(Document doc, Arena a, int root, StringBuilder sb)
     {
         int bits = a.DataOff[root];
         sb.Append("<template shadowrootmode=\"").Append((bits & ShadowBits.Closed) != 0 ? "closed" : "open").Append('"');
@@ -105,6 +105,11 @@ internal static class HtmlSerializer
             sb.Append(" shadowrootclonable=\"\"");
         }
 
+        if (doc.CustomFacts?.EmitsRegistryAttribute(root) == true)
+        {
+            sb.Append(" shadowrootcustomelementregistry=\"\"");
+        }
+
         sb.Append('>');
     }
 
@@ -116,7 +121,7 @@ internal static class HtmlSerializer
         int firstRoot = RootToWrite(a, holder, options);
         if (firstRoot >= 0)
         {
-            WriteRootOpen(a, firstRoot, sb);
+            WriteRootOpen(doc, a, firstRoot, sb);
             stack.Add(~holder);
             cur = a.First[firstRoot];
         }
@@ -139,7 +144,7 @@ internal static class HtmlSerializer
                         int root = RootToWrite(a, h, options);
                         if (root >= 0)
                         {
-                            WriteRootOpen(a, root, sb);
+                            WriteRootOpen(doc, a, root, sb);
                             stack.Add(~h);
                             cur = a.First[root];
                         }
@@ -184,6 +189,22 @@ internal static class HtmlSerializer
     private static void WriteOpen(Document doc, Arena a, int e, StringBuilder sb)
     {
         sb.Append('<').Append(doc.Names.NameOf(a.Name[e]));
+        if (doc.CustomFacts is { } facts)
+        {
+            // HTML 13.3: the is value of an element created with one, and the boundary of a null or scoped custom element registry.
+            if (facts.IsValueOf(e) is { } isValue)
+            {
+                sb.Append(" is=\"");
+                Escape(isValue, attributeMode: true, sb);
+                sb.Append('"');
+            }
+
+            if (facts.EmitsRegistryAttribute(e))
+            {
+                sb.Append(" customelementregistry=\"\"");
+            }
+        }
+
         int start = a.AttrStart[e];
         for (int i = 0; i < a.AttrCount[e]; i++)
         {

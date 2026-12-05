@@ -610,6 +610,12 @@ public sealed partial class MutableDocument
             bits |= ShadowBits.Declarative;
         }
 
+        // DOM 4.9 "attach a shadow root": a precustomized or custom host makes its root available to its element internals.
+        if (CeState(e) is CustomElementState.Precustomized or CustomElementState.Custom)
+        {
+            bits |= ShadowBits.AvailableToInternals;
+        }
+
         _dataOff[root] = bits;
         if (init.CustomElementRegistryIsSet)
         {

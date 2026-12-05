@@ -1508,6 +1508,13 @@ public sealed partial class MutableDocument
         return CeGet(s)?.Internals?.States.Contains(state) == true;
     }
 
+    // HTML 4.13.7 ElementInternals.shadowRoot: the host's root, closed or not, when it is available to element internals.
+    internal MutableNode CeInternalsShadowRoot(int s)
+    {
+        int root = RootOfHost(s);
+        return root >= 0 && (_dataOff[root] & ShadowBits.AvailableToInternals) != 0 ? Make(root) : default;
+    }
+
     internal bool CeHasStateSlot(int s, string state) => CeGet(s)?.Internals?.States.Contains(state) == true;
 
     internal void CeStateSetChanged(int slot)
@@ -1756,6 +1763,18 @@ public sealed partial class MutableDocument
 
     // ---- snapshot facts ----
 
+    // The registry an element inherits (HTML 13.3 "get the inherited custom element registry"): its parent's, or the document's when the parent is null or a plain fragment.
+    private RegSel CeInheritedSel(int s)
+    {
+        int p = _parent[s];
+        if (p < 0 || _kind[p] == (byte)NodeKind.DocumentFragment)
+        {
+            return CeInTemplateContent(s) ? RegSel.Null : RegSel.Global;
+        }
+
+        return _kind[p] == (byte)NodeKind.Document ? RegSel.Global : CeSelOf(p);
+    }
+
     internal CustomElementFacts? CeBuildFacts(List<int> order)
     {
         if (_ceData is null || _ceData.Count == 0)
@@ -1766,9 +1785,26 @@ public sealed partial class MutableDocument
         var undefined = new System.Collections.BitArray(order.Count);
         Dictionary<int, string[]>? states = null;
         Dictionary<int, KeyValuePair<string, string>[]>? aria = null;
+        Dictionary<int, string>? isValues = null;
+        HashSet<int>? registryAttrs = null;
         for (int i = 0; i < order.Count; i++)
         {
             int s = order[i];
+            if (_kind[s] == (byte)NodeKind.ShadowRoot)
+            {
+                // HTML 13.3: the shadowrootcustomelementregistry attribute is written unless the root and its document both use the global registry, or both null.
+                RegSel docSel = CeInTemplateContent(s) ? RegSel.Null : RegSel.Global;
+                RegSel rootSel = CeSelOf(s);
+                bool bothNull = docSel.Mode == RegMode.Null && rootSel.Mode == RegMode.Null;
+                bool bothGlobal = docSel.Mode == RegMode.Global && rootSel.Mode == RegMode.Global;
+                if (!bothNull && !bothGlobal)
+                {
+                    (registryAttrs ??= []).Add(i);
+                }
+
+                continue;
+            }
+
             if (_kind[s] != (byte)NodeKind.Element || _ns[s] != (byte)ElementNamespace.Html)
             {
                 continue;
@@ -1776,7 +1812,24 @@ public sealed partial class MutableDocument
 
             CustomElementState st = CeState(s);
             undefined[i] = st is not (CustomElementState.Uncustomized or CustomElementState.Custom);
-            if (CeGet(s)?.Internals is { } ints)
+            CeData? data = CeGet(s);
+            if (data?.IsValue is { } iv && AttrValueOf(s, "is") is null)
+            {
+                (isValues ??= [])[i] = iv;
+            }
+
+            if (data is not null && (data.Mode != RegMode.Global || CeInheritedSel(s).Mode != RegMode.Global) && _attrCount[s] >= 0)
+            {
+                RegSel mine = new(data.Mode, data.Scoped);
+                RegSel inherited = CeInheritedSel(s);
+                bool same = mine.Mode == inherited.Mode && ReferenceEquals(mine.Scoped, inherited.Scoped);
+                if (!same && (mine.Mode is RegMode.Null or RegMode.Scoped) && AttrValueOf(s, "customelementregistry") is null)
+                {
+                    (registryAttrs ??= []).Add(i);
+                }
+            }
+
+            if (data?.Internals is { } ints)
             {
                 if (ints.States.Count > 0)
                 {
@@ -1790,6 +1843,6 @@ public sealed partial class MutableDocument
             }
         }
 
-        return new CustomElementFacts(undefined, states, aria);
+        return new CustomElementFacts(undefined, states, aria, isValues, registryAttrs);
     }
 }

@@ -746,7 +746,7 @@ public sealed partial class MutableDocument
     private int ImportRoot(Node root, int host, out RegSel registry)
     {
         int r = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
-        _dataOff[r] = ShadowBitsOf(root);
+        _dataOff[r] = ShadowBitsOf(root) | (root.Document!.Arena.DataOff[root.Index] & ShadowBits.AvailableToInternals);
         // A declarative root made from a template with shadowrootcustomelementregistry has a null registry and keeps it (HTML 13.2.6.4.4).
         registry = RegSel.Global;
         if (root.Document!.Arena.DataOff[root.Index] is var rb && (rb & ShadowBits.NullRegistry) != 0)

@@ -150,6 +150,12 @@ public sealed class ElementInternals
     /// <summary>The element's custom states, for <c>:state()</c>.</summary>
     public CustomStateSet States { get; }
 
+    /// <summary>
+    /// <c>ElementInternals.shadowRoot</c> (HTML 4.13.7): the element's shadow root, closed or open, when the element attached it itself while it was being
+    /// constructed or custom, or the parser made it from a declarative template; the null node otherwise.
+    /// </summary>
+    public MutableNode ShadowRoot => _doc.CeInternalsShadowRoot(_slot);
+
     /// <summary>The submission value set by <see cref="SetFormValue"/>; null for "no value". Opaque to the library (a string, a file or form data in a browser).</summary>
     public object? FormValue { get; private set; }
 

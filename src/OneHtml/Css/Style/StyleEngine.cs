@@ -1123,11 +1123,16 @@ internal sealed class StyleEngine
         return parent;
     }
 
-    private static void Offer(CascadeScratch s, in Cand c)
+    private void Offer(CascadeScratch s, in Cand c)
     {
         StyleValue v = c.V!;
         if (v.CustomName is { } name)
         {
+            if (Registry is not null && !Registry.Survives(v, name))
+            {
+                return;
+            }
+
             if (!s.Custom.TryGetValue(name, out Cand cur) || Cand.Compare(c, cur) > 0)
             {
                 s.Custom[name] = c;
@@ -1379,6 +1384,11 @@ internal sealed class StyleEngine
                         Cand c = MakeCand(s, rule, spec, d, v);
                         if (v.CustomName is { } name)
                         {
+                            if (Registry is not null && !Registry.Survives(v, name))
+                            {
+                                continue;
+                            }
+
                             if (!s.CustomBuckets.TryGetValue(name, out List<Cand>? cl))
                             {
                                 s.CustomBuckets[name] = cl = s.TakeList();
@@ -1900,33 +1910,26 @@ internal sealed class StyleEngine
 
         if (specified.Count > 0)
         {
-            Dictionary<string, string> resolved = VarSubstitution.ResolveCustomProperties(specified, cur);
             LengthContext? ctx = null;
+            Dictionary<string, string> resolved = VarSubstitution.ResolveCustomProperties(specified, cur, null, (name, text) =>
+            {
+                if (!registry.TryGet(name, out RegisteredProperty? r) || r!.IsUniversal)
+                {
+                    return text;
+                }
+
+                LengthContext lc = ctx ??= CustomLengthContext(parent, ids, vals);
+                return r.Compute(text, in lc);
+            });
             foreach (string name in specified.Keys)
             {
-                registry.TryGet(name, out RegisteredProperty? rp);
-                bool ok = resolved.TryGetValue(name, out string? text);
-                if (rp is null)
+                if (resolved.TryGetValue(name, out string? typed))
                 {
-                    Set(name, ok ? text : null);
+                    Set(name, typed);
                 }
-                else if (ok)
+                else if (!registry.TryGet(name, out _))
                 {
-                    string? typed;
-                    if (rp.IsUniversal)
-                    {
-                        typed = text;
-                    }
-                    else
-                    {
-                        LengthContext lc = ctx ??= CustomLengthContext(parent, ids, vals);
-                        typed = rp.Compute(text!, in lc);
-                    }
-
-                    if (typed is not null)
-                    {
-                        Set(name, typed);
-                    }
+                    Set(name, null);
                 }
 
                 // else: invalid at computed-value time; the value stays what unset gives (set above).

@@ -313,7 +313,15 @@ public static class VarSubstitution
     /// <param name="specified">Specified values by name (including the leading <c>--</c>; names are case-sensitive).</param>
     /// <param name="inherited">The parent's computed custom properties, or null.</param>
     /// <param name="limits">Bounds; <see cref="VarLimits.Default"/> when null.</param>
-    public static Dictionary<string, string> ResolveCustomProperties(IReadOnlyDictionary<string, ComponentValueList> specified, IReadOnlyDictionary<string, string>? inherited, VarLimits? limits = null)
+    public static Dictionary<string, string> ResolveCustomProperties(IReadOnlyDictionary<string, ComponentValueList> specified, IReadOnlyDictionary<string, string>? inherited, VarLimits? limits = null) =>
+        ResolveCustomProperties(specified, inherited, limits, null);
+
+    /// <summary>
+    /// As the public overload. <paramref name="typer"/> turns a property's substituted text into its computed value (null: invalid at computed-value time, so the
+    /// property is absent and a <c>var()</c> reading it without a fallback is invalid too). A registered property's computed value, not its
+    /// substituted text, is what <c>var()</c> reads (CSS Properties and Values API 1 section 2.4).
+    /// </summary>
+    internal static Dictionary<string, string> ResolveCustomProperties(IReadOnlyDictionary<string, ComponentValueList> specified, IReadOnlyDictionary<string, string>? inherited, VarLimits? limits, Func<string, string, string?>? typer)
     {
         ArgumentNullException.ThrowIfNull(specified);
         limits ??= VarLimits.Default;
@@ -383,8 +391,12 @@ public static class VarSubstitution
                 SubstitutionResult res = Substitute(specified[names[node]], lookup, limits);
                 if (res.IsValid)
                 {
-                    total += res.Text.Length;
-                    resolved[names[node]] = res.Text;
+                    string? text = typer is null ? res.Text : typer(names[node], res.Text);
+                    if (text is not null)
+                    {
+                        total += text.Length;
+                        resolved[names[node]] = text;
+                    }
                 }
             }
         }

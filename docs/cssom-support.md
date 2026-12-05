@@ -48,8 +48,10 @@ A type the matcher has no definition for (`<position>`, `<inset-value>`, ...) ma
 which stays supported unless the value cannot match anyway. So a gap here can accept an invalid value but never rejects a valid one. A value of
 more than 2,048 component values, or a search of more than 400,000 steps, is "unknown" too.
 
-The cascade's own parse-time check (`ParsedDeclaration.IsValidLonghand`) is unchanged: it does not use the new matcher, so which
-declarations a style sheet drops is the same as before. Using it there is a follow-up that needs a corpus run.
+The cascade's own parse-time check (`ParsedDeclaration.IsValidLonghand`) stays as it was and does not use the matcher. Run over the 3,380 pages and
+style sheets of `testdata` (42,233 elements, 1,418 declarations with a grammar of this kind), the matcher rejected 7 declarations (4 distinct), all valid
+modern CSS the grammar tables do not describe yet (`calc-size()`, `attr()` inside `calc()`, a gradient as `border-image-source` followed by numbers). Moving the cascade
+onto it would drop them, so the move waits until the property table's grammars cover those.
 
 ## 4. calc() simplification
 
@@ -95,11 +97,16 @@ CSS Properties and Values API 1, sections 2 to 5.
   takes the parent's value. The initial value of a registered property is present on every element, so `getComputedStyle` reads it without a declaration.
 - **Invalid at computed-value time.** A value that does not match the syntax once `var()` is substituted, or a `var()` that cannot be substituted, makes
   the property behave as `unset`: the inherited value for an inheriting property, the initial value otherwise.
-- **Deviations.** A declaration that does not match the syntax and has no `var()` is dropped by Chrome at parse time, so an earlier
-  declaration of the property stands; here it is handled at computed-value time like the `var()` case, so the earlier declaration does not stand. A
-  `font-size` written with `var()` of a registered property resolves registered lengths against the parent's font size. `var()` in a value of a
-  registered property reads other same-element properties' substituted text (before typing), not their computed value. Animation of registered
-  properties and the `CSSStyleDeclaration` side (`getPropertyValue`, `setProperty`) belong to the host.
+- **Parse-time drop.** A declaration of a registered property (not `*`) with no `var()` and no CSS-wide keyword whose value does not match the syntax is
+  dropped before the cascade (Properties and Values API 1 section 2.2, as Chrome does), so an earlier declaration of the property stands. A declaration
+  with `var()` takes part in the cascade and is invalid at computed-value time. The match is by the same typing the computed value uses, against the
+  registrations in force for the style computation (the context's and the sheets' `@property` rules), so the same sheet drops different declarations
+  under different registrations.
+- **`var()` reads computed values.** `var(--a)` where `--a` is registered substitutes `--a`'s computed value, not its specified text: with `font-size: 10px`,
+  `--a: 2em` (`<length>`) and `--b: var(--a)` give `--b` as `20px`. A registered property whose substituted value does not match is invalid at
+  computed-value time, so a `var()` naming it without a fallback is invalid too, and one with a fallback uses the fallback.
+- **Deviations.** A `font-size` written with `var()` of a registered property resolves registered lengths against the parent's font size. Animation of
+  registered properties and the `CSSStyleDeclaration` side (`getPropertyValue`, `setProperty`) belong to the host.
 - `WithContext` with other registrations (or another `DefaultFontFamily`) builds new styles; interaction overlays are unchanged.
 
 ## 7. Web-platform-tests ledger

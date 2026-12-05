@@ -864,9 +864,9 @@ internal sealed class StyleEngine
 
     // ---- inline style and presentational hints ----
 
-    private StyleRule? InlineRule(string text, DeclarationKind kind)
+    private StyleRule? InlineRule(string text, DeclarationKind kind, bool strict = false)
     {
-        string key = (kind == DeclarationKind.InlineStyle ? "s" : "h") + text;
+        string key = (kind == DeclarationKind.InlineStyle ? "s" : strict ? "v" : "h") + text;
         if (_inlineRules.TryGetValue(key, out StyleRule? cached))
         {
             return cached;
@@ -879,7 +879,8 @@ internal sealed class StyleEngine
             var decls = new List<CssNode>();
             foreach (CssNode n in tree.Nodes)
             {
-                if (n.Kind == CssNodeKind.Declaration)
+                // SVG 2 section 6.6: an attribute whose value does not parse as its property's value is ignored, like an invalid declaration.
+                if (n.Kind == CssNodeKind.Declaration && (!strict || n.Name == "d" || DeclarationSupport.IsSupported(n.Name, n.Value)))
                 {
                     decls.Add(n);
                 }
@@ -954,7 +955,7 @@ internal sealed class StyleEngine
         int i = el.Index;
         if ((Volatile.Read(ref t.State[i]) & 1) == 0)
         {
-            t.Hints[i] = PresentationalHints.For(el) is { } hints ? InlineRule(hints, DeclarationKind.PresentationalHint) : null;
+            t.Hints[i] = PresentationalHints.For(el) is { } hints ? InlineRule(hints, DeclarationKind.PresentationalHint, el.Namespace == ElementNamespace.Svg) : null;
             Interlocked.Or(ref t.State[i], 1);
         }
 

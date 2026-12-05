@@ -850,6 +850,7 @@ public sealed class DocumentStyles
                 AddFlatSeeds(newDocument, flatSeeds, affected);
             }
 
+            AddFlatParentChanges(newDocument, newToOld, affected);
             AddScopedDifferences(view, newToOld, affected, dynamicOnly: false, cancellationToken);
         }
 
@@ -1540,6 +1541,49 @@ public sealed class DocumentStyles
             if (!same)
             {
                 affected.Add(e.Index);
+            }
+        }
+    }
+
+    // Elements whose parent in the flat tree is not what it was (a slot removed, a light child assigned elsewhere or to nothing): they inherit from
+    // someone else now, and so does everything below them, which the worklist carries.
+    private void AddFlatParentChanges(Document newDoc, int[]? newToOld, HashSet<int> affected)
+    {
+        Arena na = newDoc.Arena;
+        Arena oa = _doc.Arena;
+        int[]? oldToNew = null;
+        if (newToOld is not null)
+        {
+            oldToNew = new int[oa.Count];
+            Array.Fill(oldToNew, -1);
+            for (int n = 0; n < newToOld.Length; n++)
+            {
+                if (newToOld[n] >= 0 && newToOld[n] < oldToNew.Length)
+                {
+                    oldToNew[newToOld[n]] = n;
+                }
+            }
+        }
+
+        for (int n = 0; n < newDoc.NodeCount; n++)
+        {
+            if (na.Kind[n] != (byte)NodeKind.Element || affected.Contains(n))
+            {
+                continue;
+            }
+
+            int o = OldIndex(newToOld, n);
+            if (o < 0 || o >= _doc.NodeCount)
+            {
+                continue;
+            }
+
+            int newFp = newDoc.Shadow.FlatParent(na, n);
+            int oldFp = _doc.Shadow.FlatParent(oa, o);
+            int mapped = oldFp < 0 ? -1 : oldToNew is null ? oldFp : oldFp < oldToNew.Length ? oldToNew[oldFp] : -1;
+            if (mapped != newFp || (oldFp >= 0 && mapped < 0))
+            {
+                affected.Add(n);
             }
         }
     }

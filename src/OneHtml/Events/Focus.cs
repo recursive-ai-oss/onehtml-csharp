@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Mutation;
 
 namespace RecursiveAI.OneHtml.Events;
@@ -107,7 +108,23 @@ public static class Focus
     /// <param name="timeStamp">The host's clock reading for the events.</param>
     /// <param name="hooks">Host hooks; null uses the document's.</param>
     /// <returns>True when the element (or its delegate) now has focus.</returns>
-    public static bool FocusElement(MutableNode target, FocusTrigger trigger = FocusTrigger.Other, double timeStamp = 0, EventHostHooks? hooks = null)
+    public static bool FocusElement(MutableNode target, FocusTrigger trigger = FocusTrigger.Other, double timeStamp = 0, EventHostHooks? hooks = null) =>
+        FocusCore(target, trigger, timeStamp, hooks, null);
+
+    /// <summary>
+    /// <see cref="FocusElement"/> that also records how focus arrived (<see cref="MutableDocument.FocusSource"/>), which decides <c>:focus-visible</c>:
+    /// <see cref="FocusSource.Keyboard"/> for Tab and script, <see cref="FocusSource.PointingDevice"/> for a click. A click uses <see cref="FocusTrigger.Click"/> as well.
+    /// </summary>
+    /// <param name="target">The element to focus.</param>
+    /// <param name="source">How focus arrives.</param>
+    /// <param name="trigger">What caused the focus change.</param>
+    /// <param name="timeStamp">The host's clock reading for the events.</param>
+    /// <param name="hooks">Host hooks; null uses the document's.</param>
+    /// <returns>True when the element (or its delegate) now has focus.</returns>
+    public static bool FocusElementWithSource(MutableNode target, FocusSource source, FocusTrigger trigger = FocusTrigger.Other, double timeStamp = 0, EventHostHooks? hooks = null) =>
+        FocusCore(target, trigger, timeStamp, hooks, source);
+
+    private static bool FocusCore(MutableNode target, FocusTrigger trigger, double timeStamp, EventHostHooks? hooks, FocusSource? source)
     {
         MutableDocument doc = target.Document!;
         hooks ??= doc.EventHooks ?? s_defaults;
@@ -120,10 +137,15 @@ public static class Focus
 
         if (area == current)
         {
+            if (source is { } same)
+            {
+                doc.FocusSource = same;
+            }
+
             return true;
         }
 
-        Update(doc, current, area, timeStamp, hooks);
+        UpdateCore(doc, current, area, timeStamp, hooks, source);
         return true;
     }
 
@@ -160,7 +182,23 @@ public static class Focus
     /// <param name="newFocus">The element gaining focus, or the null node.</param>
     /// <param name="timeStamp">The host's clock reading for the events.</param>
     /// <param name="hooks">Host hooks; null uses the document's.</param>
-    public static void Update(MutableDocument document, MutableNode oldFocus, MutableNode newFocus, double timeStamp = 0, EventHostHooks? hooks = null)
+    public static void Update(MutableDocument document, MutableNode oldFocus, MutableNode newFocus, double timeStamp = 0, EventHostHooks? hooks = null) =>
+        UpdateCore(document, oldFocus, newFocus, timeStamp, hooks, null);
+
+    /// <summary>
+    /// <see cref="Update"/> that also records how focus arrived (<see cref="MutableDocument.FocusSource"/>) before <see cref="EventHostHooks.FocusChanged"/> runs, so
+    /// a host that restyles there sees <c>:focus</c>, <c>:focus-within</c> and <c>:focus-visible</c> for the new state.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="oldFocus">The element losing focus, or the null node.</param>
+    /// <param name="newFocus">The element gaining focus, or the null node.</param>
+    /// <param name="source">How focus arrives.</param>
+    /// <param name="timeStamp">The host's clock reading for the events.</param>
+    /// <param name="hooks">Host hooks; null uses the document's.</param>
+    public static void UpdateWithSource(MutableDocument document, MutableNode oldFocus, MutableNode newFocus, FocusSource source, double timeStamp = 0, EventHostHooks? hooks = null) =>
+        UpdateCore(document, oldFocus, newFocus, timeStamp, hooks, source);
+
+    private static void UpdateCore(MutableDocument document, MutableNode oldFocus, MutableNode newFocus, double timeStamp, EventHostHooks? hooks, FocusSource? source)
     {
         hooks ??= document.EventHooks ?? s_defaults;
         EventState st = document.Events;
@@ -176,6 +214,12 @@ public static class Focus
         }
 
         st.Focused = newFocus;
+        if (source is { } how)
+        {
+            document.FocusSource = how;
+        }
+
+        hooks.FocusChanged(oldFocus, newFocus);
         if (!newFocus.IsNull)
         {
             Fire(newFocus, "focus", false, oldFocus, timeStamp, hooks);

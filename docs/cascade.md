@@ -243,8 +243,9 @@ live.ApplyFormState([FormStateChange.Checked(box, true), FormStateChange.Disable
   those in its first `legend`, and a disabled `optgroup` its options; `:read-only` and `:read-write` follow disabledness; a radio button
   in a named group is `:indeterminate` when no member of the group is checked (counting the overrides), and one without a name when it is
   not checked itself. **What does not follow:** `:default` (it is defined by content attributes), `:required`, `:optional`,
-  `:placeholder-shown` and the constraint-validation pseudo-classes `:valid`, `:invalid`, `:in-range`, `:out-of-range`, which keep reading
-  attributes. Chrome 156 also treats the options and optgroups of a disabled `select` as `:disabled`; the HTML Standard's definition,
+  `:placeholder-shown`, `:in-range` and `:out-of-range`, which keep reading attributes. `:valid` and `:invalid` read attributes unless the host
+  states a validity (`FormStateKind.Valid`); `:user-valid` and `:user-invalid` need the host's `UserInteracted` flag; `:popover-open` and `:modal`
+  read `FormStateKind.PopoverOpen` and `Modal` (`mutable-document.md` section 15). Chrome 156 also treats the options and optgroups of a disabled `select` as `:disabled`; the HTML Standard's definition,
   which the library follows, does not.
 - **Snapshot path.** `StyleContext.FormState` holds the overrides (immutable, content-equal, tied to one document). `WithContext` with a
   different `FormState` tests every element against the index of rules that read form state (the controls a fieldset disables and the

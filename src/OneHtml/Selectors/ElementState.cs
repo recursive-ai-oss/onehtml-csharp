@@ -712,15 +712,27 @@ internal static class ElementState
 
     private static bool IsCandidate(Node n) => IsFormControl(n) && !IsBarred(n);
 
-    public static bool IsValidMatch(Node n, bool wantValid)
+    public static bool IsValidMatch(Node n, bool wantValid) => IsValidMatch(n, wantValid, null);
+
+    /// <summary>
+    /// <c>:valid</c> and <c>:invalid</c> (HTML 4.16.3). A validity the host supplied (<see cref="FormStateKind.Valid"/>) replaces the attribute-based
+    /// approximation for that element; a <c>form</c> or <c>fieldset</c> without one is valid when none of its candidate descendants is invalid.
+    /// </summary>
+    public static bool IsValidMatch(Node n, bool wantValid, FormStateOverrides? ov)
     {
+        bool? given = ov is not null ? FormStateOverrides.ValidOf(ov.Get(n.Index)) : null;
         if (IsHtml(n, "form") || IsHtml(n, "fieldset"))
         {
+            if (given is { } g)
+            {
+                return g == wantValid;
+            }
+
             // Valid when no candidate descendant control is invalid.
             Node root = n;
             for (Node d = n.NextInDocumentOrder(root); !d.IsNull; d = d.NextInDocumentOrder(root))
             {
-                if (d.IsElement && IsCandidate(d) && !IsControlValid(d))
+                if (d.IsElement && IsCandidate(d) && !IsControlValid(d, ov))
                 {
                     return !wantValid;
                 }
@@ -734,8 +746,18 @@ internal static class ElementState
             return false;
         }
 
-        return IsControlValid(n) == wantValid;
+        return IsControlValid(n, ov) == wantValid;
     }
+
+    /// <summary>
+    /// <c>:user-valid</c> and <c>:user-invalid</c> (Selectors 4 6.3): a candidate control the user has interacted with (the host's
+    /// <see cref="FormStateKind.UserInteracted"/> flag) that is valid or invalid. They never match without the flag, so a page matches neither until the host reports interaction.
+    /// </summary>
+    public static bool IsUserValidMatch(Node n, bool wantValid, FormStateOverrides? ov) =>
+        ov is not null && FormStateOverrides.UserInteractedOf(ov.Get(n.Index)) is true && IsCandidate(n) && IsValidMatch(n, wantValid, ov);
+
+    private static bool IsControlValid(Node n, FormStateOverrides? ov) =>
+        ov is not null && FormStateOverrides.ValidOf(ov.Get(n.Index)) is { } g ? g : IsControlValid(n);
 
     private static bool IsControlValid(Node n)
     {

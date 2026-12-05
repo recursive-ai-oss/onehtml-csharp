@@ -15,6 +15,12 @@ internal static class BuiltInActivation
             return false;
         }
 
+        // HTML 4.10.18.5: a disabled form control has no activation behaviour (no toggling, no submit, no label forwarding).
+        if (IsDisabled(n))
+        {
+            return false;
+        }
+
         if (n.Namespace == ElementNamespace.Html && n.LocalName is "a" or "area" or "input" or "button" or "label" or "summary")
         {
             return true;
@@ -25,7 +31,8 @@ internal static class BuiltInActivation
 
     private sealed class PreState
     {
-        public bool WasChecked;
+        public (bool? Value, bool Dirty) Saved;
+        public (bool? Value, bool Dirty) PreviousSaved;
         public MutableNode PreviouslyChecked;
         public object? Extra;
     }
@@ -35,17 +42,24 @@ internal static class BuiltInActivation
         var state = new PreState();
         if (n.Namespace == ElementNamespace.Html && n.LocalName == "input")
         {
+            // HTML 4.10.5.1.15 and .16 legacy-pre-activation: the checkbox flips, the radio becomes checked; the dirty flag goes up with it.
+            // What was there is kept so a canceled click puts it back.
+            MutableDocument d = n.Document!;
             if (InputType(n) == "checkbox")
             {
-                state.WasChecked = n.HasAttribute("checked");
-                SetChecked(n, !state.WasChecked);
+                state.Saved = d.SaveCheckedState(n);
+                n.Checked = !n.Checked;
             }
             else if (InputType(n) == "radio")
             {
-                state.WasChecked = n.HasAttribute("checked");
+                state.Saved = d.SaveCheckedState(n);
                 state.PreviouslyChecked = CheckedInGroup(n);
-                SetChecked(n, true);
-                UncheckOthers(n);
+                if (!state.PreviouslyChecked.IsNull)
+                {
+                    state.PreviousSaved = d.SaveCheckedState(state.PreviouslyChecked);
+                }
+
+                n.Checked = true;
             }
         }
 
@@ -62,22 +76,19 @@ internal static class BuiltInActivation
         var state = (PreState)raw!;
         if (n.Namespace == ElementNamespace.Html && n.LocalName == "input")
         {
+            MutableDocument d = n.Document!;
             if (InputType(n) == "checkbox")
             {
-                SetChecked(n, state.WasChecked);
+                d.RestoreCheckedState(n, state.Saved);
             }
             else if (InputType(n) == "radio")
             {
-                // HTML: the radio that was checked goes back to checked when it is still in this element's group; otherwise this one is unchecked.
+                // HTML: the radio that was checked goes back to checked when it is still in this element's group; otherwise this one goes back to what it was.
                 MutableNode prev = state.PreviouslyChecked;
+                d.RestoreCheckedState(n, state.Saved);
                 if (!prev.IsNull && !prev.IsStale && SameGroup(n, prev))
                 {
-                    SetChecked(n, false);
-                    SetChecked(prev, true);
-                }
-                else
-                {
-                    SetChecked(n, false);
+                    d.RestoreCheckedState(prev, state.PreviousSaved);
                 }
             }
         }
@@ -175,7 +186,13 @@ internal static class BuiltInActivation
             return;
         }
 
-        // HTML 4.10.21.3 "submit": the submit event is cancelable; the host builds the entry list and navigates.
+        // HTML 4.10.21.3 "submit": the host first gets to stop the submission (interactive constraint validation); then the submit event, which is
+        // cancelable; then the host builds the entry list and navigates.
+        if (!hooks.BeforeSubmit(form, submitter))
+        {
+            return;
+        }
+
         var ev = new SubmitEvent("submit", bubbles: true, cancelable: true) { Submitter = submitter };
         if (EventDispatcher.Dispatch(form, ev, hooks))
         {
@@ -193,6 +210,7 @@ internal static class BuiltInActivation
 
         if (EventDispatcher.Dispatch(form, new DomEvent("reset", bubbles: true, cancelable: true), hooks))
         {
+            form.ResetFormState();
             hooks.ResetForm(form);
         }
     }
@@ -232,7 +250,7 @@ internal static class BuiltInActivation
         // HTML 4.10.4: a click on the label's control, or on interactive content inside the label, does nothing more; otherwise the
         // click is forwarded to the labeled control as a synthetic, untrusted click.
         MutableNode control = LabeledControl(label);
-        if (control.IsNull)
+        if (control.IsNull || IsDisabled(control))
         {
             return;
         }
@@ -245,6 +263,8 @@ internal static class BuiltInActivation
             }
         }
 
+        // The host focuses the control first, as a click on the control itself would.
+        hooks.FocusLabeledControl(label, control);
         var click = new MouseEvent("click", bubbles: true, cancelable: true, composed: true);
         if (e is MouseEvent me)
         {
@@ -284,20 +304,8 @@ internal static class BuiltInActivation
 
     private static string InputType(MutableNode n) => (n.GetAttribute("type") ?? string.Empty).ToLowerInvariantAscii();
 
-    private static void SetChecked(MutableNode n, bool value)
-    {
-        if (value)
-        {
-            if (!n.HasAttribute("checked"))
-            {
-                n.SetAttribute("checked", string.Empty);
-            }
-        }
-        else if (n.HasAttribute("checked"))
-        {
-            n.RemoveAttribute("checked");
-        }
-    }
+    // The disabled attribute, or the override the host or a script set for it.
+    private static bool DisabledOwn(MutableNode n) => n.Document!.FormFlag(n, Selectors.FormStateKind.Disabled) ?? n.HasAttribute("disabled");
 
     public static bool IsDisabled(MutableNode n)
     {
@@ -306,7 +314,7 @@ internal static class BuiltInActivation
             return false;
         }
 
-        if (n.HasAttribute("disabled"))
+        if (DisabledOwn(n))
         {
             return true;
         }
@@ -315,7 +323,7 @@ internal static class BuiltInActivation
         MutableNode child = n;
         for (MutableNode p = n.Parent; !p.IsNull; child = p, p = p.Parent)
         {
-            if (p.Kind == NodeKind.Element && p.Namespace == ElementNamespace.Html && p.LocalName == "fieldset" && p.HasAttribute("disabled"))
+            if (p.Kind == NodeKind.Element && p.Namespace == ElementNamespace.Html && p.LocalName == "fieldset" && DisabledOwn(p))
             {
                 MutableNode firstLegend = default;
                 for (MutableNode c = p.FirstChild; !c.IsNull; c = c.NextSibling)
@@ -362,7 +370,7 @@ internal static class BuiltInActivation
         return default;
     }
 
-    private static MutableNode RootOf(MutableNode n)
+    internal static MutableNode RootOf(MutableNode n)
     {
         MutableNode p;
         while (!(p = n.Parent).IsNull)
@@ -469,10 +477,10 @@ internal static class BuiltInActivation
         };
     }
 
-    private static bool IsRadio(MutableNode n) => n.Kind == NodeKind.Element && n.Namespace == ElementNamespace.Html && n.LocalName == "input" && InputType(n) == "radio";
+    internal static bool IsRadio(MutableNode n) => n.Kind == NodeKind.Element && n.Namespace == ElementNamespace.Html && n.LocalName == "input" && InputType(n) == "radio";
 
     // HTML 4.10.5.1.16: the group is the radios in the same tree with the same form owner and the same non-empty name.
-    private static bool SameGroup(MutableNode a, MutableNode b)
+    internal static bool SameGroup(MutableNode a, MutableNode b)
     {
         string name = a.GetAttribute("name") ?? string.Empty;
         return name.Length > 0 && IsRadio(a) && IsRadio(b) && name == (b.GetAttribute("name") ?? string.Empty)
@@ -490,7 +498,7 @@ internal static class BuiltInActivation
         MutableNode root = RootOf(radio);
         for (MutableNode n = root; !n.IsNull; n = NextPreorder(n, root))
         {
-            if (n != radio && n.HasAttribute("checked") && SameGroup(radio, n))
+            if (n != radio && IsRadio(n) && n.Checked && SameGroup(radio, n))
             {
                 return n;
             }
@@ -499,20 +507,21 @@ internal static class BuiltInActivation
         return default;
     }
 
-    private static void UncheckOthers(MutableNode radio)
+    // HTML 4.10.5.1.16: a radio button that is checked unchecks the others of its group. Their dirty flags stay as they were.
+    internal static void UncheckGroupMembers(MutableNode radio)
     {
-        string name = radio.GetAttribute("name") ?? string.Empty;
-        if (name.Length == 0)
+        if (!IsRadio(radio) || (radio.GetAttribute("name") ?? string.Empty).Length == 0)
         {
             return;
         }
 
         MutableNode root = RootOf(radio);
+        MutableDocument d = radio.Document!;
         for (MutableNode n = root; !n.IsNull; n = NextPreorder(n, root))
         {
-            if (n != radio && n.HasAttribute("checked") && SameGroup(radio, n))
+            if (n != radio && IsRadio(n) && SameGroup(radio, n) && n.Checked)
             {
-                n.RemoveAttribute("checked");
+                d.SetFormState(n, Selectors.FormStateKind.Checked, false);
             }
         }
     }

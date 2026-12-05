@@ -38,6 +38,35 @@ public class EventHostHooks
     {
     }
 
+    /// <summary>
+    /// A form is about to be submitted by a submit button (HTML 4.10.21.3 "submit", before the <c>submit</c> event). The host runs interactive constraint
+    /// validation here, and returns false to stop the submission: then no <c>submit</c> event is dispatched and <see cref="SubmitForm"/> is not called.
+    /// The default returns true.
+    /// </summary>
+    /// <param name="form">The form element.</param>
+    /// <param name="submitter">The button that caused it.</param>
+    public virtual bool BeforeSubmit(MutableNode form, MutableNode submitter) => true;
+
+    /// <summary>
+    /// A click on a <c>label</c> is about to be forwarded to its labeled control (HTML 4.10.4), which is not disabled. Called before the synthetic <c>click</c>, so
+    /// the host can focus the control first (<see cref="Focus.FocusElement"/>), as a browser does. The default does nothing.
+    /// </summary>
+    /// <param name="label">The label element.</param>
+    /// <param name="control">Its labeled control.</param>
+    public virtual void FocusLabeledControl(MutableNode label, MutableNode control)
+    {
+    }
+
+    /// <summary>
+    /// Focus moved (HTML 6.6.4 focus update steps), after the focused element changed and before <c>focus</c> and <c>focusin</c> are dispatched. The host
+    /// applies <see cref="MutableDocument.GetElementStateChange"/> to its live styles here or later. The default does nothing.
+    /// </summary>
+    /// <param name="oldFocus">The element that lost focus, or the null node.</param>
+    /// <param name="newFocus">The element that gained focus, or the null node.</param>
+    public virtual void FocusChanged(MutableNode oldFocus, MutableNode newFocus)
+    {
+    }
+
     /// <summary>A form is to be reset (HTML 4.10.21.4 "reset"): the <c>reset</c> event was not canceled. The host resets the controls' values.</summary>
     /// <param name="form">The form element.</param>
     public virtual void ResetForm(MutableNode form)

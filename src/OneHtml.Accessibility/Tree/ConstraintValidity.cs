@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Selectors;
 using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -54,7 +55,7 @@ internal static class ConstraintValidity
         switch (type)
         {
             case HtmlInputType.Checkbox:
-                return required && !HtmlSemantics.Has(el, "checked");
+                return required && !(helpers?.IsChecked(el) ?? HtmlSemantics.Has(el, "checked"));
             case HtmlInputType.Radio:
                 return helpers?.RadioGroupMissing(el) ?? (required && !HtmlSemantics.Has(el, "checked"));
             case HtmlInputType.File:

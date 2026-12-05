@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Form control state on the node** (`docs/mutable-document.md` section 15): `MutableNode.Checked` (checkedness of an `input`, selectedness of an `option`) with the dirty flag (`CheckednessIsDirty`, `ResetFormState()`); the `checked`/`selected` attributes drive it only while the flag is clear; radio groups and single-choice selects give way. `MutableDocument.GetFormState`/`SetFormState(node, FormStateKind, bool?)`, `GetFormStateOverrides(snapshot)` for `StyleContext.FormState`, and `TakeFormStateChanges(snapshot, list)` for `LiveDocumentStyles.ApplyFormState`. The accessibility tree reads checkedness and selectedness from `StyleContext.FormState`.
+- **Host-fed form state**: `FormStateKind.Valid`, `UserInteracted`, `PopoverOpen` and `Modal`, with `FormStateChange` and `FormStateOverrides` members, drive `:valid`/`:invalid` (a host-computed validity), `:user-valid`, `:user-invalid`, `:popover-open` and `:modal`; a change restyles the element and its dependents only.
+- **Event hooks**: `EventHostHooks.BeforeSubmit(form, submitter)` (return false to stop the submission), `FocusLabeledControl(label, control)` and `FocusChanged(oldFocus, newFocus)`.
+- **Focus source**: `MutableDocument.FocusSource`, `Focus.UpdateWithSource`, `Focus.FocusElementWithSource` and `MutableDocument.GetElementStateChange(snapshot)` carry focus, hover, active and target (with how focus arrived) to `LiveDocumentStyles.ApplyState`.
+- **Behaviour changes**: a click on a checkbox or radio button changes checkedness and the dirty flag, not the `checked` attribute; a disabled form control has no activation behaviour (no toggle, `input`/`change`, submit, reset or label forwarding); a reset button resets checkedness and selectedness; a canceled radio click restores a radio that was already checked. The user-agent sheet's `[popover]:not(:popover-open)` now hides a popover until `PopoverOpen` is fed.
+
 ## [1.8.0-preview.3] - 2026-12-05
 
 ### Changed

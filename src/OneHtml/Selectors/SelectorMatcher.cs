@@ -1249,9 +1249,17 @@ internal static class SelectorMatcher
             case PseudoKind.Indeterminate:
                 return ElementState.IsIndeterminate(n, c.State?.FormState);
             case PseudoKind.Valid:
-                return ElementState.IsValidMatch(n, true);
+                return ElementState.IsValidMatch(n, true, c.State?.FormState);
             case PseudoKind.Invalid:
-                return ElementState.IsValidMatch(n, false);
+                return ElementState.IsValidMatch(n, false, c.State?.FormState);
+            case PseudoKind.UserValid:
+                return ElementState.IsUserValidMatch(n, true, c.State?.FormState);
+            case PseudoKind.UserInvalid:
+                return ElementState.IsUserValidMatch(n, false, c.State?.FormState);
+            case PseudoKind.PopoverOpen:
+                return c.State?.FormState is { } po && FormStateOverrides.PopoverOpenOf(po.Get(n.Index)) is true;
+            case PseudoKind.Modal:
+                return c.State?.FormState is { } mo && FormStateOverrides.ModalOf(mo.Get(n.Index)) is true;
             case PseudoKind.InRange:
                 return ElementState.IsInOutOfRange(n, false);
             case PseudoKind.OutOfRange:

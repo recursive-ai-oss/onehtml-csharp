@@ -1057,6 +1057,10 @@ internal static class SelectorParser
         ["indeterminate"] = PseudoKind.Indeterminate,
         ["valid"] = PseudoKind.Valid,
         ["invalid"] = PseudoKind.Invalid,
+        ["user-valid"] = PseudoKind.UserValid,
+        ["user-invalid"] = PseudoKind.UserInvalid,
+        ["popover-open"] = PseudoKind.PopoverOpen,
+        ["modal"] = PseudoKind.Modal,
         ["in-range"] = PseudoKind.InRange,
         ["out-of-range"] = PseudoKind.OutOfRange,
         ["open"] = PseudoKind.Open,
@@ -1067,12 +1071,8 @@ internal static class SelectorParser
         ["visited"] = PseudoKind.Never,
         ["local-link"] = PseudoKind.Never,
         ["autofill"] = PseudoKind.Never,
-        ["popover-open"] = PseudoKind.Never,
-        ["modal"] = PseudoKind.Never,
         ["fullscreen"] = PseudoKind.Never,
         ["picture-in-picture"] = PseudoKind.Never,
-        ["user-valid"] = PseudoKind.Never,
-        ["user-invalid"] = PseudoKind.Never,
         ["playing"] = PseudoKind.Never,
         ["paused"] = PseudoKind.Never,
         ["seeking"] = PseudoKind.Never,
@@ -1260,6 +1260,7 @@ internal static class SelectorParser
             PseudoKind.Defined or PseudoKind.State => SelectorDependencies.CustomState,
             PseudoKind.Never => SelectorDependencies.NeverMatches,
             PseudoKind.Checked or PseudoKind.Disabled or PseudoKind.Enabled or PseudoKind.Indeterminate or PseudoKind.ReadOnly or PseudoKind.ReadWrite
+                or PseudoKind.Valid or PseudoKind.Invalid or PseudoKind.UserValid or PseudoKind.UserInvalid or PseudoKind.PopoverOpen or PseudoKind.Modal
                 => SelectorDependencies.FormState | SelectorDependencies.ScriptFormState,
             _ => SelectorDependencies.FormState,
         };

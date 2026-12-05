@@ -17,7 +17,7 @@ internal static class StateBuilder
         native.Clear();
         if (html)
         {
-            HtmlImplicitProperties.Fill(el, native);
+            HtmlImplicitProperties.Fill(el, native, helpers?.Form);
         }
 
 

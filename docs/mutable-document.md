@@ -429,3 +429,52 @@ With 3,333 rows (about 10,000 nodes) the flush is 5.2–5.5 ms for append, remov
 
 Reading the numbers: the cost of a flush does not grow with k up to 100, but it does grow with the list, because the snapshot is a full pre-order rebuild (about 27 ns per node) and the seeded restyle re-matches what the stylesheet's sibling and structural selectors reach (`.item + .item`, `:nth-child(odd)` and `:last-child` reach every following sibling of an inserted or removed row). For a single text, attribute, class or style change on 3,000 nodes a flush takes 0.14–0.52 ms. A structural change takes 1.6 ms on this deliberately sibling-heavy stylesheet. The tree `Update` is not faster than a `Build` at this size: 1.7–3.2 ms against 2.2–2.4 ms for a full `Build` of the same snapshot at 3,000 nodes (the update also converts the change set and carries names over, which costs about what the skipped name computations save, and its restyled-element list is long after structural edits). Treat it as correct and cheap on memory, not as a speed-up, until it is optimized. Optimizations the numbers point at, in order: patch-copying the previous snapshot's columns for commits with no structural edit (snapshot 82 µs → a few µs), narrowing the restyle of following siblings to the rules that read sibling position, and a tree update that avoids the full change-set conversion.
 
+## 15. Form control state on the node
+
+The `MutableDocument` keeps the state of form controls apart from the content attributes, as the HTML Standard does (4.10.5.4 checkedness and the dirty checkedness flag, 4.10.7 selectedness). Activation behaviour changes this state, not the markup, so toggling a checkbox is not an edit and appears in no change set.
+
+- **Checkedness and its dirty flag.** `MutableNode.Checked` is `input.checked` for an `input` and `option.selected` for an `option`. While the dirty flag is false it follows the content attribute: adding `checked` checks the control and removing it unchecks it (writing the attribute again with the same value is not an addition and changes nothing). Setting `Checked`, and a click, set the flag; after that the attribute is ignored. `CheckednessIsDirty` reads the flag, `ResetFormState()` clears it (on a `form`: for every control it owns, including those that name it with the `form` attribute; on a `select`: for its options) and also clears the user-interacted flag below. Dispatching `reset` from a reset button calls it before `EventHostHooks.ResetForm`.
+- **Groups.** Checking a radio button (by `Checked`, by a click, or by adding its `checked` attribute while clean) unchecks the other members of its group: same tree, same form owner, same non-empty name (4.10.5.1.16). Those members' dirty flags stay as they were. Selecting an option of a `select` without `multiple` deselects the others; with `multiple` it does not.
+- **Click.** Legacy-pre-activation sets the new checkedness and the flag; a canceled click restores both (the value and the flag, and the previously checked radio of the group).
+- **Disabled controls have no activation behaviour** (4.10.18.5). A disabled `button`, `input`, `select` or `textarea` (own `disabled` attribute, a disabled ancestor `fieldset` outside its first `legend`, or `SetDisabledOverride`) is not an activation target: it does not toggle, fire `input`/`change`, submit or reset, and a `label` does not forward a click to it. A click event that is dispatched at it still reaches listeners (dispatch is DOM's; only the behaviour is HTML's); `Click()` does nothing, as before. The disabled override also decides focusability by markup.
+- **Lower level.** `SetCheckedOverride(node, value)` sets exactly one element's checkedness and sets the flag (`null` clears both); `SetFormState(node, kind, value)` / `GetFormState` read and write any `FormStateKind` literally. `ClearFormStateOverrides` drops all of it.
+- **Values.** There is no value model: `input.value` and its dirty value flag are not kept (the host owns text values). `:default`, `:required`, `:placeholder-shown` keep reading attributes.
+
+### Handing the state to the cascade and the tree
+
+- `GetFormStateOverrides(snapshot)` returns the state in terms of a snapshot's nodes. Put it in `StyleContext.FormState` and `:checked`, `:disabled`, `:indeterminate`, `:valid`, `:invalid`, `:user-valid`, `:user-invalid`, `:popover-open` and `:modal` read it; `AccessibilityTree.Build` with that context reads checkedness for `aria-checked` and selectedness for `aria-selected`, the value of a `select` and the radio group's required check, instead of the attributes.
+- `TakeFormStateChanges(snapshot, list)` appends one `FormStateChange` per state of every element whose state changed since the last call (its current value; `null` when unset). `LiveDocumentStyles.ApplyFormState(changes)` then restyles only what the state reaches (the narrow path in `cascade.md`). An element not yet in the snapshot stays pending.
+- A live query on the mutable tree (`Matches`, `QuerySelector`) sees the same state without a snapshot.
+
+### State the host feeds
+
+The library performs no constraint validation and has no top layer; the host reports the results with `SetFormState`:
+
+| `FormStateKind` | Meaning | Selectors |
+|---|---|---|
+| `Valid` | `true` valid, `false` invalid, unset: the library's attribute-based approximation (required, pattern, type, ranges) | `:valid`, `:invalid` (a `form` or `fieldset` with no value of its own is invalid when a control it contains is) |
+| `UserInteracted` | the user edited the control or tried to submit its form (Selectors 4 section 6.3) | `:user-valid`, `:user-invalid`: candidate controls only, never without the flag |
+| `PopoverOpen` | the popover showing state | `:popover-open` |
+| `Modal` | in the top layer as a modal (`showModal()`, fullscreen) | `:modal` |
+
+Before this, `:popover-open`, `:modal`, `:user-valid` and `:user-invalid` parsed but never matched; the user-agent sheet's `[popover]:not(:popover-open)` therefore hid every popover. Now a popover is hidden until the host sets `PopoverOpen`. These selectors are state-dependent rules (`SelectorDependencies.ScriptFormState`), so a change restyles the element and its dependents only; a `Valid` change on a control also restyles its fieldsets and form owner.
+
+### Hooks
+
+- `EventHostHooks.BeforeSubmit(form, submitter)` runs when a submit button is activated, before the `submit` event: the host's interactive validation. Returning `false` ends it: no `submit` event, no `SubmitForm`. Default `true`.
+- `EventHostHooks.FocusLabeledControl(label, control)` runs before a label forwards its click to an enabled control; a host calls `Focus.FocusElement(control)` there. Default nothing.
+- `EventHostHooks.FocusChanged(oldFocus, newFocus)` runs inside the focus update steps after the focused element changed, before `focus`/`focusin`.
+
+### Focus state
+
+`Focus.UpdateWithSource` and `Focus.FocusElementWithSource` record how focus arrived in `MutableDocument.FocusSource` (`Keyboard`, the default, or `PointingDevice`), and `FocusVisible` follows (keyboard: yes; pointer: only text-entry controls and editing hosts, as `LiveDocumentStyles` does). `GetElementStateChange(snapshot)` returns hover, active, target and focus with that source for the snapshot, and `LiveDocumentStyles.ApplyState` restyles `:focus`, `:focus-within`, `:focus-visible`, `:hover`, `:active` and `:target`. `FocusElement` and `Update` without a source leave `FocusSource` as it was.
+
+`:target` and `:target-within` are host-fed the same way: the host sets `MutableDocument.TargetElement` (from the URL fragment) and applies `GetElementStateChange(snapshot)` with `LiveDocumentStyles.ApplyState`, which restyles the element, its ancestors and dependents only. Live queries read `TargetElement` directly.
+
+### Decisions the specs leave open
+
+- Dirty flag and override are stored together: a stored checkedness exists exactly when it can differ from the attribute. A radio unchecked by its group while clean keeps a stored `false` until its own attribute changes.
+- A canceled radio click restores the clicked radio to what it was before (so a radio that was already checked stays checked), then the previously checked radio. Earlier builds unchecked it.
+- Setting `Checked` on an element that is neither `input` nor `option` throws `ArgumentException`; reading gives `false`.
+- User-valid and user-invalid never match a `form` or `fieldset`.
+

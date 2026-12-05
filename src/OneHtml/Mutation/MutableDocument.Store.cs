@@ -178,6 +178,7 @@ public sealed partial class MutableDocument
         _atomSlot = names.Intern("slot");
         _atomNameAttr = names.Intern("name");
         _atomSlotAttr = _atomSlot;
+        _atomChecked = names.Intern("checked");
     }
 
     /// <summary>Starts a working document from a parsed document; node <c>i</c> of <paramref name="source"/> gets the slot <c>i</c>, and version 0 of <see cref="Snapshot"/> is <paramref name="source"/> itself.</summary>

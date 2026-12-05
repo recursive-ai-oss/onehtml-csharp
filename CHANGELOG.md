@@ -36,6 +36,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Presentational hints for `width` and `height` follow HTML 15.4.3: `canvas` no longer gets a `width`/`height` hint, only `aspect-ratio: auto W / H`; `img`, `video` and `input type=image` get `aspect-ratio: auto W / H` as well (dimension rules: both valid, neither a percentage), and `input type=image` gets the dimension hints.
 - A subtree copied by `CloneNode` or `Import` had its heights recorded too small (it is built top-down), so the `MaxDepth` check of a later insertion could let a copy deeper than the limit in. The heights of a copy are now recomputed bottom-up.
 - `GetElementsByTagName` and `GetElementsByTagNameNS` live collections match by qualified name and by any namespace URI (an element made with `createElementNS` in no namespace matches `null`).
 

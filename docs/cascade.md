@@ -36,8 +36,8 @@ Gathered in this order, each with an origin and a position in the cascade order:
    specific are skipped (the generator lists them). Turn it off with `StyleSourceOptions.IncludeUserAgentSheet`.
 2. **User sheets** from `StyleSourceOptions.UserSheets` (empty by default).
 3. **Presentational hints** (their own tier between user and author, HTML §15.3.x): `bgcolor`, `text`, `font`
-   `color/face/size`, `align` on `div`, `p` and `h1`–`h6`, `width`/`height` on `img`, `video`, `canvas`, `iframe`, `embed`,
-   `object`, `table`, `td`, `th`, `nowrap`, and the `body` element's `link` attribute, which colours every `a[href]` and `area[href]` of the
+   `color/face/size`, `align` on `div`, `p` and `h1`–`h6`, `width`/`height` on `img`, `video`, `iframe`, `embed`,
+   `object`, `input type=image`, `table`, `td`, `th` (HTML §15.4.3), `aspect-ratio: auto W / H` from a `width` and `height` pair (on `img`, `video` and `input type=image` when both parse as dimensions and neither is a percentage; on `canvas` when both parse as non-negative integers; `canvas` gets no `width`/`height` hint), `nowrap`, and the `body` element's `link` attribute, which colours every `a[href]` and `area[href]` of the
    document (HTML Rendering, "Page"), with the legacy colour parser. **Left out:** `vlink`/`alink` (`:visited` never matches; `:active` is a
    context state),
    `border`, `cellpadding`, `cellspacing`, `valign`, list `type`, `hr` attributes, `frame`/`rules`.

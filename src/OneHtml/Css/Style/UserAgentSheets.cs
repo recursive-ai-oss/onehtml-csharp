@@ -107,7 +107,9 @@ internal static class PresentationalHints
                 break;
         }
 
-        if (name is "img" or "video" or "canvas" or "iframe" or "embed" or "object" or "table" or "td" or "th")
+        // HTML 15.4.3 "Images" and 15.4.2: which elements map width and height to the dimension properties, and which to aspect-ratio.
+        bool imageInput = name == "input" && element.GetAttribute("type") is { } inputType && string.Equals(inputType.Trim(), "image", StringComparison.OrdinalIgnoreCase);
+        if (name is "img" or "video" or "iframe" or "embed" or "object" or "table" or "td" or "th" || imageInput)
         {
             if (element.GetAttribute("width") is { } w && TryDimension(w, out string wv))
             {
@@ -118,6 +120,18 @@ internal static class PresentationalHints
             {
                 Append(ref sb, "height", hv);
             }
+        }
+
+        if ((name is "img" or "video" || imageInput) && element.GetAttribute("width") is { } rw && element.GetAttribute("height") is { } rh
+            && TryDimension(rw, out string rwv) && TryDimension(rh, out string rhv) && !rwv.EndsWith('%') && !rhv.EndsWith('%'))
+        {
+            // "using dimension rules": both values parse as dimensions and neither is a percentage.
+            Append(ref sb, "aspect-ratio", "auto " + rwv[..^2] + " / " + rhv[..^2]);
+        }
+        else if (name == "canvas" && element.GetAttribute("width") is { } cw && element.GetAttribute("height") is { } ch
+            && TryNonNegativeInteger(cw, out string cwv) && TryNonNegativeInteger(ch, out string chv))
+        {
+            Append(ref sb, "aspect-ratio", "auto " + cwv + " / " + chv);
         }
 
         if (name is "td" or "th" && element.HasAttribute("nowrap"))
@@ -152,6 +166,49 @@ internal static class PresentationalHints
     {
         sb ??= new StringBuilder();
         sb.Append(property).Append(": ").Append(value).Append("; ");
+    }
+
+    /// <summary>HTML 2.3.4.1 "rules for parsing non-negative integers": an optional sign, digits, anything after them ignored; a negative result (other than -0) is an error.</summary>
+    private static bool TryNonNegativeInteger(string input, out string number)
+    {
+        number = string.Empty;
+        int i = 0;
+        while (i < input.Length && input[i] is ' ' or '\t' or '\n' or '\r' or '\f')
+        {
+            i++;
+        }
+
+        bool negative = false;
+        if (i < input.Length && input[i] is '+' or '-')
+        {
+            negative = input[i] == '-';
+            i++;
+        }
+
+        int start = i;
+        while (i < input.Length && input[i] is >= '0' and <= '9')
+        {
+            i++;
+        }
+
+        if (i == start)
+        {
+            return false;
+        }
+
+        string digits = input[start..i].TrimStart('0');
+        if (digits.Length == 0)
+        {
+            digits = "0";
+        }
+
+        if (digits.Length > 9 || negative && digits != "0")
+        {
+            return false;
+        }
+
+        number = digits;
+        return true;
     }
 
     /// <summary>HTML 2.3.5 "rules for parsing dimension values", reduced to a CSS length or percentage.</summary>

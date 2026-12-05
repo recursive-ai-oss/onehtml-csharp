@@ -317,9 +317,9 @@ public sealed partial class MutableDocument
         var result = new Dictionary<int, int[]>();
         foreach ((int slot, List<int> nodes) in _manualLists!)
         {
-            if (nodes.Count > 0)
+            if (nodes.Exists(n => n >= 0))
             {
-                result[slot] = [.. nodes];
+                result[slot] = [.. nodes.FindAll(n => n >= 0)];
             }
         }
 

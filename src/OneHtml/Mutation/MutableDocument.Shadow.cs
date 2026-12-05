@@ -334,7 +334,7 @@ public sealed partial class MutableDocument
             {
                 foreach (int n in nodes)
                 {
-                    if (_parent[n] == host)
+                    if (n >= 0 && _parent[n] == host)
                     {
                         result.Add(n);
                     }
@@ -769,6 +769,7 @@ public sealed partial class MutableDocument
 
         _manualLists[slot] = set;
         _dirty = true;
+        _liveEpoch++; // the live view caches the manual lists
         int tree = TreeRootOf(slot);
         AssignForTree(tree);
         if (priorTrees is not null)
@@ -803,6 +804,11 @@ public sealed partial class MutableDocument
             var list = new List<int>();
             foreach (int n in nodes)
             {
+                if (n < 0)
+                {
+                    continue;
+                }
+
                 int ni = idx is not null ? idx[n] : (dict!.TryGetValue(n, out int w) ? w : -1);
                 if (ni >= 0)
                 {

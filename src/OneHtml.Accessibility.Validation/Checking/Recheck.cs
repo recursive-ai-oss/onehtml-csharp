@@ -466,7 +466,36 @@ public sealed partial class Checker
                 _anyChange = true;
             }
 
+            MarkShadowParents();
             MarkTreeChanges();
+        }
+
+        /// <summary>
+        /// A change under a shadow root is a change to its host as far as the rules go: the host's contents are the root's children, and
+        /// a node's flat parent (a slot, a host) reads it although it is not its DOM parent. Marking them too only widens the re-check.
+        /// </summary>
+        private void MarkShadowParents()
+        {
+            for (int i = 0; i < _n; i++)
+            {
+                if (!_dirty[i])
+                {
+                    continue;
+                }
+
+                Node n = _doc.GetNode(i);
+                Node host = n.IsShadowRoot ? n.Host : n.Parent.IsShadowRoot ? n.Parent.Host : default;
+                if (!host.IsNull)
+                {
+                    _dirty[host.Index] = true;
+                }
+
+                Node flat = n.FlatParent;
+                if (!flat.IsNull && flat.Index != 0)
+                {
+                    _dirty[flat.Index] = true;
+                }
+            }
         }
 
         private void MarkSubtree(Node root)

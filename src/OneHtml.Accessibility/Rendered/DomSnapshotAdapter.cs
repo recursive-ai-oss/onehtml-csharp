@@ -64,7 +64,7 @@ public sealed record SnapshotRefusal(RefusalReason Reason, string Message, int S
 /// </summary>
 /// <param name="Mapped">Snapshot nodes paired with a document node (the document, elements, text, comments, template content).</param>
 /// <param name="Pseudo">Pseudo-element nodes and their descendants, attached to the host element as generated boxes.</param>
-/// <param name="Shadow">Nodes inside shadow roots (user-agent shadow trees of form controls, and author shadow roots).</param>
+/// <param name="Shadow">Nodes inside user-agent shadow trees (the inner parts of form controls). The nodes of author shadow roots are mapped, not counted here.</param>
 /// <param name="Prolog">Document-level nodes other than the root element (doctype, comments before or after it) that the document did not pair.</param>
 /// <param name="OtherDocuments">Nodes of the other snapshot documents (frames).</param>
 /// <param name="LayoutItems">Layout items of the mapped snapshot document.</param>

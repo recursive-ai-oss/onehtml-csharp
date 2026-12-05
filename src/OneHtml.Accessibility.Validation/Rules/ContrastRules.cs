@@ -52,7 +52,7 @@ internal static class TextSupport
     internal static List<Node> VisibleTextChildren(CheckContext context, Node element)
     {
         var list = new List<Node>();
-        for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+        foreach (Node c in FlatTree.ContentChildren(element))
         {
             if (c.Kind != NodeKind.Text || !HasVisibleChar(c.Data))
             {
@@ -273,7 +273,7 @@ internal sealed class ColorContrastRule : AriaRule
             }
 
             bool hasText = false, language = false;
-            for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+            foreach (Node c in FlatTree.ContentChildren(element))
             {
                 if (c.Kind == NodeKind.Text && TextSupport.HasVisibleChar(c.Data))
                 {
@@ -752,7 +752,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
             var links = new CollapsedLength();
             Node reference = default;
             var stack = new Stack<(Node Node, bool InLink)>();
-            for (Node c = block.LastChild; !c.IsNull; c = c.PreviousSibling)
+            for (Node c = block.FlatLastChild; !c.IsNull; c = c.FlatPreviousSibling)
             {
                 stack.Push((c, false));
             }
@@ -784,7 +784,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
                 }
 
                 bool nowInLink = inLink || (n.LocalName == "a" && n.HasAttribute("href"));
-                for (Node c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+                for (Node c = n.FlatLastChild; !c.IsNull; c = c.FlatPreviousSibling)
                 {
                     stack.Push((c, nowInLink));
                 }
@@ -830,7 +830,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
     {
         parentOfText = default;
         var stack = new Stack<Node>();
-        for (Node c = block.LastChild; !c.IsNull; c = c.PreviousSibling)
+        for (Node c = block.FlatLastChild; !c.IsNull; c = c.FlatPreviousSibling)
         {
             stack.Push(c);
         }
@@ -861,7 +861,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
                 continue;
             }
 
-            for (Node c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            for (Node c = n.FlatLastChild; !c.IsNull; c = c.FlatPreviousSibling)
             {
                 stack.Push(c);
             }

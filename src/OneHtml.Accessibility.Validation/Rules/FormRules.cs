@@ -208,7 +208,7 @@ internal sealed class AutocompleteValidRule : AriaRule
             {
                 // Controls inside the fieldset's first legend child are not disabled by it (HTML 4.10.18.5 "Enabling and disabling form controls").
                 Node firstLegend = default;
-                for (Node ch = parent.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+                foreach (Node ch in FlatTree.ContentChildren(parent))
                 {
                     if (ch.IsElement && ch.LocalName == "legend")
                     {

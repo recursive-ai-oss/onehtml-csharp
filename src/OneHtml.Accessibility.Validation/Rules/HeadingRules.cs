@@ -133,7 +133,7 @@ internal sealed class ParagraphAsHeadingRule : StructureRule
     // The next sibling element, when it is a paragraph; a heading-like paragraph has to introduce something.
     private static Node NextParagraph(Node p)
     {
-        for (Node s = p.NextSibling; !s.IsNull; s = s.NextSibling)
+        for (Node s = p.FlatNextSibling; !s.IsNull; s = s.FlatNextSibling)
         {
             if (s.IsElement)
             {
@@ -161,7 +161,7 @@ internal sealed class ParagraphAsHeadingRule : StructureRule
         while (stack.Count > 0)
         {
             Node n = stack.Pop();
-            for (Node ch = n.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+            foreach (Node ch in FlatTree.ContentChildren(n))
             {
                 if (ch.IsElement)
                 {

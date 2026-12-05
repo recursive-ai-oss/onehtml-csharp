@@ -61,7 +61,7 @@ internal sealed class ListRule : StructureRule
             }
 
             var findings = new List<Finding>();
-            for (Node ch = list.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+            foreach (Node ch in FlatTree.ContentChildren(list))
             {
                 if (ch.Kind == NodeKind.Text)
                 {
@@ -194,7 +194,7 @@ internal sealed class DefinitionListRule : StructureRule
     private static string? Validate(CheckContext c, Node dl)
     {
         State state = State.Start;
-        for (Node ch = dl.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+        foreach (Node ch in FlatTree.ContentChildren(dl))
         {
             if (ch.Kind == NodeKind.Text)
             {
@@ -215,7 +215,7 @@ internal sealed class DefinitionListRule : StructureRule
             {
                 // A div holds one whole group: terms, then descriptions.
                 State inner = State.Start;
-                for (Node g = ch.FirstChild; !g.IsNull; g = g.NextSibling)
+                foreach (Node g in FlatTree.ContentChildren(ch))
                 {
                     if (g.Kind == NodeKind.Text && !IsBlank(g.Data))
                     {

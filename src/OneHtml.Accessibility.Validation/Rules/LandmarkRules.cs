@@ -275,7 +275,7 @@ internal sealed class RegionRule : StructureRule
             return false;
         }
 
-        for (Node ch = e.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+        foreach (Node ch in FlatTree.ContentChildren(e))
         {
             if (ch.Kind == NodeKind.Text && !IsBlank(ch.Data) && !IsExempt(c, e))
             {
@@ -299,7 +299,7 @@ internal sealed class RegionRule : StructureRule
             return true;
         }
 
-        for (Node ch = e.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+        foreach (Node ch in FlatTree.ContentChildren(e))
         {
             if (ch.Kind == NodeKind.Text && !IsBlank(ch.Data))
             {

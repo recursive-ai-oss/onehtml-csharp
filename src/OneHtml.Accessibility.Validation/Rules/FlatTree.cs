@@ -9,11 +9,48 @@ namespace RecursiveAI.OneHtml.Accessibility.Validation;
 /// </summary>
 internal static class FlatTree
 {
-    /// <summary>The flat tree parent when it is an element, else the null node.</summary>
+    /// <summary>
+    /// The nearest flat tree ancestor that is an element and not a slot, else the null node. A slot is <c>display: contents</c> and has no
+    /// box, so the structure a user meets (a list and its items, a table and its rows) runs through it.
+    /// </summary>
     public static Node ParentElement(Node n)
     {
         Node p = n.FlatParent;
+        while (!p.IsNull && p.IsElement && p.IsSlot && p.Namespace == ElementNamespace.Html)
+        {
+            p = p.FlatParent;
+        }
+
         return !p.IsNull && p.IsElement ? p : default;
+    }
+
+    /// <summary>
+    /// The children of <paramref name="n"/> in the flat tree with every slot replaced by what it holds (its assigned nodes, or its
+    /// fallback content), so the content model of a container is judged on what is rendered inside it.
+    /// </summary>
+    public static IEnumerable<Node> ContentChildren(Node n)
+    {
+        var stack = new Stack<Node>();
+        for (Node c = n.FlatLastChild; !c.IsNull; c = c.FlatPreviousSibling)
+        {
+            stack.Push(c);
+        }
+
+        while (stack.Count > 0)
+        {
+            Node c = stack.Pop();
+            if (c.IsElement && c.IsSlot && c.Namespace == ElementNamespace.Html)
+            {
+                for (Node k = c.FlatLastChild; !k.IsNull; k = k.FlatPreviousSibling)
+                {
+                    stack.Push(k);
+                }
+
+                continue;
+            }
+
+            yield return c;
+        }
     }
 
     /// <summary>The previous flat sibling that is an element.</summary>

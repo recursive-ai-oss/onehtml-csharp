@@ -177,7 +177,7 @@ internal sealed class BackdropIndex
         bool unknownOrder = false;
         if (!useElementBox)
         {
-            for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+            foreach (Node c in FlatTree.ContentChildren(element))
             {
                 if (c.Kind == NodeKind.Text && facts.TryGet(c, out NodeFacts tf) && tf.HasLayout)
                 {

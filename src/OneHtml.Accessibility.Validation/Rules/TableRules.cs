@@ -299,7 +299,7 @@ internal sealed class TableFakeCaptionRule : AriaRule
             }
 
             bool hasCaption = false;
-            for (Node ch = table.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+            foreach (Node ch in FlatTree.ContentChildren(table))
             {
                 if (ch.IsElement && ch.LocalName == "caption")
                 {
@@ -345,7 +345,7 @@ internal sealed class TableDuplicateNameRule : AriaRule
 
             string s = TableSupport.Collapse(summary);
             Node caption = default;
-            for (Node ch = el.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+            foreach (Node ch in FlatTree.ContentChildren(el))
             {
                 if (ch.IsElement && ch.LocalName == "caption")
                 {

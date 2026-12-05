@@ -10,10 +10,18 @@ namespace RecursiveAI.OneHtml.Accessibility.Tree;
 /// </summary>
 internal static class FlatTree
 {
-    /// <summary>The flat tree parent when it is an element, else the null node.</summary>
+    /// <summary>
+    /// The nearest flat tree ancestor that is an element and not a slot, else the null node. A slot is <c>display: contents</c> and has no
+    /// box, so the structure a user meets (a list and its items, a table and its rows) runs through it.
+    /// </summary>
     public static Node ParentElement(Node n)
     {
         Node p = n.FlatParent;
+        while (!p.IsNull && p.IsElement && p.IsSlot && p.Namespace == ElementNamespace.Html)
+        {
+            p = p.FlatParent;
+        }
+
         return !p.IsNull && p.IsElement ? p : default;
     }
 

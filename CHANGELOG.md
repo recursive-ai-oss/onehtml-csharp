@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.0-preview.3] - 2026-12-05
+
 ### Changed
 
 - **Inserting a node of another `MutableDocument` adopts it** (`AppendChild`, `PrependChild`, `InsertBefore`, `ReplaceChild`, `ReplaceChildren`); it was a `WrongDocument` error. The call returns the node's new handle (the old one is stale); a refused insertion leaves the node in its document. See `docs/dom-node-model.md`.

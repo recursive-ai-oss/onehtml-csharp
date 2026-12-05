@@ -1,18 +1,20 @@
-# Known failures of the Shadow DOM cascade reftests (tests/OneHtml.Tests/WptShadowCascadeTests.cs).
-# Fields, separated by a tab: the WPT-relative path, the reason. A page that now passes must be removed.
-css/css-shadow/css-scoping-shadow-nested-slot-display-override.html	script sets an inline style on an inner slot after layout; covered by ShadowCascadeWptTests.Slot_fallback_nested_slot_display_override_and_reslot_inheritance
-css/css-shadow/css-scoping-shadow-slot-fallback.html	script builds the slot by assigning to a variable the page harness does not follow; covered by ShadowCascadeWptTests.Slot_fallback_nested_slot_display_override_and_reslot_inheritance
-css/css-shadow/css-scoping-shadow-slotted-nested.html	script clones template content into closed roots; covered by ShadowCascadeWptTests.Slotted_nested_closed_roots_style_every_slotted_span_green
-css/css-shadow/part/animation-part.html	JavaScript class definition (custom element, u73); rendering of animations is onerender's
-css/css-shadow/part/exportparts-different-scope.html	JavaScript custom element definition builds the trees (custom elements, u73)
-css/css-shadow/part/interaction-with-nested-pseudo-class.html	focus event listener and screenshot hook; covered by ShadowCascadeWptTests.Part_rules_after_a_combinator_follow_the_ancestor_and_a_focused_part_matches_nested_is
-css/css-shadow/part/interaction-with-placeholder.html	custom element helper script (u73); ::placeholder of a part is not a style-API pseudo-element here
-css/css-shadow/part/part-after-combinator-invalidation.html	onload script; covered by ShadowCascadeWptTests.Part_rules_after_a_combinator_follow_the_ancestor_and_a_focused_part_matches_nested_is
-css/css-shadow/reslot-text-inheritance.html	covered by ShadowCascadeWptTests.Slot_fallback_nested_slot_display_override_and_reslot_inheritance
-css/css-shadow/shadow-directionality-002.tentative.html	creates elements with createElement (imperative API)
-css/css-shadow/shadow-disabled-sheet-001.html	sheet.disabled through styleSheets[]; covered by ShadowCascadeWptTests.A_style_element_disabled_in_a_root_stops_applying
-css/css-shadow/shadow-fallback-dynamic-004.html	createElement; covered by ShadowCascadeWptTests.Dynamic_slot_insertion_and_a_host_built_detached_then_inserted
-css/css-shadow/shadow-host-with-before-after.html	reads getComputedStyle in script; covered by ShadowCascadeWptTests.Host_and_slotted_generated_boxes_and_a_class_added_later
-css/css-shadow/shadow-reassign-dynamic-004.html	onload script reassigns slots; covered by the live restyle tests in ShadowCascadeTests
-css/css-shadow/shadow-root-insert-into-document.html	createElement; covered by ShadowCascadeWptTests.Dynamic_slot_insertion_and_a_host_built_detached_then_inserted
-css/css-shadow/slotted-with-pseudo-element.html	script helper function; covered by ShadowCascadeWptTests.Host_and_slotted_generated_boxes_and_a_class_added_later
+# Cascade reftests that the translation harness (tests/OneHtml.Tests/WptShadowCascadeTests.cs) cannot judge, because their script builds or changes the tree.
+# Fields, separated by a tab: the WPT-relative path, the status. A page that now passes here must be removed.
+# "script host: passes" means the page passes when its script runs in a script host and the result is judged as the reftest runner judges it
+# (green and no red); that run is the one that counts for the page, and the C# tests named in earlier revisions stay as regression tests.
+css/css-shadow/css-scoping-shadow-nested-slot-display-override.html	script host: passes
+css/css-shadow/css-scoping-shadow-slot-fallback.html	script host: passes
+css/css-shadow/css-scoping-shadow-slotted-nested.html	script host: passes
+css/css-shadow/part/animation-part.html	script host: passes
+css/css-shadow/part/exportparts-different-scope.html	script host: passes
+css/css-shadow/part/interaction-with-nested-pseudo-class.html	script host: open; reftest-wait never clears although the focus listener fires (script host issue, not the cascade)
+css/css-shadow/part/interaction-with-placeholder.html	script host: passes
+css/css-shadow/part/part-after-combinator-invalidation.html	script host: passes
+css/css-shadow/reslot-text-inheritance.html	script host: passes
+css/css-shadow/shadow-directionality-002.tentative.html	script host: passes
+css/css-shadow/shadow-disabled-sheet-001.html	script host: passes
+css/css-shadow/shadow-fallback-dynamic-004.html	script host: passes
+css/css-shadow/shadow-host-with-before-after.html	script host: passes
+css/css-shadow/shadow-reassign-dynamic-004.html	script host: passes
+css/css-shadow/shadow-root-insert-into-document.html	script host: passes
+css/css-shadow/slotted-with-pseudo-element.html	script host: passes

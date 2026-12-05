@@ -4,6 +4,7 @@ using System.Linq;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
 using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Tests.Shadow.Wpt;
 using Xunit;
 
 namespace RecursiveAI.OneHtml.Tests.Shadow;
@@ -38,6 +39,7 @@ public class AdoptedSheetSpecifierTests
     }
 
     [Fact]
+    [WptShadow("shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-serialization.html")]
     public void Serialization_writes_the_authored_value_only_for_serializable_roots_and_the_root_alone_writes_none()
     {
         Document d = ShadowDomModelTests.Parse(HostWith("  foo   bar  "));
@@ -163,6 +165,7 @@ public class AdoptedSheetSpecifierTests
     }
 
     [Fact]
+    [WptShadow("shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-clonenode.html")]
     public void A_clone_in_the_same_document_adopts_the_same_sheets()
     {
         MutableDocument d = Make("foo", s => AdoptedSheetResolution.Ready(Blue));
@@ -199,5 +202,37 @@ public class AdoptedSheetSpecifierTests
         EditResult r = d.Apply([Edit.Append(ShadowDomModelTests.ById(d, "h"), "<div id=n><template shadowrootmode=open shadowrootadoptedstylesheets='q r'><i>x</i></template></div>")]);
         Assert.True(r.Succeeded, r.Failure);
         Assert.Equal("q r", ShadowDomModelTests.ById(r.Document!, "n").ShadowRoot.AdoptedStyleSheetSpecifiers);
+    }
+
+    [Fact]
+    [WptShadow("shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-clonenode-async-fetch.html")]
+    public void A_clone_before_completion_has_its_own_stand_in_and_one_after_shares_the_sheet()
+    {
+        var module = new Dictionary<string, ConstructedStyleSheet>(StringComparer.Ordinal);
+        MutableDocument d = Make("u:c", s => module.TryGetValue(s, out ConstructedStyleSheet? m) ? AdoptedSheetResolution.Ready(m) : AdoptedSheetResolution.Pending(s));
+        MutableNode host = d.Root.GetElementById("h");
+        MutableNode before = host.CloneNode(true);
+        Assert.Single(before.ShadowRoot.AdoptedStyleSheets);
+        Assert.Equal("u:c", before.ShadowRoot.AdoptedStyleSheets[0].PendingKey);
+        Assert.NotSame(host.ShadowRoot.AdoptedStyleSheets[0], before.ShadowRoot.AdoptedStyleSheets[0]);
+        module["u:c"] = Blue;
+        d.CompleteAdoptedSheet("u:c", Blue);
+        MutableNode after = host.CloneNode(true);
+        Assert.Same(Blue, host.ShadowRoot.AdoptedStyleSheets[0]);
+        Assert.Same(Blue, after.ShadowRoot.AdoptedStyleSheets[0]);
+    }
+
+    [Fact]
+    public void A_clone_follows_the_attribute_not_script_changes_and_a_non_clonable_host_gives_no_root()
+    {
+        MutableDocument d = Make("foo", _ => AdoptedSheetResolution.Ready(Blue));
+        MutableNode root = Root(d);
+        root.AdoptedStyleSheets = [.. root.AdoptedStyleSheets, ConstructedStyleSheet.Create("i { color: red; }")];
+        MutableNode clone = d.Root.GetElementById("h").CloneNode(true);
+        Assert.Equal([Blue], clone.ShadowRoot.AdoptedStyleSheets);
+        Assert.Contains("shadowrootadoptedstylesheets=\"foo\"", clone.GetHtml(serializableShadowRoots: true), StringComparison.Ordinal);
+        MutableDocument plain = MutableDocument.Parse("<body><div id=h><template shadowrootmode=open shadowrootadoptedstylesheets=foo></template></div></body>", null,
+            new MutableDocumentOptions { AdoptedSheetSpecifierResolver = _ => AdoptedSheetResolution.Ready(Blue) });
+        Assert.True(plain.Root.GetElementById("h").CloneNode(true).ShadowRoot.IsNull);
     }
 }

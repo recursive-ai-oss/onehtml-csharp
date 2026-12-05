@@ -410,7 +410,70 @@ public sealed partial class ComputedStyle
             return auto ? "wrap" : style;
         }
 
+        if (string.Equals(property, "grid-lanes", StringComparison.OrdinalIgnoreCase))
+        {
+            return SerializeGridLanes();
+        }
+
         return null;
+    }
+
+    // The grid-lanes shorthand as its longhands form it: the area string, the track list, then the direction. The tracks of the axis the
+    // direction does not use must be none, or the longhands cannot be written as one value and the serialization is empty (CSSOM 6.7.2).
+    private string SerializeGridLanes()
+    {
+        string areas = GetPropertyValue("grid-template-areas").Trim();
+        string columns = GetPropertyValue("grid-template-columns").Trim();
+        string rows = GetPropertyValue("grid-template-rows").Trim();
+        string direction = GetComputedValue("grid-lanes-direction");
+        bool rowDirection = direction.StartsWith("row", StringComparison.Ordinal);
+        string tracks = rowDirection ? rows : columns;
+        string other = rowDirection ? columns : rows;
+        if (!other.Equals("none", StringComparison.Ordinal))
+        {
+            return string.Empty;
+        }
+
+        var sb = new System.Text.StringBuilder();
+        if (!areas.Equals("none", StringComparison.Ordinal))
+        {
+            // Rows name one track per string; the shorthand writes them as one string.
+            string[] strings = areas.Split('"', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string[] words = strings;
+            if (rowDirection)
+            {
+                foreach (string w in words)
+                {
+                    if (w.Contains(' ', StringComparison.Ordinal))
+                    {
+                        return string.Empty;
+                    }
+                }
+
+                sb.Append('"').Append(string.Join(' ', words)).Append('"');
+            }
+            else
+            {
+                if (words.Length != 1)
+                {
+                    return string.Empty;
+                }
+
+                sb.Append('"').Append(words[0]).Append('"');
+            }
+        }
+
+        if (!tracks.Equals("none", StringComparison.Ordinal))
+        {
+            sb.Append(sb.Length == 0 ? string.Empty : " ").Append(tracks);
+        }
+
+        if (sb.Length == 0 && direction == "column")
+        {
+            return "none";
+        }
+
+        return sb.Append(sb.Length == 0 ? string.Empty : " ").Append(direction).ToString();
     }
 
     /// <summary>Where a property's value was declared (see <see cref="StyleValue.Source"/>); null for an initial value or unknown property.</summary>

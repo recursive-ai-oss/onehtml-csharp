@@ -450,6 +450,12 @@ public sealed partial class ComputedStyle
                 return CssUnits.FormatNumber(OutlineOffsetPx) + "px";
             case "speak":
                 return Speak;
+            case "grid-lanes-direction":
+                return TypedProperties.TryParseGridLanesDirection(Get(id).Tokens, out _, out string directionText) ? directionText : Get(id).Text;
+            case "grid-lanes-pack":
+                return TypedProperties.TryParseGridLanesPack(Get(id).Tokens, out string packText) ? packText : Get(id).Text;
+            case "fit-tolerance" or "flow-tolerance":
+                return FitToleranceText(Get(id));
             default:
                 return Get(id).Text;
         }
@@ -474,5 +480,28 @@ public sealed partial class ComputedStyle
 
         double px = v.Value.Resolve(LengthContextFor(FontSizePx));
         return CssUnits.FormatNumber(px) + "px";
+    }
+
+    // CSS Grid Layout 3 4.2: fit-tolerance computes to a computed <length-percentage> (a length in px, a percentage kept, calc() mixes
+    // kept as calc() with its lengths resolved); a negative result of calc() is clamped to zero (CSS Values 4 10.9.1).
+    private string FitToleranceText(StyleValue v)
+    {
+        if (!TypedProperties.TryParseFitTolerance(v.Tokens, out string? keyword, out CssQuantity q))
+        {
+            return v.Text;
+        }
+
+        if (keyword is not null)
+        {
+            return keyword;
+        }
+
+        LengthContext ctx = LengthContextFor(FontSizePx);
+        if (q.IsPercentage)
+        {
+            return q.ToCss();
+        }
+
+        return CssUnits.FormatNumber(Math.Max(0, q.Resolve(ctx))) + "px";
     }
 }

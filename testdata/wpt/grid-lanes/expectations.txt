@@ -1,0 +1,2 @@
+# Known failures of the grid lanes web-platform-tests replay (tests/OneHtml.Tests/Style/GridLanesWptTests.cs).
+# Fields, separated by tabs: file regex, test regex, reason.

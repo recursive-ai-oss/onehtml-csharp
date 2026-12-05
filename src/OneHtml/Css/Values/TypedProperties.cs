@@ -1045,6 +1045,110 @@ public static class TypedProperties
     public static bool TryParseOutlineOffset(ComponentValueList value, out CssQuantity offset) =>
         CssQuantity.TryParse(value, QuantityKinds.Length | QuantityKinds.UnitlessZeroLength, out offset);
 
+    /// <summary>
+    /// Parses <c>grid-lanes-direction</c>: <c>normal | [ row | column ] [ fill-reverse || track-reverse ]?</c>. The orientation comes first and each
+    /// reverse keyword may appear once. A specified value keeps the order it was written in; the computed value lists <c>fill-reverse</c>
+    /// before <c>track-reverse</c>.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="written">The keywords in the order written, lower case.</param>
+    /// <param name="canonical">The computed serialization.</param>
+    public static bool TryParseGridLanesDirection(ComponentValueList value, out string written, out string canonical)
+    {
+        written = canonical = string.Empty;
+        TokenRange r = TokenRange.Of(value).Trim();
+        int i = r.From;
+        if (r.IsEmpty || r.Kind(i) != CssTokenKind.Ident)
+        {
+            return false;
+        }
+
+        string first = r.IdentString(i).AsciiLower();
+        i = r.SkipWs(r.Next(i));
+        if (first == "normal")
+        {
+            written = canonical = "normal";
+            return i >= r.To;
+        }
+
+        if (first is not ("row" or "column"))
+        {
+            return false;
+        }
+
+        bool fill = false, track = false;
+        var order = new StringBuilder(first);
+        while (i < r.To)
+        {
+            if (r.Kind(i) != CssTokenKind.Ident)
+            {
+                return false;
+            }
+
+            string w = r.IdentString(i).AsciiLower();
+            if (w == "fill-reverse" && !fill)
+            {
+                fill = true;
+                order.Append(" fill-reverse");
+            }
+            else if (w == "track-reverse" && !track)
+            {
+                track = true;
+                order.Append(" track-reverse");
+            }
+            else
+            {
+                return false;
+            }
+
+            i = r.SkipWs(r.Next(i));
+        }
+
+        written = order.ToString();
+        canonical = first + (fill ? " fill-reverse" : string.Empty) + (track ? " track-reverse" : string.Empty);
+        return true;
+    }
+
+    /// <summary>Parses <c>grid-lanes-pack</c>: <c>normal | dense</c>.</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="keyword">The keyword, lower case.</param>
+    public static bool TryParseGridLanesPack(ComponentValueList value, out string keyword)
+    {
+        keyword = string.Empty;
+        if (!OneIdent(value, out _, out string w) || w is not ("normal" or "dense"))
+        {
+            return false;
+        }
+
+        keyword = w;
+        return true;
+    }
+
+    /// <summary>
+    /// Parses <c>fit-tolerance</c> (and its former name <c>flow-tolerance</c>): <c>normal | &lt;length-percentage [0,∞]&gt; | infinite</c>.
+    /// <paramref name="keyword"/> is set for the two keywords, <paramref name="length"/> for the rest.
+    /// </summary>
+    /// <param name="value">The value.</param>
+    /// <param name="keyword">The keyword, lower case, or null for a length or percentage.</param>
+    /// <param name="length">The length-percentage, when <paramref name="keyword"/> is null.</param>
+    public static bool TryParseFitTolerance(ComponentValueList value, out string? keyword, out CssQuantity length)
+    {
+        keyword = null;
+        length = default;
+        if (OneIdent(value, out _, out string w))
+        {
+            if (w is "normal" or "infinite")
+            {
+                keyword = w;
+                return true;
+            }
+
+            return false;
+        }
+
+        return CssQuantity.TryParse(value, QuantityKinds.LengthPercentage | QuantityKinds.UnitlessZeroLength | QuantityKinds.NonNegative, out length);
+    }
+
     /// <summary>Which typed parser, if any, a property has.</summary>
     /// <param name="property">A property name.</param>
     public static bool IsTyped(string property)
@@ -1057,7 +1161,8 @@ public static class TypedProperties
         "display", "visibility", "content", "color", "background-color", "background-image", "opacity", "font-size", "font-weight",
         "font-style", "font-family", "outline-width", "outline-style", "outline-color", "outline-offset", "clip", "clip-path", "position",
         "top", "right", "bottom", "left", "inset-block-start", "inset-block-end", "inset-inline-start", "inset-inline-end",
-        "overflow-x", "overflow-y", "overflow-block", "overflow-inline", "speak", "speak-as", "pointer-events");
+        "overflow-x", "overflow-y", "overflow-block", "overflow-inline", "speak", "speak-as", "pointer-events",
+        "grid-lanes-direction", "grid-lanes-pack", "fit-tolerance", "flow-tolerance");
 
     /// <summary>
     /// Parses a value for a typed property and returns its serialization. Returns false when the property has no typed
@@ -1117,6 +1222,15 @@ public static class TypedProperties
                 return true;
             case "outline-offset" when TryParseOutlineOffset(value, out CssQuantity oo):
                 css = oo.ToCss();
+                return true;
+            case "grid-lanes-direction" when TryParseGridLanesDirection(value, out string gd, out _):
+                css = gd;
+                return true;
+            case "grid-lanes-pack" when TryParseGridLanesPack(value, out string gp):
+                css = gp;
+                return true;
+            case "fit-tolerance" or "flow-tolerance" when TryParseFitTolerance(value, out string? ft, out CssQuantity ftl):
+                css = ft ?? ftl.ToCss();
                 return true;
             case "speak" when TryParseSpeak(value, out string sp):
                 css = sp;

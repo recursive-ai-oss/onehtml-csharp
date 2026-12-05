@@ -40,6 +40,9 @@ public enum DisplayInside : byte
 
     /// <summary><c>math</c>.</summary>
     Math,
+
+    /// <summary><c>grid-lanes</c>: a grid lanes container (CSS Grid Layout 3 §2.2), laid out in the grid axis like <see cref="Grid"/> and flowing in the other.</summary>
+    GridLanes,
 }
 
 /// <summary>Which of the forms of <c>display</c> a value is (CSS Display 3 §2).</summary>
@@ -61,14 +64,19 @@ public enum DisplayKind : byte
 /// <summary>A parsed <c>display</c> value, covering the multi-keyword syntax and the legacy single keywords (CSS Display 3 §2).</summary>
 public readonly struct DisplayValue : IEquatable<DisplayValue>
 {
-    internal DisplayValue(DisplayKind kind, DisplayOutside outside, DisplayInside inside, bool listItem, string? internalName)
+    internal DisplayValue(DisplayKind kind, DisplayOutside outside, DisplayInside inside, bool listItem, string? internalName, bool twoKeyword = false)
     {
+        _twoKeyword = twoKeyword;
         Kind = kind;
         Outside = outside;
         Inside = inside;
         IsListItem = listItem;
         InternalName = internalName;
     }
+
+    // Only inline grid lanes boxes keep how they were written: Chrome serializes the legacy keyword (inline-grid-lanes)
+    // and the two-keyword form (inline grid-lanes) differently, and web-platform-tests expect exactly that.
+    private readonly bool _twoKeyword;
 
     /// <summary>The form.</summary>
     public DisplayKind Kind { get; }
@@ -149,6 +157,9 @@ public readonly struct DisplayValue : IEquatable<DisplayValue>
                 case "inline-grid":
                     display = new DisplayValue(DisplayKind.Box, DisplayOutside.Inline, DisplayInside.Grid, false, null);
                     return true;
+                case "inline-grid-lanes":
+                    display = new DisplayValue(DisplayKind.Box, DisplayOutside.Inline, DisplayInside.GridLanes, false, null);
+                    return true;
             }
         }
 
@@ -167,7 +178,7 @@ public readonly struct DisplayValue : IEquatable<DisplayValue>
 
                     outside = w == "block" ? DisplayOutside.Block : w == "inline" ? DisplayOutside.Inline : DisplayOutside.RunIn;
                     break;
-                case "flow" or "flow-root" or "table" or "flex" or "grid" or "ruby" or "math":
+                case "flow" or "flow-root" or "table" or "flex" or "grid" or "grid-lanes" or "ruby" or "math":
                     if (inside is not null)
                     {
                         return false;
@@ -180,6 +191,7 @@ public readonly struct DisplayValue : IEquatable<DisplayValue>
                         "table" => DisplayInside.Table,
                         "flex" => DisplayInside.Flex,
                         "grid" => DisplayInside.Grid,
+                        "grid-lanes" => DisplayInside.GridLanes,
                         "ruby" => DisplayInside.Ruby,
                         _ => DisplayInside.Math,
                     };
@@ -205,7 +217,7 @@ public readonly struct DisplayValue : IEquatable<DisplayValue>
 
         DisplayInside ins = inside ?? DisplayInside.Flow;
         DisplayOutside outs = outside ?? (ins == DisplayInside.Ruby ? DisplayOutside.Inline : DisplayOutside.Block);
-        display = new DisplayValue(DisplayKind.Box, outs, ins, listItem, null);
+        display = new DisplayValue(DisplayKind.Box, outs, ins, listItem, null, twoKeyword: ins == DisplayInside.GridLanes && outs == DisplayOutside.Inline);
         return true;
     }
 
@@ -254,6 +266,7 @@ public readonly struct DisplayValue : IEquatable<DisplayValue>
             DisplayInside.Table => Outside == DisplayOutside.Block ? "table" : Outside == DisplayOutside.Inline ? "inline-table" : "run-in table",
             DisplayInside.Flex => Outside == DisplayOutside.Block ? "flex" : Outside == DisplayOutside.Inline ? "inline-flex" : "run-in flex",
             DisplayInside.Grid => Outside == DisplayOutside.Block ? "grid" : Outside == DisplayOutside.Inline ? "inline-grid" : "run-in grid",
+            DisplayInside.GridLanes => Outside == DisplayOutside.Block ? "grid-lanes" : Outside == DisplayOutside.Inline ? (_twoKeyword ? "inline grid-lanes" : "inline-grid-lanes") : "run-in grid-lanes",
             DisplayInside.Ruby => Outside == DisplayOutside.Inline ? "ruby" : o + " ruby",
             _ => Outside == DisplayOutside.Block ? "math" : o + " math",
         };

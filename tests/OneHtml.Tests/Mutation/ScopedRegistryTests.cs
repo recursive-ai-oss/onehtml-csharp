@@ -1654,4 +1654,340 @@ public class ScopedRegistryTests
         Same(d.CustomElements, c);
         Same(d.CustomElements, e);
     }
+
+    // ---- Element-innerHTML.html (the tests that do not need Range or outerHTML) ----
+
+    private static MutableNode ConnectedShadowTree(MutableDocument d, CustomElementRegistry? registry)
+    {
+        MutableNode host = d.CreateElement("div");
+        MutableNode shadow = host.AttachShadow(Open(registry, true, ShadowRootMode.Closed));
+        Body(d).AppendChild(host);
+        return shadow;
+    }
+
+    [Fact]
+    public void InnerHtml_uses_the_registry_of_the_element_it_is_set_on()
+    {
+        MutableDocument d = Page("");
+        d.CustomElements.Define(new Plain("some-element"));
+        d.CustomElements.Define(new Plain("other-element"));
+        d.CustomElements.Define(new Plain("new-element"));
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var scopedSome = new Plain("some-element");
+        var scopedOther = new Plain("other-element");
+        registry.Define(scopedSome);
+        registry.Define(scopedOther);
+        MutableNode someElement = d.CreateElement("some-element", ElementNamespace.Html, null, registry);
+        Assert.True(IsInstance(d, someElement, scopedSome));
+        someElement.SetInnerHtml("<other-element></other-element>");
+        Assert.True(IsInstance(d, Q(someElement, "other-element"), scopedOther)); // on a disconnected element
+
+        someElement.SetInnerHtml("<other-element id=\"foo\"><other-element id=\"bar\"><div id=\"baz\"><other-element id=\"nested-ce\"></other-element></div></other-element></other-element><div id=\"bux\"></div><another-element></another-element>");
+        foreach (string name in new[] { "other-element", "div", "another-element" })
+        {
+            Same(registry, Q(someElement, name));
+        }
+
+        Assert.True(IsInstance(d, Q(someElement, "other-element"), scopedOther)); // nested descendants too
+        MutableNode div = d.CreateElement("div", ElementNamespace.Html, null, registry);
+        div.SetInnerHtml("<span></span>");
+        Same(registry, Q(div, "span"));
+    }
+
+    [Fact]
+    public void InnerHtml_on_an_inserted_element_keeps_using_the_registry_it_was_created_with()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry1 = d.CreateScopedCustomElementRegistry();
+        CustomElementRegistry registry2 = d.CreateScopedCustomElementRegistry();
+        var some = new Plain("some-element");
+        var other1 = new Plain("other-element");
+        var other2 = new Plain("other-element");
+        registry1.Define(some);
+        registry1.Define(other1);
+        registry2.Define(other2);
+        ConnectedShadowTree(d, registry1);
+        MutableNode shadow2 = ConnectedShadowTree(d, registry2);
+        MutableNode someElement = d.CreateElement("some-element", ElementNamespace.Html, null, registry1);
+        someElement.SetInnerHtml("<other-element></other-element>");
+        Assert.True(IsInstance(d, Q(someElement, "other-element"), other1));
+        shadow2.AppendChild(someElement);
+        someElement.SetInnerHtml("<other-element></other-element>");
+        Assert.True(IsInstance(d, Q(someElement, "other-element"), other1));
+        someElement.Remove();
+        someElement.SetInnerHtml("<other-element></other-element>");
+        Assert.True(IsInstance(d, Q(someElement, "other-element"), other1));
+    }
+
+    [Fact]
+    public void InnerHtml_and_insertAdjacentHTML_in_a_null_registry_tree_make_null_registry_elements()
+    {
+        MutableDocument d = Page("<div id=host><template shadowrootmode=open shadowrootclonable=true shadowrootcustomelementregistry><new-element></new-element></template></div>");
+        d.CustomElements.Define(new Plain("new-element"));
+        MutableNode shadow = d.CloneNode(Id(d, "host"), true).ShadowRoot;
+        MutableNode container = shadow.LastChild;
+        while (container.Kind != NodeKind.Element)
+        {
+            container = container.PreviousSibling;
+        }
+
+        Assert.Null(container.CustomElementRegistry);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(container));
+        container.SetInnerHtml("<new-element><new-element></new-element></new-element>");
+        MutableNode outer = Q(container, "new-element");
+        MutableNode inner = Q(outer, "new-element");
+        Assert.Null(outer.CustomElementRegistry);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(outer));
+        Assert.Null(inner.CustomElementRegistry);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(inner));
+
+        MutableNode first = shadow.FirstChild;
+        while (first.Kind != NodeKind.Element)
+        {
+            first = first.NextSibling;
+        }
+
+        first.InsertAdjacentHtml(InsertPosition.AfterEnd, "<new-element></new-element>");
+        MutableNode last = shadow.LastChild;
+        while (last.Kind != NodeKind.Element)
+        {
+            last = last.PreviousSibling;
+        }
+
+        Assert.Null(last.CustomElementRegistry);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(last));
+    }
+
+    [Fact]
+    public void InnerHtml_on_a_template_uses_the_content_registry_and_adoption_gives_the_documents()
+    {
+        MutableDocument d = Page("");
+        d.CustomElements.Define(new Plain("new-element"));
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var scoped = new Plain("new-element");
+        registry.Define(scoped);
+        MutableNode template = d.CreateElement("template", ElementNamespace.Html, null, registry);
+        Same(registry, template);
+        template.SetInnerHtml("<new-element><new-element></new-element></new-element>");
+        MutableNode outer = Q(template.TemplateContent, "new-element");
+        MutableNode inner = Q(outer, "new-element");
+        Assert.Null(outer.CustomElementRegistry); // the content has no registry
+        Body(d).AppendChild(outer);
+        Same(d.CustomElements, outer); // adopted into the document
+        Same(d.CustomElements, inner);
+        Assert.False(IsInstance(d, outer, scoped));
+    }
+
+    [Fact]
+    public void InsertAdjacentHtml_outside_the_element_uses_the_registry_of_the_containing_scope()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var scoped = new Plain("new-element");
+        registry.Define(scoped);
+        MutableNode div = Body(d).AppendChild(d.CreateElement("div", ElementNamespace.Html, null, registry));
+        Same(registry, div);
+        div.InsertAdjacentHtml(InsertPosition.BeforeBegin, "<new-element></new-element>");
+        MutableNode before = div.PreviousSibling;
+        Same(d.CustomElements, before); // not the element's registry
+        Assert.False(IsInstance(d, before, scoped));
+        div.InsertAdjacentHtml(InsertPosition.AfterEnd, "<new-element></new-element>");
+        MutableNode after = div.NextSibling;
+        Same(d.CustomElements, after);
+        Assert.False(IsInstance(d, after, scoped));
+        // And inside the element, the element's own.
+        div.InsertAdjacentHtml(InsertPosition.BeforeEnd, "<new-element></new-element>");
+        Same(registry, div.LastChild);
+        Assert.True(IsInstance(d, div.LastChild, scoped));
+    }
+
+    // ---- ShadowRoot-innerHTML.html ----
+
+    [Fact]
+    public void ShadowRoot_innerHTML_uses_the_roots_scoped_registry()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var some = new Plain("some-element");
+        var other = new Plain("other-element");
+        registry.Define(some);
+        registry.Define(other);
+        MutableNode shadow = ConnectedShadowTree(d, registry);
+        Assert.True(IsInstance(d, d.CreateElement("some-element", ElementNamespace.Html, null, registry), some));
+        shadow.SetInnerHtml("<some-element></some-element><other-element></other-element>");
+        Assert.True(IsInstance(d, Q(shadow, "some-element"), some));
+        Same(registry, Q(shadow, "some-element"));
+        Assert.True(IsInstance(d, Q(shadow, "other-element"), other));
+        Same(registry, Q(shadow, "other-element"));
+    }
+
+    [Fact]
+    public void ShadowRoot_innerHTML_prefers_the_scoped_registry_over_the_global_definition_of_the_name()
+    {
+        MutableDocument d = Page("");
+        var global = new Plain("some-element");
+        d.CustomElements.Define(global);
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var scoped = new Plain("some-element");
+        registry.Define(scoped);
+        MutableNode shadow = ConnectedShadowTree(d, registry);
+        shadow.SetInnerHtml("<some-element></some-element>");
+        Assert.True(IsInstance(d, Q(shadow, "some-element"), scoped));
+        Same(registry, Q(shadow, "some-element"));
+    }
+
+    [Fact]
+    public void ShadowRoot_innerHTML_does_not_upgrade_inside_a_template_and_makes_unknown_elements()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var some = new Plain("some-element");
+        registry.Define(some);
+        MutableNode shadow = ConnectedShadowTree(d, registry);
+        shadow.SetInnerHtml("<some-element></some-element><template><some-element></some-element></template>");
+        Assert.True(IsInstance(d, Q(shadow, "some-element"), some));
+        Same(registry, Q(shadow, "some-element"));
+        MutableNode inTemplate = Q(Q(shadow, "template").TemplateContent, "some-element");
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(inTemplate));
+        Assert.Null(inTemplate.CustomElementRegistry);
+
+        CustomElementRegistry empty = d.CreateScopedCustomElementRegistry();
+        MutableNode shadow2 = ConnectedShadowTree(d, empty);
+        shadow2.SetInnerHtml("<someelement></someelement>");
+        Assert.Equal(CustomElementState.Uncustomized, d.CustomElements.GetState(Q(shadow2, "someelement")));
+        Same(empty, Q(shadow2, "someelement"));
+    }
+
+    // ---- template.window.js and the serialization of registries (HTML 13.3) ----
+
+    [Fact]
+    public void Serializing_roots_writes_shadowrootcustomelementregistry_when_the_root_differs_from_the_document()
+    {
+        MutableDocument d = Page("");
+        MutableNode div = d.CreateElement("div");
+        div.SetHtmlUnsafe("<span><template shadowrootmode=open shadowrootcustomelementregistry shadowrootserializable></template></span>");
+        Assert.True(div.FirstChild.FirstChild.IsNull);
+        Assert.Equal("<span><template shadowrootmode=\"open\" shadowrootserializable=\"\" shadowrootcustomelementregistry=\"\"></template></span>", div.GetHtml(true)); // a null registry root with a global registry host
+
+        MutableNode plain = d.CreateElement("div");
+        plain.SetHtmlUnsafe("<span><template shadowrootmode=open shadowrootserializable></template></span>");
+        Same(d.CustomElements, plain.FirstChild.ShadowRoot);
+        Assert.Equal("<span><template shadowrootmode=\"open\" shadowrootserializable=\"\"></template></span>", plain.GetHtml(true)); // global with global
+
+        MutableNode third = d.CreateElement("div");
+        third.SetHtmlUnsafe("<span><template shadowrootmode=open shadowrootcustomelementregistry shadowrootserializable></template></span>");
+        d.CreateScopedCustomElementRegistry().Initialize(third.FirstChild.ShadowRoot);
+        Assert.Equal("<span><template shadowrootmode=\"open\" shadowrootserializable=\"\" shadowrootcustomelementregistry=\"\"></template></span>", third.GetHtml(true)); // a scoped registry root with a global registry host
+
+        MutableNode withScoped = d.CreateElement("div");
+        MutableNode root = withScoped.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed) { Serializable = true, CustomElementRegistry = d.CreateScopedCustomElementRegistry(), CustomElementRegistryIsSet = true });
+        Assert.NotNull(root.CustomElementRegistry);
+        Assert.Equal("<template shadowrootmode=\"closed\" shadowrootserializable=\"\" shadowrootcustomelementregistry=\"\"></template>", withScoped.GetHtml(true));
+    }
+
+    [Fact]
+    public void A_declarative_root_takes_its_default_registry_from_its_node_document_and_upgrades_after_adoption()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        MutableNode element = d.CreateElement("a-b", ElementNamespace.Html, null, registry);
+        element.SetHtmlUnsafe("<a-b><template shadowrootmode=\"open\"></template></a-b>");
+        Same(registry, element.FirstChild); // the parser gives the element the registry of the node it is parsed into
+        Same(d.CustomElements, element.FirstChild.ShadowRoot); // the root's default is its node document's registry
+
+        int connected = 0;
+        var def = new ConnectedCounter("declarative-shadow-upgrade-el", () => connected++);
+        d.CustomElements.Define(def);
+        MutableNode template = d.CreateElement("template");
+        template.SetHtmlUnsafe("<div><template shadowrootmode=\"open\"><declarative-shadow-upgrade-el></declarative-shadow-upgrade-el></template></div>");
+        Body(d).AppendChild(template.TemplateContent); // the content's children move into the document
+        MutableNode host = Body(d).LastChild;
+        MutableNode el = Q(host.ShadowRoot, "declarative-shadow-upgrade-el");
+        Assert.True(IsInstance(d, el, def));
+        Assert.Equal(1, connected);
+    }
+
+    private sealed class ConnectedCounter(string name, Action onConnected) : CustomElementDefinition(name)
+    {
+        public override CustomElementCallbacks Callbacks => CustomElementCallbacks.Connected;
+
+        public override MutableNode Construct(MutableDocument document) => document.CustomElements.ConstructHtmlElement(this);
+
+        public override void Connected(MutableNode element) => onConnected();
+    }
+
+    // ---- scoped-custom-element-registry-customelementregistry-attribute.html (the single-document tests) ----
+
+    private const string AttributeMarkup =
+        "<div id=\"builtin-with-attr\" customelementregistry></div><custom-elem id=\"candidate-with-attr\" customelementregistry></custom-elem>" +
+        "<div id=\"parent-with-attr\" customelementregistry><div id=\"child-of-attr\"></div><custom-elem id=\"candidate-child-of-attr\"></custom-elem>" +
+        "<div id=\"nested-parent\"><custom-elem id=\"deep-nested-candidate\"></custom-elem></div></div>" +
+        "<div id=\"builtin-without-attr\"></div><custom-elem id=\"candidate-without-attr\"></custom-elem>" +
+        "<upgrade-elem id=\"upgrade-with-attr\" customelementregistry></upgrade-elem><upgrade-elem id=\"upgrade-without-attr\"></upgrade-elem>";
+
+    [Fact]
+    public void The_parser_gives_elements_with_the_customelementregistry_attribute_and_their_descendants_a_null_registry()
+    {
+        MutableDocument d = Page(AttributeMarkup);
+        foreach (string id in new[] { "builtin-with-attr", "candidate-with-attr", "parent-with-attr", "child-of-attr", "candidate-child-of-attr", "nested-parent", "deep-nested-candidate", "upgrade-with-attr" })
+        {
+            Assert.Null(Id(d, id).CustomElementRegistry);
+        }
+
+        foreach (string id in new[] { "builtin-without-attr", "candidate-without-attr", "upgrade-without-attr" })
+        {
+            Same(d.CustomElements, Id(d, id));
+        }
+
+        // Defining in the global registry upgrades only the elements without the attribute.
+        var def = new Plain("upgrade-elem");
+        d.CustomElements.Define(def);
+        Assert.False(IsInstance(d, Id(d, "upgrade-with-attr"), def));
+        Assert.True(IsInstance(d, Id(d, "upgrade-without-attr"), def));
+    }
+
+    [Fact]
+    public void Setting_the_attribute_after_creation_does_not_change_the_registry_and_clones_keep_null()
+    {
+        foreach (string name in new[] { "div", "a-b" })
+        {
+            MutableDocument d = Page("");
+            MutableNode element = d.CreateElement(name);
+            Same(d.CustomElements, element);
+            element.SetAttribute("customelementregistry", "");
+            Same(d.CustomElements, element); // after parsing finished it does not set a null registry
+
+            MutableNode nullElement = d.CreateElement(name, ElementNamespace.Html, null, null);
+            Assert.Null(nullElement.CustomElementRegistry);
+            Assert.Null(d.CloneNode(nullElement, false).CustomElementRegistry);
+            Body(d).SetHtmlUnsafe($"<{name} customelementregistry></{name}>");
+            MutableNode parsed = Q(Body(d), name);
+            Assert.Null(parsed.CustomElementRegistry);
+            Assert.Null(d.CloneNode(parsed, true).CustomElementRegistry);
+        }
+    }
+
+    [Fact]
+    public void Descendants_of_an_element_with_a_null_registry_use_it_and_the_attribute_in_a_constructor_changes_nothing()
+    {
+        MutableDocument d = Page("");
+        d.CustomElements.Define(new Plain("c-d"));
+        MutableNode container = d.CreateElement("div", ElementNamespace.Html, null, null);
+        container.SetInnerHtml("<a-b><c-d></c-d><e-f customelementregistry></e-f></a-b>");
+        Assert.Null(Q(container, "a-b").CustomElementRegistry);
+        Assert.Null(Q(container, "c-d").CustomElementRegistry);
+        Assert.Null(Q(container, "e-f").CustomElementRegistry);
+
+        MutableNode candidate = d.CreateElement("a-b");
+        Body(d).SetHtmlUnsafe("<a-b></a-b>");
+        Same(d.CustomElements, Q(Body(d), "a-b"));
+        CustomElementRegistry? during = null;
+        var def = new Plain("a-b") { OnConstruct = e => { e.SetAttribute("customelementregistry", ""); during = e.CustomElementRegistry; e.RemoveAttribute("customelementregistry"); } };
+        d.CustomElements.Define(def);
+        Assert.Same(d.CustomElements, during);
+        Same(d.CustomElements, Q(Body(d), "a-b"));
+        d.CustomElements.Upgrade(candidate);
+        Assert.Same(d.CustomElements, during);
+        Same(d.CustomElements, candidate);
+    }
 }

@@ -244,12 +244,14 @@ public sealed partial class MutableDocument
         }
 
         int parent = position is InsertPosition.BeforeBegin or InsertPosition.AfterEnd ? _parent[slot] : slot;
-        if (parent < 0 || _kind[parent] != (byte)NodeKind.Element)
+        // A shadow root is not an element: its markup is parsed in the context of its host, with the root's registry (as innerHTML of a root does).
+        int context = parent >= 0 && _kind[parent] == (byte)NodeKind.ShadowRoot && _owner[parent] >= 0 ? _owner[parent] : parent;
+        if (parent < 0 || _kind[context] != (byte)NodeKind.Element)
         {
             throw new DomException(DomExceptionKind.HierarchyRequest, "There is no element to be the context of the markup.");
         }
 
-        MutableNode frag = ParseFragmentCore(html, parent, false, CeContextSel(parent));
+        MutableNode frag = ParseFragmentCore(html, context, false, CeContextSel(parent));
         int reference = position switch
         {
             InsertPosition.BeforeBegin => slot,

@@ -41,6 +41,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **Custom properties in resolved keyframes**: `ResolvedKeyframe.CustomValues` and `ResolvedKeyframes.AnimatedCustomProperties`. A keyframe's custom property declarations are computed for the element: registered properties against their syntax (em and `calc()` resolved, colors resolved, `var()` substituted, invalid at computed-value time giving the registered initial value with a flag), unregistered ones as tokens after `var()` substitution. The values go straight into `CustomPropertyOverrides.Set` (`docs/cascade.md`). `KeyframesRule.Blocks` and `AnimatedProperties` are unchanged.
 - **`CustomPropertyOverrides`** and `GetStyle(Node, CustomPropertyOverrides?)` on `DocumentStyles` and `LiveDocumentStyles`: values for custom properties in the animation or transition origin of the cascade, so a host that animates registered properties gets `var()` in standard properties, registered-property computation (under the element's `color-scheme`), invalid-at-computed-value-time handling and inheritance into descendants right. Reads with no overrides cost nothing (`docs/cascade.md`).
 - **`ComputedStyle.Zoom`**, `TypedProperties.TryParseZoom`: `zoom` computes to a number (a percentage converted), is not inherited and starts at 1. Its effect on layout is the renderer's.
 - **`ColorParseOptions.CurrentColor`** (additive) and **`PointerEventsValue.BoundingBox`** (additive).

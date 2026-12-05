@@ -109,8 +109,9 @@ public readonly record struct KeyframeDeclaration(string Property, string Value,
 /// </summary>
 public sealed class ResolvedKeyframes
 {
-    internal ResolvedKeyframes(string name, string timingFunction, string composition, IReadOnlyList<ResolvedKeyframe> keyframes, IReadOnlyList<string> animated)
+    internal ResolvedKeyframes(string name, string timingFunction, string composition, IReadOnlyList<ResolvedKeyframe> keyframes, IReadOnlyList<string> animated, IReadOnlyList<string> animatedCustom)
     {
+        AnimatedCustomProperties = animatedCustom;
         Name = name;
         TimingFunction = timingFunction;
         Composition = composition;
@@ -132,13 +133,17 @@ public sealed class ResolvedKeyframes
 
     /// <summary>The longhands (physical names) some keyframe sets, including one whose value was invalid at computed-value time, ascending.</summary>
     public IReadOnlyList<string> AnimatedProperties { get; }
+
+    /// <summary>The custom properties (with their <c>--</c> prefix, case-sensitive) some keyframe sets, ascending (ordinal). Kept apart from <see cref="AnimatedProperties"/>, which lists standard longhands only.</summary>
+    public IReadOnlyList<string> AnimatedCustomProperties { get; }
 }
 
 /// <summary>One keyframe of a <see cref="ResolvedKeyframes"/>.</summary>
 public sealed class ResolvedKeyframe
 {
-    internal ResolvedKeyframe(double offset, string timingFunction, string? composition, bool isImplicit, IReadOnlyList<KeyframeValue> values)
+    internal ResolvedKeyframe(double offset, string timingFunction, string? composition, bool isImplicit, IReadOnlyList<KeyframeValue> values, IReadOnlyList<KeyframeValue> customValues)
     {
+        CustomValues = customValues;
         Offset = offset;
         TimingFunction = timingFunction;
         Composition = composition;
@@ -160,10 +165,27 @@ public sealed class ResolvedKeyframe
 
     /// <summary>The values, by property name ascending (ordinal).</summary>
     public IReadOnlyList<KeyframeValue> Values { get; }
+
+    /// <summary>
+    /// The custom properties this keyframe sets, by name ascending (ordinal), computed for the element (CSS Animations 1 section 3 makes custom properties
+    /// animatable; <c>!important</c> declarations in a keyframe are ignored). Each <see cref="KeyframeValue.Property"/> is the name with its <c>--</c> prefix.
+    /// <list type="bullet">
+    /// <item>A registered property (<c>@property</c> or <see cref="StyleContext.RegisteredProperties"/>) has its value substituted of <c>var()</c> and computed against its syntax
+    /// under the element's own font size, root font size, viewport and color scheme: lengths in px, <c>calc()</c> folded, colors resolved, numbers and angles normalized, as the element's
+    /// own computed style holds them. A value that does not match the syntax, or whose <c>var()</c> fails, is invalid at computed-value time: <see cref="KeyframeValue.InvalidAtComputedValueTime"/> is
+    /// true and the value is the registered initial value (<c>initial</c> when a universal registration has none).</item>
+    /// <item>An unregistered property has its tokens after <c>var()</c> substitution, as written otherwise. A failed substitution or a reference cycle gives the guaranteed-invalid value, shown as <c>initial</c>, with the invalid flag.</item>
+    /// <item>A CSS-wide keyword stays a keyword.</item>
+    /// <item>An implicit keyframe holds the element's own computed value of each custom property the other keyframes set (none when the element has no value for an unregistered one).</item>
+    /// </list>
+    /// <c>var()</c> reads the element's computed custom properties (and the other custom properties of the same keyframe); the effect of running animations on them is not modelled.
+    /// Every value can be passed as it is to <see cref="CustomPropertyOverrides.Set"/>, for instance a value the host interpolated between two of these.
+    /// </summary>
+    public IReadOnlyList<KeyframeValue> CustomValues { get; }
 }
 
 /// <summary>A longhand value in a resolved keyframe.</summary>
-/// <param name="Property">The longhand's physical name; flow-relative properties are mapped under the element's writing mode and direction, so <c>margin-inline-start</c> becomes <c>margin-left</c> or <c>margin-right</c>.</param>
+/// <param name="Property">The longhand's physical name, or the custom property's name with its <c>--</c> prefix; flow-relative properties are mapped under the element's writing mode and direction, so <c>margin-inline-start</c> becomes <c>margin-left</c> or <c>margin-right</c>.</param>
 /// <param name="Value">The value as text with <c>var()</c> substituted: not converted to computed values (<c>1em</c>, <c>red</c> stay as written). A CSS-wide keyword stays a keyword. For an implicit keyframe it is the element's own value of the property.</param>
 /// <param name="InvalidAtComputedValueTime">True when <c>var()</c> substitution failed or gave a value invalid for the property; <paramref name="Value"/> is then <c>unset</c> (CSS Variables 1 §3.2).</param>
 public readonly record struct KeyframeValue(string Property, string Value, bool InvalidAtComputedValueTime = false);
@@ -191,6 +213,9 @@ internal sealed class KeyframeBlockData
     public string? TimingFunction;
     public string? Composition;
     public List<StyleValue> Values = [];
+
+    /// <summary>The block's custom property declarations in source order (the last of a name wins); never <c>!important</c>.</summary>
+    public List<StyleValue> Custom = [];
 
     public KeyframeBlock ToPublic()
     {
@@ -269,9 +294,22 @@ internal static class KeyframeParser
             };
             string? tf = null, comp = null;
             var values = new List<StyleValue>();
+            var custom = new List<StyleValue>();
             foreach (ParsedDeclaration pd in rule.Parsed)
             {
-                if (pd.Important || pd.Node.IsCustomProperty || pd.Node.NameEqualsIgnoreCase("all"))
+                if (pd.Important)
+                {
+                    continue;
+                }
+
+                if (pd.Node.IsCustomProperty)
+                {
+                    // CSS Animations 1 section 3: custom properties are animatable, so a keyframe may set them.
+                    custom.AddRange(pd.Values);
+                    continue;
+                }
+
+                if (pd.Node.NameEqualsIgnoreCase("all"))
                 {
                     continue;
                 }
@@ -310,7 +348,7 @@ internal static class KeyframeParser
 
             foreach (double o in offsets)
             {
-                blocks.Add(new KeyframeBlockData { Offset = o, TimingFunction = tf, Composition = comp, Values = values });
+                blocks.Add(new KeyframeBlockData { Offset = o, TimingFunction = tf, Composition = comp, Values = values, Custom = custom });
             }
         }
 
@@ -373,6 +411,7 @@ internal static class KeyframeResolver
         public string? Tf;
         public string? Comp;
         public Dictionary<int, KeyframeValue> Values = [];
+        public Dictionary<string, KeyframeValue> Custom = new(StringComparer.Ordinal);
     }
 
     /// <summary>The names of the animations in <c>animation-name</c> (null for <c>none</c>), in list order.</summary>
@@ -467,6 +506,8 @@ internal static class KeyframeResolver
                 Apply(v, style, mode, b.Values, expansions);
             }
 
+            ApplyCustom(d.Custom, style, b.Custom);
+
             blocks.Add(b);
         }
 
@@ -495,6 +536,11 @@ internal static class KeyframeResolver
                 acc.Values[kv.Key] = kv.Value;
             }
 
+            foreach (KeyValuePair<string, KeyframeValue> kv in b.Custom)
+            {
+                acc.Custom[kv.Key] = kv.Value;
+            }
+
             if (lastOf[key] == i)
             {
                 frames.Add((b.Offset, acc, key));
@@ -506,9 +552,11 @@ internal static class KeyframeResolver
         var sorted = order.Select(i => frames[i]).ToList();
 
         var animated = new SortedSet<int>();
+        var animatedCustom = new SortedSet<string>(StringComparer.Ordinal);
         foreach ((double _, Block b, string _) in sorted)
         {
             animated.UnionWith(b.Values.Keys);
+            animatedCustom.UnionWith(b.Custom.Keys);
         }
 
         // Initial and final keyframes (Animations 2 §3.2): the element's own values of properties the first or last keyframe leaves out.
@@ -521,15 +569,36 @@ internal static class KeyframeResolver
         {
             var values = b.Values.Values.ToList();
             values.Sort((x, y) => string.CompareOrdinal(x.Property, y.Property));
-            outFrames.Add(new ResolvedKeyframe(offset, b.Tf ?? defaultTf, isImplicit ? "replace" : b.Comp, isImplicit, values));
+            var customValues = b.Custom.Values.ToList();
+            customValues.Sort((x, y) => string.CompareOrdinal(x.Property, y.Property));
+            outFrames.Add(new ResolvedKeyframe(offset, b.Tf ?? defaultTf, isImplicit ? "replace" : b.Comp, isImplicit, values, customValues));
         }
 
         var animatedNames = animated.Select(id => PropertyIds.Info[id].Name).ToList();
         animatedNames.Sort(StringComparer.Ordinal);
-        return new ResolvedKeyframes(name, defaultTf, defaultComp, outFrames, animatedNames);
+        return new ResolvedKeyframes(name, defaultTf, defaultComp, outFrames, animatedNames, [.. animatedCustom]);
 
         void Fill(double offset, bool atEnd)
         {
+            var missingCustom = new List<string>();
+            foreach (string cname in animatedCustom)
+            {
+                bool present = false;
+                foreach ((double o, Block b, string _, bool _) in implicitFrames)
+                {
+                    if (o == offset && b.Custom.ContainsKey(cname))
+                    {
+                        present = true;
+                        break;
+                    }
+                }
+
+                if (!present)
+                {
+                    missingCustom.Add(cname);
+                }
+            }
+
             var missing = new List<int>();
             foreach (int id in animated)
             {
@@ -549,7 +618,7 @@ internal static class KeyframeResolver
                 }
             }
 
-            if (missing.Count == 0)
+            if (missing.Count == 0 && missingCustom.Count == 0)
             {
                 return;
             }
@@ -568,6 +637,15 @@ internal static class KeyframeResolver
                 implicitFrames.Insert(pos, (offset, target, key, true));
             }
 
+            // The element's own computed value of a custom property: typed for a registered one, the substituted tokens otherwise. One the element does not have is left out.
+            foreach (string cname in missingCustom)
+            {
+                if (style.TryGetCustomProperty(cname, out string own))
+                {
+                    target.Custom[cname] = new KeyframeValue(cname, own);
+                }
+            }
+
             foreach (int id in missing)
             {
                 string pname = PropertyIds.Info[id].Name;
@@ -582,6 +660,58 @@ internal static class KeyframeResolver
 
     // A list in a keyframe is not coordinated with the animations: Chrome takes its first item for every animation.
     private static string FirstItem(string text) => AnimationGrammar.SplitCommas(TokenRange.Of(CssTree.ParseComponentValueList(text).Values).Trim())[0].RawText();
+
+    // Custom properties of one block, computed for the element (CSS Variables 1 section 3, CSS Properties and Values API 1 section 2.4): var() is
+    // substituted from the element's computed custom properties and the block's own, a registered property's value is typed by its syntax, and a value
+    // that fails either is invalid at computed-value time. That gives a registered property its initial value and an unregistered one the
+    // guaranteed-invalid value, written as the CSS-wide keyword `initial` so it can be fed to CustomPropertyOverrides.
+    private static void ApplyCustom(List<StyleValue> declared, ComputedStyle style, Dictionary<string, KeyframeValue> into)
+    {
+        if (declared.Count == 0)
+        {
+            return;
+        }
+
+        var specified = new Dictionary<string, ComponentValueList>(StringComparer.Ordinal);
+        foreach (StyleValue v in declared)
+        {
+            if (v.Keyword != CssWideKeyword.None)
+            {
+                into[v.CustomName!] = new KeyframeValue(v.CustomName!, CssWideKeywords.ToCss(v.Keyword));
+                specified.Remove(v.CustomName!);
+            }
+            else
+            {
+                into.Remove(v.CustomName!);
+                specified[v.CustomName!] = v.Tokens;
+            }
+        }
+
+        if (specified.Count == 0)
+        {
+            return;
+        }
+
+        PropertyRegistry? registry = style.Engine.Registry;
+        Dictionary<string, string> resolved = style.Engine.ResolveKeyframeCustomProperties(style, specified);
+        foreach (string name in specified.Keys)
+        {
+            if (resolved.TryGetValue(name, out string? value))
+            {
+                into[name] = new KeyframeValue(name, value);
+            }
+            else
+            {
+                string fallback = "initial";
+                if (registry is not null && registry.TryGet(name, out RegisteredProperty? rp) && registry.InitialOf(rp!) is { } initial)
+                {
+                    fallback = initial;
+                }
+
+                into[name] = new KeyframeValue(name, fallback, true);
+            }
+        }
+    }
 
     private static int Slot(int id, int mode)
     {

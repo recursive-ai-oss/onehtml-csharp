@@ -2209,6 +2209,42 @@ internal sealed class StyleEngine
         return new CustomProps(cur, winners.Count == 0 ? inherited.Winners : winners);
     }
 
+    /// <summary>
+    /// The computed values of custom properties a keyframe declares for the element whose style this is: var() is read from the element's computed
+    /// custom properties, registered properties are typed against their syntax under the element's own font size, root font size and color scheme.
+    /// A property that is cyclic, invalid or does not match its syntax is absent from the result.
+    /// </summary>
+    internal Dictionary<string, string> ResolveKeyframeCustomProperties(ComputedStyle style, IReadOnlyDictionary<string, ComponentValueList> specified)
+    {
+        PropertyRegistry? registry = Registry;
+        if (registry is null)
+        {
+            return VarSubstitution.ResolveCustomProperties(specified, style.Custom.Values, null, null);
+        }
+
+        LengthContext? ctx = null;
+        return VarSubstitution.ResolveCustomProperties(specified, style.Custom.Values, null, (name, text) =>
+        {
+            if (!registry.TryGet(name, out RegisteredProperty? r) || r!.IsUniversal)
+            {
+                return text;
+            }
+
+            if (ctx is null)
+            {
+                ComputedStyle root = style;
+                while (root.Parent is not null)
+                {
+                    root = root.Parent;
+                }
+
+                ctx = BaseLength with { FontSize = style.FontSizePx, RootFontSize = root.FontSizePx, DarkScheme = style.UsedDarkScheme };
+            }
+
+            return r.Compute(text, ctx.Value);
+        });
+    }
+
     // The lengths a registered property's value resolves against: this element's font-size (read from its own cascaded declaration when that is
     // a plain value, else the parent's) and the root's. A font-size that itself uses var() resolves against the parent's here.
     private LengthContext CustomLengthContext(ComputedStyle? parent, int[] ids, StyleValue[] vals)

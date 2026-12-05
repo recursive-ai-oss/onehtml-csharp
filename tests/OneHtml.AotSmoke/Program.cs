@@ -744,7 +744,19 @@ bool computedFormsOk = formsStyle.GetComputedValue("margin") == "1px 2px" && for
     && formsStyle.GetComputedValue("background") == "rgb(255, 255, 255) none repeat scroll 0% 0% / auto padding-box border-box" && formsStyle.GetComputedValue("letter-spacing") == "1.23457px";
 Console.WriteLine($"computedForms: {computedFormsOk}");
 
-return computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk ? 0 : 1;
+// Custom properties in resolved keyframes: a registered length computed with em and calc(), an unregistered value after var(), and a round trip through the overrides.
+var kfDoc = RecursiveAI.OneHtml.Document.Parse("<style>@property --w{syntax:'<length>';inherits:false;initial-value:0px}@keyframes k{from{--w:1em;--u:var(--base)}to{--w:calc(2em + 1px);--u:b}}#a{font-size:10px;--base:z;animation:k 1s;width:var(--w)}</style><div id=a></div>");
+var kfStyles = DocumentStyles.Create(kfDoc);
+RecursiveAI.OneHtml.Css.ResolvedKeyframes? kfFrames = kfStyles.GetAnimationKeyframes(kfStyles.GetStyle(kfDoc.GetElementById("a")))[0];
+var kfSet = new CustomPropertyOverrides();
+kfSet.Set(kfDoc.GetElementById("a"), "--w", kfFrames!.Keyframes[1].CustomValues[1].Value);
+bool kfOk = kfFrames.AnimatedCustomProperties.Count == 2
+    && kfFrames.Keyframes[0].CustomValues[1].Value == "10px"
+    && kfFrames.Keyframes[0].CustomValues[0].Value == "z"
+    && kfStyles.GetStyle(kfDoc.GetElementById("a"), kfSet).GetComputedValue("width") == "21px";
+Console.WriteLine($"keyframeCustom={kfOk}");
+
+return kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

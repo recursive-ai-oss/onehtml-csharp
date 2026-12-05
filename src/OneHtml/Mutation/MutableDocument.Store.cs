@@ -699,7 +699,7 @@ public sealed partial class MutableDocument
     }
 
     // DOM importNode copies the roots of clonable hosts; the fragment parser's results keep every root the parser attached.
-    private MutableNode ImportCore(Node source, bool deep, bool allRoots, RegSel ctx)
+    private MutableNode ImportCore(Node source, bool deep, bool allRoots, RegSel ctx, bool tplCtx = false)
     {
         if (source.IsNull || source.Kind == NodeKind.Document)
         {
@@ -714,27 +714,27 @@ public sealed partial class MutableDocument
         int root = ImportShallow(source, ctx, out RegSel rootSel);
         if (deep)
         {
-            var stack = new Stack<(Node Src, int Dst, RegSel Sel)>();
-            stack.Push((source, root, rootSel));
+            var stack = new Stack<(Node Src, int Dst, RegSel Sel, bool Tpl)>();
+            stack.Push((source, root, rootSel, tplCtx));
             while (stack.Count > 0)
             {
-                (Node s, int d, RegSel sel) = stack.Pop();
+                (Node s, int d, RegSel sel, bool tpl) = stack.Pop();
                 if (s.Kind == NodeKind.Element && !s.TemplateContent.IsNull && _aux[d] >= 0)
                 {
                     // The content of a template belongs to an inert document, which has no registry.
-                    stack.Push((s.TemplateContent, _aux[d], RegSel.Null));
+                    stack.Push((s.TemplateContent, _aux[d], RegSel.Null, true));
                 }
                 else if (s.Kind == NodeKind.Element && !s.ShadowRoot.IsNull && (allRoots || s.ShadowRoot.Clonable) && _aux[d] < 0)
                 {
-                    int rd = ImportRoot(s.ShadowRoot, d, out RegSel rootRegistry);
-                    stack.Push((s.ShadowRoot, rd, rootRegistry));
+                    int rd = ImportRoot(s.ShadowRoot, d, tpl, out RegSel rootRegistry);
+                    stack.Push((s.ShadowRoot, rd, rootRegistry, tpl));
                 }
 
                 for (Node c = s.FirstChild; !c.IsNull; c = c.NextSibling)
                 {
                     int cd = ImportShallow(c, sel, out RegSel childSel);
                     AppendRaw(d, cd);
-                    stack.Push((c, cd, childSel));
+                    stack.Push((c, cd, childSel, tpl));
                 }
             }
         }
@@ -743,7 +743,7 @@ public sealed partial class MutableDocument
     }
 
     // Attaches a root with the properties of an imported one to the detached host and returns it.
-    private int ImportRoot(Node root, int host, out RegSel registry)
+    private int ImportRoot(Node root, int host, bool inTemplate, out RegSel registry)
     {
         int r = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
         _dataOff[r] = ShadowBitsOf(root) | (root.Document!.Arena.DataOff[root.Index] & ShadowBits.AvailableToInternals);
@@ -754,6 +754,12 @@ public sealed partial class MutableDocument
             registry = RegSel.Null;
             CeSetSel(r, registry);
             CeEnsure(r).KeepNull = true;
+        }
+        else if (inTemplate)
+        {
+            // A root made inside template content takes the registry of the inert document: none.
+            registry = RegSel.Null;
+            CeSetSel(r, registry);
         }
 
         _owner[r] = host;
@@ -1062,6 +1068,7 @@ public sealed partial class MutableDocument
 
     private MutableNode ParseFragmentCore(string html, int c, bool declarativeShadowRoots, RegSel registry)
     {
+        bool tplCtx = (_ceData is not null || _ceRegistry is not null) && (CeIsHtml(c, "template") || CeInTemplateContent(c));
 
         bool inForm = false;
         for (int p = c; p >= 0; p = _parent[p])
@@ -1078,7 +1085,7 @@ public sealed partial class MutableDocument
         MutableNode frag = CreateDocumentFragment();
         for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
         {
-            MutableNode imported = ImportCore(n, true, allRoots: true, registry);
+            MutableNode imported = ImportCore(n, true, allRoots: true, registry, tplCtx);
             AppendRaw(frag.Slot, imported.Slot);
         }
 

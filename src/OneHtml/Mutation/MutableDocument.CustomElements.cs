@@ -123,11 +123,11 @@ public sealed partial class MutableDocument
     // shadowrootcustomelementregistry, and so has everything in template content (HTML 4.13.6, 13.2.6.4.4; DOM 4.2.1, the inert document).
     private void CeScanParsed()
     {
-        var stack = new Stack<(int Slot, RegSel Sel)>();
-        stack.Push((0, RegSel.Global));
+        var stack = new Stack<(int Slot, RegSel Sel, bool Tpl)>();
+        stack.Push((0, RegSel.Global, false));
         while (stack.Count > 0)
         {
-            (int s, RegSel sel) = stack.Pop();
+            (int s, RegSel sel, bool tpl) = stack.Pop();
             if (_kind[s] == (byte)NodeKind.Element)
             {
                 RegSel mine = sel;
@@ -162,25 +162,25 @@ public sealed partial class MutableDocument
                 int root = RootOfHost(s);
                 if (root >= 0)
                 {
-                    RegSel rootSel = (_dataOff[root] & ShadowBits.NullRegistry) != 0 ? RegSel.Null : RegSel.Global;
+                    RegSel rootSel = (_dataOff[root] & ShadowBits.NullRegistry) != 0 || tpl ? RegSel.Null : RegSel.Global;
                     if (rootSel.Mode != RegMode.Global)
                     {
                         CeSetSel(root, rootSel);
-                        CeEnsure(root).KeepNull = true;
+                        CeEnsure(root).KeepNull = (_dataOff[root] & ShadowBits.NullRegistry) != 0;
                     }
 
-                    stack.Push((root, rootSel));
+                    stack.Push((root, rootSel, tpl));
                 }
 
                 if (_name[s] == N.Template && _ns[s] == (byte)ElementNamespace.Html && AuxOf(s) >= 0)
                 {
-                    stack.Push((AuxOf(s), RegSel.Null));
+                    stack.Push((AuxOf(s), RegSel.Null, true));
                 }
             }
 
             for (int c = _last[s]; c >= 0; c = _prev[c])
             {
-                stack.Push((c, sel));
+                stack.Push((c, sel, tpl));
             }
         }
     }
@@ -783,9 +783,10 @@ public sealed partial class MutableDocument
     // registry of the new document's, or of the parent's, registry.
     private void CeAdoptOnInsert(int parent, int node)
     {
-        bool toTemplate = CeInTemplateContent(parent);
-        bool fromTemplate = CeNodeIsInTemplateDocument(node);
-        if (toTemplate == fromTemplate)
+        // Only a node that leaves template content is adopted into a document with a registry. One that goes into template content keeps what it has:
+        // the web-platform-tests (scoped-registry-append.html, "Global registry element should gain effective global registry of scoped registry")
+        // expect an element that was global to be global again after the content is adopted into a document.
+        if (CeInTemplateContent(parent) || !CeInTemplateContent(node))
         {
             return;
         }
@@ -797,7 +798,6 @@ public sealed partial class MutableDocument
 
         foreach (int x in Subtree(node))
         {
-
             if (_kind[x] != (byte)NodeKind.Element && _kind[x] != (byte)NodeKind.ShadowRoot)
             {
                 continue;
@@ -811,31 +811,29 @@ public sealed partial class MutableDocument
                 continue;
             }
 
-            int p = x == node ? -1 : _parent[x];
-            if (p < 0 && _kind[x] == (byte)NodeKind.ShadowRoot)
-            {
-                p = _owner[x];
-            }
-
-            RegSel docSel = toTemplate ? RegSel.Null : RegSel.Global;
             RegSel reg;
-            if (mode == RegMode.Global || p < 0 || (_kind[p] == (byte)NodeKind.DocumentFragment && _owner[p] < 0 && x != node && _parent[x] == p && false))
+            if (_kind[x] == (byte)NodeKind.ShadowRoot)
             {
-                reg = docSel;
-            }
-            else if (_kind[p] == (byte)NodeKind.DocumentFragment)
-            {
-                reg = docSel;
+                // DOM 4.5 "adopt": a shadow root takes the new document's registry.
+                reg = RegSel.Global;
             }
             else
             {
-                reg = _kind[p] == (byte)NodeKind.Document ? docSel : CeSelOf(p);
-            }
+                int p = x == node ? -1 : _parent[x];
+                if (mode == RegMode.Global || p < 0 || _kind[p] == (byte)NodeKind.DocumentFragment)
+                {
+                    reg = RegSel.Global;
+                }
+                else
+                {
+                    reg = _kind[p] == (byte)NodeKind.Document ? RegSel.Global : CeSelOf(p);
+                }
 
-            // The effective global registry of a registry: itself when it is global, else null.
-            if (reg.Mode == RegMode.Scoped)
-            {
-                reg = RegSel.Null;
+                // The effective global registry of a registry: itself when it is global, else null.
+                if (reg.Mode == RegMode.Scoped)
+                {
+                    reg = RegSel.Null;
+                }
             }
 
             CeSetSel(x, reg);

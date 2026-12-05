@@ -61,7 +61,7 @@ public class ColorSchemeTests
     [InlineData("light dark", true, Green)]
     [InlineData("dark light", true, Green)]
     [InlineData("normal", false, Red)]
-    [InlineData("normal", true, Green)]
+    [InlineData("normal", true, Red)]
     [InlineData("light only", true, Red)]
     [InlineData("dark only", false, Green)]
     public void Used_scheme_for_each_color_scheme_and_preference(string scheme, bool mediaDark, string expected)

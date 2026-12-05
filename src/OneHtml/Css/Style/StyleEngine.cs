@@ -427,7 +427,7 @@ internal sealed class StyleEngine
 
     /// <summary>
     /// The used color scheme of an element (CSS Color Adjust 1 section 2.1) from its computed <c>color-scheme</c> text: a list naming one
-    /// scheme uses it (<c>only</c> or not); a list naming both, or <c>normal</c>, follows the user's preference.
+    /// scheme uses it (<c>only</c> or not); a list naming both follows the user's preference; <c>normal</c> (or no scheme) is the user agent's default, light.
     /// </summary>
     internal bool UsedDark(string colorScheme)
     {
@@ -444,13 +444,13 @@ internal sealed class StyleEngine
             }
         }
 
-        return light == dark ? MediaDark : dark;
+        return light && dark ? MediaDark : dark;
     }
 
     /// <summary>The used color scheme of an element being built: its own <c>color-scheme</c> declaration when it has a plain one, else what it inherits.</summary>
     private bool UsedDarkFor(ComputedStyle? parent, int[] ids, StyleValue[] vals)
     {
-        bool inherited = parent?.UsedDarkScheme ?? MediaDark;
+        bool inherited = parent?.UsedDarkScheme ?? false;
         int at = Array.IndexOf(ids, ColorSchemeId);
         if (at < 0)
         {
@@ -461,7 +461,7 @@ internal sealed class StyleEngine
         return v.Keyword switch
         {
             CssWideKeyword.None => VarSubstitution.ContainsVar(v.Tokens) ? inherited : UsedDark(v.Text),
-            CssWideKeyword.Initial => MediaDark,
+            CssWideKeyword.Initial => false,
             _ => inherited,
         };
     }

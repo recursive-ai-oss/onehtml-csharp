@@ -75,19 +75,13 @@ internal readonly struct MutableNav : ITreeNav<MutableNode>
 
     public static MutableNode Parent(MutableNode n) => n.Parent;
 
-    public static bool IsShadowRoot(MutableNode n) => !n.IsNull && n.Kind == NodeKind.ShadowRoot;
+    public static bool IsShadowRoot(MutableNode n) => !n.IsNull && n.IsShadowRoot;
 
-    public static MutableNode Host(MutableNode root)
-    {
-        MutableDocument d = root.Document!;
-        return d.Make(d.HostOfRootSlot(root.Slot));
-    }
+    public static MutableNode Host(MutableNode root) => root.Host;
 
-    public static bool IsClosed(MutableNode root) => root.Document!.RootHasBit(root.Slot, ShadowBits.Closed);
+    public static bool IsClosed(MutableNode root) => root.ShadowRootMode == ShadowRootMode.Closed;
 
-    // DOM 4.2.2 "find a slot", named mode: the first slot of the host's shadow root, in tree order, whose name is the slottable's name.
-    // Manual assignment is not tracked by the working layer yet; a manual-mode root assigns nothing here.
-    public static bool IsDelegatingRoot(MutableNode root) => root.Document!.RootHasBit(root.Slot, ShadowBits.DelegatesFocus);
+    public static bool IsDelegatingRoot(MutableNode root) => root.DelegatesFocus;
 
     public static MutableNode FirstChild(MutableNode n) => n.FirstChild;
 
@@ -99,58 +93,10 @@ internal readonly struct MutableNav : ITreeNav<MutableNode>
 
     public static string? GetAttribute(MutableNode n, string name) => n.GetAttribute(name);
 
-    public static MutableNode ShadowRootOf(MutableNode n) => n.Document!.Make(n.Document!.ShadowRootOfSlot(n.Slot));
+    public static MutableNode ShadowRootOf(MutableNode n) => n.ShadowRoot;
 
-    public static MutableNode AssignedSlot(MutableNode n)
-    {
-        MutableDocument d = n.Document!;
-        int s = n.Slot;
-        NodeKind kind = (NodeKind)d.KindOf(s);
-        if (kind is not (NodeKind.Element or NodeKind.Text))
-        {
-            return default;
-        }
-
-        int p = d.ParentOf(s);
-        if (p < 0)
-        {
-            return default;
-        }
-
-        int root = d.ShadowRootOfSlot(p);
-        if (root < 0 || d.RootHasBit(root, ShadowBits.Manual))
-        {
-            return default;
-        }
-
-        string name = kind == NodeKind.Element ? d.AttrValue(s, "slot") ?? string.Empty : string.Empty;
-        int c = d.FirstOf(root);
-        int top = root;
-        while (c >= 0)
-        {
-            if ((NodeKind)d.KindOf(c) == NodeKind.Element && d.NsOf(c) == (byte)ElementNamespace.Html && d.LocalNameOf(c) == "slot"
-                && string.Equals(d.AttrValue(c, "name") ?? string.Empty, name, StringComparison.Ordinal))
-            {
-                return d.Make(c);
-            }
-
-            // Pre-order walk of the root's tree without recursion.
-            if (d.FirstOf(c) >= 0)
-            {
-                c = d.FirstOf(c);
-                continue;
-            }
-
-            while (c >= 0 && c != top && d.NextOf(c) < 0)
-            {
-                c = d.ParentOf(c);
-            }
-
-            c = c < 0 || c == top ? -1 : d.NextOf(c);
-        }
-
-        return default;
-    }
+    // The slot the working layer assigned the node to (named or manual assignment, DOM 4.2.2 "assign slottables").
+    public static MutableNode AssignedSlot(MutableNode n) => n.Document!.Make(n.Document!.AssignedSlotOf(n.Slot));
 }
 
 internal struct TreePathItem<T>

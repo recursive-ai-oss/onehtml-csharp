@@ -154,7 +154,6 @@ internal sealed class EventState
     public HostEventTarget? Window;
     public EventHostHooks? Hooks;
     public MutableNode Focused;
-    public List<MutableNode>? SignalSlots;
     public bool HasActivationRegistrations => _activation is { Count: > 0 };
 
     public void Counted(string type, int delta)

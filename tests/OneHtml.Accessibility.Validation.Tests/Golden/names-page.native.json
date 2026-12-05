@@ -7612,20 +7612,13 @@
     },
     {
       "rule": "scrollable-region-focusable",
-      "outcome": "passed",
-      "message": "Reachable with the keyboard, whether or not it scrolls.",
-      "target": {
-        "tag": "select",
-        "locator": "#colour",
-        "source": {
-          "start": 639,
-          "end": 659
-        }
-      },
+      "outcome": "inapplicable",
+      "message": "The rule found nothing to check.",
+      "target": null,
       "findings": [],
       "taskImpact": {
-        "blocksTask": true,
-        "reason": "interactive"
+        "blocksTask": false,
+        "reason": null
       },
       "cssOnly": false,
       "factsUsed": [],

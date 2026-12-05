@@ -173,8 +173,8 @@ public class FormStateTests
         Document doc = Document.Parse(FormFixture.Page(false));
         Assert.Equal("blue", Prop(With(doc, f => f.WithIndeterminate(doc.GetElementById("ck2"), true)), doc, "ck2", "background-color"));
         Assert.Equal("transparent", Prop(With(doc, f => f.WithIndeterminate(doc.GetElementById("ck2"), false)), doc, "ck2", "background-color"));
-        // Not a text field: no effect.
-        Assert.Equal("transparent", Prop(With(doc, f => f.WithIndeterminate(doc.GetElementById("t2"), true)), doc, "t2", "background-color"));
+        // Not a text field: no effect (a text field's own background is the white of the user-agent style).
+        Assert.Equal("rgb(255, 255, 255)", Prop(With(doc, f => f.WithIndeterminate(doc.GetElementById("t2"), true)), doc, "t2", "background-color"));
 
         DocumentStyles plain = DocumentStyles.Create(doc);
         Assert.Equal("lime", Prop(plain, doc, "o3b", "background-color"));

@@ -966,6 +966,10 @@ public sealed class DocumentStyles
 
             AddFlatParentChanges(newDocument, newToOld, affected);
             AddScopedDifferences(view, newToOld, affected, dynamicOnly: false, cancellationToken);
+            if (change.FlatSeeds is { Count: > 0 } || change.Seed is { Inserted.Length: > 0 } or { Moved.Length: > 0 } or { Parents.Length: > 0 })
+            {
+                AddHasSlottedReach(view, newToOld, affected, cancellationToken);
+            }
         }
 
         view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken);
@@ -1729,6 +1733,26 @@ public sealed class DocumentStyles
             {
                 affected.Add(n);
             }
+        }
+    }
+
+    // :has-slotted reads the flat tree: appending or removing a light child of a host changes what a slot has assigned, and with it
+    // the slot and whatever its sibling and descendant combinators reach (CSS Scoping 1 section 3.4). The rules that mention it are
+    // compared old against new, so only the elements whose match changed are restyled.
+    private void AddHasSlottedReach(DocumentStyles view, int[]? newToOld, HashSet<int> affected, CancellationToken ct)
+    {
+        List<StyleRule>? rules = null;
+        foreach (StyleRule r in _engine.Db.Rules)
+        {
+            if (r.Selectors is not null && r.SelectorText.Contains("has-slotted", StringComparison.OrdinalIgnoreCase))
+            {
+                (rules ??= []).Add(r);
+            }
+        }
+
+        if (rules is not null)
+        {
+            AddMatchDifferences(view, rules, null, newToOld, affected, false, ct);
         }
     }
 

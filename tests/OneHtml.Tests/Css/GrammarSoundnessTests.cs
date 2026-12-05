@@ -52,6 +52,9 @@ public class GrammarSoundnessTests
     [InlineData("width", "x")]
     [InlineData("border-image", "1 1 1 1 1 1")]
     [InlineData("container-name", "foo, bar")]
+    [InlineData("container-name", "foo and")]
+    [InlineData("container-name", "not")]
+    [InlineData("container-name", "a or b")]
     [InlineData("timeline-scope", "foo")]
     public void Plainly_invalid_declarations_are_still_rejected(string property, string value) =>
         Assert.False(DeclarationSupport.IsSupported(property, CssTree.ParseComponentValueList(value).Values), property + ": " + value);

@@ -1,0 +1,507 @@
+test	kind	result	subtests	subtests_pass	layer	reason
+css/css-shadow/css-scoping-shadow-assigned-node-with-before-after.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-assigned-node-with-rules.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-dynamic-remove-style-detached.html	th	pass	1	1		
+css/css-shadow/css-scoping-shadow-host-functional-rule.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-host-namespace.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-host-rule.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-host-with-before-after.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-invisible-slot.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-nested-slot-display-override.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-root-hides-children.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-slot-display-override.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-slot-fallback.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-slot-style.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-slot.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-slotted-nested.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-slotted-rule.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-with-outside-rules.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-with-rules-no-style-leak.html	sr	pass	0	0		
+css/css-shadow/css-scoping-shadow-with-rules.html	sr	pass	0	0		
+css/css-shadow/font-face-001.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+css/css-shadow/font-face-002.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+css/css-shadow/font-face-003.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+css/css-shadow/font-face-004.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+css/css-shadow/font-face-005.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+css/css-shadow/font-face-006.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+css/css-shadow/font-face-007.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+css/css-shadow/font-face-008.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+css/css-shadow/font-face-009.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+css/css-shadow/has-slotted-changing-001.html	th	pass	5	5		
+css/css-shadow/has-slotted-changing-002.html	th	pass	3	3		
+css/css-shadow/has-slotted-functional-changing-001.tentative.html	th	fail	1	0	wpt-bug	the expected blue value is written with two spaces (rgb(0, 0,  255)), which no serialization of a computed colour produces (CSS Color 4 section 15.2)
+css/css-shadow/has-slotted-functional-changing-002.tentative.html	th	fail	1	0	wpt-bug	the expected blue value is written with two spaces (rgb(0, 0,  255)), which no serialization of a computed colour produces (CSS Color 4 section 15.2)
+css/css-shadow/has-slotted-functional-changing-003.tentative.html	th	fail	1	0	wpt-bug	the expected blue value is written with two spaces (rgb(0, 0,  255)), which no serialization of a computed colour produces (CSS Color 4 section 15.2)
+css/css-shadow/has-slotted-functional-changing-004.tentative.html	th	fail	1	0	wpt-bug	the expected blue value is written with two spaces (rgb(0, 0,  255)), which no serialization of a computed colour produces (CSS Color 4 section 15.2)
+css/css-shadow/has-slotted-manual-assignment.html	th	pass	4	4		
+css/css-shadow/has-slotted-query-selector.html	th	pass	8	8		
+css/css-shadow/host-context-parsing.html	th	pass	7	7		
+css/css-shadow/host-context-specificity-001.html	sr	pass	0	0		
+css/css-shadow/host-context-specificity-002.html	sr	pass	0	0		
+css/css-shadow/host-context-specificity-003.html	sr	pass	0	0		
+css/css-shadow/host-defined.html	sr	pass	0	0		
+css/css-shadow/host-descendant-001.html	sr	pass	0	0		
+css/css-shadow/host-descendant-002.html	sr	pass	0	0		
+css/css-shadow/host-descendant-003.html	sr	pass	0	0		
+css/css-shadow/host-descendant-invalidation.html	th	pass	1	1		
+css/css-shadow/host-dom-001.html	th	pass	1	1		
+css/css-shadow/host-functional-descendant-invalidation.html	th	pass	1	1		
+css/css-shadow/host-in-host-context-selector.html	th	pass	1	1		
+css/css-shadow/host-in-host-selector.html	th	pass	1	1		
+css/css-shadow/host-is-001.html	sr	pass	0	0		
+css/css-shadow/host-is-002.html	sr	pass	0	0		
+css/css-shadow/host-is-003.html	sr	pass	0	0		
+css/css-shadow/host-is-004.html	sr	pass	0	0		
+css/css-shadow/host-is-005.html	sr	pass	0	0		
+css/css-shadow/host-is-featureless.html	th	pass	1	1		
+css/css-shadow/host-multiple-001.html	sr	pass	0	0		
+css/css-shadow/host-multiple-002.html	sr	pass	0	0		
+css/css-shadow/host-multiple-003.html	sr	pass	0	0		
+css/css-shadow/host-multiple-004.html	sr	pass	0	0		
+css/css-shadow/host-multiple-005.html	sr	pass	0	0		
+css/css-shadow/host-nested-001.html	sr	pass	0	0		
+css/css-shadow/host-not-001.html	sr	pass	0	0		
+css/css-shadow/host-parsing.html	th	pass	7	7		
+css/css-shadow/host-slotted-001.html	sr	pass	0	0		
+css/css-shadow/host-specificity-002.html	sr	pass	0	0		
+css/css-shadow/host-specificity-003.html	sr	pass	0	0		
+css/css-shadow/host-specificity.html	sr	pass	0	0		
+css/css-shadow/host-with-default-namespace-001.html	sr	pass	0	0		
+css/css-shadow/hover-invalidates-slotted-descendant.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+css/css-shadow/idlharness.html	th	fail	1	0	script-bindings	interface IDL files are not served to the host
+css/css-shadow/keyframes-001.html	th	fail	1	0	script-bindings	Web Animations is not bound
+css/css-shadow/keyframes-002.html	th	fail	1	0	script-bindings	Web Animations is not bound
+css/css-shadow/keyframes-003.html	th	fail	1	0	script-bindings	Web Animations is not bound
+css/css-shadow/keyframes-004.html	th	fail	1	0	script-bindings	Web Animations is not bound
+css/css-shadow/keyframes-005.html	th	fail	1	0	script-bindings	Web Animations is not bound
+css/css-shadow/keyframes-006.html	th	fail	1	0	rendering	an animation is not sampled when computed style is read (also for a light-tree element)
+css/css-shadow/part/all-hosts.html	th	pass	2	2		
+css/css-shadow/part/animation-part.html	sr	pass	0	0		
+css/css-shadow/part/both-part-and-exportparts.html	th	pass	1	1		
+css/css-shadow/part/chaining-invalid-selector.html	th	pass	2	2		
+css/css-shadow/part/complex-matching.html	th	pass	1	1		
+css/css-shadow/part/complex-non-matching.html	th	pass	1	1		
+css/css-shadow/part/different-host.html	th	pass	1	1		
+css/css-shadow/part/double-forward.html	th	pass	1	1		
+css/css-shadow/part/exportparts-different-scope.html	sr	pass	0	0		
+css/css-shadow/part/exportparts-multiple.html	th	pass	1	1		
+css/css-shadow/part/grouping-with-checked.html	th	pass	4	4		
+css/css-shadow/part/grouping-with-disabled.html	th	pass	4	4		
+css/css-shadow/part/host-part-001.html	th	pass	1	1		
+css/css-shadow/part/host-part-002.html	th	pass	1	1		
+css/css-shadow/part/host-part-003.html	th	pass	1	1		
+css/css-shadow/part/host-part-nesting.html	th	pass	1	1		
+css/css-shadow/part/host-stylesheet.html	th	pass	1	1		
+css/css-shadow/part/inner-host.html	th	pass	2	2		
+css/css-shadow/part/interaction-with-nested-pseudo-class.html	rw	fail	0	0	script-bindings	Element.part is not bound, and getComputedStyle of ::part()-matched pseudo-elements (::first-line, ::file-selector-button, ::details-content) returns nothing
+css/css-shadow/part/interaction-with-placeholder.html	sr	pass	0	0		
+css/css-shadow/part/interaction-with-pseudo-elements.html	th	fail	6	4	script-bindings	Element.part is not bound, and getComputedStyle of ::part()-matched pseudo-elements (::first-line, ::file-selector-button, ::details-content) returns nothing
+css/css-shadow/part/invalidation-change-exportparts-forward.html	th	pass	1	1		
+css/css-shadow/part/invalidation-change-part-name-forward.html	th	pass	1	1		
+css/css-shadow/part/invalidation-change-part-name-idl-domtokenlist.html	th	fail	1	0	script-bindings	Element.part is not bound, and getComputedStyle of ::part()-matched pseudo-elements (::first-line, ::file-selector-button, ::details-content) returns nothing
+css/css-shadow/part/invalidation-change-part-name-idl-setter.html	th	fail	1	0	script-bindings	Element.part is not bound, and getComputedStyle of ::part()-matched pseudo-elements (::first-line, ::file-selector-button, ::details-content) returns nothing
+css/css-shadow/part/invalidation-change-part-name.html	th	pass	1	1		
+css/css-shadow/part/invalidation-complex-selector-forward.html	th	pass	1	1		
+css/css-shadow/part/invalidation-complex-selector.html	th	pass	1	1		
+css/css-shadow/part/invalidation-part-pseudo.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+css/css-shadow/part/multiple-parts.html	th	pass	3	3		
+css/css-shadow/part/multiple-scopes.html	th	fail	10	1	script-bindings	Element.part is not bound, and getComputedStyle of ::part()-matched pseudo-elements (::first-line, ::file-selector-button, ::details-content) returns nothing
+css/css-shadow/part/part-after-combinator-invalidation.html	sr	pass	0	0		
+css/css-shadow/part/part-mutation-pseudo.html	th	pass	1	1		
+css/css-shadow/part/part-name-idl.html	th	fail	4	0	script-bindings	Element.part is not bound, and getComputedStyle of ::part()-matched pseudo-elements (::first-line, ::file-selector-button, ::details-content) returns nothing
+css/css-shadow/part/part-nested-pseudo.html	sr	pass	0	0		
+css/css-shadow/part/precedence-part-vs-part.html	th	pass	1	1		
+css/css-shadow/part/pseudo-classes-after-part.html	th	pass	67	67		
+css/css-shadow/part/pseudo-elements-after-part.html	th	fail	44	29	script-bindings	Element.part is not bound, and getComputedStyle of ::part()-matched pseudo-elements (::first-line, ::file-selector-button, ::details-content) returns nothing
+css/css-shadow/part/serialization.html	th	pass	3	3		
+css/css-shadow/part/simple-forward-shorthand.html	th	pass	1	1		
+css/css-shadow/part/simple-forward.html	th	pass	1	1		
+css/css-shadow/part/simple-important-important.html	th	pass	1	1		
+css/css-shadow/part/simple-important-inline.html	th	pass	1	1		
+css/css-shadow/part/simple-important.html	th	pass	1	1		
+css/css-shadow/part/simple-inline.html	th	pass	1	1		
+css/css-shadow/part/simple.html	th	pass	1	1		
+css/css-shadow/part/style-sharing.html	th	pass	1	1		
+css/css-shadow/reslot-text-inheritance.html	rw	pass	0	0		
+css/css-shadow/scope-pseudo-in-shadow.html	th	pass	1	1		
+css/css-shadow/scoped-reference-animation-002.html	sr	fail	0	0	rendering	needs layout, scrolling or painting from the renderer
+css/css-shadow/shadow-assign-dynamic-001.html	sr	pass	0	0		
+css/css-shadow/shadow-at-import.html	sr	pass	0	0		
+css/css-shadow/shadow-cascade-order-001.html	th	pass	64	64		
+css/css-shadow/shadow-directionality-001.tentative.html	sr	pass	0	0		
+css/css-shadow/shadow-directionality-002.tentative.html	sr	pass	0	0		
+css/css-shadow/shadow-disabled-sheet-001.html	sr	pass	0	0		
+css/css-shadow/shadow-fallback-dynamic-001.html	sr	pass	0	0		
+css/css-shadow/shadow-fallback-dynamic-002.html	sr	pass	0	0		
+css/css-shadow/shadow-fallback-dynamic-003.html	sr	pass	0	0		
+css/css-shadow/shadow-fallback-dynamic-004.html	sr	pass	0	0		
+css/css-shadow/shadow-fallback-dynamic-005.html	sr	pass	0	0		
+css/css-shadow/shadow-host-removal-invalidation.html	th	pass	1	1		
+css/css-shadow/shadow-host-style-sharing.html	th	pass	6	6		
+css/css-shadow/shadow-host-with-before-after.html	sr	pass	0	0		
+css/css-shadow/shadow-link-rel-stylesheet-no-style-leak.html	sr	pass	0	0		
+css/css-shadow/shadow-link-rel-stylesheet.html	sr	pass	0	0		
+css/css-shadow/shadow-multiple-links.html	th	pass	1	1		
+css/css-shadow/shadow-reassign-dynamic-001.html	sr	pass	0	0		
+css/css-shadow/shadow-reassign-dynamic-002.html	sr	pass	0	0		
+css/css-shadow/shadow-reassign-dynamic-003.html	th	pass	2	2		
+css/css-shadow/shadow-reassign-dynamic-004.html	sr	pass	0	0		
+css/css-shadow/shadow-reassign-dynamic-006.html	sr	pass	0	0		
+css/css-shadow/shadow-root-insert-into-document.html	sr	pass	0	0		
+css/css-shadow/shadow-shared-style-cache-001.html	th	pass	1	1		
+css/css-shadow/slot-non-html-display-value.html	th	pass	1	1		
+css/css-shadow/slotted-details-content.html	sr	fail	0	0	rendering	needs layout, scrolling or painting from the renderer
+css/css-shadow/slotted-file-selector-button.html	sr	pass	0	0		
+css/css-shadow/slotted-invalidation.html	th	pass	1	1		
+css/css-shadow/slotted-link.html	th	pass	1	1		
+css/css-shadow/slotted-matches.html	th	pass	1	1		
+css/css-shadow/slotted-nested.html	th	pass	2	2		
+css/css-shadow/slotted-parsing.html	th	pass	39	39		
+css/css-shadow/slotted-placeholder.html	sr	pass	0	0		
+css/css-shadow/slotted-slot.html	th	pass	1	1		
+css/css-shadow/slotted-specificity-002.html	sr	pass	0	0		
+css/css-shadow/slotted-specificity.html	sr	pass	0	0		
+css/css-shadow/slotted-text-with-flex.html	sr	pass	0	0		
+css/css-shadow/slotted-user-agent-part-invalidation.html	th	fail	1	0	script-bindings	Element.part is not bound, and getComputedStyle of ::part()-matched pseudo-elements (::first-line, ::file-selector-button, ::details-content) returns nothing
+css/css-shadow/slotted-with-pseudo-element.html	sr	pass	0	0		
+css/css-shadow/stylesheet-title-001.html	sr	pass	0	0		
+css/css-shadow/stylesheet-title-002.html	th	fail	1	0	script-bindings	CSSStyleSheet.title is not null for a sheet in a shadow tree
+css/css-shadow/whitespace-crash-001.html	sr	pass	0	0		
+shadow-dom/Document-caretPositionFromPoint.tentative.html	th	fail	14	6	script-bindings	hit-testing API is not bound
+shadow-dom/Document-prototype-adoptNode.html	th	pass	2	2		
+shadow-dom/Document-prototype-currentScript.html	th	fail	8	2	script-bindings	script behaviour differs (see first failure)
+shadow-dom/Document-prototype-importNode.html	th	pass	2	2		
+shadow-dom/DocumentOrShadowRoot-prototype-elementFromPoint.html	th	fail	41	0	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/Element-interface-attachShadow-custom-element.html	th	pass	6	6		
+shadow-dom/Element-interface-attachShadow.html	th	pass	6	6		
+shadow-dom/Element-interface-shadowRoot-attribute.html	th	pass	3	3		
+shadow-dom/Extensions-to-Event-Interface.html	th	pass	16	16		
+shadow-dom/HTMLSlotElement-interface.html	th	pass	18	18		
+shadow-dom/HighlightRegistry-highlightsFromPoint.html	th	fail	4	1	script-bindings	hit-testing API is not bound
+shadow-dom/MouseEvent-prototype-offsetX-offsetY.html	th	fail	3	0	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/Node-prototype-cloneNode.html	th	pass	4	4		
+shadow-dom/Range-prototype-insertNode.html	th	fail	1	0	script-bindings	Range.insertNode refuses a ShadowRoot
+shadow-dom/ShadowRoot-interface.html	th	pass	12	12		
+shadow-dom/Slottable-mixin.html	th	pass	4	4		
+shadow-dom/accesskey.tentative.html	th	fail	2	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/assign-slottables-after-removing-shadow-tree-from-document.html	th	pass	1	1		
+shadow-dom/attach-shadow-non-html-namespace.html	th	pass	304	304		
+shadow-dom/attachShadow-with-ShadowRoot.html	th	fail	2	0	script-bindings	script behaviour differs (see first failure)
+shadow-dom/build-deep-detached-shadow-then-append-text.html	th	pass	1	1		
+shadow-dom/capturing-and-bubbling-event-listeners-across-shadow-trees.html	th	pass	5	5		
+shadow-dom/declarative/declarative-after-attachshadow.html	th	fail	0	0	script-bindings	scripts of these pages do not become ready or document.write is unavailable on a fresh document
+shadow-dom/declarative/declarative-parser-interaction.html	th	pass	1	1		
+shadow-dom/declarative/declarative-shadow-dom-attachment.html	th	pass	654	654		
+shadow-dom/declarative/declarative-shadow-dom-available-to-element-internals.html	th	fail	1	0	script-bindings	ElementInternals.shadowRoot is not wired; the library returns the root (unit-tested)
+shadow-dom/declarative/declarative-shadow-dom-basic.html	th	pass	22	22		
+shadow-dom/declarative/declarative-shadow-dom-opt-in.html	th	fail	120	111	script-bindings	scripts of these pages do not become ready or document.write is unavailable on a fresh document
+shadow-dom/declarative/declarative-shadow-dom-repeats-2.html	th	pass	1	1		
+shadow-dom/declarative/declarative-shadow-dom-repeats-slot-assignment.html	th	pass	2	2		
+shadow-dom/declarative/declarative-shadow-dom-repeats.html	th	pass	3	3		
+shadow-dom/declarative/declarative-shadow-dom-serialization.html	th	pass	2	2		
+shadow-dom/declarative/declarative-shadow-dom-slot-assignment-serialization.html	th	pass	3	3		
+shadow-dom/declarative/declarative-shadow-dom-slot-assignment.html	th	fail	8	7	script-bindings	ElementInternals.shadowRoot is not wired; the library returns the root (unit-tested)
+shadow-dom/declarative/declarative-shadow-dom-write-to-iframe.html	th	fail	1	0	script-bindings	scripts of these pages do not become ready or document.write is unavailable on a fresh document
+shadow-dom/declarative/declarative-with-disabled-shadow.html	th	fail	0	0	script-bindings	scripts of these pages do not become ready or document.write is unavailable on a fresh document
+shadow-dom/declarative/gethtml-ordering.html	th	pass	3	3		
+shadow-dom/declarative/gethtml.html	th	pass	6908	6908		
+shadow-dom/declarative/innerhtml-before-closing-tag.html	th	pass	1	1		
+shadow-dom/declarative/innerhtml-on-ordinary-template.html	th	fail	0	0	script-bindings	scripts of these pages do not become ready or document.write is unavailable on a fresh document
+shadow-dom/declarative/move-template-before-closing-tag.html	th	pass	3	3		
+shadow-dom/declarative/script-access.html	th	pass	2	2		
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-disconnect-iframe.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-disconnect.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-duplicate-bare-specifier.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-duplicate-importmap.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-duplicate.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-failure.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-clear.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-insertrule.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-reinsert-same.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-reinsert-swap.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-remove-middle.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-replacesync.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-ordering.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-shared.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-basic.html	th	fail	2	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-clonenode-async-fetch.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-clonenode.html	th	fail	11	3	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-fetched-module.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-idl-absent-and-empty.html	th	fail	2	1	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-idl-feature-detection.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-idl-reflection.html	th	fail	2	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-invalid-specifier.html	th	fail	2	1	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-async.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-basic.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-failure.html	th	fail	2	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-identity.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-nested.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-ordering.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-modulepreload-shared.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-multiple.html	th	fail	2	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-nested-async.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-nested-sync.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-placeholder-identity.html	th	fail	1	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-same-document.html	th	fail	0	0	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-serialization.html	th	fail	4	3	script-bindings	the host does not yet supply the specifier resolver, module preloading or parseHTMLUnsafe these tests use
+shadow-dom/directionality-001.tentative.html	sr	pass	0	0		
+shadow-dom/directionality-002.tentative.html	sr	pass	0	0		
+shadow-dom/dragenter-related-target.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/dragleave-related-target.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/event-composed-path-after-dom-mutation.html	th	pass	2	2		
+shadow-dom/event-composed-path-with-related-target.html	th	pass	13	13		
+shadow-dom/event-composed-path.html	th	pass	11	11		
+shadow-dom/event-composed.html	th	pass	9	9		
+shadow-dom/event-dispatch-order.tentative.html	th	pass	1	1		
+shadow-dom/event-inside-shadow-tree.html	th	pass	12	12		
+shadow-dom/event-inside-slotted-node.html	th	pass	20	20		
+shadow-dom/event-post-dispatch-listenerless.html	th	fail	3	2	script-bindings	relatedTarget read back after dispatch keeps its initial value; the library clears targets as DOM 2.9 requires (unit-tested)
+shadow-dom/event-post-dispatch-no-listeners.html	th	pass	5	5		
+shadow-dom/event-post-dispatch.html	th	fail	16	10	script-bindings	relatedTarget read back after dispatch keeps its initial value; the library clears targets as DOM 2.9 requires (unit-tested)
+shadow-dom/event-with-related-target.html	th	pass	18	18		
+shadow-dom/execcommand-insertList-in-shadow.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus-navigation/focus-navigation-slot-fallback-default-tabindex.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slot-fallback.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slot-nested-2levels.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slot-nested-delegatesFocus.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slot-nested-fallback.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slot-nested.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slot-shadow-in-fallback.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slot-shadow-in-slot.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slot-with-tabindex.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slots-in-slot.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-slots.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-web-component-radio.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-navigation-with-delegatesFocus.html	th	fail	16	14	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus-navigation/focus-navigation.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-negative-tabindex-at-end-of-shadow-tree.html	th	pass	2	2		
+shadow-dom/focus-navigation/focus-nested-slots.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-reverse-unassignable-slot.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-reverse-unassigned-slot.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-unassignable-slot.html	th	pass	1	1		
+shadow-dom/focus-navigation/focus-with-negative-index.html	th	fail	2	1	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus-navigation/menu/tentative/focus-menu-elements.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-014.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-015.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-016.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-017.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-018.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-019.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-020.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-021.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-row-reading-flow-005.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-row-reading-flow-006.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-row-reading-flow-007.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-row-reading-flow-008.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-row-reading-flow-009.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-row-reading-flow-010.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/grid-lanes-row-reading-flow-011.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/carousel-grid-order.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/flex-flow.html	th	fail	3	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/flex-visual-fragmentation.html	th	fail	3	2	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/flex-visual-order.html	th	fail	4	1	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/flex-visual-wrapped-fragmentation.html	th	pass	1	1		
+shadow-dom/focus-navigation/reading-flow/tentative/grid-auto-flow-reading-order.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-columns-fragmentation.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-columns.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-001.html	th	fail	3	2	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-002.html	th	pass	1	1		
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-003.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-004.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-006.html	th	pass	1	1		
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-007.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-008.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-010.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-011.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-012.html	th	pass	1	1		
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-column-reading-flow-013.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-row-reading-flow-001.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-row-reading-flow-002.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-row-reading-flow-003.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-lanes-row-reading-flow-004.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-across-scopes.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-on-shadow-host.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-pseudo-elements.html	th	pass	1	1		
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-with-display-contents.html	th	fail	3	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-with-iframe.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-with-nested-grids.html	th	fail	3	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-with-popover.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-with-position-absolute.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-with-position-fixed.html	th	fail	2	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order-with-slots.html	th	fail	7	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-order.html	th	fail	4	1	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/grid-rows.html	th	fail	1	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/reading-flow/tentative/normal.html	th	pass	2	2		
+shadow-dom/focus-navigation/reading-flow/tentative/source-order-invalid.html	th	pass	1	1		
+shadow-dom/focus-navigation/reading-flow/tentative/source-order-valid.html	th	fail	5	0	rendering	needs layout from the renderer (reading-flow order of grid and flex items)
+shadow-dom/focus-navigation/tentative/focus-navigation-scroller-delegatesFocus.html	th	pass	1	1		
+shadow-dom/focus-navigation/tentative/focus-navigation-scroller-interactive-child.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus-navigation/tentative/focus-navigation-scroller-tabindex.html	th	pass	1	1		
+shadow-dom/focus-navigation/tentative/focus-scroller-layout-update.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus-within-shadow.html	th	pass	1	1		
+shadow-dom/focus/DocumentOrShadowRoot-activeElement.html	th	pass	6	6		
+shadow-dom/focus/ShadowRoot-delegatesFocus.html	th	pass	3	3		
+shadow-dom/focus/blur-on-shadow-host-delegatesFocus.html	th	pass	2	2		
+shadow-dom/focus/click-focus-delegatesFocus-click.html	th	pass	6	6		
+shadow-dom/focus/click-focus-delegatesFocus-tabindex-varies.html	th	pass	1	1		
+shadow-dom/focus/click-focus-delegatesFocus-tabindex-zero.html	th	pass	1	1		
+shadow-dom/focus/click-focus-slot-ancestor.html	th	fail	3	1	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus/delegatesFocus-tabindex-change.html	th	pass	1	1		
+shadow-dom/focus/focus-autofocus.html	th	pass	5	5		
+shadow-dom/focus/focus-click-on-shadow-host.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus/focus-method-delegatesFocus-nested-browsing-context.html	th	pass	1	1		
+shadow-dom/focus/focus-method-delegatesFocus.html	th	fail	15	10	script-bindings	focus() on a host is not routed through the library focus delegate (unit-tested)
+shadow-dom/focus/focus-method-with-delegatesFocus.html	th	pass	8	8		
+shadow-dom/focus/focus-preserved-on-slot-reorder.html	th	pass	1	1		
+shadow-dom/focus/focus-pseudo-matches-on-shadow-host.html	th	fail	20	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus/focus-pseudo-on-shadow-host-1.html	sr	fail	0	0	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/focus/focus-pseudo-on-shadow-host-2.html	sr	fail	0	0	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/focus/focus-pseudo-on-shadow-host-3.html	sr	pass	0	0		
+shadow-dom/focus/focus-scroll-under-delegatesFocus.html	th	fail	1	0	script-bindings	page never finishes in the host
+shadow-dom/focus/focus-selector-delegatesFocus.html	th	pass	12	12		
+shadow-dom/focus/focus-shadowhost-display-none.html	th	fail	2	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus/focus-slot-box-generated-tabindex-0.html	th	pass	1	1		
+shadow-dom/focus/focus-tab-on-shadow-host.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-negative-delegatesFocus.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-negative.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-slot-one.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-varying-delegatesFocus.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-2.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex-3.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus/focus-tabindex-order-shadow-varying-tabindex.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-zero-delegatesFocus.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-negative.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-not-set-scrollable.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-not-set.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-one.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-zero-host-scrollable.html	th	pass	1	1		
+shadow-dom/focus/focus-tabindex-order-shadow-zero.html	th	pass	1	1		
+shadow-dom/focus/text-selection-with-delegatesFocus-on-slotted-content.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus/text-selection-with-delegatesFocus-text-control.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/focus/text-selection-with-delegatesFocus.html	th	fail	2	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/form-control-form-attribute.html	th	fail	3	2	script-bindings	form owner is not read from the library
+shadow-dom/getElementById-dynamic-001.html	th	pass	1	1		
+shadow-dom/getElementById-dynamic-002.html	th	pass	1	1		
+shadow-dom/historical.html	th	pass	5	5		
+shadow-dom/host-with-namespace.xhtml	th	pass	2	2		
+shadow-dom/imperative-slot-api-cross-shadow-root.html	th	fail	2	1	wpt-bug	expects slotchange on a slot that gains no assigned node: the node is not a child of the slot host, so DOM 4.2.2.3 "assign slottables" finds the same (empty) list and signals nothing
+shadow-dom/imperative-slot-api-disconnected.html	th	pass	1	1		
+shadow-dom/imperative-slot-api-slotchange.html	th	pass	13	13		
+shadow-dom/imperative-slot-api.html	th	fail	16	15	script-bindings	the binding keeps the pre-adoption handle after a node is inserted into another document; the library returns the new handle (unit-tested)
+shadow-dom/imperative-slot-fallback-clear.html	th	pass	2	2		
+shadow-dom/imperative-slot-initial-fallback.html	th	pass	2	2		
+shadow-dom/imperative-slot-layout-invalidation-001.html	sr	pass	0	0		
+shadow-dom/innerHTML-setter.xhtml	th	fail	4	1	script-bindings	custom elements in an XML document are not reachable from script
+shadow-dom/input-element-list.html	th	pass	2	2		
+shadow-dom/input-type-radio.html	th	pass	1	1		
+shadow-dom/inserting-fragment-under-shadow-host.html	th	pass	1	1		
+shadow-dom/invalidate-sibling-different-slots.html	sr	pass	0	0		
+shadow-dom/layout-slot-no-longer-assigned.html	sr	fail	0	0	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/layout-slot-no-longer-fallback.html	sr	fail	0	0	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/leaktests/get-elements.html	th	pass	5	5		
+shadow-dom/leaktests/html-collection.html	th	fail	9	8	script-bindings	member not implemented
+shadow-dom/leaktests/selection.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host
+shadow-dom/leaktests/window-frames.html	th	fail	1	0	script-bindings	script behaviour differs (see first failure)
+shadow-dom/manual-slot-assignment-no-wrong-unassign.html	sr	pass	0	0		
+shadow-dom/nested-hover-pseudo-class-removal.html	rw	fail	0	0	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/offsetParent-across-shadow-boundaries.html	th	fail	22	8	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/offsetTop-offsetLeft-across-shadow-boundaries.html	th	fail	3	0	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/reference-target/tentative/aria-labelledby.html	th	fail	0	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/commandfor.html	th	fail	3	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/dom-mutation.html	th	fail	15	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/event-path.html	th	fail	12	2	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/form.html	th	fail	8	0	script-bindings	form owner is not read from the library
+shadow-dom/reference-target/tentative/gethtml-serialization.html	th	fail	3	2	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/interestfor.tentative.html	th	fail	3	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/label-descendant.html	th	fail	22	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/label-for.html	th	fail	12	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/label-lifetime.html	th	fail	3	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/popovertarget.html	th	fail	3	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/property-reflection-idl-setters.html	th	fail	2055	1935	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/property-reflection-imperative-setup.html	th	fail	2055	1906	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/property-reflection.html	th	fail	2056	1906	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/reference-target-basics.html	th	fail	6	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/reference-target/tentative/shadowrootreferencetarget-idl-reflection.html	th	fail	5	0	script-bindings	reference target IDL (referenceTarget, shadowRootReferenceTarget, popovertarget, commandfor, interestfor) is not bound
+shadow-dom/scroll-restore-shadow.html	th	fail	1	1	script-bindings	script behaviour differs (see first failure)
+shadow-dom/scroll-to-the-fragment-in-shadow-tree.html	th	fail	10	4	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/shadow-root-clonable.html	th	pass	6	6		
+shadow-dom/shadow-style-invalidation-vw-units.html	sr	fail	0	0	rendering	needs layout, scrolling or painting from the renderer
+shadow-dom/slot-fallback-content-001.html	sr	pass	0	0		
+shadow-dom/slot-fallback-content-002.html	sr	pass	0	0		
+shadow-dom/slot-fallback-content-003.html	sr	pass	0	0		
+shadow-dom/slot-fallback-content-004.html	sr	pass	0	0		
+shadow-dom/slot-fallback-content-005.html	sr	pass	0	0		
+shadow-dom/slot-fallback-content-006.html	sr	pass	0	0		
+shadow-dom/slot-fallback-content-007.html	sr	pass	0	0		
+shadow-dom/slot-fallback-content-008.html	sr	pass	0	0		
+shadow-dom/slot-reconciliation-at-node-removal.html	th	pass	1	1		
+shadow-dom/slotchange-customelements.html	th	pass	1	1		
+shadow-dom/slotchange-event.html	th	pass	32	32		
+shadow-dom/slotchange.html	th	pass	17	17		
+shadow-dom/slots-fallback-in-document.html	th	pass	2	2		
+shadow-dom/slots-fallback.html	th	pass	13	13		
+shadow-dom/slots-outside-shadow-dom.html	th	pass	1	1		
+shadow-dom/slots.html	th	pass	26	26		
+shadow-dom/touch-event-retargeting-leak.html	th	pass	1	1		
+shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/attributes/test-006.html	th	pass	1	1		
+shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-001.html	th	pass	1	1		
+shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-002.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html	th	fail	3	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-009.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-010.html	th	fail	2	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-011.html	th	fail	2	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-012.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-013.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-001.html	th	pass	2	2		
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-004.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-006.html	th	fail	2	1	script-bindings	hit-testing API is not bound
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-007.html	th	fail	2	0	script-bindings	hit-testing API is not bound
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-010.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/event-dispatch/test-002.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/event-dispatch/test-003.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/event-retargeting/test-001.html	th	fail	2	0	script-bindings	page never finishes in the host
+shadow-dom/untriaged/events/event-retargeting/test-003.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/retargeting-focus-events/test-001.html	th	fail	6	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/retargeting-focus-events/test-002.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/retargeting-focus-events/test-003.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/events/test-001.html	th	fail	1	0	script-bindings	page never finishes in the host
+shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-001.html	th	pass	2	2		
+shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-002.html	th	pass	3	3		
+shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-001.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-002.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/shadow-trees/nested-shadow-trees/nested_tree_reftest.html	sr	pass	0	0		
+shadow-dom/untriaged/shadow-trees/reprojection/reprojection-001.html	sr	pass	0	0		
+shadow-dom/untriaged/shadow-trees/shadow-root-001.html	sr	pass	0	0		
+shadow-dom/untriaged/shadow-trees/shadow-root-002.html	sr	pass	0	0		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-001.html	th	fail	14	13	script-bindings	member not implemented
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-002.html	th	pass	3	3		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/ownerdocument-001.html	th	pass	6	6		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/ownerdocument-002.html	th	pass	18	18		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/selectors-api-001.html	th	pass	2	2		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/selectors-api-002.html	th	pass	2	2		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/shadow-root-001.html	th	pass	4	4		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-005.html	th	pass	2	2		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-007.html	th	pass	2	2		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-009.html	th	pass	14	14		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-011.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/window-named-properties-001.html	th	pass	1	1		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/window-named-properties-002.html	th	pass	8	8		
+shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/window-named-properties-003.html	th	pass	111	111		
+shadow-dom/untriaged/styles/not-apply-in-shadow-root-001.html	sr	pass	0	0		
+shadow-dom/untriaged/styles/test-001.html	th	fail	2	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/styles/test-003.html	th	fail	3	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/styles/test-005.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/styles/test-008.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/user-interaction/active-element/test-001.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/user-interaction/active-element/test-002.html	th	fail	1	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/user-interaction/editing/inheritance-of-content-editable-001.html	th	fail	3	0	script-bindings	script behaviour differs (see first failure)
+shadow-dom/untriaged/user-interaction/ranges-and-selections/test-001.html	th	fail	2	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/untriaged/user-interaction/ranges-and-selections/test-002.html	th	fail	2	0	script-bindings	iframe browsing contexts are not available
+shadow-dom/wheel-event-related-target.html	th	fail	1	0	input-driver	needs pointer or keyboard input, selection or focus movement from the host

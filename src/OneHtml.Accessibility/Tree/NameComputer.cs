@@ -372,6 +372,30 @@ internal sealed class NameComputer
         return r & ~baseMask;
     }
 
+    /// <summary>
+    /// <see cref="HiddenFor"/> for a text node, except that the style of the slot a text node is assigned to does not hide it when the slot sits inside an
+    /// element: Chromium reads such slotted text into a name although the slot is <c>visibility: hidden</c> or <c>display: none</c>, whereas a hidden
+    /// ancestor of the slot, a hidden slot that is a direct child of the shadow root, or a hidden element in the slot still hides it (profile entry
+    /// name-hidden-slot-text).
+    /// </summary>
+    private HiddenReasons HiddenForText(Node text, HiddenReasons baseMask)
+    {
+        HiddenReasons r = HiddenFor(text, baseMask);
+        if (r == HiddenReasons.None)
+        {
+            return r;
+        }
+
+        Node slot = text.FlatParent;
+        if (slot.IsElement && slot.IsSlot && slot.ParentElement is { IsElement: true } above)
+        {
+            HiddenReasons inherited = _hidden.Reasons(above.Index);
+            return (inherited & (HiddenMap.NotRenderedMask | HiddenReasons.VisibilityHidden)) & ~baseMask;
+        }
+
+        return r;
+    }
+
     private void Step(Frame f)
     {
         switch (f.Stage)
@@ -435,9 +459,11 @@ internal sealed class NameComputer
                 }
             }
 
-            if (n.Index == _topIndex)
+            if (n.Index == _topIndex && !f.InLabelledBy)
             {
-                // The element being named is not part of its own label.
+                // The element being named is not part of its own label. Reached again inside the aria-labelledby chain it started, though, it is
+                // read once more as ordinary content with step 2B skipped (AccName 1.2 step 2B: "not already part of an aria-labelledby traversal"):
+                // a popup labelled by the component that holds it names itself with the items it contains (profile entry name-labelledby-root-content).
                 Fail(f);
                 return;
             }
@@ -553,7 +579,14 @@ internal sealed class NameComputer
     {
         Node n = f.Node;
         string? label = StateBuilder.AriaAttr(n, "aria-label");
-        bool embedded = IsEmbedded(f, RoleOf(n));
+        AriaRole? role = RoleOf(n);
+        bool embedded = IsEmbedded(f, role);
+        if (embedded && label is not null && role is { Name: "progressbar" or "meter" } && string.IsNullOrEmpty(EmbeddedValue(n, role)))
+        {
+            // A progress indicator with no value to contribute is named by its label (profile entry name-descendant-roles).
+            embedded = false;
+        }
+
         if (label is not null && TreeText.Trim(label).Length > 0 && !embedded)
         {
             // Step 2C.
@@ -868,9 +901,14 @@ internal sealed class NameComputer
             return false;
         }
 
-        if (!f.Top || f.ForceContents)
+        if (f.ForceContents)
         {
             return true;
+        }
+
+        if (!f.Top)
+        {
+            return f.InLabelledBy || f.InNative || !f.Descendant || DescendantContentsAllowed(f.Node);
         }
 
         AriaRole? role = RoleOf(f.Node);
@@ -883,6 +921,43 @@ internal sealed class NameComputer
 
         // HTML-AAM: summary has no role of its own but is named from its contents.
         return f.Node.Namespace == ElementNamespace.Html && f.Node.LocalName == "summary";
+    }
+
+    // Roles whose children a name from contents reads when the role is met inside the contents being read (profile entry name-descendant-roles):
+    // the roles that take their name from contents, the text-level and structural roles that have no name of their own, and `directory`/`doc-*` links and
+    // headings. Chromium reads nothing from the others (group, toolbar, table, grid, row, tree, menu, the landmarks, document structure such as
+    // article, figure, note, dialog and status, and widgets such as slider, listbox, combobox and tablist), although WAI-ARIA gives them no name from
+    // contents either, so a tree item named from its contents does not take the items of its nested group.
+    private static readonly HashSet<string> DescendantRoles = new(StringComparer.Ordinal)
+    {
+        "button", "cell", "checkbox", "columnheader", "gridcell", "heading", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "radio", "rowheader",
+        "switch", "tab", "tooltip", "treeitem", "textbox", "searchbox", "caption", "code", "definition", "deletion", "directory", "emphasis", "generic", "insertion",
+        "list", "listitem", "mark", "math", "none", "paragraph", "presentation", "strong", "subscript", "superscript", "term", "time", "graphics-object",
+        "doc-backlink", "doc-biblioref", "doc-glossref", "doc-noteref", "doc-subtitle",
+    };
+
+    private bool DescendantContentsAllowed(Node n)
+    {
+        AriaRole? role = RoleOf(n);
+        if (role is null || n.Namespace == ElementNamespace.Svg)
+        {
+            return true;
+        }
+
+        if (DescendantRoles.Contains(role.Name))
+        {
+            return true;
+        }
+
+        // A native table and its row groups and rows are read, although the same roles written on a div are not (Chrome 156: <div role=button>B<table>...T
+        // gives "B T" and a div with role=table gives "B").
+        if (n.Namespace == ElementNamespace.Html && n.LocalName is "table" or "thead" or "tbody" or "tfoot" or "tr" && n.GetAttribute("role") is null)
+        {
+            return true;
+        }
+
+        // `form` and `region` written as a role on an element that gives them no name are plain containers in Chromium.
+        return role.Name is "form" or "region" && n.GetAttribute("role") is not null && n.GetAttribute("aria-label") is null && n.GetAttribute("aria-labelledby") is null;
     }
 
     private void DoContents(Frame f)
@@ -995,7 +1070,7 @@ internal sealed class NameComputer
 
         if (c.Kind == NodeKind.Text)
         {
-            if (HiddenFor(c, f.BaseMask) == HiddenReasons.None)
+            if (HiddenForText(c, f.BaseMask) == HiddenReasons.None)
             {
                 _sb.Append(TransformText(c));
             }
@@ -1053,6 +1128,18 @@ internal sealed class NameComputer
     private bool IsInline(Node el)
     {
         DisplayValue d = _styles.GetStyle(el).Display;
+        if (d.Kind == DisplayKind.Contents && el.IsSlot)
+        {
+            // A slot's contents run on with its neighbours: Chrome 156 gives "LX" for a slotted "L" beside the text "X" (profile entry name-hidden-slot-text).
+            return true;
+        }
+
+        if (el.Namespace == ElementNamespace.Svg && el.LocalName == "svg")
+        {
+            // An embedded svg is set off from the text around it by spaces (Chrome 156: "Loading" beside a progressbar svg named "Loading").
+            return false;
+        }
+
         if (d.Kind != DisplayKind.Box || d.Outside != DisplayOutside.Inline || d.Inside != DisplayInside.Flow || d.IsListItem)
         {
             return false;

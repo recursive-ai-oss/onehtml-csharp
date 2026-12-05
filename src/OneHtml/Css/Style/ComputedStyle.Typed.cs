@@ -447,11 +447,20 @@ public sealed partial class ComputedStyle
             case "outline-style":
                 return OutlineStyle;
             case "outline-width":
-            {
-                // CSS Values 4 §7.4 / CSS UI 4 §4.1: a line width is never negative and snaps down to whole device pixels (at least 1).
-                double w = OutlineWidthPx;
-                return CssUnits.FormatNumber(w <= 0 ? 0 : Math.Max(1, Math.Floor(w))) + "px";
-            }
+                // CSS Values 4 §7.4 / CSS UI 4 §4.1: a line width is never negative and snaps down to whole device pixels (at least 1). Chrome keeps the
+                // width when the style is `none` (the used width is zero then), so a computed value does not show the style.
+                return LineWidthText("outline-width", null);
+            case "border-top-width" when concreteColors:
+                return LineWidthText("border-top-width", "border-top-style");
+            case "border-right-width" when concreteColors:
+                return LineWidthText("border-right-width", "border-right-style");
+            case "border-bottom-width" when concreteColors:
+                return LineWidthText("border-bottom-width", "border-bottom-style");
+            case "border-left-width" when concreteColors:
+                return LineWidthText("border-left-width", "border-left-style");
+            case "border-top-color" or "border-right-color" or "border-bottom-color" or "border-left-color" or "column-rule-color" or "text-decoration-color"
+                or "text-emphasis-color" or "-webkit-text-fill-color" or "-webkit-text-stroke-color" when concreteColors:
+                return ColorText(Get(id), concreteColors);
 
             case "outline-offset" when Get(id).Text.Trim().Equals("inset", StringComparison.OrdinalIgnoreCase):
                 return "inset";
@@ -463,11 +472,94 @@ public sealed partial class ComputedStyle
                 return TypedProperties.TryParseGridLanesDirection(Get(id).Tokens, out _, out string directionText) ? directionText : Get(id).Text;
             case "grid-lanes-pack":
                 return TypedProperties.TryParseGridLanesPack(Get(id).Tokens, out string packText) ? packText : Get(id).Text;
+            case "clip":
+                return ClipText(Get(id));
             case "fit-tolerance" or "flow-tolerance":
                 return FitToleranceText(Get(id));
+            case "vertical-align" when concreteColors && RelativeLengthText(Get(id), "<length>") is { } alignPx:
+                return alignPx;
+            case "word-spacing" when concreteColors && Get(id).Text.Trim().Equals("normal", StringComparison.OrdinalIgnoreCase):
+                // CSS Text 3 section 8.2: `normal` is zero extra spacing, and the computed value is an absolute length.
+                return "0px";
             default:
-                return ComputedMath(Get(id));
+            {
+                StyleValue raw = Get(id);
+                string text = ComputedMath(raw);
+                if (!concreteColors)
+                {
+                    return text;
+                }
+
+                if (ReferenceEquals(text, raw.Text) && RelativeLengthText(raw, PropertyIds.Info[id].Syntax) is { } resolved)
+                {
+                    return resolved;
+                }
+
+                // CSS Values 4 section 6.1 lets a bare 0 stand for a length, and a computed length always has its unit (`0px`). A property that also takes a
+                // number or an integer keeps `0`.
+                return text == "0" && IsLengthOnly(PropertyIds.Info[id].Syntax) ? "0px" : text;
+            }
         }
+    }
+
+    private static bool IsLengthOnly(string? syntax) =>
+        syntax is not null && (syntax.Contains("<length", StringComparison.Ordinal) || syntax.Contains("<border-radius", StringComparison.Ordinal))
+        && !syntax.Contains("<number", StringComparison.Ordinal) && !syntax.Contains("<integer", StringComparison.Ordinal);
+
+    // CSS Values 4 section 5.2: a font-relative, viewport or physical length computes to an absolute length, written in px. Only a lone length is
+    // resolved here; a property that also takes a number keeps its text, since a unitless value there is not a length.
+    private string? RelativeLengthText(StyleValue v, string? syntax)
+    {
+        if (!IsLengthOnly(syntax))
+        {
+            return null;
+        }
+
+        TokenRange r = TokenRange.Of(v.Tokens).Trim();
+        if (r.IsEmpty || r.Next(r.From) != r.To || r.Kind(r.From) != CssTokenKind.Dimension || !r.TryUnit(r.From, out CssUnit unit)
+            || CssUnits.GetDimension(unit) != CssDimension.Length || unit == CssUnit.Px)
+        {
+            return null;
+        }
+
+        return CssQuantity.TryParse(v.Tokens, QuantityKinds.Length, out CssQuantity q) ? CssUnits.FormatNumber(q.Resolve(LengthContextFor(FontSizePx))) + "px" : null;
+    }
+
+    // A border or outline width: a keyword or length, in px, snapped down to a whole pixel and at least one for any visible width (CSS Backgrounds 3 section 4.2);
+    // a border whose style is `none` or `hidden` has no width.
+    private string LineWidthText(string property, string? zeroWhenNone)
+    {
+        if (zeroWhenNone is not null && Get(PropertyIds.Get(zeroWhenNone)).Text.Trim() is { } st && (st.Equals("none", StringComparison.OrdinalIgnoreCase) || st.Equals("hidden", StringComparison.OrdinalIgnoreCase)))
+        {
+            return "0px";
+        }
+
+        StyleValue v = Get(PropertyIds.Get(property));
+        if (!TypedProperties.TryParseLineWidth(v.Tokens, out LineWidthValue? w) || w is null)
+        {
+            return v.Text;
+        }
+
+        double px = w.ResolvePx(LengthContextFor(FontSizePx));
+        return CssUnits.FormatNumber(px <= 0 ? 0 : Math.Max(1, Math.Floor(px))) + "px";
+    }
+
+    // A color that may be `currentcolor` or a system color: the used color, as Chrome shows it (CSS Color 4 section 4.4: currentcolor computes to itself and is
+    // resolved at used-value time, but getComputedStyle reports the resolved color).
+    private string ColorText(StyleValue v, bool concreteColors)
+    {
+        if (!CssColor.TryParse(v.Tokens, out CssColor c, ColorOptions))
+        {
+            return v.Text;
+        }
+
+        if (c.IsCurrentColor)
+        {
+            // Chrome resolves it only for an element that has a box: on a `display: none` element the value stays as written.
+            return concreteColors && Display.IsRendered ? Concrete(Color).ToCss() : v.Text;
+        }
+
+        return c.SystemName is not null && concreteColors ? Concrete(c).ToCss() : v.Text;
     }
 
     // A value that is one math function computes to its simplified form (CSS Values 4 section 10.10): a length without a percentage resolves to px
@@ -478,7 +570,9 @@ public sealed partial class ComputedStyle
         if (r.IsEmpty || r.Kind(r.From) != CssTokenKind.Function || r.Next(r.From) != r.To || !CalcParser.IsMathFunctionName(r.Name(r.From, out _))
             || r.Close(r.From) >= r.To || !CalcParser.TryParse(r, r.From, null, out CalcParser.Result res))
         {
-            return v.Text;
+            // A math function inside another value (`inset(0 calc(100% - 2 * 4px))`, a gradient stop `min(40%, 0%)`) is simplified in place (CSS Values 4 section 10.10);
+            // the text around it stays as cascaded.
+            return !r.IsEmpty && ContainsMathFunction(r) ? SpecifiedValueText.Serialize(v.Tokens, computed: true) : v.Text;
         }
 
         if (res.Type.Dimension == CssDimension.Length)
@@ -497,6 +591,55 @@ public sealed partial class ComputedStyle
         return SpecifiedValueText.TryMath(r, r.From, out string? text) ? text! : v.Text;
     }
 
+
+    private static bool ContainsMathFunction(TokenRange r)
+    {
+        for (int i = r.From; i < r.To; i++)
+        {
+            if (r.Kind(i) == CssTokenKind.Function && CalcParser.IsMathFunctionName(r.Name(i, out _)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Masking 1 section 7.1 (the deprecated `clip` property): `rect()` takes four <length> or `auto` values, written with commas or spaces; a computed
+    // length is absolute, so the unitless zero of the legacy syntax computes to `0px`. Chrome writes the values joined by a comma and a space.
+    private string ClipText(StyleValue v)
+    {
+        TokenRange r = TokenRange.Of(v.Tokens).Trim();
+        if (r.IsEmpty || r.Kind(r.From) != CssTokenKind.Function || r.Next(r.From) != r.To || !r.Name(r.From, out _).Equals("rect", StringComparison.OrdinalIgnoreCase))
+        {
+            return ComputedMath(v);
+        }
+
+        var parts = new List<string>(4);
+        TokenRange inner = r.Inner(r.From);
+        for (int i = inner.SkipWs(inner.From); i < inner.To; i = inner.SkipWs(inner.Next(i)))
+        {
+            if (inner.Kind(i) == CssTokenKind.Comma)
+            {
+                continue;
+            }
+
+            if (inner.Kind(i) == CssTokenKind.Number && inner.Number(i) == 0)
+            {
+                parts.Add("0px");
+            }
+            else if (inner.Kind(i) == CssTokenKind.Function && CalcParser.IsMathFunctionName(inner.Name(i, out _)) && SpecifiedValueText.TryMath(inner, i, out string? math, computed: true))
+            {
+                parts.Add(math!);
+            }
+            else
+            {
+                parts.Add(inner.Tree.Text.Substring(inner.Tree.Tokens[i].Start, inner.Tree.Tokens[inner.Next(i) - 1].End - inner.Tree.Tokens[i].Start));
+            }
+        }
+
+        return parts.Count == 4 ? "rect(" + string.Join(", ", parts) + ")" : v.Text;
+    }
 
     // A system color computes to the sRGB color the user agent gives it (CSS Color 4 section 6.2), so a computed value never names one.
     internal static CssColor Concrete(CssColor c)

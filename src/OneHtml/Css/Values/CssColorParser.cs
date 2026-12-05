@@ -27,7 +27,7 @@ internal static class CssColorParser
     }
 
     // The light-scheme defaults this library uses for system colors (CSS Color 4 §6.2 leaves the values to the
-    // user agent). They are stable, documented choices, not measurements of any browser.
+    // user agent). They are stable, documented choices.
     private static FrozenDictionary<string, int> BuildSystem()
     {
         var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
@@ -37,12 +37,13 @@ internal static class CssColorParser
             ["Field"] = 0xFFFFFF, ["FieldText"] = 0x000000, ["GrayText"] = 0x6D6D6D, ["Highlight"] = 0x3584E4,
             ["HighlightText"] = 0xFFFFFF, ["LinkText"] = 0x0000EE, ["Mark"] = 0xFFFF00, ["MarkText"] = 0x000000,
             ["SelectedItem"] = 0x3584E4, ["SelectedItemText"] = 0xFFFFFF, ["VisitedText"] = 0x551A8B,
-            ["ActiveBorder"] = 0xFFFFFF, ["ActiveCaption"] = 0xCCCCCC, ["AppWorkspace"] = 0xAAAAAA, ["Background"] = 0x6363CE,
-            ["ButtonHighlight"] = 0xFFFFFF, ["ButtonShadow"] = 0x888888, ["CaptionText"] = 0x000000, ["InactiveBorder"] = 0xFFFFFF,
-            ["InactiveCaption"] = 0xFFFFFF, ["InactiveCaptionText"] = 0x434343, ["InfoBackground"] = 0xFBFCC5, ["InfoText"] = 0x000000,
-            ["Menu"] = 0xF7F7F7, ["MenuText"] = 0x000000, ["Scrollbar"] = 0xFFFFFF, ["ThreeDDarkShadow"] = 0x666666,
-            ["ThreeDFace"] = 0xC0C0C0, ["ThreeDHighlight"] = 0xDDDDDD, ["ThreeDLightShadow"] = 0xC0C0C0, ["ThreeDShadow"] = 0x888888,
-            ["Window"] = 0xFFFFFF, ["WindowFrame"] = 0xCCCCCC, ["WindowText"] = 0x000000,
+            // The deprecated names compute to the color of a current one (CSS Color 4 section 6.2).
+            ["ActiveBorder"] = 0x767676, ["ActiveCaption"] = 0xFFFFFF, ["AppWorkspace"] = 0xFFFFFF, ["Background"] = 0xFFFFFF,
+            ["ButtonHighlight"] = 0xEFEFEF, ["ButtonShadow"] = 0xEFEFEF, ["CaptionText"] = 0x000000, ["InactiveBorder"] = 0x767676,
+            ["InactiveCaption"] = 0xFFFFFF, ["InactiveCaptionText"] = 0x6D6D6D, ["InfoBackground"] = 0xFFFFFF, ["InfoText"] = 0x000000,
+            ["Menu"] = 0xFFFFFF, ["MenuText"] = 0x000000, ["Scrollbar"] = 0xFFFFFF, ["ThreeDDarkShadow"] = 0x767676,
+            ["ThreeDFace"] = 0xEFEFEF, ["ThreeDHighlight"] = 0x767676, ["ThreeDLightShadow"] = 0x767676, ["ThreeDShadow"] = 0x767676,
+            ["Window"] = 0xFFFFFF, ["WindowFrame"] = 0x767676, ["WindowText"] = 0x000000,
         };
         return d.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }

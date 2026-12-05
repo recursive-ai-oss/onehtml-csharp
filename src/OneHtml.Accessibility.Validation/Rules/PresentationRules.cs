@@ -757,6 +757,17 @@ internal sealed class TargetSizeRule : AriaRule
             }
         }
 
+        // The user-agent sheet sets a control's own font, but a page that sets the font of the text around it still counts as sizing the page's
+        // controls: axe-core treats such a control as author-sized (probes/target-size-1.html), so the inherited font is judged on the parent.
+        if (FlatTree.ParentElement(element) is { IsNull: false } parent)
+        {
+            ComputedStyle ps = context.Styles.GetStyle(parent);
+            if (ps.GetSource("font-size") is { Origin: not StyleOrigin.UserAgent } || ps.GetSource("line-height") is { Origin: not StyleOrigin.UserAgent })
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 

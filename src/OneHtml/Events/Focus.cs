@@ -136,7 +136,7 @@ public static class Focus
 
     /// <summary>
     /// The focus update steps (HTML 6.6.4) with the UI Events focus sequence: <c>blur</c> then <c>focusout</c> at the old element, the
-    /// focused element changes, then <c>focus</c> then <c>focusin</c> at the new one. All are untrusted-flag false events made by the
+    /// focused element changes, then <c>focus</c> then <c>focusin</c> at the new one. All are focus events made by the
     /// user agent (trusted), composed, and not cancelable; <c>blur</c> and <c>focus</c> do not bubble. The related target of each is the
     /// other element and is retargeted per listener by the dispatcher. Either side may be the null node (nothing focused).
     /// </summary>

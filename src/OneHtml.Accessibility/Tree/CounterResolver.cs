@@ -17,6 +17,7 @@ internal sealed class CounterResolver
     private readonly Document _doc;
     private readonly DocumentStyles _styles;
     private readonly HiddenMap _hidden;
+    private readonly CounterStyleFormatter _formatter;
     private Dictionary<long, Dictionary<string, List<int>>>? _snapshots;
 
     /// <summary>True once a name has asked for a counter value.</summary>
@@ -27,6 +28,7 @@ internal sealed class CounterResolver
         _doc = doc;
         _styles = styles;
         _hidden = hidden;
+        _formatter = CounterStyleFormatter.Create(styles);
     }
 
     private sealed class Counter
@@ -44,17 +46,17 @@ internal sealed class CounterResolver
         string name = item.Text ?? string.Empty;
         List<int>? values = null;
         snap?.TryGetValue(name, out values);
-        string style = item.Fallback ?? "decimal";
+        string style = TreeText.Trim(item.Fallback ?? "decimal");
         if (item.Separator is null)
         {
             // counter(): the innermost counter; a missing counter counts as zero (CSS Lists 3 section 4.5).
             int v = values is { Count: > 0 } ? values[^1] : 0;
-            return FormatCounter(v, style);
+            return _formatter.Format(style, v, element);
         }
 
         if (values is null || values.Count == 0)
         {
-            return FormatCounter(0, style);
+            return _formatter.Format(style, 0, element);
         }
 
         var sb = new StringBuilder();
@@ -65,7 +67,7 @@ internal sealed class CounterResolver
                 sb.Append(item.Separator);
             }
 
-            sb.Append(FormatCounter(values[i], style));
+            sb.Append(_formatter.Format(style, values[i], element));
         }
 
         return sb.ToString();
@@ -326,64 +328,5 @@ internal sealed class CounterResolver
         }
 
         return list;
-    }
-
-    internal static string FormatCounter(int value, string style)
-    {
-        switch (TreeText.AsciiLower(TreeText.Trim(style)))
-        {
-            case "none":
-                return string.Empty;
-            case "disc":
-                return "\u2022";
-            case "circle":
-                return "\u25E6";
-            case "square":
-                return "\u25AA";
-            case "decimal-leading-zero":
-                return value is >= 0 and < 10 ? "0" + value.ToString(CultureInfo.InvariantCulture) : value is > -10 and < 0 ? "-0" + (-value).ToString(CultureInfo.InvariantCulture) : value.ToString(CultureInfo.InvariantCulture);
-            case "lower-roman":
-                return value is > 0 and < 4000 ? TreeText.AsciiLower(Roman(value)) : value.ToString(CultureInfo.InvariantCulture);
-            case "upper-roman":
-                return value is > 0 and < 4000 ? Roman(value) : value.ToString(CultureInfo.InvariantCulture);
-            case "lower-alpha":
-            case "lower-latin":
-                return value > 0 ? Alpha(value, 'a') : value.ToString(CultureInfo.InvariantCulture);
-            case "upper-alpha":
-            case "upper-latin":
-                return value > 0 ? Alpha(value, 'A') : value.ToString(CultureInfo.InvariantCulture);
-            default:
-                return value.ToString(CultureInfo.InvariantCulture);
-        }
-    }
-
-    private static string Roman(int v)
-    {
-        ReadOnlySpan<int> n = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
-        string[] s = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"];
-        var sb = new StringBuilder();
-        for (int i = 0; i < n.Length; i++)
-        {
-            while (v >= n[i])
-            {
-                sb.Append(s[i]);
-                v -= n[i];
-            }
-        }
-
-        return sb.ToString();
-    }
-
-    private static string Alpha(int v, char a)
-    {
-        var sb = new StringBuilder();
-        while (v > 0)
-        {
-            v--;
-            sb.Insert(0, (char)(a + (v % 26)));
-            v /= 26;
-        }
-
-        return sb.ToString();
     }
 }

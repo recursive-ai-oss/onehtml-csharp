@@ -638,7 +638,10 @@ var u97Doc = RecursiveAI.OneHtml.Document.Parse("<style>@counter-style dots { sy
 var u97Styles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(u97Doc);
 var dots = u97Styles.FindCounterStyleRule("dots");
 bool counterOk = u97Styles.GetCounterStyleRules().Count == 1 && dots is not null && dots.GetDescriptor("symbols")!.Value == "\"*\" x" && dots.GetDescriptor("suffix")!.Value == "\" \""
-    && u97Styles.FindCounterStyleRule("decimal") is null;
+    && u97Styles.FindCounterStyleRule("decimal") is null
+    && RecursiveAI.OneHtml.Css.CounterStyleFormatter.Create(u97Styles).Format("dots", 2) == "x"
+    && RecursiveAI.OneHtml.Css.CounterStyleFormatter.Create(u97Styles).Format("lower-roman", 14) == "xiv"
+    && RecursiveAI.OneHtml.Css.CounterStyleFormatter.Create(u97Styles).FormatMarker("dots", 3) == "* ";
 bool pseudoOk = u97Styles.GetPseudoStyle(u97Doc.GetElementById("f"), RecursiveAI.OneHtml.Css.PseudoElementKind.FileSelectorButton)?.GetPropertyValue("color") == "green"
     && u97Styles.GetPseudoStyle(u97Doc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.SpellingError)?.GetPropertyValue("color") == "red"
     && u97Styles.GetPseudoStyle(u97Doc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.GrammarError)?.GetPropertyValue("color") == "blue"

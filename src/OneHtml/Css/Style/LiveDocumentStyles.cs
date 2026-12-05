@@ -122,6 +122,8 @@ public sealed class LiveDocumentStyles
     private readonly Document _doc;
     private readonly Arena _a;
     private readonly StyleEngine _engine;
+
+    internal StyleEngine Engine => _engine;
     private readonly ComputedStyle?[] _styles;
     private readonly int[] _depth;
     private readonly RuleSel[]?[] _staticMatches;
@@ -347,7 +349,7 @@ public sealed class LiveDocumentStyles
         return _engine.Db.FindCounterStyle(CounterScope(scope), name);
     }
 
-    private int CounterScope(Node scope)
+    internal int CounterScope(Node scope)
     {
         if (scope.IsNull)
         {

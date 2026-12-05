@@ -117,7 +117,7 @@ from `aria-labelledby`, `aria-label` and `title`.
 
 Generated content (profile `generated-content-names`): `content` strings, `attr()` (with fallback), `counter()` and
 `counters()` (CSS Lists 3 scoping; the pseudo-element's own `counter-*` properties count; a list item increments
-`list-item`), `open-quote`/`close-quote`, and the alternative text after `/`, which replaces the content.
+`list-item`; the counter style is evaluated by `CounterStyleFormatter`, so `@counter-style` rules apply, see `cascade.md`), `open-quote`/`close-quote`, and the alternative text after `/`, which replaces the content.
 
 **Description:** `aria-describedby` (as labelledby, with the node as the root), else `aria-description`, else `title` when
 the name did not come from `title`.

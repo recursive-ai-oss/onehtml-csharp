@@ -577,8 +577,8 @@ the user-agent sheet gives no defaults. `::scroll-marker` is not served. A pseud
 ### `@counter-style` rules
 
 `DocumentStyles.GetCounterStyleRules(scope)` and `LiveDocumentStyles.GetCounterStyleRules(scope)` give the effective `@counter-style` rules (CSS Counter Styles 3 section 3) of the
-tree that holds `scope` (any node of it; the null node is the document tree), and `FindCounterStyleRule(name, scope)` resolves a name written in that tree. Counter values are
-not evaluated here: a renderer builds the representation from the descriptors.
+tree that holds `scope` (any node of it; the null node is the document tree), and `FindCounterStyleRule(name, scope)` resolves a name written in that tree. `CounterStyleFormatter` (below)
+turns a counter value into text with these rules and the predefined styles.
 
 - **Name** (section 2.1): one custom identifier, case-sensitive, other than `none` (any case) and the CSS-wide keywords, `default` and, since the spec forbids redefining them (section 3),
   `decimal`, `disc`, `circle`, `square`, `disclosure-open` and `disclosure-closed` (ASCII case-insensitive). Any other predefined name (`hebrew`, `lower-roman`) may be defined. A rule
@@ -600,8 +600,7 @@ not evaluated here: a renderer builds the representation from the descriptors.
 - A `CounterStyleRule` gives `Name`, `Origin`, `LayerPath`, `Node` (the rule in its sheet), `Owner`, `Url`, `IsInShadowTree` and `Descriptors`. A `CounterStyleDescriptor` gives `Name`, `Components` (the value as
   written, component values) and `Value`, the serialization a CSSOM reports: single spaces, `, ` between list entries, keywords lower case, strings double-quoted, an unquoted `url()` quoted, the integer first in
   `pad` and `additive-symbols`.
-- The generated-content path of the accessibility tree (`counter()`, `list-style-type`) still formats only the predefined styles and does not look names up here. Evaluating custom
-  styles needs the algorithms of CSS Counter Styles 3 sections 3.1.x and the fallback, range and pad rules, and is left to a follow-up; a caller that has them can take the descriptors from here.
+- The user-agent sheet defines no counter style; the predefined styles live in `CounterStyleFormatter`.
 - `MaxRules` also bounds the number of `@counter-style` rules kept.
 
 ### Explicit `inherit`
@@ -792,3 +791,31 @@ How the cascade treats a document with shadow roots. Spec references: CSS Scopin
 - **Restyle reach in a document with roots.** The reach is found the same way as without roots (what changed, the rules that read it, the rule sets that differ, `:has()` and structure), with every tree's elements considered, and three additions: the elements whose scoped rules (`:host`, `::slotted()`, `::part()`) match differently under the old and new document or state; the elements whose parent in the flat tree changed (a slot removed or reassigned, a root attached); and, for a state change, the flat-tree ancestors of the old and new targets. A scoped rule that reads state is tested only for hosts, slotted elements and elements with a `part` name. Inheritance below every restyled element follows the flat tree. When the node indices move (an edit re-parses), the rule database is gathered again; the styles of untouched elements are carried over. `WithContext` for hover, active and target (not only focus) scans every element for the rules that read state, as it does without roots.
 - **`@counter-style` is tree-scoped** (CSS Counter Styles 3 section 2.1): see "`@counter-style` rules" below.
 - **Not supported.** `::details-content` and `::slotted(*)::details-content` (an anonymous box onerender styles), and other pseudo-elements `GetPseudoStyle` does not serve.
+
+### Counter style evaluation
+
+`CounterStyleFormatter.Create(styles)` (a `DocumentStyles` or a `LiveDocumentStyles`) formats a counter value in a named style. `Format(style, value, scope)` is the representation that
+`counter()` and `counters()` give (CSS Counter Styles 3 section 2.2: no prefix or suffix); `FormatMarker` adds the `prefix` and `suffix` of the style named, which is what a list marker or
+the default `::marker` content shows. `CounterStyleFormatter.Predefined` knows only the predefined styles. The accessibility tree's `counter()` and `counters()` use it, so a custom style
+reads in a name as written. Marker text with `RenderedFacts` still comes from layout.
+
+- **Procedure** (section 2.2): an unknown style is decimal. A value outside the style's range goes to the `fallback`. Otherwise the system's algorithm makes the initial representation (a
+  negative value uses its absolute value when the style uses a negative sign), and a style that cannot represent the value goes to the fallback. Then `pad` prepends symbols, counting
+  grapheme clusters of the representation and, for a negative value, of the negative symbols, and last the `negative` symbols wrap the result.
+- **Systems** (section 3.1): `cyclic`, `fixed` (first value from `fixed <integer>`, else 1), `symbolic`, `alphabetic`, `numeric` and `additive` (greedy by weight, a zero weight is the symbol of 0, a value
+  the weights cannot make goes to the fallback), and `extends`. A style uses a negative sign when its system is symbolic, alphabetic, numeric or additive, or extends one that does.
+- **Auto range**: `cyclic`, `numeric` and `fixed` take every integer, `alphabetic` and `symbolic` 1 and up, `additive` 0 and up; `extends` takes the range of the extended style (the predefined
+  roman styles 1 to 3999).
+- **Extends**: each descriptor not written comes from the extended style, nearest first. An unknown name, and every style of a cycle, extend `decimal` (a style that only leads into a cycle keeps
+  the style it extends), as the reference page of `system-extends-invalid.html` shows.
+- **Fallback**: an unknown name, and a loop met while following fallbacks, give `decimal`. `prefix` and `suffix` always come from the style named, not from a fallback that made the text.
+- **Tree scoping**: names in `Format` resolve from the tree of the `scope` node as `FindCounterStyleRule` does. The names a rule writes (`extends`, `fallback`) resolve in the tree of the rule
+  that writes them, so a document rule used inside a shadow tree falls back to the document's style of that name (`fallbacks-in-shadow-dom.html`).
+- **Names**: the predefined names are matched in any ASCII case and a rule may redefine them except `decimal`, `disc`, `circle` and `square`; custom names are case-sensitive. `none` gives no text.
+- **Math functions** in integer descriptors (`range`, `pad`, `system: fixed`, weights) are evaluated once with the default length context (16 px font) and rounded to the nearest integer; one
+  that is not a number leaves the descriptor at its initial value. An image symbol contributes no text.
+- **Limit**: a representation longer than 1,024 UTF-16 code units (`MaxRepresentationLength`) is not produced; the fallback makes the text instead (section 2.2 allows this above 60 code points).
+  The check is made before the text is built, so a huge value in a `symbolic` or `additive` style, or a huge `pad`, costs nothing.
+- **Predefined styles**: `decimal`, `decimal-leading-zero` (`pad: 2 "0"`; the pad counts digits only, so -5 is `-05` as Chrome shows), `lower-roman`, `upper-roman` (additive, range 1 to 3999), `lower-alpha`,
+  `lower-latin`, `upper-alpha`, `upper-latin`, and the symbolic `disc` (U+2022), `circle` (U+25E6) and `square` (U+25AA) with suffix " ". Other predefined styles (the CJK, Greek, Hebrew and
+  other numeral systems) are not defined; a name that is not defined is decimal.

@@ -257,8 +257,7 @@ internal sealed partial class TreeBuilder
         MutableDocument doc = _doc!;
         int ps = RealOf(parent);
         int bs = before < 0 ? -1 : RealOf(before);
-        string text = data.IndexOf('\0') < 0 ? new string(data) : new string(data).Replace('\0', '\uFFFD');
-        doc.ParserInsert(ps, doc.ParserCreateData(kind, nameAtom, text), bs);
+        doc.ParserInsert(ps, doc.ParserCreateData(kind, nameAtom, data), bs);
     }
 
     // The adoption agency algorithm's "take all of the child nodes of furthest block and append them to the new element".

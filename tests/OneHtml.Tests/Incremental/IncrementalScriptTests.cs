@@ -425,6 +425,17 @@ public class IncrementalScriptTests
     }
 
     [Fact]
+    public void A_lone_line_feed_after_a_split_crlf_is_kept()
+    {
+        var p = new IncrementalParser();
+        p.Feed("<p>a\r".AsSpan());
+        p.Feed("\n".AsSpan());
+        p.Feed("\nb".AsSpan());
+        p.End();
+        Assert.Equal("<p>a\n\nb</p>", Body(p));
+    }
+
+    [Fact]
     public void A_BOM_wins_and_a_late_meta_is_ignored_when_the_encoding_is_certain()
     {
         byte[] bytes = [.. new byte[] { 0xEF, 0xBB, 0xBF }, .. Encoding.UTF8.GetBytes("<meta charset=windows-1251><p>\u00e9")];

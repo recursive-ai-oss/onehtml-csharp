@@ -418,10 +418,15 @@ public sealed class IncrementalParser
         char[] copy = ArrayPool<char>.Shared.Rent(text.Length + 1);
         try
         {
-            bool skipLf = _afterCarriageReturn;
-            if (skipLf && text.Length > 0 && text[0] == '\n')
+            if (_afterCarriageReturn && text.Length > 0)
             {
-                text = text[1..];
+                // The line feed of a carriage return that ended the previous piece is already in the input.
+                if (text[0] == '\n')
+                {
+                    text = text[1..];
+                }
+
+                _afterCarriageReturn = false;
             }
 
             int n = Normalize(text, copy, carriage: false, out bool endsWithCr);

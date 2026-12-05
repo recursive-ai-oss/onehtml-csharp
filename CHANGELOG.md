@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`outline-offset: inset` and `outline-color: auto` are typed** (CSS UI 4 sections 3.4 and 3.5): `TypedProperties.TryParseOutlineOffset(value, out offset, out inset)`, `TypedProperties.TryParseOutlineColor`, `ComputedStyle.OutlineOffsetIsInset` and `ComputedStyle.OutlineColorIsAuto`. `inset` computes to itself and reads as the negative of the used outline width; `auto` computes to `auto` with an `auto` outline style and to `currentcolor` otherwise. `TrySerialize` accepts both.
+
+### Fixed
+
+- **An explicit `inherit` takes the parent's computed value** (CSS Cascade 4 section 7.2) for every property: lengths in `em`, `ex`, `ch`, `lh`, container units and `calc()` of them are the parent's pixels rather than re-resolved against the child's font size (`outline-width: inherit` under a 10px parent with `1em` is 10px on a 5px child). The value reports `StyleValue.IsInherited`. Live restyle and `revert-layer` reaching an `inherit` follow the same path.
+
 ## [1.9.0-preview.2] - 2026-12-05
 
 ### Added

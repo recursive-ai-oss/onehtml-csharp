@@ -12,7 +12,7 @@ public sealed partial class ComputedStyle
     private const int KDisplay = 0, KVisibility = 1, KOpacity = 2, KBackgroundColor = 3, KOutlineColor = 4, KFontStyle = 5, KFontFamily = 6,
         KPosition = 7, KTop = 8, KRight = 9, KBottom = 10, KLeft = 11, KOverflowX = 12, KOverflowY = 13, KPointerEvents = 14, KSpeak = 15,
         KContent = 16, KClip = 17, KOutlineStyle = 18, KOutlineWidth = 19, KOutlineOffset = 20, KClipPath = 21, KBackgroundImage = 22,
-        KSpeakAs = 23, KRunningName = 24, KZoom = 25, KCount = 26;
+        KSpeakAs = 23, KRunningName = 24, KZoom = 25, KOutlineOffsetInset = 26, KOutlineColorAuto = 27, KCount = 28;
 
     internal const int DeclColor = 1, DeclFontSize = 2, DeclFontWeight = 4;
 
@@ -223,14 +223,44 @@ public sealed partial class ComputedStyle
         }
     }
 
-    /// <summary>The <c>outline-offset</c> in px.</summary>
+    /// <summary>
+    /// The <c>outline-offset</c> in px. For the keyword <c>inset</c> (<see cref="OutlineOffsetIsInset"/>) it is the negative of <see cref="OutlineWidthPx"/>, which
+    /// CSS UI 4 section 3.5 gives as the equivalent; the renderer that draws a UA default outline for <c>auto</c> uses its own thickness instead.
+    /// </summary>
     public double OutlineOffsetPx
     {
         get
         {
+            if (OutlineOffsetIsInset)
+            {
+                double w = OutlineWidthPx;
+                return w == 0 ? 0 : -w;
+            }
+
             CssQuantity q = Parse<CssQuantity>(PropertyIds.Get("outline-offset"), KOutlineOffset, TypedProperties.TryParseOutlineOffset, default, "0");
             return q.Resolve(LengthContextFor(FontSizePx));
         }
+    }
+
+    /// <summary>True when <c>outline-offset</c> is the keyword <c>inset</c>, which computes to itself (CSS UI 4 section 3.5) and is not an absolute length.</summary>
+    public bool OutlineOffsetIsInset => Parse<bool>(PropertyIds.Get("outline-offset"), KOutlineOffsetInset, TryParseInsetOffset, false, string.Empty);
+
+    private static bool TryParseInsetOffset(ComponentValueList value, out bool inset)
+    {
+        inset = TypedProperties.TryParseOutlineOffset(value, out _, out bool keyword) && keyword;
+        return true;
+    }
+
+    /// <summary>
+    /// True when <c>outline-color</c> is <c>auto</c> and <c>outline-style</c> is <c>auto</c>: the colour then computes to <c>auto</c> and stands for the accent colour
+    /// (CSS UI 4 section 3.4). With any other style, <c>auto</c> computes to <c>currentcolor</c>, which <see cref="OutlineColor"/> gives.
+    /// </summary>
+    public bool OutlineColorIsAuto => OutlineStyle == "auto" && Parse<bool>(PropertyIds.Get("outline-color"), KOutlineColorAuto, TryParseAutoColor, false, string.Empty);
+
+    private static bool TryParseAutoColor(ComponentValueList value, out bool isAuto)
+    {
+        isAuto = TypedProperties.TryParseOutlineColor(value, out _, out bool keyword) && keyword;
+        return true;
     }
 
     internal LengthContext LengthContextFor(double fontSizePx)

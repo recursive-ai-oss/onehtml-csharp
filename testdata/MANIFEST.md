@@ -29,3 +29,5 @@ The ACT test cases refer to media and other assets under `test-assets/` in the r
 `shadow/` holds pages written for this repository: declarative shadow DOM pages for the round trip and shadow tree tests. They carry the repository licence and are not listed in `SHA256SUMS`.
 
 `chrome/computed-forms-156.tsv` holds `getComputedStyle` values recorded from Chrome for Testing 156.0.8078.47 for declarations written for this repository (`tools/capture/computed_forms_cases.py` writes them). It is ours and carries the repository licence; it is not listed in `SHA256SUMS`.
+
+`chrome/inherit-156.tsv` holds `getComputedStyle` values from the same Chrome build for an explicit `inherit` on properties that do not inherit (`tools/capture/inherit_cases.py` writes the cases). It is ours and carries the repository licence; it is not listed in `SHA256SUMS`.

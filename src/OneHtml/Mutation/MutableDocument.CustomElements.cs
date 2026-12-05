@@ -663,7 +663,7 @@ public sealed partial class MutableDocument
             result = Make(s);
             foreach (MutableAttr a in attributes)
             {
-                SetAttrValue(result.Slot, a.Namespace, a.LocalName, a.Value, checkName: false);
+                SetParserAttrValue(result.Slot, a.Namespace, a.LocalName, a.Value);
             }
         }
         catch

@@ -68,7 +68,7 @@ public sealed partial class MutableDocument
                     for (int k = 0; k < src._attrCount[s]; k++)
                     {
                         int row = src._attrStart[s] + k;
-                        AttrRec r = src._attrs[row];
+                        AttrRec r = src.AttrRecAt(row);
                         string? uri = src.AttrUriOfRow(r, 0);
                         string? prefix = src.AttrPrefixOfRow(r);
                         int local = InternName(src._names.NameOf(r.Name).AsSpan());
@@ -115,7 +115,7 @@ public sealed partial class MutableDocument
                 }
 
                 _dataLen[d] = src._dataLen[s];
-                _flags[d] |= (byte)(src._flags[s] & FCData);
+                _flags[d] |= (ushort)(src._flags[s] & FCData);
                 return d;
             case NodeKind.DocumentType:
                 d = NewSlot(NodeKind.DocumentType, ElementNamespace.Html, InternName(src._names.NameOf(src._name[s]).AsSpan()));
@@ -294,9 +294,9 @@ public sealed partial class MutableDocument
     private void KillAttrEntry(int idx)
     {
         int row = AttrRowOf(idx);
-        if (row >= 0)
+        if (row >= 0 && _aExt is not null)
         {
-            _attrs[row].Ext = 0;
+            _aExt[row] = 0;
         }
 
         FreeExt(idx);

@@ -173,8 +173,8 @@ public sealed partial class Document
         Source = source;
         Mode = mode;
         IsFragment = isFragment;
-        DocumentElementIndex = documentElement;
-        DoctypeIndex = doctype;
+        _documentElement = documentElement;
+        _doctype = doctype;
         DoctypePublicId = publicId;
         DoctypeSystemId = systemId;
         _parseErrors = parseErrors;
@@ -194,9 +194,20 @@ public sealed partial class Document
 
     internal NameTable Names { get; }
 
-    internal int DocumentElementIndex { get; }
+    private readonly int _documentElement;
+    private readonly int _doctype;
 
-    internal int DoctypeIndex { get; }
+    internal int DocumentElementIndex => LiveOwner is null ? _documentElement : LiveOwner.LiveDocumentElementSlot();
+
+    internal int DoctypeIndex => LiveOwner is null ? _doctype : LiveOwner.LiveDoctypeSlot();
+
+    /// <summary>
+    /// The working tree this document is a live view of, or null for a snapshot. A live view reads the mutable layer's columns in place: its
+    /// indexes are the working tree's slots (not document order), and it is for the writer thread only.
+    /// </summary>
+    internal Mutation.MutableDocument? LiveOwner { get; init; }
+
+    internal bool IsLive => LiveOwner is not null;
 
     internal string DoctypePublicId { get; }
 

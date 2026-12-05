@@ -170,8 +170,7 @@ public sealed partial class MutableDocument
                 if ((a.AFlags[ai] & AF.Ext) != 0)
                 {
                     int row = _attrStart[i] + k;
-                    _attrs[row].Ns = AttributeNamespace.Other;
-                    _attrs[row].Ext = NewExt(i, map[a.AttrUri![ai]], a.AttrPrefix![ai], false);
+                    SetAttrRowNamespace(row, AttributeNamespace.Other, map[a.AttrUri![ai]], a.AttrPrefix![ai]);
                 }
             }
         }
@@ -245,6 +244,8 @@ public sealed partial class MutableDocument
         x.Owner = -1;
         x.Name = row.Name;
         x.Ns = row.Ns;
+        x.Uri = row.Uri;
+        x.Prefix = row.Pfx;
         SetDetachedValue(ref x, value);
     }
 
@@ -263,16 +264,17 @@ public sealed partial class MutableDocument
 
     private int EnsureRowExt(int e, int row)
     {
-        if (_attrs[row].Ext == 0)
+        EnsureAttrExtColumns();
+        if (_aExt![row] == 0)
         {
-            _attrs[row].Ext = NewExt(e, 0, 0, true);
+            _aExt[row] = NewExt(e, 0, 0, true);
         }
         else
         {
-            _aext[_attrs[row].Ext].Exposed = true;
+            _aext[_aExt[row]].Exposed = true;
         }
 
-        return _attrs[row].Ext;
+        return _aExt[row];
     }
 
     private string? AttrUriOfRow(AttrRec r, int uriHint) => r.Ns switch
@@ -281,7 +283,7 @@ public sealed partial class MutableDocument
         AttributeNamespace.XLink => XmlNames.XLink,
         AttributeNamespace.Xml => XmlNames.Xml,
         AttributeNamespace.Xmlns => XmlNames.Xmlns,
-        _ => _uris[r.Ext != 0 ? _aext[r.Ext].Uri : uriHint],
+        _ => _uris[r.Uri != 0 ? r.Uri : uriHint],
     };
 
     private string? AttrPrefixOfRow(AttrRec r) => r.Ns switch
@@ -290,7 +292,7 @@ public sealed partial class MutableDocument
         AttributeNamespace.XLink => "xlink",
         AttributeNamespace.Xml => "xml",
         AttributeNamespace.Xmlns => _names.NameOf(r.Name) == "xmlns" ? null : "xmlns",
-        _ => r.Ext != 0 && _aext[r.Ext].Prefix != 0 ? _names.NameOf(_aext[r.Ext].Prefix - 1) : null,
+        _ => r.Pfx != 0 ? _names.NameOf(r.Pfx - 1) : null,
     };
 
     private string QualifiedAttrName(AttrRec r) => AttrPrefixOfRow(r) is { } p ? p + ":" + _names.NameOf(r.Name) : _names.NameOf(r.Name);
@@ -312,7 +314,7 @@ public sealed partial class MutableDocument
         int st = _attrStart[e];
         for (int k = 0; k < _attrCount[e]; k++)
         {
-            ref AttrRec r = ref _attrs[st + k];
+            AttrRec r = AttrRecAt(st + k);
             if (r.Name == atom && string.Equals(AttrUriOfRow(r, 0), uri, StringComparison.Ordinal))
             {
                 return st + k;
@@ -426,7 +428,7 @@ public sealed partial class MutableDocument
     internal string? GetAttributeNs(int e, string? uri, string local)
     {
         int i = FindAttrNs(e, string.IsNullOrEmpty(uri) ? null : uri, local);
-        return i < 0 ? null : new string(_pool, _attrs[i].Off, _attrs[i].Len);
+        return i < 0 ? null : new string(_pool, AttrRecAt(i).Off, AttrRecAt(i).Len);
     }
 
     internal void SetAttributeNs(int e, string? uri, string qualifiedName, string value)
@@ -444,7 +446,7 @@ public sealed partial class MutableDocument
         if (i >= 0)
         {
             // DOM "set an attribute value": the existing attribute keeps its prefix.
-            SetAttrValueCore(e, i, _attrs[i].Ns, _attrs[i].Name, value, 0, 0, 0);
+            SetAttrValueCore(e, i, AttrRecAt(i).Ns, AttrRecAt(i).Name, value, 0, 0, 0);
             return;
         }
 
@@ -526,7 +528,7 @@ public sealed partial class MutableDocument
         int st = _attrStart[e];
         for (int k = 0; k < _attrCount[e]; k++)
         {
-            if (_attrs[st + k].Ext == idx)
+            if (_aExt is not null && _aExt[st + k] == idx)
             {
                 return st + k;
             }
@@ -540,26 +542,28 @@ public sealed partial class MutableDocument
     internal string AttrLocalName(int idx)
     {
         int row = AttrRowOf(idx);
-        return _names.NameOf(row >= 0 ? _attrs[row].Name : _aext[idx].Name);
+        return _names.NameOf(row >= 0 ? AttrRecAt(row).Name : _aext[idx].Name);
     }
 
     internal AttributeNamespace AttrNsOf(int idx)
     {
         int row = AttrRowOf(idx);
-        return row >= 0 ? _attrs[row].Ns : _aext[idx].Ns;
+        return row >= 0 ? AttrRecAt(row).Ns : _aext[idx].Ns;
     }
+
+    private AttrRec DetachedRec(int idx) => new() { Ns = _aext[idx].Ns, Name = _aext[idx].Name, Ext = idx, Uri = _aext[idx].Uri, Pfx = _aext[idx].Prefix };
 
     internal string? AttrNamespaceUri(int idx)
     {
         int row = AttrRowOf(idx);
-        AttrRec r = row >= 0 ? _attrs[row] : new AttrRec { Ns = _aext[idx].Ns, Name = _aext[idx].Name, Ext = idx };
+        AttrRec r = row >= 0 ? AttrRecAt(row) : DetachedRec(idx);
         return AttrUriOfRow(r, 0);
     }
 
     internal string? AttrPrefixOfNode(int idx)
     {
         int row = AttrRowOf(idx);
-        AttrRec r = row >= 0 ? _attrs[row] : new AttrRec { Ns = _aext[idx].Ns, Name = _aext[idx].Name, Ext = idx };
+        AttrRec r = row >= 0 ? AttrRecAt(row) : DetachedRec(idx);
         return AttrPrefixOfRow(r);
     }
 
@@ -568,7 +572,7 @@ public sealed partial class MutableDocument
     internal string AttrValueOfNode(int idx)
     {
         int row = AttrRowOf(idx);
-        return row >= 0 ? new string(_pool, _attrs[row].Off, _attrs[row].Len) : _aext[idx].Value ?? string.Empty;
+        return row >= 0 ? new string(_pool, AttrRecAt(row).Off, AttrRecAt(row).Len) : _aext[idx].Value ?? string.Empty;
     }
 
     internal void SetAttrNodeValue(int idx, string value)
@@ -583,7 +587,7 @@ public sealed partial class MutableDocument
         }
 
         int e = _aext[idx].Owner;
-        SetAttrValueCore(e, row, _attrs[row].Ns, _attrs[row].Name, value, 0, 0, 0);
+        SetAttrValueCore(e, row, AttrRecAt(row).Ns, AttrRecAt(row).Name, value, 0, 0, 0);
     }
 
     internal MutableAttrNode GetAttributeNodeByName(int e, string name)
@@ -783,9 +787,9 @@ public sealed partial class MutableDocument
 
     // ---- attribute enumeration with namespaces ----
 
-    internal MutableAttr AttrRecAt(int s, int index)
+    internal MutableAttr AttrRecOf(int s, int index)
     {
-        AttrRec r = _attrs[_attrStart[s] + index];
+        AttrRec r = AttrRecAt(_attrStart[s] + index);
         return new MutableAttr(r.Ns, _names.NameOf(r.Name), new string(_pool, r.Off, r.Len))
         {
             NamespaceUri = AttrUriOfRow(r, 0),
@@ -799,7 +803,7 @@ public sealed partial class MutableDocument
         int st = _attrStart[s];
         for (int k = 0; k < _attrCount[s]; k++)
         {
-            AttrRec r = _attrs[st + k];
+            AttrRec r = AttrRecAt(st + k);
             if (r.Ext != 0)
             {
                 ExtDetach(r.Ext, r, new string(_pool, r.Off, r.Len));

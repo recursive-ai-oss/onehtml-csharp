@@ -138,6 +138,9 @@ public enum SelectorDependencies
     /// <summary>A pseudo-class that reads form state a user or script can change (<c>:checked</c>, <c>:disabled</c>, <c>:enabled</c>, <c>:indeterminate</c>, <c>:read-only</c>, <c>:read-write</c>), so its result can change with <see cref="FormStateOverrides"/>.</summary>
     ScriptFormState = 8192,
 
+    /// <summary><c>:defined</c> or <c>:state()</c>: the result follows an element's custom element state, which a restyle is told about through the commit's list of custom element changes rather than through attributes.</summary>
+    CustomState = 16384,
+
     /// <summary>A selector that can never match an element in this library (pseudo-elements, <c>:visited</c>, <c>:autofill</c>, …).</summary>
     NeverMatches = 4096,
 }
@@ -294,6 +297,16 @@ public sealed class InteractionState
         Set(other._focus, other._focusVisible, other._hover, other._hoverControl, other._active, other._activeControl, other._target);
 }
 
+/// <summary>The custom element facts a live tree supplies to <c>:defined</c> and <c>:state()</c>.</summary>
+internal interface ICustomElementProbe
+{
+    /// <summary>Whether <c>:defined</c> matches the element (HTML 4.13: built-in elements and elements with a definition or in the failed/uncustomized state).</summary>
+    bool IsDefined(Node element);
+
+    /// <summary>Whether the element's custom state set holds <paramref name="state"/>.</summary>
+    bool HasCustomState(Node element, string state);
+}
+
 /// <summary>Per-call options for matching and querying.</summary>
 public sealed class SelectorMatchOptions
 {
@@ -306,11 +319,17 @@ public sealed class SelectorMatchOptions
     /// <summary>The interaction state, or null for none.</summary>
     public InteractionState? State { get; init; }
 
+    /// <summary>What <c>:defined</c> and <c>:state()</c> ask a custom element registry; set by the live tree's queries.</summary>
+    internal ICustomElementProbe? Custom;
+
     /// <summary>Marks and counts shared between matches against one document and state (the cascade matches every element, so <c>:has()</c> and <c>:nth-*(of S)</c> are computed in bulk).</summary>
     internal SelectorBulkCache? BulkCache { get; init; }
 
     /// <summary>Tables reused by successive matches of one single-threaded owner (the live style state), so a match allocates nothing for its memos.</summary>
     internal MatchScratch? Scratch { get; init; }
+
+    /// <summary>A scope the live tree sets per call so that a query allocates no options object; wins over <see cref="Scope"/>.</summary>
+    internal Node ScopeOverride;
 
     internal static SelectorMatchOptions ForScope(Node scope) => new() { Scope = scope };
 }

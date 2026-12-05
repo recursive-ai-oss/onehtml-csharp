@@ -49,14 +49,20 @@ internal static class FakeSnapshot
     {
         long backend = 100;
         var root = new FakeNode { Type = 9, Name = "#document", Backend = backend++ };
-        Add(doc.Root, root);
-        return root;
-
-        // Tests are small, so this walks recursively.
-        void Add(Node parentSrc, FakeNode parent)
+        // An explicit stack, not recursion: the deep-document test would overflow the smaller default thread stack on macOS.
+        // Each entry is the next sibling to visit and the parent it belongs to, so numbering stays in document (pre-)order.
+        var stack = new Stack<(Node Src, FakeNode Parent)>();
+        stack.Push((doc.Root.FlatFirstChild, root));
+        while (stack.Count > 0)
         {
+            (Node src, FakeNode parent) = stack.Pop();
+            if (src.IsNull)
+            {
+                continue;
+            }
+
             // Chrome's snapshot lists the flat tree: a host's children are its shadow root's children, and a slot's are what is assigned to it.
-            for (Node src = parentSrc.FlatFirstChild; !src.IsNull; src = src.FlatNextSibling)
+            stack.Push((src.FlatNextSibling, parent));
             {
                 var n = new FakeNode { Backend = backend++ };
                 if (src.ContainingShadowRoot is { IsNull: false } sr)
@@ -97,18 +103,20 @@ internal static class FakeSnapshot
                 parent.Kids.Add(n);
                 if (src.Kind == NodeKind.Element)
                 {
+                    // Children are pushed first so the template content (pushed last) is visited before them.
+                    stack.Push((src.FlatFirstChild, n));
                     Node tc = src.TemplateContent;
                     if (!tc.IsNull)
                     {
                         var frag = new FakeNode { Type = 11, Name = "#document-fragment", Backend = backend++ };
                         n.Kids.Add(frag);
-                        Add(tc, frag);
+                        stack.Push((tc.FlatFirstChild, frag));
                     }
-
-                    Add(src, n);
                 }
             }
         }
+
+        return root;
     }
 
     public static FakeNode Find(FakeNode root, string name, int skip = 0)

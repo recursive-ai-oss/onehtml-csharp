@@ -105,7 +105,7 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
     /// <summary>The DOM <c>textContent</c>: the data of character data, otherwise the data of all descendant text nodes concatenated (not into <c>template</c> content).</summary>
     public string TextContent => D.TextContentOf(S);
 
-    /// <summary><c>getElementById</c> of a tree scope: the first element in tree order below this node (a document, fragment, shadow root or element) whose id is exactly <paramref name="id"/>, or the null node. Never looks into a shadow root or template content.</summary>
+    /// <summary><c>getElementById</c> of a tree scope: the first element in tree order below this node (a document, fragment, shadow root or element) whose id is exactly <paramref name="id"/>, or the null node. Never looks into a shadow root or template content. For a document, fragment or shadow root the answer comes from a table kept current as nodes are inserted, removed and re-identified (built on the first call for that tree), so it costs the same however large the tree is; for an element it walks the subtree.</summary>
     /// <param name="id">An id; the empty string never matches.</param>
     public MutableNode GetElementById(string id)
     {
@@ -113,6 +113,13 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
         if (id.Length == 0)
         {
             return default;
+        }
+
+        // The root of a tree scope is answered from the id table the document keeps current; an element walks its own subtree.
+        int self = S;
+        if (D.KindOf(self) is (byte)NodeKind.Document or (byte)NodeKind.DocumentFragment or (byte)NodeKind.ShadowRoot)
+        {
+            return D.Make(D.FirstElementWithId(self, id));
         }
 
         for (MutableNode n = FirstChild; !n.IsNull;)
@@ -759,6 +766,26 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
         try
         {
             D.Normalize(S);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
+
+    /// <summary>
+    /// DOM <c>splitText</c>: moves the characters from <paramref name="offset"/> to the end into a new text node that follows this one in
+    /// the same parent (or is detached when this node has no parent). Registered live ranges follow DOM Standard 4.11.
+    /// </summary>
+    /// <param name="offset">A UTF-16 offset, from 0 to the length of the data.</param>
+    /// <returns>The new text node.</returns>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.HierarchyRequest"/> when this is not a text node; <see cref="DomExceptionKind.IndexSizeError"/> when the offset is past the end; limits as for an insertion.</exception>
+    public MutableNode SplitText(int offset)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            return D.SplitText(S, offset);
         }
         finally
         {

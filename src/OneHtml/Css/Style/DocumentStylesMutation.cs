@@ -56,6 +56,9 @@ public static class DocumentStylesMutation
         return styles.RestyleWith(to.Document, ToStyleChange(changes, from, to), to.Source.CreateStyleSourceOptions(to, styles.SourceOptions), cancellationToken);
     }
 
+    // Stands for "the custom element state changed" in the list of changed attribute names; no attribute selector can name it.
+    private static readonly string[] s_customName = ["\u0001custom-state"];
+
     internal static StyleChange ToStyleChange(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to)
     {
         Document doc = to.Document;
@@ -97,6 +100,16 @@ public static class DocumentStylesMutation
             }
 
             elements.Add(new ElementChange(i, names));
+        }
+
+        // :defined and :state() read the custom element state, which is not an attribute: restyle as if any attribute changed.
+        foreach (MutableNode c in changes.CustomElementsChanged)
+        {
+            int i = Idx(c);
+            if (i >= 0 && a.Kind[i] == (byte)NodeKind.Element)
+            {
+                elements.Add(new ElementChange(i, s_customName));
+            }
         }
 
         var parents = new List<int>();

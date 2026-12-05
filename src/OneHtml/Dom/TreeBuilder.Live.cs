@@ -1,0 +1,295 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Parsing;
+
+namespace RecursiveAI.OneHtml.Dom;
+
+internal enum LiveStatus
+{
+    NeedMoreInput,
+    Yielded,
+    ScriptReady,
+    EndOfDocument,
+}
+
+// The tree builder when it builds into a MutableDocument that scripts may change between tokens (HTML 13.2.6, with
+// scripting). The builder keeps its own small record of every element it made (the "mirror": name, namespace,
+// attributes and the flags the algorithm needs), numbered as in a batch parse. The tree itself is the working
+// document's: a mirror element gets its working node when it is first linked into the tree, and every question about
+// parents and siblings is asked of the working tree, so what a script did to the tree is what the parser sees.
+internal sealed partial class TreeBuilder
+{
+    private readonly MutableDocument? _doc;
+    private ulong[] _liveKeys = [];
+    private readonly Dictionary<ulong, int>? _idOfKey;
+    private int _scriptReady = -1;
+    private bool _metaEncodingTentative;
+
+    /// <summary>Called when a <c>&lt;meta&gt;</c> declares an encoding while the encoding is still tentative.</summary>
+    internal Action<Encodings.WhatwgEncoding>? OnMetaEncoding { get; set; }
+
+    /// <summary>Stops the parse after the token being processed (the host must restart with another encoding).</summary>
+    internal void StopLive() => _stop = true;
+
+    /// <summary>Whether a <c>&lt;meta&gt;</c> may still change the encoding (HTML 13.2.3.4 confidence tentative).</summary>
+    public bool MetaEncodingTentative
+    {
+        get => _metaEncodingTentative;
+        set => _metaEncodingTentative = value;
+    }
+
+    public TreeBuilder(MutableDocument doc, HtmlTokenizer tokenizer, ParseOptions options, ParseLimits limits)
+    {
+        _doc = doc;
+        _liveKeys = new ulong[64];
+        _idOfKey = [];
+        _tz = tokenizer;
+        _options = options;
+        _limits = limits;
+        _scripting = options.ScriptingEnabled;
+        _names = doc.ParserNames;
+        _a = new Arena(256, 128, limits.MaxNodes, limits.MaxTotalAttributes);
+        _a.AddNode(NodeKind.Document, Html, -1);
+        SetKey(0, 0);
+        _mode = Mode.Initial;
+    }
+
+    private ReadOnlySpan<char> Txt => _text is not null ? _text : _tz.TextView;
+
+    private void SetKey(int id, int slot)
+    {
+        if (id >= _liveKeys.Length)
+        {
+            Array.Resize(ref _liveKeys, Math.Max(id + 1, _liveKeys.Length * 2));
+        }
+
+        ulong key = _doc!.KeyOf(slot);
+        _liveKeys[id] = key;
+        _idOfKey![key] = id;
+    }
+
+    /// <summary>The working node of a mirror element, making it first if it was never linked.</summary>
+    private int RealOf(int id)
+    {
+        ulong k = id < _liveKeys.Length ? _liveKeys[id] : 0;
+        if (k == 0)
+        {
+            return Realize(id);
+        }
+
+        if (!_doc!.ParserAlive(k))
+        {
+            throw new DomException(DomExceptionKind.StaleNode, "A node the parser is still building into was released.");
+        }
+
+        return (int)(uint)k;
+    }
+
+    private int Realize(int id)
+    {
+        MutableDocument doc = _doc!;
+        int slot;
+        switch ((NodeKind)_a.Kind[id])
+        {
+            case NodeKind.Element:
+                if (doc.ParserCeActive)
+                {
+                    // HTML 13.2.6.1 "create an element for a token" with "will execute script": the registry constructs a custom element
+                    // synchronously and appends the token's attributes afterwards.
+                    var attrs = new List<MutableAttr>(_a.AttrCount[id]);
+                    int first = _a.AttrStart[id];
+                    for (int i = 0; i < _a.AttrCount[id]; i++)
+                    {
+                        int row = first + i;
+                        attrs.Add(new MutableAttr((AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), _names.NameOf(_a.AName[row]), new string(AttrValue(row))));
+                    }
+
+                    slot = doc.ParserCreateForToken(_names.NameOf(_a.Name[id]), (ElementNamespace)_a.Ns[id], attrs, (_a.Flags[id] & F.IntegrationPoint) != 0);
+                    SetKey(id, slot);
+                }
+                else
+                {
+                    slot = doc.ParserCreateElement((ElementNamespace)_a.Ns[id], _a.Name[id], (_a.Flags[id] & F.IntegrationPoint) != 0);
+                    SetKey(id, slot);
+                    int start = _a.AttrStart[id];
+                    for (int i = 0; i < _a.AttrCount[id]; i++)
+                    {
+                        int row = start + i;
+                        doc.ParserAddAttribute(slot, (AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), _a.AName[row], AttrValue(row));
+                    }
+                }
+
+                int content = _a.Aux[id];
+                if (content >= 0 && _a.Kind[content] == (byte)NodeKind.DocumentFragment)
+                {
+                    SetKey(content, doc.ParserAux(slot));
+                }
+
+                return slot;
+            case NodeKind.DocumentType:
+                slot = doc.ParserCreateDoctype(_a.Name[id]);
+                SetKey(id, slot);
+                return slot;
+            default:
+                throw new InvalidOperationException("The parser has no working node for a mirror node of kind " + (NodeKind)_a.Kind[id] + ".");
+        }
+    }
+
+    /// <summary>The mirror id of a working node, making a mirror for one the parser did not build (a script made it).</summary>
+    private int IdOfSlot(int slot)
+    {
+        MutableDocument doc = _doc!;
+        ulong key = doc.KeyOf(slot);
+        if (_idOfKey!.TryGetValue(key, out int known))
+        {
+            return known;
+        }
+
+        int id = _a.AddNode(doc.ParserKind(slot), doc.ParserNs(slot), doc.ParserKind(slot) is NodeKind.Element or NodeKind.ProcessingInstruction or NodeKind.DocumentType ? doc.ParserName(slot) : -1);
+        if (doc.ParserIsIntegration(slot))
+        {
+            _a.Flags[id] |= F.IntegrationPoint;
+        }
+
+        SetKey(id, slot);
+        int aux = doc.ParserAux(slot);
+        if (aux >= 0 && doc.ParserKind(slot) == NodeKind.Element)
+        {
+            _a.Aux[id] = IdOfSlot(aux);
+        }
+
+        return id;
+    }
+
+    private int ParentOf(int id)
+    {
+        if (_doc is null)
+        {
+            return _a.Parent[id];
+        }
+
+        if (id >= _liveKeys.Length || _liveKeys[id] == 0)
+        {
+            return -1;
+        }
+
+        int p = _doc.ParserParent(RealOf(id));
+        return p < 0 ? -1 : IdOfSlot(p);
+    }
+
+    private void LinkInsert(int parent, int before, int node)
+    {
+        if (_doc is null)
+        {
+            if (_a.Parent[node] >= 0)
+            {
+                _a.Detach(node);
+            }
+
+            _a.Insert(parent, before, node);
+            return;
+        }
+
+        int ps = RealOf(parent);
+        int ns = RealOf(node);
+        _doc.ParserInsert(ps, ns, before < 0 ? -1 : RealOf(before));
+    }
+
+    private void LinkDetach(int node)
+    {
+        if (_doc is null)
+        {
+            _a.Detach(node);
+            return;
+        }
+
+        if (node < _liveKeys.Length && _liveKeys[node] != 0)
+        {
+            _doc.ParserRemove(RealOf(node));
+        }
+    }
+
+    // HTML 13.2.6.1 "insert a character": data goes into the text node just before the insertion location, if there is one.
+    private void InsertCharsLive(int parent, int before, ReadOnlySpan<char> s)
+    {
+        MutableDocument doc = _doc!;
+        int ps = RealOf(parent);
+        int bs = before < 0 ? -1 : RealOf(before);
+        int prev = bs >= 0 ? doc.ParserPrev(bs) : doc.ParserLast(ps);
+        if (prev >= 0 && doc.ParserKind(prev) == NodeKind.Text)
+        {
+            doc.ParserAppendText(prev, s);
+            return;
+        }
+
+        doc.ParserInsert(ps, doc.ParserCreateData(NodeKind.Text, 0, s), bs);
+    }
+
+    private void InsertDataLive(int parent, int before, NodeKind kind, int nameAtom, ReadOnlySpan<char> data)
+    {
+        MutableDocument doc = _doc!;
+        int ps = RealOf(parent);
+        int bs = before < 0 ? -1 : RealOf(before);
+        doc.ParserInsert(ps, doc.ParserCreateData(kind, nameAtom, data), bs);
+    }
+
+    // The adoption agency algorithm's "take all of the child nodes of furthest block and append them to the new element".
+    private void MoveChildrenLive(int from, int to)
+    {
+        MutableDocument doc = _doc!;
+        int fs = RealOf(from);
+        int ts = RealOf(to);
+        for (int c = doc.ParserFirst(fs); c >= 0; c = doc.ParserFirst(fs))
+        {
+            doc.ParserInsert(ts, c, -1);
+        }
+    }
+
+    private void AttachShadowLive(int host, int root, int bits)
+    {
+        int slot = _doc!.ParserAttachShadow(RealOf(host), bits);
+        SetKey(root, slot);
+    }
+
+    /// <summary>
+    /// Reads tokens until the input is used up, a script is ready, the budget is spent or the document ends.
+    /// <paramref name="script"/> is the script element when the result is <see cref="LiveStatus.ScriptReady"/>.
+    /// </summary>
+    public LiveStatus Pump(int tokenBudget, long deadlineTimestamp, out MutableNode script, CancellationToken cancellationToken)
+    {
+        _ct = cancellationToken;
+        script = default;
+        int n = 0;
+        while (true)
+        {
+            if (_stop)
+            {
+                return LiveStatus.EndOfDocument;
+            }
+
+            if (n >= tokenBudget || ((n & 63) == 63 && deadlineTimestamp != 0 && Stopwatch.GetTimestamp() >= deadlineTimestamp))
+            {
+                return LiveStatus.Yielded;
+            }
+
+            _tz.InForeignContent = AdjustedIsForeign();
+            if (!_tz.TryNext(cancellationToken))
+            {
+                return LiveStatus.NeedMoreInput;
+            }
+
+            ProcessCurrentToken(_tz.Kind);
+            n++;
+            if (_scriptReady >= 0)
+            {
+                int id = _scriptReady;
+                _scriptReady = -1;
+                script = _doc!.Make(RealOf(id));
+                return LiveStatus.ScriptReady;
+            }
+        }
+    }
+}

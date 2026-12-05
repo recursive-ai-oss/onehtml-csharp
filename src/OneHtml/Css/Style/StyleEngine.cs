@@ -1006,7 +1006,7 @@ internal sealed class StyleEngine
             SelectorMatcher.FilterMatchingPseudo(el, s.Candidates, options, s.Matched);
         }
 
-        if (scopedPseudo && !highlight)
+        if (scopedPseudo)
         {
             ScopedPasses(el, options, s, pseudo);
         }

@@ -42,7 +42,7 @@ public sealed partial class HtmlTokenizer
     // or a plain end tag). The text before p has been flushed.
     private bool MarkupAt(int p)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int c1 = t[p + 1];
         if (c1 == '!')
         {
@@ -81,7 +81,7 @@ public sealed partial class HtmlTokenizer
     // emitted; false when the input ended inside it (the tag is abandoned and the end of file follows).
     private bool ParseTag(int tagStart, bool isEnd, int nameStart)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         _attrCount = 0;
         _dupCount = 0;
@@ -91,7 +91,7 @@ public sealed partial class HtmlTokenizer
 
         // Tag name state.
         int nameEnd = len;
-        int found = t.AsSpan(nameStart).IndexOfAny(s_tagNameEnd);
+        int found = t.Slice(nameStart).IndexOfAny(s_tagNameEnd);
         if (found >= 0)
         {
             nameEnd = nameStart + found;
@@ -156,7 +156,7 @@ public sealed partial class HtmlTokenizer
         }
 
         int attrNameEnd = len;
-        int stop = t.AsSpan(scanFrom).IndexOfAny(s_attributeNameEnd);
+        int stop = t.Slice(scanFrom).IndexOfAny(s_attributeNameEnd);
         if (stop >= 0)
         {
             attrNameEnd = scanFrom + stop;
@@ -306,9 +306,9 @@ public sealed partial class HtmlTokenizer
     // The input ended inside a tag (eof-in-tag): nothing is emitted for the tag, only the end of file.
     private bool Abandon()
     {
-        ReportError(HtmlParseError.EofInTag, _text.Length);
+        ReportError(HtmlParseError.EofInTag, TextLength);
         _state = State.Eof;
-        _pos = _text.Length;
+        _pos = TextLength;
         _attrCount = 0;
         _dupCount = 0;
         return false;
@@ -362,7 +362,7 @@ public sealed partial class HtmlTokenizer
     private TextRef MakeName(int start, int end)
     {
         var r = new TextRef { Start = start, Length = end - start, SourceStart = start, SourceEnd = end };
-        ReadOnlySpan<char> span = _text.AsSpan(start, end - start);
+        ReadOnlySpan<char> span = Text.Slice(start, end - start);
         if (span.IndexOfAnyInRange('A', 'Z') < 0 && span.IndexOf('\0') < 0)
         {
             return r;
@@ -373,7 +373,7 @@ public sealed partial class HtmlTokenizer
 
     private TextRef MakeAttributeName(int start, int end)
     {
-        ReadOnlySpan<char> span = _text.AsSpan(start, end - start);
+        ReadOnlySpan<char> span = Text.Slice(start, end - start);
         if (_errors is not null)
         {
             for (int i = 0; i < span.Length; i++)
@@ -400,7 +400,7 @@ public sealed partial class HtmlTokenizer
         EnsureBuffer(end - start);
         for (int i = start; i < end; i++)
         {
-            char ch = _text[i];
+            char ch = Text[i];
             if (ch is >= 'A' and <= 'Z')
             {
                 ch = (char)(ch + 0x20);
@@ -568,7 +568,7 @@ public sealed partial class HtmlTokenizer
     // Reads a quoted value starting at p (just after the opening quote). On success p is after the closing quote.
     private bool ParseQuotedValue(ref int p, char quote)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         CurrentAttribute().Quote = quote == '"' ? AttributeQuote.DoubleQuoted : AttributeQuote.SingleQuoted;
         int valueStart = p;
@@ -577,7 +577,7 @@ public sealed partial class HtmlTokenizer
         SearchValues<char> stops = quote == '"' ? s_doubleQuoteStops : s_singleQuoteStops;
         while (true)
         {
-            int i = t.AsSpan(p).IndexOfAny(stops);
+            int i = t.Slice(p).IndexOfAny(stops);
             if (i < 0)
             {
                 p = len;
@@ -598,7 +598,7 @@ public sealed partial class HtmlTokenizer
                 }
                 else
                 {
-                    AppendBuffer(t.AsSpan(segment, valueEnd - segment));
+                    AppendBuffer(t.Slice(segment, valueEnd - segment));
                     attr.Value = new TextRef { Start = bufStart, Length = _bufLen - bufStart, InBuffer = true, SourceStart = valueStart, SourceEnd = valueEnd };
                 }
 
@@ -612,7 +612,7 @@ public sealed partial class HtmlTokenizer
                 bufStart = _bufLen;
             }
 
-            AppendBuffer(t.AsSpan(segment, p - segment));
+            AppendBuffer(t.Slice(segment, p - segment));
             if (c == '\0')
             {
                 ReportError(HtmlParseError.UnexpectedNullCharacter, p);
@@ -641,7 +641,7 @@ public sealed partial class HtmlTokenizer
     // Reads an unquoted value starting at p. On success p is at the character that ended it (whitespace or ">").
     private bool ParseUnquotedValue(ref int p)
     {
-        string t = _text;
+        ReadOnlySpan<char> t = Text;
         int len = t.Length;
         CurrentAttribute().Quote = AttributeQuote.Unquoted;
         int valueStart = p;
@@ -650,7 +650,7 @@ public sealed partial class HtmlTokenizer
         SearchValues<char> stops = _errors is null ? s_unquotedStops : s_unquotedStopsErrors;
         while (true)
         {
-            int i = t.AsSpan(p).IndexOfAny(stops);
+            int i = t.Slice(p).IndexOfAny(stops);
             if (i < 0)
             {
                 p = len;
@@ -671,7 +671,7 @@ public sealed partial class HtmlTokenizer
                 }
                 else
                 {
-                    AppendBuffer(t.AsSpan(segment, valueEnd - segment));
+                    AppendBuffer(t.Slice(segment, valueEnd - segment));
                     attr.Value = new TextRef { Start = bufStart, Length = _bufLen - bufStart, InBuffer = true, SourceStart = valueStart, SourceEnd = valueEnd };
                 }
 
@@ -685,7 +685,7 @@ public sealed partial class HtmlTokenizer
                     bufStart = _bufLen;
                 }
 
-                AppendBuffer(t.AsSpan(segment, p - segment));
+                AppendBuffer(t.Slice(segment, p - segment));
                 if (c == '\0')
                 {
                     ReportError(HtmlParseError.UnexpectedNullCharacter, p);

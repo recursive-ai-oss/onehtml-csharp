@@ -119,7 +119,8 @@ public sealed partial class MutableDocument
         }
     }
 
-    internal (string Public, string System) DoctypeIdsOf(int s) => _doctypeIds is not null && _doctypeIds.TryGetValue(s, out (string, string) ids) ? ids : (string.Empty, string.Empty);
+    // The parser records a doctype's identifiers on the document, not on the node.
+    internal (string Public, string System) DoctypeIdsOf(int s) => _doctypeIds is not null && _doctypeIds.TryGetValue(s, out (string, string) ids) ? ids : (_publicId, _systemId);
 
     // ---- documents ----
 
@@ -374,27 +375,27 @@ public sealed partial class MutableDocument
                     index = new Dictionary<(string?, string), int>(db._attrCount[b]);
                     for (int k = 0; k < db._attrCount[b]; k++)
                     {
-                        AttrRec rb = db._attrs[db._attrStart[b] + k];
+                        AttrRec rb = db.AttrRecAt(db._attrStart[b] + k);
                         index.TryAdd((db.AttrUriOfRow(rb, 0), db._names.NameOf(rb.Name)), db._attrStart[b] + k);
                     }
                 }
 
                 for (int i = 0; i < da._attrCount[a]; i++)
                 {
-                    AttrRec ra = da._attrs[da._attrStart[a] + i];
+                    AttrRec ra = da.AttrRecAt(da._attrStart[a] + i);
                     string local = da._names.NameOf(ra.Name);
                     string? uri = da.AttrUriOfRow(ra, 0);
                     bool found = false;
                     if (index is not null)
                     {
                         found = index.TryGetValue((uri, local), out int row)
-                            && da._pool.AsSpan(ra.Off, ra.Len).SequenceEqual(db._pool.AsSpan(db._attrs[row].Off, db._attrs[row].Len));
+                            && da._pool.AsSpan(ra.Off, ra.Len).SequenceEqual(db._pool.AsSpan(db.AttrRecAt(row).Off, db.AttrRecAt(row).Len));
                     }
                     else
                     {
                         for (int k = 0; k < db._attrCount[b]; k++)
                         {
-                            AttrRec rb = db._attrs[db._attrStart[b] + k];
+                            AttrRec rb = db.AttrRecAt(db._attrStart[b] + k);
                             if (db._names.NameOf(rb.Name) == local && string.Equals(db.AttrUriOfRow(rb, 0), uri, StringComparison.Ordinal))
                             {
                                 found = da._pool.AsSpan(ra.Off, ra.Len).SequenceEqual(db._pool.AsSpan(rb.Off, rb.Len));
@@ -514,7 +515,7 @@ public sealed partial class MutableDocument
             int e = d.Check(node1);
             for (int k = 0; k < d._attrCount[e]; k++)
             {
-                int ext = d._attrs[d._attrStart[e] + k].Ext;
+                int ext = d.AttrRecAt(d._attrStart[e] + k).Ext;
                 if (ext != 0 && ext == attr1.Index)
                 {
                     return DocumentPosition.ImplementationSpecific | DocumentPosition.Preceding;
@@ -596,7 +597,7 @@ public sealed partial class MutableDocument
             int st = _attrStart[x];
             for (int k = 0; k < _attrCount[x]; k++)
             {
-                AttrRec r = _attrs[st + k];
+                AttrRec r = AttrRecAt(st + k);
                 if (r.Ns != AttributeNamespace.Xmlns && !(r.Ns == AttributeNamespace.Other && AttrUriOfRow(r, 0) == XmlNames.Xmlns))
                 {
                     continue;
@@ -665,7 +666,7 @@ public sealed partial class MutableDocument
             int st = _attrStart[x];
             for (int k = 0; k < _attrCount[x]; k++)
             {
-                AttrRec r = _attrs[st + k];
+                AttrRec r = AttrRecAt(st + k);
                 if (AttrPrefixOfRow(r) == "xmlns" && _pool.AsSpan(r.Off, r.Len).SequenceEqual(uri))
                 {
                     return _names.NameOf(r.Name);

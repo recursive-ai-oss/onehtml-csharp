@@ -60,6 +60,8 @@ public sealed partial class MutableDocument
     private bool _ceFormsDirty;
     private int _ceDepth;
     private bool _ceSuppressImport;
+    private HashSet<int>? _ceTxnChanged;
+    private List<int>? _ceTxnOrder;
 
     /// <summary>
     /// The custom element registry of this document (HTML 4.13.4), created on first use. A document that never reads this property and never
@@ -117,7 +119,7 @@ public sealed partial class MutableDocument
 
         for (int k = 0; k < _attrCount[s]; k++)
         {
-            AttrRec r = _attrs[_attrStart[s] + k];
+            AttrRec r = AttrRecAt(_attrStart[s] + k);
             if (r.Name == atom && r.Ns == AttributeNamespace.None)
             {
                 return new string(_pool, r.Off, r.Len);
@@ -640,7 +642,7 @@ public sealed partial class MutableDocument
         MutableNode self = Make(s);
         for (int k = 0; k < _attrCount[s]; k++)
         {
-            AttrRec r = _attrs[_attrStart[s] + k];
+            AttrRec r = AttrRecAt(_attrStart[s] + k);
             CeEnqueueAttributeChanged(s, _names.NameOf(r.Name), null, new string(_pool, r.Off, r.Len), r.Ns);
         }
 
@@ -695,8 +697,7 @@ public sealed partial class MutableDocument
         }
 
         d.State = CustomElementState.Custom;
-        _dirty = true;
-        _treeVersion++;
+        CeStateSetChanged(s);
     }
 
     // ---- reactions ----
@@ -1089,10 +1090,37 @@ public sealed partial class MutableDocument
 
     internal bool CeHasStateSlot(int s, string state) => CeGet(s)?.Internals?.States.Contains(state) == true;
 
-    internal void CeStateSetChanged()
+    internal void CeStateSetChanged(int slot)
     {
+        CeNoteChanged(slot);
         _dirty = true;
         _treeVersion++;
+    }
+
+    // The elements whose custom element state or custom states changed in this transaction, in the order they changed.
+    private void CeNoteChanged(int slot)
+    {
+        _ceTxnChanged ??= [];
+        if (_ceTxnChanged.Add(slot))
+        {
+            (_ceTxnOrder ??= []).Add(slot);
+        }
+    }
+
+    private List<MutableNode> CeTakeChanged()
+    {
+        var list = new List<MutableNode>();
+        foreach (int s in _ceTxnOrder!)
+        {
+            if ((_flags[s] & FLive) != 0)
+            {
+                list.Add(Make(s));
+            }
+        }
+
+        _ceTxnChanged!.Clear();
+        _ceTxnOrder.Clear();
+        return list;
     }
 
     internal bool CeIsFormAssociated(int s) => CeGet(s) is { State: CustomElementState.Custom or CustomElementState.Precustomized, Def.CapturedFormAssociated: true };
@@ -1317,6 +1345,7 @@ public sealed partial class MutableDocument
 
         var undefined = new System.Collections.BitArray(order.Count);
         Dictionary<int, string[]>? states = null;
+        Dictionary<int, KeyValuePair<string, string>[]>? aria = null;
         for (int i = 0; i < order.Count; i++)
         {
             int s = order[i];
@@ -1327,12 +1356,20 @@ public sealed partial class MutableDocument
 
             CustomElementState st = CeState(s);
             undefined[i] = st is not (CustomElementState.Uncustomized or CustomElementState.Custom);
-            if (CeGet(s)?.Internals is { States.Count: > 0 } ints)
+            if (CeGet(s)?.Internals is { } ints)
             {
-                (states ??= [])[i] = [.. ints.States];
+                if (ints.States.Count > 0)
+                {
+                    (states ??= [])[i] = [.. ints.States];
+                }
+
+                if (ints.AriaDefaults.Count > 0)
+                {
+                    (aria ??= [])[i] = [.. ints.AriaDefaults];
+                }
             }
         }
 
-        return new CustomElementFacts(undefined, states);
+        return new CustomElementFacts(undefined, states, aria);
     }
 }

@@ -64,7 +64,13 @@ public class CrossDocumentFuzzTests
 
     [Theory]
     [MemberData(nameof(Seeds))]
-    public void Random_moves_between_documents_keep_every_document_consistent(int seed)
+    public void Random_moves_between_documents_keep_every_document_consistent(int seed) => Run(seed, withLive: false);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_moves_keep_live_ranges_live_collections_and_id_lookups_right(int seed) => Run(seed, withLive: true);
+
+    private static void Run(int seed, bool withLive)
     {
         var r = new Random(seed);
         MutableDocument[] docs =
@@ -83,6 +89,27 @@ public class CrossDocumentFuzzTests
         }
 
         int moves = 0;
+        var ranges = new List<(LiveRange Range, int Doc)>();
+        var collections = new List<(LiveElementCollection Collection, int Doc, bool ByClass)>();
+        if (withLive)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                for (int k = 0; k < 6; k++)
+                {
+                    List<MutableNode> candidates = pools[i].Where(n => n.Kind is NodeKind.Element or NodeKind.Text or NodeKind.Comment or NodeKind.Document).ToList();
+                    MutableNode n = candidates[r.Next(candidates.Count)];
+                    int len = n.Kind == NodeKind.Element || n.Kind == NodeKind.Document ? n.Children.Count() : n.Data.Length;
+                    MutableNode m = candidates[r.Next(candidates.Count)];
+                    int len2 = m.Kind == NodeKind.Element || m.Kind == NodeKind.Document ? m.Children.Count() : m.Data.Length;
+                    ranges.Add((docs[i].LiveRanges.Register(new BoundaryPoint(n, r.Next(len + 1)), new BoundaryPoint(m, r.Next(len2 + 1))), i));
+                }
+
+                collections.Add((docs[i].Root.GetElementsByTagName("p"), i, false));
+                collections.Add((docs[i].Root.GetElementsByClassName("x"), i, true));
+            }
+        }
+
         string[] names = ["div", "p", "span", "x-y", "a"];
         string[] uris = ["urn:a", "urn:b", "http://www.w3.org/2000/svg", "http://www.w3.org/1999/xhtml"];
         for (int step = 0; step < 400; step++)
@@ -99,7 +126,7 @@ public class CrossDocumentFuzzTests
             }
 
             MutableNode Local() => pool.Count == 0 ? default : pool[r.Next(pool.Count)];
-            switch (r.Next(14))
+            switch (r.Next(16))
             {
                 case 0:
                     Expect(() => pool.Add(d.CreateElementNS(r.Next(2) == 0 ? null : uris[r.Next(uris.Length)], (r.Next(2) == 0 ? "p:" : string.Empty) + names[r.Next(names.Length)])));
@@ -245,16 +272,56 @@ public class CrossDocumentFuzzTests
                     break;
                 }
 
+                case 14:
+                {
+                    // An id or a class, set as a plain attribute or taken from an attribute node of another document.
+                    MutableNode n = Local();
+                    if (!n.IsNull && n.Kind == NodeKind.Element)
+                    {
+                        string attr = r.Next(2) == 0 ? "id" : "class";
+                        if (r.Next(3) == 0)
+                        {
+                            MutableAttrNode node = d.CreateAttribute(attr);
+                            node.Value = attr == "id" ? "a" : "x p";
+                            Expect(() => n.SetAttributeNode(node));
+                        }
+                        else
+                        {
+                            n.SetAttribute(attr, attr == "id" ? (r.Next(2) == 0 ? "a" : "b") : "x");
+                        }
+                    }
+
+                    break;
+                }
+
+                case 15:
+                {
+                    MutableNode n = Local();
+                    if (!n.IsNull && n.Kind == NodeKind.Element)
+                    {
+                        n.RemoveAttribute(r.Next(2) == 0 ? "id" : "class");
+                    }
+
+                    break;
+                }
+
                 default:
                 {
                     MutableNode n = Local();
                     if (!n.IsNull)
                     {
+                        // Normalize detaches text nodes that adoption made and the test never saw: keep them so the leak check can release them.
+                        pool.AddRange(Walk(n));
                         Expect(n.Normalize);
                     }
 
                     break;
                 }
+            }
+
+            if (withLive && step % 10 == 0)
+            {
+                CheckLive(docs, ranges, collections);
             }
 
             if (step % 25 == 0)
@@ -267,6 +334,11 @@ public class CrossDocumentFuzzTests
         }
 
         Assert.True(moves >= 10, "cross-document moves: " + moves);
+        if (withLive)
+        {
+            CheckLive(docs, ranges, collections);
+        }
+
         foreach (MutableDocument doc in docs)
         {
             CheckTree(doc.Root, []);
@@ -292,7 +364,8 @@ public class CrossDocumentFuzzTests
             doc.Commit();
             var seen = new HashSet<ulong>();
             int reachable = CheckTree(doc.Root, seen);
-            Assert.Equal(reachable, doc.NodeCount);
+            string left = reachable == doc.NodeCount ? string.Empty : string.Join(", ", Enumerable.Range(0, doc.SlotCapacity).Select(doc.Make).Where(n => !n.IsStale && !seen.Contains(n.Key)).Select(n => n.Kind + ":" + n.NodeName + " parent=" + !n.Parent.IsNull));
+            Assert.True(reachable == doc.NodeCount, "slots left behind: " + left);
         }
     }
 
@@ -308,6 +381,32 @@ public class CrossDocumentFuzzTests
             {
                 stack.Push(c);
             }
+        }
+    }
+
+    // Ranges name live nodes with valid offsets, collections equal a brute-force walk, and the id table equals the first element with the id.
+    private static void CheckLive(MutableDocument[] docs, List<(LiveRange Range, int Doc)> ranges, List<(LiveElementCollection Collection, int Doc, bool ByClass)> collections)
+    {
+        foreach ((LiveRange range, _) in ranges)
+        {
+            foreach (BoundaryPoint p in new[] { range.Start, range.End })
+            {
+                Assert.False(p.Node.IsStale, "a range boundary is in a released node");
+                int len = p.Node.Kind is NodeKind.Element or NodeKind.Document or NodeKind.DocumentFragment or NodeKind.ShadowRoot ? p.Node.Children.Count() : p.Node.Data.Length;
+                Assert.True(p.Offset >= 0 && p.Offset <= len, "a range offset is out of its node: " + p.Offset + " of " + len);
+            }
+        }
+
+        foreach ((LiveElementCollection c, int di, bool byClass) in collections)
+        {
+            var expected = Walk(docs[di].Root).Where(n => n != docs[di].Root && n.Kind == NodeKind.Element && (byClass ? n.ClassList.Contains("x") : n.QualifiedName == "p")).ToList();
+            Assert.Equal(expected, c.ToList());
+        }
+
+        foreach (MutableDocument d in docs)
+        {
+            MutableNode first = Walk(d.Root).FirstOrDefault(n => n.Kind == NodeKind.Element && n.GetAttributeNS(null, "id") == "a");
+            Assert.Equal(first, d.GetElementById("a"));
         }
     }
 }

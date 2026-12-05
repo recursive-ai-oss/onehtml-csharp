@@ -49,7 +49,7 @@ internal sealed partial class TreeBuilder
             {
                 return (_a.AFlags[row] & AF.ValueSide) != 0
                     ? _a.Side.AsSpan(_a.AValOff[row], _a.AValLen[row])
-                    : _text.AsSpan(_a.AValOff[row], _a.AValLen[row]);
+                    : Txt.Slice(_a.AValOff[row], _a.AValLen[row]);
             }
         }
 

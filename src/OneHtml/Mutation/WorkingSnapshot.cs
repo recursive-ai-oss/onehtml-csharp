@@ -192,7 +192,7 @@ public sealed partial class MutableDocument
             throw new ArgumentOutOfRangeException(nameof(index));
         }
 
-        return AttrRecAt(s, index);
+        return AttrRecOf(s, index);
     }
 
     // ---- markup in, markup out ----
@@ -452,7 +452,8 @@ public sealed partial class MutableDocument
                 a.AttrCount[i] = _attrCount[s];
                 for (int k = 0; k < _attrCount[s]; k++)
                 {
-                    AttrRec r = _attrs[_attrStart[s] + k];
+                    int row = _attrStart[s] + k;
+                    AttrRec r = AttrRecAt(row);
                     bool other = r.Ns == AttributeNamespace.Other;
                     int ai = a.AddAttribute(r.Name, (byte)(AF.ValueSide | (other ? AF.Ext : (byte)r.Ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted), 0, 0);
                     a.AValOff[ai] = r.Off;
@@ -462,8 +463,8 @@ public sealed partial class MutableDocument
                         a.Uris ??= _uris.ToArray();
                         a.AttrUri ??= new int[Math.Max(attrTotal, 1)];
                         a.AttrPrefix ??= new int[Math.Max(attrTotal, 1)];
-                        a.AttrUri[ai] = _aext[r.Ext].Uri;
-                        a.AttrPrefix[ai] = _aext[r.Ext].Prefix;
+                        a.AttrUri[ai] = r.Uri;
+                        a.AttrPrefix[ai] = r.Pfx;
                     }
                 }
             }
@@ -557,6 +558,11 @@ public sealed partial class MutableDocument
             changes = changes.WithShadow(flat, slots, roots);
         }
 
+        if (_ceTxnChanged is { Count: > 0 })
+        {
+            changes = changes.WithCustomElements(CeTakeChanged());
+        }
+
         WorkingSnapshot? previous = _latest;
         _version++;
         List<MutableNode> adopted = TakeAdoptedTxn(_version);
@@ -593,6 +599,7 @@ public sealed partial class MutableDocument
 
         foreach (int s in _pendingFree)
         {
+            ClearDeadSlot(s);
             _free.Push(s);
         }
 
@@ -679,6 +686,7 @@ public sealed partial class MutableDocument
         var flatUnion = new List<MutableNode>();
         var slotUnion = new List<MutableNode>();
         var rootUnion = new List<MutableNode>();
+        var customUnion = new List<MutableNode>();
         var unionSeen = new HashSet<(int, ulong)>();
         var adoptedUnion = new List<MutableNode>();
         long expected = earlier.Version + 1;
@@ -719,6 +727,14 @@ public sealed partial class MutableDocument
                 }
             }
 
+            foreach (MutableNode n in changesOfCommit.CustomElementsChanged)
+            {
+                if (unionSeen.Add((4, n.Key)) && Alive(n.Key))
+                {
+                    customUnion.Add(n);
+                }
+            }
+
             foreach (MutableNode n in changesOfCommit.ShadowRootsAttached)
             {
                 if (unionSeen.Add((2, n.Key)) && Alive(n.Key))
@@ -737,11 +753,12 @@ public sealed partial class MutableDocument
         }
 
         DocumentChanges classified = Classify(new SnapshotBaseline(earlier), candidates, earlier.Version, _version);
-        if (flatUnion.Count + slotUnion.Count + rootUnion.Count > 0)
+        DocumentChanges result = flatUnion.Count + slotUnion.Count + rootUnion.Count == 0 ? classified : classified.WithShadow(flatUnion, slotUnion, rootUnion);
+        if (customUnion.Count > 0)
         {
-            classified = classified.WithShadow(flatUnion, slotUnion, rootUnion);
+            result = result.WithCustomElements(customUnion);
         }
 
-        return adoptedUnion.Count == 0 ? classified : classified.WithAdopted(adoptedUnion);
+        return adoptedUnion.Count == 0 ? result : result.WithAdopted(adoptedUnion);
     }
 }

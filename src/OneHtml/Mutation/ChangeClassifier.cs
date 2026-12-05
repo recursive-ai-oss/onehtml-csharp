@@ -591,7 +591,7 @@ public sealed partial class MutableDocument
         var matched = new bool[old.Length];
         for (int k = 0; k < n; k++)
         {
-            AttrRec r = _attrs[st + k];
+            AttrRec r = AttrRecAt(st + k);
             string local = _names.NameOf(r.Name);
             int oi = -1;
             if (oldIndex is not null)

@@ -58,6 +58,42 @@ internal sealed class Arena
     private readonly int _maxNodes;
     private readonly int _maxAttributes;
 
+    /// <summary>
+    /// An arena with no storage of its own. The mutable layer points its columns at the arrays of its working tree so the selector
+    /// matcher and the node read API can run on the tree as it is, between commits.
+    /// </summary>
+    internal Arena()
+    {
+        _maxNodes = int.MaxValue;
+        _maxAttributes = int.MaxValue;
+        Kind = [];
+        Ns = [];
+        Flags = [];
+        Name = [];
+        Parent = [];
+        First = [];
+        Last = [];
+        Next = [];
+        Prev = [];
+        AttrStart = [];
+        AttrCount = [];
+        SrcStart = [];
+        SrcEnd = [];
+        EndStart = [];
+        EndEnd = [];
+        DataOff = [];
+        DataLen = [];
+        Aux = [];
+        AName = [];
+        AFlags = [];
+        ANameStart = [];
+        ANameEnd = [];
+        AValStart = [];
+        AValEnd = [];
+        AValOff = [];
+        AValLen = [];
+    }
+
     public Arena(int nodeCapacity, int attributeCapacity, int maxNodes, int maxAttributes)
     {
         _maxNodes = maxNodes;

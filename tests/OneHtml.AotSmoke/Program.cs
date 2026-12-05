@@ -319,6 +319,26 @@ using (mdoc.AddMutationHooks(new HookProbe(hookLog), "li"))
     mutationOk = mutationOk && observerOk && hooksOk && kindOk;
 }
 
+// Live ranges and node iterators: boundary points follow insertions, removals, data changes and splits.
+{
+    RecursiveAI.OneHtml.Mutation.MutableNode lrHost = mdoc.CreateElement("div");
+    RecursiveAI.OneHtml.Mutation.MutableNode lrA = lrHost.AppendChild(mdoc.CreateElement("a"));
+    RecursiveAI.OneHtml.Mutation.MutableNode lrText = lrHost.AppendChild(mdoc.CreateTextNode("hello"));
+    RecursiveAI.OneHtml.Mutation.LiveRange lrRange = mdoc.LiveRanges.Register(
+        new RecursiveAI.OneHtml.Mutation.BoundaryPoint(lrText, 4), new RecursiveAI.OneHtml.Mutation.BoundaryPoint(lrHost, 2));
+    RecursiveAI.OneHtml.Mutation.LiveNodeIterator lrIter = mdoc.LiveRanges.RegisterIterator(lrHost, lrText, true);
+    lrA.Remove();
+    RecursiveAI.OneHtml.Mutation.MutableNode lrTail = lrText.SplitText(2);
+    bool lrOk = lrRange.StartNode == lrTail && lrRange.StartOffset == 2 && lrRange.EndNode == lrHost && lrRange.EndOffset == 2;
+    lrText.Remove();
+    lrOk = lrOk && lrIter.Reference == lrTail && lrIter.PointerBeforeReference && lrRange.EndOffset == 1;
+    lrRange.Unregister();
+    lrIter.Unregister();
+    lrOk = lrOk && mdoc.LiveRanges.RangeCount == 0 && mdoc.LiveRanges.IteratorCount == 0;
+    Console.WriteLine($"liveRanges={lrOk}");
+    mutationOk = mutationOk && lrOk;
+}
+
 static RecursiveAI.OneHtml.Mutation.DomException Capture(Action a)
 {
     try { a(); }
@@ -375,6 +395,41 @@ bool scopedOk = scopedStyles.GetStyle(scopedRoot.GetElementById("s")).GetPropert
     && scopedStyles.GetStyle(scopedDoc.GetElementById("b")).GetPropertyValue("color") == "blue"
     && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(":host(.a) ::slotted(p)").GetScope(0).HasSlotted;
 Console.WriteLine($"scoped={scopedOk}");
+
+// The incremental parser: bytes in pieces, a stop at a script, document.write, a nested script, a custom element hook.
+var incr = new RecursiveAI.OneHtml.Parsing.IncrementalParser();
+byte[] incrBytes = System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><meta charset=utf-8><body><p>h\u00e9llo<script>A</script>tail<div><template shadowrootmode=open><slot></slot></template></div>");
+int incrScripts = 0;
+void IncrRun(RecursiveAI.OneHtml.Parsing.ParserResult r)
+{
+    while (r.Status is RecursiveAI.OneHtml.Parsing.ParserStatus.ScriptReady or RecursiveAI.OneHtml.Parsing.ParserStatus.Yielded)
+    {
+        if (r.Status == RecursiveAI.OneHtml.Parsing.ParserStatus.ScriptReady)
+        {
+            incrScripts++;
+            if (r.Script.TextContent == "A")
+            {
+                IncrRun(incr.Write("<script>B</script><b>w</b>".AsSpan()));
+            }
+        }
+
+        r = incr.Resume();
+    }
+}
+
+for (int i = 0; i < incrBytes.Length; i += 7)
+{
+    IncrRun(incr.Feed(incrBytes.AsSpan(i, Math.Min(7, incrBytes.Length - i))));
+}
+
+IncrRun(incr.End());
+incr.Document.Commit();
+string incrHtml = incr.Document.SerializeChildren(incr.Document.DocumentElement.LastChild);
+bool incrOk = incr.IsFinished && incrScripts == 2 && incr.ScriptNestingLevel == 0
+    && incrHtml.StartsWith("<p>h\u00e9llo<script>A</script><script>B</script><b>w</b>tail</p><div>", StringComparison.Ordinal)
+    && incr.Document.Snapshot().Document.GetElementById("x").IsNull;
+Console.WriteLine($"incremental={incrOk} scripts={incrScripts}");
+
 
 // DOM events: dispatch through a shadow root with retargeting, handlers, a host target, focus delegation and slotchange.
 var evDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><html><body><div id=h><template shadowrootmode=closed shadowrootdelegatesfocus><input id=i><slot id=s></slot></template><b id=l></b></div></body></html>");
@@ -442,7 +497,24 @@ bool nodeModelOk = nmDiv.IsStale && nmMoved.Document == nmB && nmAttr.IsStale
     && nmXml.Root.CompareDocumentPosition(nmMoved) != RecursiveAI.OneHtml.DocumentPosition.None && nmMoved.IsEqualNode(nmMoved.CloneNode(true)) && nmXml.Root.LookupNamespaceUri("r") == "urn:root";
 Console.WriteLine($"nodeModel={nodeModelOk}");
 
-return nodeModelOk && mutableShadowOk && scopedEditOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk ? 0 : 1;
+// Live queries: a detached subtree, a shadow root, the id table and a live collection, with edits pending and nothing committed.
+var lqDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><html><body><section id=host class=h></section></body></html>");
+RecursiveAI.OneHtml.Mutation.MutableNode lqDiv = lqDoc.CreateElement("div");
+RecursiveAI.OneHtml.Mutation.MutableNode lqP = lqDoc.CreateElement("p");
+lqP.SetAttribute("class", "x");
+lqDiv.AppendChild(lqP);
+RecursiveAI.OneHtml.Mutation.MutableNode lqRoot = lqDoc.GetElementById("host").AttachShadow(new RecursiveAI.OneHtml.Mutation.ShadowRootInit(RecursiveAI.OneHtml.ShadowRootMode.Open));
+RecursiveAI.OneHtml.Mutation.MutableNode lqIn = lqDoc.CreateElement("article");
+lqIn.SetAttribute("id", "in");
+lqRoot.AppendChild(lqIn);
+RecursiveAI.OneHtml.Mutation.LiveElementCollection lqPs = lqDiv.GetElementsByTagName("p");
+int lqBefore = lqPs.Count;
+lqDiv.AppendChild(lqDoc.CreateElement("p"));
+bool liveQueryOk = lqDiv.QuerySelector("div p.x") == lqP && lqP.Closest("div") == lqDiv && lqRoot.QuerySelector(":host(.h) > article") == lqIn
+    && lqRoot.GetElementById("in") == lqIn && lqDoc.GetElementById("in").IsNull && lqBefore == 1 && lqPs.Count == 2 && lqDoc.HasPendingChanges;
+Console.WriteLine($"liveQueries={liveQueryOk}");
+
+return nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

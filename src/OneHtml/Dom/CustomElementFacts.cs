@@ -7,8 +7,28 @@ namespace RecursiveAI.OneHtml.Dom;
 /// What a snapshot of a mutable document knows about custom elements: which HTML elements are not <c>:defined</c> (custom element state
 /// undefined, failed or precustomized) and each element's custom states for <c>:state()</c>. Built at snapshot time, immutable after.
 /// </summary>
-internal sealed class CustomElementFacts(BitArray undefined, Dictionary<int, string[]>? states)
+internal sealed class CustomElementFacts(BitArray undefined, Dictionary<int, string[]>? states, Dictionary<int, KeyValuePair<string, string>[]>? aria = null)
 {
+    public string? AriaDefault(int index, string name)
+    {
+        if (aria is null || !aria.TryGetValue(index, out KeyValuePair<string, string>[]? list))
+        {
+            return null;
+        }
+
+        foreach (KeyValuePair<string, string> kv in list)
+        {
+            if (string.Equals(kv.Key, name, System.StringComparison.Ordinal))
+            {
+                return kv.Value;
+            }
+        }
+
+        return null;
+    }
+
+    public bool HasAria(int index) => aria is not null && aria.ContainsKey(index);
+
     public bool IsUndefined(int index) => index < undefined.Count && undefined[index];
 
     public bool HasState(int index, string name)

@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `GetAttribute`, `HasAttribute`, `RemoveAttribute`, `ToggleAttribute` and `SetAttribute` find an attribute by its qualified name whatever its namespace (`getAttribute("xlink:href")` finds the XLink attribute), and a name is valid when it is a DOM "valid attribute local name" (not empty, no ASCII whitespace, NUL, `/`, `=` or `>`; `<` is allowed). `ToggleAttribute` validates the name like `SetAttribute`.
 - `ElementNamespace.Other` and `AttributeNamespace.Other` are new enum members for namespaces beyond HTML, SVG and MathML (and XLink, XML, XMLNS); parsed documents never contain them. Code that switches over `ElementNamespace` with a default arm should check for `Other`.
 - `DomException` has a public constructor, `DomException(DomExceptionKind, string)`.
+- `:lang()` and the accessibility tree's language read the XML-namespace `lang` before `lang`, the `content-language` pragma and the transport language as the last fallback; with an XML `ParseOptions.ContentType` a plain `xml:lang` attribute counts. `lang` in no namespace is ignored on MathML elements. Pseudo-element names are covered by tests for any ASCII case.
 
 ### Added
 
@@ -37,10 +38,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A subtree copied by `CloneNode` or `Import` had its heights recorded too small (it is built top-down), so the `MaxDepth` check of a later insertion could let a copy deeper than the limit in. The heights of a copy are now recomputed bottom-up.
 - `GetElementsByTagName` and `GetElementsByTagNameNS` live collections match by qualified name and by any namespace URI (an element made with `createElementNS` in no namespace matches `null`).
-
-### Changed
-
-- `:lang()` and the accessibility tree's language read the XML-namespace `lang` before `lang`, the `content-language` pragma and the transport language as the last fallback; with an XML `ParseOptions.ContentType` a plain `xml:lang` attribute counts. `lang` in no namespace is ignored on MathML elements. Pseudo-element names are covered by tests for any ASCII case.
 
 ## [1.8.0-preview.2] - 2026-12-05
 

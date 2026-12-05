@@ -950,7 +950,8 @@ internal sealed class TreeBuilder
         if ((h.Reasons & HiddenReasons.Inert) != 0)
         {
             bool own = n.Kind == AxNodeKind.Element && _hidden.Own(n.DomNode.Index).HasFlag(HiddenReasons.Inert);
-            reasons.Add(own ? "inertElement" : "inertSubtree");
+            // Chrome lists the nodes of a shadow tree under an inert host (and what is slotted into it) as inertElement (profile entry inert-across-shadow).
+            reasons.Add(own || (h.IsInherited && CrossesShadowBoundary(n.DomNode, h.Origin)) ? "inertElement" : "inertSubtree");
         }
     }
 
@@ -1376,6 +1377,21 @@ internal sealed class TreeBuilder
 
         n.IsIgnored = reasons.Count > 0;
         n.IgnoredReasons = reasons;
+    }
+
+    /// <summary>True when the flat tree path from <paramref name="node"/> up to <paramref name="origin"/> passes a shadow boundary: a step whose flat parent is not its DOM parent.</summary>
+    private static bool CrossesShadowBoundary(Node node, Node origin)
+    {
+        int steps = 0;
+        for (Node c = node; !c.IsNull && c.Index != origin.Index && steps++ < 100_000; c = c.FlatParent)
+        {
+            if (c.FlatParent.Index != c.Parent.Index)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The elements Chromium leaves out of the exposed tree although they have the generic role: the document element, the body and the bold and italic elements (profile entry generic-pruning).</summary>

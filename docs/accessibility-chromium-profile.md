@@ -810,3 +810,10 @@ The entries below belong to the accessibility tree (`docs/accessibility-tree.md`
 - **Choice:** Not implemented. Chrome does not enable it by default: a host with the attribute is not looked through by labels or aria-labelledby, and the IDL attribute does not exist. The 15 WPT files under shadow-dom/reference-target are not run.
 - **Matches:** Chrome output on a probe page with a labelled host and an aria-labelledby host.
 - **Evidence:** **observed in Chrome output**
+
+## `inert-across-shadow`
+
+- **Topic:** ignored reason of a node under an inert host across a shadow boundary
+- **Choice:** A node whose inert origin is reached through a shadow root or a slot (a node in the root of an inert host, a node slotted into it) has the reason inertElement, not inertSubtree. Chrome has no node at all for the nodes of an inert subtree in the document tree; ours stay as ignored nodes.
+- **Matches:** Chrome output on a probe page with an inert host holding a root and a slot.
+- **Evidence:** **observed in Chrome output**

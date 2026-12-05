@@ -350,7 +350,44 @@ bool shadowOk = shadowHost.IsShadowHost && shadowHost.ShadowRoot.Serializable &&
     && shadowDoc.ToLosslessBytes().Length == shadowDoc.Source.Text.Length;
 Console.WriteLine($"shadow={shadowOk} flat={flatCount} slotted={slotted}");
 
-return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk ? 0 : 1;
+// The incremental parser: bytes in pieces, a stop at a script, document.write, a nested script, a custom element hook.
+var incr = new RecursiveAI.OneHtml.Parsing.IncrementalParser(new RecursiveAI.OneHtml.Parsing.IncrementalParserOptions
+{
+    ElementConstructor = static (in RecursiveAI.OneHtml.Parsing.ElementConstructionRequest request) => default,
+});
+byte[] incrBytes = System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><body><p>h\u00e9llo<script>A</script>tail<div><template shadowrootmode=open><slot></slot></template></div>");
+int incrScripts = 0;
+void IncrRun(RecursiveAI.OneHtml.Parsing.ParserResult r)
+{
+    while (r.Status is RecursiveAI.OneHtml.Parsing.ParserStatus.ScriptReady or RecursiveAI.OneHtml.Parsing.ParserStatus.Yielded)
+    {
+        if (r.Status == RecursiveAI.OneHtml.Parsing.ParserStatus.ScriptReady)
+        {
+            incrScripts++;
+            if (r.Script.TextContent == "A")
+            {
+                IncrRun(incr.Write("<script>B</script><b>w</b>".AsSpan()));
+            }
+        }
+
+        r = incr.Resume();
+    }
+}
+
+for (int i = 0; i < incrBytes.Length; i += 7)
+{
+    IncrRun(incr.Feed(incrBytes.AsSpan(i, Math.Min(7, incrBytes.Length - i))));
+}
+
+IncrRun(incr.End());
+incr.Document.Commit();
+string incrHtml = incr.Document.SerializeChildren(incr.Document.DocumentElement.LastChild);
+bool incrOk = incr.IsFinished && incrScripts == 2 && incr.ScriptNestingLevel == 0
+    && incrHtml.StartsWith("<p>h\u00e9llo<script>A</script><script>B</script><b>w</b>tail<div>", StringComparison.Ordinal)
+    && incr.Document.Snapshot().Document.GetElementById("x").IsNull;
+Console.WriteLine($"incremental={incrOk} scripts={incrScripts}");
+
+return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && incrOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

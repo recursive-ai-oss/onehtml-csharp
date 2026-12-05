@@ -213,6 +213,11 @@ internal sealed partial class TreeBuilder
     {
         if (_doc is null)
         {
+            if (_a.Parent[node] >= 0)
+            {
+                _a.Detach(node);
+            }
+
             _a.Insert(parent, before, node);
             return;
         }

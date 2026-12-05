@@ -7,23 +7,48 @@ namespace RecursiveAI.OneHtml.Mutation;
 public sealed partial class MutableDocument
 {
     // The constructed sheets adopted now, by the key of the document node or shadow root that holds them. The dictionary is replaced, never edited,
-    // so a version keeps the state it was committed with.
-    private Dictionary<ulong, ConstructedStyleSheet[]> _adoptedNow = new Dictionary<ulong, ConstructedStyleSheet[]>();
-    private readonly SortedDictionary<long, IReadOnlyDictionary<ulong, ConstructedStyleSheet[]>> _adoptedAt = [];
-    private readonly List<ulong> _txnAdopted = [];
-    private bool _adoptedEver;
+    // so a version keeps the state it was committed with. All of this state is created by the first adopt or element-sheet call, and the commit and
+    // style-option paths reach it only through the two delegates that call installs: a document that never adopts a sheet, and a program that never
+    // calls the public API for it, keeps none of this code.
+    private Dictionary<ulong, ConstructedStyleSheet[]>? _adoptedNow;
+    private SortedDictionary<long, IReadOnlyDictionary<ulong, ConstructedStyleSheet[]>>? _adoptedAt;
+    private List<ulong>? _txnAdopted;
 
     // The sheets the host set directly on style and link elements (CSSOM), by element key; replaced, never edited, like the adopted state.
-    private Dictionary<ulong, ElementSheet> _ownNow = new Dictionary<ulong, ElementSheet>();
-    private readonly SortedDictionary<long, IReadOnlyDictionary<ulong, ElementSheet>> _ownAt = [];
-    private bool _ownEver;
+    private Dictionary<ulong, ElementSheet>? _ownNow;
+    private SortedDictionary<long, IReadOnlyDictionary<ulong, ElementSheet>>? _ownAt;
 
-    internal ElementSheet? OwnSheetOf(int slot) => _ownNow.TryGetValue(KeyOf(slot), out ElementSheet? r) ? r : null;
+    // Versions up to this one were committed before any sheet state existed: they held none.
+    private long _sheetsFrom;
+    private bool _adoptedEver;
+    private bool _ownEver;
+    private Func<long, List<MutableNode>>? _takeAdoptedTxn;
+    private Func<WorkingSnapshot, StyleSourceOptions, StyleSourceOptions>? _adoptedOptions;
+
+    private void EnsureSheetState()
+    {
+        if (_adoptedNow is not null)
+        {
+            return;
+        }
+
+        _adoptedNow = new Dictionary<ulong, ConstructedStyleSheet[]>();
+        _adoptedAt = new SortedDictionary<long, IReadOnlyDictionary<ulong, ConstructedStyleSheet[]>>();
+        _txnAdopted = new List<ulong>();
+        _ownNow = new Dictionary<ulong, ElementSheet>();
+        _ownAt = new SortedDictionary<long, IReadOnlyDictionary<ulong, ElementSheet>>();
+        _sheetsFrom = _version;
+        _takeAdoptedTxn = TakeAdoptedTxnCore;
+        _adoptedOptions = BuildStyleSourceOptions;
+    }
+
+    internal ElementSheet? OwnSheetOf(int slot) => _ownNow is not null && _ownNow.TryGetValue(KeyOf(slot), out ElementSheet? r) ? r : null;
 
     internal void SetOwnSheet(int slot, ElementSheet? sheet)
     {
+        EnsureSheetState();
         ulong key = KeyOf(slot);
-        var next = new Dictionary<ulong, ElementSheet>(_ownNow);
+        var next = new Dictionary<ulong, ElementSheet>(_ownNow!);
         if (sheet is null)
         {
             if (!next.Remove(key))
@@ -38,7 +63,7 @@ public sealed partial class MutableDocument
 
         _ownNow = next;
         _ownEver = true;
-        if (!_txnAdopted.Contains(key))
+        if (!_txnAdopted!.Contains(key))
         {
             _txnAdopted.Add(key);
         }
@@ -49,19 +74,20 @@ public sealed partial class MutableDocument
     internal IReadOnlyList<ConstructedStyleSheet> AdoptedOf(int slot)
     {
         ulong key = KeyOf(slot);
-        return _adoptedNow.TryGetValue(key, out ConstructedStyleSheet[]? l) ? l : [];
+        return _adoptedNow is not null && _adoptedNow.TryGetValue(key, out ConstructedStyleSheet[]? l) ? l : [];
     }
 
     internal void SetAdopted(int slot, IReadOnlyList<ConstructedStyleSheet> sheets)
     {
         ArgumentNullException.ThrowIfNull(sheets);
-        foreach (ConstructedStyleSheet s in sheets)
+        for (int j = 0; j < sheets.Count; j++)
         {
-            ArgumentNullException.ThrowIfNull(s);
+            ArgumentNullException.ThrowIfNull(sheets[j]);
         }
 
+        EnsureSheetState();
         ulong key = KeyOf(slot);
-        var next = new Dictionary<ulong, ConstructedStyleSheet[]>(_adoptedNow);
+        var next = new Dictionary<ulong, ConstructedStyleSheet[]>(_adoptedNow!);
         if (sheets.Count == 0)
         {
             if (!next.Remove(key))
@@ -71,12 +97,18 @@ public sealed partial class MutableDocument
         }
         else
         {
-            next[key] = [.. sheets];
+            var copy = new ConstructedStyleSheet[sheets.Count];
+            for (int j = 0; j < copy.Length; j++)
+            {
+                copy[j] = sheets[j];
+            }
+
+            next[key] = copy;
         }
 
         _adoptedNow = next;
         _adoptedEver = true;
-        if (!_txnAdopted.Contains(key))
+        if (!_txnAdopted!.Contains(key))
         {
             _txnAdopted.Add(key);
         }
@@ -85,10 +117,12 @@ public sealed partial class MutableDocument
     }
 
     // Called at a commit: the holders set in the transaction (those still alive), and the state this version keeps.
-    private List<MutableNode> TakeAdoptedTxn(long newVersion)
+    private List<MutableNode> TakeAdoptedTxn(long newVersion) => _takeAdoptedTxn is { } take ? take(newVersion) : new List<MutableNode>();
+
+    private List<MutableNode> TakeAdoptedTxnCore(long newVersion)
     {
         var holders = new List<MutableNode>();
-        foreach (ulong key in _txnAdopted)
+        foreach (ulong key in _txnAdopted!)
         {
             if (Alive(key))
             {
@@ -97,8 +131,8 @@ public sealed partial class MutableDocument
         }
 
         _txnAdopted.Clear();
-        _adoptedAt[newVersion] = _adoptedNow;
-        _ownAt[newVersion] = _ownNow;
+        _adoptedAt![newVersion] = _adoptedNow!;
+        _ownAt![newVersion] = _ownNow!;
         while (_adoptedAt.Count > Math.Max(_opt.JournalCommits, 1) + 8)
         {
             long first = long.MaxValue;
@@ -133,15 +167,21 @@ public sealed partial class MutableDocument
         }
 
         StyleSourceOptions o = baseOptions ?? new StyleSourceOptions();
+        return _adoptedOptions is { } build ? build(snapshot, o) : o;
+    }
+
+    private StyleSourceOptions BuildStyleSourceOptions(WorkingSnapshot snapshot, StyleSourceOptions o)
+    {
         if (!_adoptedEver && !_ownEver)
         {
             return o;
         }
 
+        bool ownEver = _ownEver;
         Dictionary<Node, ElementSheet>? elementSheets = null;
-        if (_ownEver)
+        if (ownEver)
         {
-            IReadOnlyDictionary<ulong, ElementSheet> own = _ownAt.TryGetValue(snapshot.Version, out IReadOnlyDictionary<ulong, ElementSheet>? ownAt) ? ownAt : _ownNow;
+            IReadOnlyDictionary<ulong, ElementSheet> own = _ownAt!.TryGetValue(snapshot.Version, out IReadOnlyDictionary<ulong, ElementSheet>? ownAt) ? ownAt : snapshot.Version <= _sheetsFrom ? new Dictionary<ulong, ElementSheet>() : _ownNow!;
             foreach (KeyValuePair<ulong, ElementSheet> kv in own)
             {
                 int i = snapshot.IndexOf(kv.Key);
@@ -152,7 +192,7 @@ public sealed partial class MutableDocument
             }
         }
 
-        IReadOnlyDictionary<ulong, ConstructedStyleSheet[]> state = _adoptedAt.TryGetValue(snapshot.Version, out IReadOnlyDictionary<ulong, ConstructedStyleSheet[]>? at) ? at : _adoptedNow;
+        IReadOnlyDictionary<ulong, ConstructedStyleSheet[]> state = _adoptedAt!.TryGetValue(snapshot.Version, out IReadOnlyDictionary<ulong, ConstructedStyleSheet[]>? at) ? at : snapshot.Version <= _sheetsFrom ? new Dictionary<ulong, ConstructedStyleSheet[]>() : _adoptedNow!;
         IReadOnlyList<ConstructedStyleSheet>? document = null;
         var shadow = new Dictionary<Node, IReadOnlyList<ConstructedStyleSheet>>();
         foreach (KeyValuePair<ulong, ConstructedStyleSheet[]> kv in state)
@@ -186,7 +226,7 @@ public sealed partial class MutableDocument
             MaxRules = o.MaxRules,
             MaxLayers = o.MaxLayers,
             DeclarationValidator = o.DeclarationValidator,
-            ElementSheets = elementSheets ?? (_ownEver ? null : o.ElementSheets),
+            ElementSheets = elementSheets ?? (ownEver ? null : o.ElementSheets),
             DocumentAdoptedStyleSheets = document,
             ShadowAdoptedStyleSheets = shadow.Count > 0 ? shadow : null,
         };

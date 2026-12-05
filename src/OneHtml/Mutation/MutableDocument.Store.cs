@@ -150,7 +150,8 @@ public sealed partial class MutableDocument
     private MutableDocument(MutableDocumentOptions options, NameTable names, QuirksMode mode, bool scripting, int capacity)
     {
         _opt = options;
-        AdoptedSheetSpecifierResolver = options.AdoptedSheetSpecifierResolver;
+        _specifierResolver = options.AdoptedSheetSpecifierResolver;
+        _resolveSpecs = options.ResolveSpecs;
         _names = names;
         _mode = mode;
         _scripting = scripting;

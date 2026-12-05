@@ -437,11 +437,13 @@ public sealed partial class Checker
                 foreach (Node removed in _changes.Removed)
                 {
                     _anyChange = true;
-                    Node parent = removed.Parent;
-                    if (!parent.IsNull && MapNode(parent) is { IsNull: false } p)
+                    foreach (Node parent in StructuralParents(removed))
                     {
-                        _dirty[p.Index] = true;
-                        _removedParents.Add(p.Index);
+                        if (MapNode(parent) is { IsNull: false } p)
+                        {
+                            _dirty[p.Index] = true;
+                            _removedParents.Add(p.Index);
+                        }
                     }
                 }
             }
@@ -464,7 +466,36 @@ public sealed partial class Checker
                 _anyChange = true;
             }
 
+            MarkShadowParents();
             MarkTreeChanges();
+        }
+
+        /// <summary>
+        /// A change under a shadow root is a change to its host as far as the rules go: the host's contents are the root's children, and
+        /// a node's flat parent (a slot, a host) reads it although it is not its DOM parent. Marking them too only widens the re-check.
+        /// </summary>
+        private void MarkShadowParents()
+        {
+            for (int i = 0; i < _n; i++)
+            {
+                if (!_dirty[i])
+                {
+                    continue;
+                }
+
+                Node n = _doc.GetNode(i);
+                Node host = n.IsShadowRoot ? n.Host : n.Parent.IsShadowRoot ? n.Parent.Host : default;
+                if (!host.IsNull)
+                {
+                    _dirty[host.Index] = true;
+                }
+
+                Node flat = n.FlatParent;
+                if (!flat.IsNull && flat.Index != 0)
+                {
+                    _dirty[flat.Index] = true;
+                }
+            }
         }
 
         private void MarkSubtree(Node root)
@@ -475,14 +506,56 @@ public sealed partial class Checker
             {
                 Node n = stack.Pop();
                 _dirty[n.Index] = true;
-                for (Node c = n.FirstChild; !c.IsNull; c = c.NextSibling)
-                {
-                    stack.Push(c);
-                }
-
+                PushStructuralChildren(n, stack);
                 if (n.IsElement && n.TemplateContent is { IsNull: false } content)
                 {
                     stack.Push(content);
+                }
+            }
+        }
+
+        /// <summary>
+        /// The nodes whose structure a rule can read through <paramref name="n"/>: its DOM parent (the host, for a shadow root) and its
+        /// flat tree parent. A node's flat parent differs from its DOM parent only at a shadow host or a slot.
+        /// </summary>
+        private static IEnumerable<Node> StructuralParents(Node n)
+        {
+            Node dom = n.Parent;
+            if (dom.IsNull && n.IsShadowRoot)
+            {
+                dom = n.Host;
+            }
+
+            if (!dom.IsNull)
+            {
+                yield return dom;
+            }
+
+            Node flat = n.FlatParent;
+            if (!flat.IsNull && (dom.IsNull || flat.Index != dom.Index))
+            {
+                yield return flat;
+            }
+        }
+
+        /// <summary>The DOM children of a node, its shadow root, and its children in the flat tree: every node that can sit under it in what a rule reads.</summary>
+        private static void PushStructuralChildren(Node n, Stack<Node> into)
+        {
+            for (Node c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                into.Push(c);
+            }
+
+            if (!n.ShadowRoot.IsNull)
+            {
+                into.Push(n.ShadowRoot);
+            }
+
+            if (n.IsShadowHost || n.IsSlot)
+            {
+                for (Node c = n.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
+                {
+                    into.Push(c);
                 }
             }
         }
@@ -733,7 +806,7 @@ public sealed partial class Checker
             }
 
             _inIteration = new bool[_n];
-            foreach (Node e in _doc.Root.DescendantElements)
+            foreach (Node e in FlatTree.ShadowIncludingElements(_doc))
             {
                 _inIteration[e.Index] = true;
                 _elementCount++;
@@ -774,13 +847,21 @@ public sealed partial class Checker
                 {
                     marked[c.Index] = true;
                 }
+
+                for (Node c = parent.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
+                {
+                    marked[c.Index] = true;
+                }
             }
 
             for (int i = 0; i < _n; i++)
             {
                 if (seed[i])
                 {
-                    All(_doc.GetNode(i).Parent);
+                    foreach (Node p in StructuralParents(_doc.GetNode(i)))
+                    {
+                        All(p);
+                    }
                 }
             }
 
@@ -803,9 +884,18 @@ public sealed partial class Checker
                     continue;
                 }
 
-                for (Node p = _doc.GetNode(i).Parent; !p.IsNull && !up[p.Index]; p = p.Parent)
+                var chain = new Stack<Node>();
+                chain.Push(_doc.GetNode(i));
+                while (chain.Count > 0)
                 {
-                    up[p.Index] = true;
+                    foreach (Node p in StructuralParents(chain.Pop()))
+                    {
+                        if (!up[p.Index])
+                        {
+                            up[p.Index] = true;
+                            chain.Push(p);
+                        }
+                    }
                 }
             }
 
@@ -817,6 +907,7 @@ public sealed partial class Checker
         {
             var down = new bool[_n];
             var stack = new Stack<Node>();
+            var pending = new Stack<Node>();
             for (int i = 0; i < _n; i++)
             {
                 if (!seed[i] || down[i])
@@ -828,8 +919,11 @@ public sealed partial class Checker
                 while (stack.Count > 0)
                 {
                     Node n = stack.Pop();
-                    for (Node c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+                    pending.Clear();
+                    PushStructuralChildren(n, pending);
+                    while (pending.Count > 0)
                     {
+                        Node c = pending.Pop();
                         if (!down[c.Index])
                         {
                             down[c.Index] = true;
@@ -925,7 +1019,7 @@ public sealed partial class Checker
 
             var index = new ReferenceIndex();
             var tokens = new List<string>();
-            foreach (Node e in _doc.Root.DescendantElements)
+            foreach (Node e in FlatTree.ShadowIncludingElements(_doc))
             {
                 if (e.GetAttribute("id") is { Length: > 0 } id)
                 {
@@ -997,10 +1091,7 @@ public sealed partial class Checker
                             Examine(n);
                         }
 
-                        for (Node c = n.FirstChild; !c.IsNull; c = c.NextSibling)
-                        {
-                            stack.Push(c);
-                        }
+                        PushStructuralChildren(n, stack);
                     }
                 }
             }
@@ -1033,7 +1124,7 @@ public sealed partial class Checker
         /// </summary>
         private static void LabelAssociation(Node e, bool[] result)
         {
-            for (Node p = e.ParentElement; !p.IsNull; p = p.ParentElement)
+            for (Node p = FlatTree.ParentElement(e); !p.IsNull; p = FlatTree.ParentElement(p))
             {
                 if (p.LocalName == "label" && p.Namespace == ElementNamespace.Html)
                 {
@@ -1086,7 +1177,7 @@ public sealed partial class Checker
 
             void Note(Node n)
             {
-                Node e = n.IsElement ? n : n.Parent;
+                Node e = n.IsElement ? n : n.FlatParent.IsNull ? n.Parent : n.FlatParent;
                 if (!e.IsNull && e.IsElement)
                 {
                     names.Add(e.LocalName);
@@ -1108,14 +1199,12 @@ public sealed partial class Checker
                     var stack = new Stack<Node>();
                     stack.Push(removed);
                     Note(removed.Parent.IsNull ? removed : removed.Parent);
+                    Note(removed.FlatParent.IsNull ? removed : removed.FlatParent);
                     while (stack.Count > 0)
                     {
                         Node n = stack.Pop();
                         Note(n);
-                        for (Node c = n.FirstChild; !c.IsNull; c = c.NextSibling)
-                        {
-                            stack.Push(c);
-                        }
+                        PushStructuralChildren(n, stack);
                     }
                 }
             }

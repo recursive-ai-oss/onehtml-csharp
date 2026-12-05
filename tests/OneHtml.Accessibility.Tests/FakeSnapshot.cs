@@ -55,9 +55,15 @@ internal static class FakeSnapshot
         // Tests are small, so this walks recursively.
         void Add(Node parentSrc, FakeNode parent)
         {
-            for (Node src = parentSrc.FirstChild; !src.IsNull; src = src.NextSibling)
+            // Chrome's snapshot lists the flat tree: a host's children are its shadow root's children, and a slot's are what is assigned to it.
+            for (Node src = parentSrc.FlatFirstChild; !src.IsNull; src = src.FlatNextSibling)
             {
                 var n = new FakeNode { Backend = backend++ };
+                if (src.ContainingShadowRoot is { IsNull: false } sr)
+                {
+                    n.ShadowRoot = sr.ShadowRootMode == ShadowRootMode.Closed ? "closed" : "open";
+                }
+
                 switch (src.Kind)
                 {
                     case NodeKind.DocumentType:

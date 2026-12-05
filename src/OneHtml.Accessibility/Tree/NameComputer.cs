@@ -42,7 +42,7 @@ internal sealed class LabelIndex
         var index = new LabelIndex();
         long budget = 2_000_000;
         int visited = 0;
-        foreach (Node e in doc.Root.DescendantElements)
+        foreach (Node e in FlatTree.ShadowIncludingElements(doc))
         {
             if ((++visited & 1023) == 0)
             {
@@ -58,7 +58,7 @@ internal sealed class LabelIndex
             string? f = e.GetAttribute("for");
             if (f is not null)
             {
-                Node t = f.Length == 0 ? default : doc.GetElementById(f);
+                Node t = f.Length == 0 ? default : e.GetElementById(f);
                 if (!t.IsNull && IsLabelable(t))
                 {
                     target = t;
@@ -261,7 +261,7 @@ internal sealed class NameComputer
         int count = 0;
         while (OwnsMap.NextToken(v, ref pos, out string token) && count++ < _options.MaxIdReferences)
         {
-            Node t = _doc.GetElementById(token);
+            Node t = el.GetElementById(token);
             if (!t.IsNull && !list.Contains(t))
             {
                 list.Add(t);
@@ -896,7 +896,7 @@ internal sealed class NameComputer
                         AppendPseudo(el, PseudoElementKind.Before);
                     }
 
-                    f.Cursor = el.FirstChild;
+                    f.Cursor = el.FlatFirstChild;
                     break;
                 case 1:
                 {
@@ -909,7 +909,7 @@ internal sealed class NameComputer
                     }
 
                     Node c = f.Cursor;
-                    f.Cursor = c.NextSibling;
+                    f.Cursor = c.FlatNextSibling;
                     if (c.IsElement && _owns.OwnerOf(c.Index) >= 0)
                     {
                         break;
@@ -1026,7 +1026,7 @@ internal sealed class NameComputer
     private string TransformText(Node text)
     {
         string data = text.Data.ToString();
-        Node parent = text.Parent;
+        Node parent = text.FlatParent;
         return parent.IsElement ? TreeText.ApplyTextTransform(data, _styles.GetStyle(parent).GetPropertyValue("text-transform")) : data;
     }
 
@@ -1043,7 +1043,7 @@ internal sealed class NameComputer
             return false;
         }
 
-        Node parent = el.Parent;
+        Node parent = el.FlatParent;
         if (parent.IsElement)
         {
             DisplayValue pd = _styles.GetStyle(parent).Display;

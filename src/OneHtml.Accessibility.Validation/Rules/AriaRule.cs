@@ -152,7 +152,7 @@ internal abstract class AriaRule : IAccessibilityRule
             bool childHas = sub[n.Index];
             sub[n.Index] = childHas || (includeSelf && own[n.Index]);
             // sub[] of a node holds "a descendant (or the node itself, if includeSelf) satisfies": fold it into the parent.
-            Node p = n.ParentElement;
+            Node p = FlatTree.ParentElement(n);
             if (!p.IsNull)
             {
                 sub[p.Index] |= childHas || own[n.Index];

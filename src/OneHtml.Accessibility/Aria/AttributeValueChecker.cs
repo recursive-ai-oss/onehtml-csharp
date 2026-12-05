@@ -12,7 +12,7 @@ internal static class AttributeValueChecker
     /// Adds a diagnostic when the value is invalid or names no element. An empty value is treated as not specified
     /// and is never reported, since browsers ignore it.
     /// </summary>
-    public static void Check(Document document, AriaProperty prop, string name, ReadOnlySpan<char> value, int maxIdReferences, List<RoleDiagnostic> into)
+    public static void Check(Node element, AriaProperty prop, string name, ReadOnlySpan<char> value, int maxIdReferences, List<RoleDiagnostic> into)
     {
         if (value.IsEmpty)
         {
@@ -78,7 +78,7 @@ internal static class AttributeValueChecker
                     }
                     else
                     {
-                        CheckId(document, name, id, into);
+                        CheckId(element, name, id, into);
                     }
 
                     break;
@@ -96,7 +96,7 @@ internal static class AttributeValueChecker
                             return;
                         }
 
-                        CheckId(document, name, id, into);
+                        CheckId(element, name, id, into);
                     }
 
                     break;
@@ -104,9 +104,10 @@ internal static class AttributeValueChecker
         }
     }
 
-    private static void CheckId(Document document, string name, ReadOnlySpan<char> id, List<RoleDiagnostic> into)
+    private static void CheckId(Node element, string name, ReadOnlySpan<char> id, List<RoleDiagnostic> into)
     {
-        if (document.GetElementById(id.ToString()).IsNull)
+        // ID references resolve in the tree scope of the element that holds them (DOM 4.2.4; HTML 3.2.6 IDREF).
+        if (element.GetElementById(id.ToString()).IsNull)
         {
             into.Add(new RoleDiagnostic(RoleDiagnosticKind.BrokenIdReference, name, RoleComputer.Clip(id), "No element has this id."));
         }

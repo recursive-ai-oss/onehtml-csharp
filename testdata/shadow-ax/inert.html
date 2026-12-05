@@ -1,0 +1,5 @@
+<!DOCTYPE html><html><body>
+<div inert><button>light in inert</button></div>
+<x-a inert><template shadowrootmode="open" shadowrootserializable><button>shadow in inert</button><div><b>deep</b></div></template><button>slotted?</button></x-a>
+<x-a inert><template shadowrootmode="open" shadowrootserializable><slot></slot></template><button>slotted in inert</button></x-a>
+</body></html>

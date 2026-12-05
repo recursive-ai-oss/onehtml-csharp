@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Shadow names</title></head>
+<body>
+<button id="b1"><x-a><template shadowrootmode="open" shadowrootserializable>Shadow <b><slot></slot></b> end</template>slotted</x-a></button>
+<a id="l1" href="/p"><x-a><template shadowrootmode="open" shadowrootserializable><img alt="logo alt" src="x.png"><span>text</span></template></x-a></a>
+<h3 id="hd"><x-a><template shadowrootmode="open" shadowrootserializable>Heading <slot name="n">dflt</slot></template><span slot="n">named</span><span>dropped</span></x-a></h3>
+<x-a title="host title"><template shadowrootmode="open" shadowrootserializable><p>para</p></template></x-a>
+<div role="group" aria-label="g"><x-a><template shadowrootmode="open" shadowrootserializable><slot></slot></template><button>nested slot</button></x-a></div>
+<x-a><template shadowrootmode="open" shadowrootserializable><x-b><template shadowrootmode="open" shadowrootserializable><slot></slot><em>deep</em></template><slot></slot></x-b></template><button>forwarded</button></x-a>
+</body></html>

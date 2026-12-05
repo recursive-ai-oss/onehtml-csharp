@@ -166,7 +166,7 @@ internal sealed class PaintCalculator
 
         var chain = new List<Node>();
         PaintState below = _canvas;
-        for (Node e = element; !e.IsNull; e = e.ParentElement)
+        for (Node e = element; !e.IsNull; e = FlatTree.ParentElement(e))
         {
             if (_memo.TryGetValue(e.Index, out PaintState? m))
             {

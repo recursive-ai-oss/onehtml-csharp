@@ -1,5 +1,6 @@
 using System;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Accessibility.Tree;
 
 namespace RecursiveAI.OneHtml.Accessibility.Aria;
 
@@ -303,7 +304,7 @@ internal static class HtmlRoleMapper
             int pos = 0;
             while (AsciiText.NextToken(ids, ref pos, out ReadOnlySpan<char> id))
             {
-                if (!n.Document!.GetElementById(id.ToString()).IsNull)
+                if (!n.GetElementById(id.ToString()).IsNull)
                 {
                     return true;
                 }
@@ -359,17 +360,17 @@ internal static class HtmlRoleMapper
             return false;
         }
 
-        Node target = n.Document!.GetElementById(id.ToString());
+        Node target = n.GetElementById(id.ToString());
         return !target.IsNull && HtmlSemantics.IsHtml(target, "datalist");
     }
 
     private static ImplicitRole MapOption(Node n)
     {
         // el-option: an option in a list of options (select, optgroup in select, datalist).
-        Node p = n.ParentElement;
+        Node p = FlatTree.ParentElement(n);
         if (!p.IsNull && HtmlSemantics.IsHtml(p, "optgroup"))
         {
-            p = p.ParentElement;
+            p = FlatTree.ParentElement(p);
         }
 
         return !p.IsNull && HtmlSemantics.IsHtml(p) && p.LocalName is "select" or "datalist" ? Of("option") : default;
@@ -404,10 +405,10 @@ internal static class HtmlRoleMapper
         }
 
         // Auto state: the header-cell kind of HTML 4.9.11 is approximated; see the Chromium profile.
-        Node row = n.ParentElement;
+        Node row = FlatTree.ParentElement(n);
         if (!row.IsNull && HtmlSemantics.IsHtml(row, "tr"))
         {
-            Node group = row.ParentElement;
+            Node group = FlatTree.ParentElement(row);
             if (!group.IsNull && HtmlSemantics.IsHtml(group, "thead"))
             {
                 return Of("columnheader");

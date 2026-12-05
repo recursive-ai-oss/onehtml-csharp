@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Shadow landmarks</title></head>
+<body>
+<x-page>
+  <template shadowrootmode="open" shadowrootserializable>
+    <header>site header</header>
+    <nav aria-label="Primary"><a href="/a">A</a> <a href="/b">B</a></nav>
+    <main><h1>Main title</h1><slot></slot></main>
+    <footer>site footer</footer>
+  </template>
+  <section aria-label="Slotted region"><h2>Sub</h2><p>slotted content</p></section>
+</x-page>
+<aside>light aside</aside>
+</body></html>

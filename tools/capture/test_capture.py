@@ -117,7 +117,7 @@ def handle(msg):
             v = 42
         elif e == "location.href":
             v = state["url"]
-        elif e == "document.documentElement.outerHTML":
+        elif "serializableShadowRoots" in e:
             v = state["doc"] or ""
         elif "serializeToString" in e:
             v = "<!DOCTYPE html>"

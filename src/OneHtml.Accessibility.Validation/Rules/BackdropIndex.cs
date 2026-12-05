@@ -138,7 +138,7 @@ internal sealed class BackdropIndex
         else if (pos.Equals("absolute", StringComparison.OrdinalIgnoreCase))
         {
             scope = -1;
-            for (Node a = x.ParentElement; !a.IsNull; a = a.ParentElement)
+            for (Node a = FlatTree.ParentElement(x); !a.IsNull; a = FlatTree.ParentElement(a))
             {
                 ComputedStyle p = _context.Styles.GetStyle(a);
                 if (!IsStatic(p) || NotNone(p, "transform") || NotNone(p, "filter") || NotNone(p, "perspective"))
@@ -150,7 +150,7 @@ internal sealed class BackdropIndex
         }
         else if (NotNone(s, "transform") || (image && (HasNegativeMargin(s) || HasRelativeOffset(s, pos))))
         {
-            scope = x.ParentElement.IsNull ? -1 : x.ParentElement.Index;
+            scope = FlatTree.ParentElement(x).IsNull ? -1 : FlatTree.ParentElement(x).Index;
         }
         else
         {
@@ -177,7 +177,7 @@ internal sealed class BackdropIndex
         bool unknownOrder = false;
         if (!useElementBox)
         {
-            for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+            foreach (Node c in FlatTree.ContentChildren(element))
             {
                 if (c.Kind == NodeKind.Text && facts.TryGet(c, out NodeFacts tf) && tf.HasLayout)
                 {
@@ -220,7 +220,7 @@ internal sealed class BackdropIndex
         }
 
         var chain = new HashSet<int>();
-        for (Node a = element; !a.IsNull; a = a.ParentElement)
+        for (Node a = element; !a.IsNull; a = FlatTree.ParentElement(a))
         {
             chain.Add(a.Index);
         }
@@ -293,7 +293,7 @@ internal sealed class BackdropIndex
         }
 
         var chain = new HashSet<int>();
-        for (Node a = element; !a.IsNull; a = a.ParentElement)
+        for (Node a = element; !a.IsNull; a = FlatTree.ParentElement(a))
         {
             chain.Add(a.Index);
         }

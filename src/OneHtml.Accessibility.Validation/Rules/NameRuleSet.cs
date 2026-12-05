@@ -98,7 +98,7 @@ internal static class NameRuleSet
             return false;
         }
 
-        for (Node s = e.PreviousSibling; !s.IsNull; s = s.PreviousSibling)
+        for (Node s = e.FlatPreviousSibling; !s.IsNull; s = s.FlatPreviousSibling)
         {
             if (NameSupport.Is(s, "summary"))
             {

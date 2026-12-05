@@ -13,6 +13,9 @@ internal static class ShadowBits
     public const int Serializable = 8;
     public const int Manual = 16;
     public const int Declarative = 32;
+
+    /// <summary>The root has a null custom element registry and keeps it null (the template had <c>shadowrootcustomelementregistry</c>).</summary>
+    public const int NullRegistry = 64;
 }
 
 /// <summary>

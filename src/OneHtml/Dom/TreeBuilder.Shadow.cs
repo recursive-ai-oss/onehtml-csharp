@@ -89,6 +89,11 @@ internal sealed partial class TreeBuilder
             bits |= ShadowBits.Clonable;
         }
 
+        if (attrs.TryGet("shadowrootcustomelementregistry", out _))
+        {
+            bits |= ShadowBits.NullRegistry;
+        }
+
         if (attrs.TryGet("shadowrootslotassignment", out AttributeView slotMode) && Quirks.AsciiEquals(slotMode.Value, "manual"))
         {
             bits |= ShadowBits.Manual;

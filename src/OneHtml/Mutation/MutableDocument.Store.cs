@@ -547,7 +547,7 @@ public sealed partial class MutableDocument
         ArgumentNullException.ThrowIfNull(localName);
         CheckElementName(localName);
         string n = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
-        if (_ceRegistry is { Count: > 0 })
+        if (CeActive)
         {
             return CreateElement(n, ns, null);
         }
@@ -690,7 +690,7 @@ public sealed partial class MutableDocument
         bool own = CeBegin(false);
         try
         {
-            return ImportCore(source, deep, allRoots: false);
+            return ImportCore(source, deep, allRoots: false, RegSel.Global);
         }
         finally
         {
@@ -699,7 +699,7 @@ public sealed partial class MutableDocument
     }
 
     // DOM importNode copies the roots of clonable hosts; the fragment parser's results keep every root the parser attached.
-    private MutableNode ImportCore(Node source, bool deep, bool allRoots)
+    private MutableNode ImportCore(Node source, bool deep, bool allRoots, RegSel ctx)
     {
         if (source.IsNull || source.Kind == NodeKind.Document)
         {
@@ -711,29 +711,30 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.NotSupportedError, "A shadow root cannot be imported.");
         }
 
-        int root = ImportShallow(source);
+        int root = ImportShallow(source, ctx, out RegSel rootSel);
         if (deep)
         {
-            var stack = new Stack<(Node Src, int Dst)>();
-            stack.Push((source, root));
+            var stack = new Stack<(Node Src, int Dst, RegSel Sel)>();
+            stack.Push((source, root, rootSel));
             while (stack.Count > 0)
             {
-                (Node s, int d) = stack.Pop();
+                (Node s, int d, RegSel sel) = stack.Pop();
                 if (s.Kind == NodeKind.Element && !s.TemplateContent.IsNull && _aux[d] >= 0)
                 {
-                    stack.Push((s.TemplateContent, _aux[d]));
+                    // The content of a template belongs to an inert document, which has no registry.
+                    stack.Push((s.TemplateContent, _aux[d], RegSel.Null));
                 }
                 else if (s.Kind == NodeKind.Element && !s.ShadowRoot.IsNull && (allRoots || s.ShadowRoot.Clonable) && _aux[d] < 0)
                 {
-                    int rd = ImportRoot(s.ShadowRoot, d);
-                    stack.Push((s.ShadowRoot, rd));
+                    int rd = ImportRoot(s.ShadowRoot, d, out RegSel rootRegistry);
+                    stack.Push((s.ShadowRoot, rd, rootRegistry));
                 }
 
                 for (Node c = s.FirstChild; !c.IsNull; c = c.NextSibling)
                 {
-                    int cd = ImportShallow(c);
+                    int cd = ImportShallow(c, sel, out RegSel childSel);
                     AppendRaw(d, cd);
-                    stack.Push((c, cd));
+                    stack.Push((c, cd, childSel));
                 }
             }
         }
@@ -742,10 +743,19 @@ public sealed partial class MutableDocument
     }
 
     // Attaches a root with the properties of an imported one to the detached host and returns it.
-    private int ImportRoot(Node root, int host)
+    private int ImportRoot(Node root, int host, out RegSel registry)
     {
         int r = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
         _dataOff[r] = ShadowBitsOf(root);
+        // A declarative root made from a template with shadowrootcustomelementregistry has a null registry and keeps it (HTML 13.2.6.4.4).
+        registry = RegSel.Global;
+        if (root.Document!.Arena.DataOff[root.Index] is var rb && (rb & ShadowBits.NullRegistry) != 0)
+        {
+            registry = RegSel.Null;
+            CeSetSel(r, registry);
+            CeEnsure(r).KeepNull = true;
+        }
+
         _owner[r] = host;
         _aux[host] = r;
         _rootCount++;
@@ -783,21 +793,37 @@ public sealed partial class MutableDocument
         return bits;
     }
 
-    private int ImportShallow(Node n)
+    private int ImportShallow(Node n, RegSel parentSel, out RegSel sel)
     {
         int s;
+        sel = parentSel;
         switch (n.Kind)
         {
             case NodeKind.Element:
                 s = Make(CreateElementAtom(n.Namespace, InternName(n.LocalName.AsSpan()))).Slot;
+                bool nullMarker = false;
                 foreach (Attr a in n.Attributes)
                 {
                     AddAttrCore(s, a.Namespace, InternName(a.LocalName.AsSpan()), a.Value);
+                    if (n.Namespace == ElementNamespace.Html && a.Namespace == AttributeNamespace.None && a.LocalName == "customelementregistry")
+                    {
+                        nullMarker = true;
+                    }
                 }
 
-                if (_ceRegistry is not null && n.Namespace == ElementNamespace.Html)
+                // The parser gives an element with a customelementregistry attribute a null registry, and its descendants inherit it (HTML 4.13.6).
+                if (nullMarker)
                 {
-                    CeFinishCreatedFromMarkup(s, n.GetAttribute("is"));
+                    sel = RegSel.Null;
+                }
+
+                if (_ceRegistry is not null || sel.Mode != RegMode.Global)
+                {
+                    CeFinishCreatedFromMarkup(s, n.Namespace == ElementNamespace.Html ? n.GetAttribute("is") : null, sel);
+                    if (nullMarker)
+                    {
+                        CeEnsure(s).KeepNull = true;
+                    }
                 }
 
                 break;
@@ -843,7 +869,7 @@ public sealed partial class MutableDocument
         bool own = CeBegin(false);
         try
         {
-            return CloneNodeCore(node, deep);
+            return CloneNodeCore(node, deep, RegSel.Null);
         }
         finally
         {
@@ -851,7 +877,34 @@ public sealed partial class MutableDocument
         }
     }
 
-    private MutableNode CloneNodeCore(MutableNode node, bool deep)
+    /// <summary>
+    /// <c>importNode()</c> for a node of this document (DOM 4.5): a copy made with <paramref name="registry"/> as the registry of the elements that have
+    /// none, as the DOM's "fallback registry" (null: the document's global registry). Elements with a registry keep it; an element with a null registry that
+    /// keeps it null stays null. A shadow root of a clonable host is cloned with its registry (the global one becomes this document's).
+    /// </summary>
+    /// <param name="node">The node to copy.</param>
+    /// <param name="deep">Whether to copy the descendants.</param>
+    /// <param name="registry">The registry for elements with a null registry, or null for the document's.</param>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.NotSupportedError"/> for a shadow root, or a registry of another document; <see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>, <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    public MutableNode ImportNode(MutableNode node, bool deep = true, CustomElementRegistry? registry = null)
+    {
+        if (registry is not null && !ReferenceEquals(registry.Document, this))
+        {
+            throw new DomException(DomExceptionKind.NotSupportedError, "The registry belongs to another document.");
+        }
+
+        bool own = CeBegin(false);
+        try
+        {
+            return CloneNodeCore(node, deep, registry is null ? RegSel.Global : RegSel.Of(registry));
+        }
+        finally
+        {
+            CeEnd(own);
+        }
+    }
+
+    private MutableNode CloneNodeCore(MutableNode node, bool deep, RegSel fallback)
     {
         int src = Check(node);
         if (_kind[src] == (byte)NodeKind.ShadowRoot)
@@ -860,14 +913,21 @@ public sealed partial class MutableDocument
         }
 
         int root = CloneShallow(src);
-        var stack = new Stack<(int Src, int Dst, bool Children)>();
-        stack.Push((src, root, deep));
+        CeCloneRegistry(src, root, fallback);
+        if ((_ceData is not null || _ceRegistry is not null) && CeInTemplateContent(src))
+        {
+            // A copy made inside the template contents owner document stays in it until it is inserted elsewhere.
+            CeEnsure(root).TemplateDocument = true;
+        }
+
+        var stack = new Stack<(int Src, int Dst, bool Children, RegSel Fallback)>();
+        stack.Push((src, root, deep, fallback));
         while (stack.Count > 0)
         {
-            (int s, int d, bool children) = stack.Pop();
+            (int s, int d, bool children, RegSel fb) = stack.Pop();
             if (_aux[s] >= 0 && _aux[d] >= 0 && _kind[_aux[s]] == (byte)NodeKind.DocumentFragment)
             {
-                stack.Push((_aux[s], _aux[d], children));
+                stack.Push((_aux[s], _aux[d], children, fb));
             }
 
             // DOM 4.5: a shadow host whose root is clonable gets a clonable root with the same properties, and the root's children are cloned
@@ -880,7 +940,8 @@ public sealed partial class MutableDocument
                 _owner[rd] = d;
                 _aux[d] = rd;
                 _rootCount++;
-                stack.Push((sr, rd, true));
+                CeCloneRootRegistry(sr, rd);
+                stack.Push((sr, rd, true, RegSel.Null));
             }
 
             if (!children)
@@ -888,11 +949,14 @@ public sealed partial class MutableDocument
                 continue;
             }
 
+            // An element that keeps a null registry stops the fallback for its descendants (DOM 4.5 "clone a node", childFallbackRegistry).
+            RegSel childFallback = _kind[s] == (byte)NodeKind.Element && CeGet(s) is { Mode: RegMode.Null, KeepNull: true } ? RegSel.Null : fb;
             for (int c = _first[s]; c >= 0; c = _next[c])
             {
                 int cd = CloneShallow(c);
+                CeCloneRegistry(c, cd, childFallback);
                 AppendRaw(d, cd);
-                stack.Push((c, cd, true));
+                stack.Push((c, cd, true, childFallback));
             }
         }
 
@@ -989,6 +1053,16 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.HierarchyRequest, "The context must be an element.");
         }
 
+        return ParseFragmentCore(html, c, declarativeShadowRoots, CeContextSel(c));
+    }
+
+    // The registry the parser gives the new elements: the one looked up for the node the markup goes into (HTML 13.4 step "create an element given ... the result of looking up a custom element registry given target").
+    // The content of a template belongs to an inert document, so its elements have a null registry.
+    private RegSel CeContextSel(int c) => (_ceData is null && _ceRegistry is null) ? RegSel.Global : CeIsHtml(c, "template") || CeInTemplateContent(c) ? RegSel.Null : CeSelOf(c);
+
+    private MutableNode ParseFragmentCore(string html, int c, bool declarativeShadowRoots, RegSel registry)
+    {
+
         bool inForm = false;
         for (int p = c; p >= 0; p = _parent[p])
         {
@@ -1002,20 +1076,10 @@ public sealed partial class MutableDocument
         var fc = new FragmentContext((ElementNamespace)_ns[c], _names.NameOf(_name[c]), inForm, (_flags[c] & FIntegration) != 0, _mode);
         Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = declarativeShadowRoots, CustomElementDisablesShadow = CustomElementDisablesShadow });
         MutableNode frag = CreateDocumentFragment();
-        // Elements in template contents belong to an inert document with no registry, so nothing there is upgraded (HTML 4.12.3).
-        bool savedSuppress = _ceSuppressImport;
-        _ceSuppressImport = _ceRegistry is not null && (CeIsHtml(c, "template") || CeInTemplateContent(c));
-        try
+        for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
         {
-            for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
-            {
-                MutableNode imported = ImportCore(n, true, allRoots: true);
-                AppendRaw(frag.Slot, imported.Slot);
-            }
-        }
-        finally
-        {
-            _ceSuppressImport = savedSuppress;
+            MutableNode imported = ImportCore(n, true, allRoots: true, registry);
+            AppendRaw(frag.Slot, imported.Slot);
         }
 
         return frag;

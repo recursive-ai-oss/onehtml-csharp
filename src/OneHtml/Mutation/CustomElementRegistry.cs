@@ -22,10 +22,23 @@ public sealed class CustomElementRegistry
     private readonly Dictionary<string, CustomElementDefinition> _byName = new(StringComparer.Ordinal);
     private readonly Dictionary<object, CustomElementDefinition> _byIdentity = new(ReferenceEqualityComparer.Instance);
 
-    internal CustomElementRegistry(MutableDocument document)
+    private Action<Exception>? _reporter;
+    private Action? _backupRequested;
+    private Action? _checkpoint;
+    private bool _automaticScopes = true;
+
+    internal CustomElementRegistry(MutableDocument document, bool scoped)
     {
         Document = document;
+        IsScoped = scoped;
     }
+
+    /// <summary>
+    /// True for a scoped registry (<c>new CustomElementRegistry()</c> of the HTML Standard, made with
+    /// <see cref="MutableDocument.CreateScopedCustomElementRegistry"/>): it can be given to a shadow root, an element or a subtree, and holds
+    /// autonomous definitions only. False for <see cref="MutableDocument.CustomElements"/>, the document's global registry (HTML 4.13.4 "is scoped").
+    /// </summary>
+    public bool IsScoped { get; }
 
     /// <summary>The document this registry belongs to.</summary>
     public MutableDocument Document { get; }
@@ -52,13 +65,41 @@ public sealed class CustomElementRegistry
     /// constructor that throws during <see cref="MutableDocument.CreateElement(string, ElementNamespace, string?)"/> leaves a failed element
     /// and rethrows.
     /// </summary>
-    public Action<Exception>? ExceptionReporter { get; set; }
+    public Action<Exception>? ExceptionReporter
+    {
+        get => IsScoped ? Document.CustomElements.ExceptionReporter : _reporter;
+        set
+        {
+            if (IsScoped)
+            {
+                Document.CustomElements.ExceptionReporter = value;
+            }
+            else
+            {
+                _reporter = value;
+            }
+        }
+    }
 
     /// <summary>
     /// Called when an element is first put on the backup element queue (HTML 4.13.6 "enqueue an element on the appropriate element queue" with an
     /// empty reactions stack): the host schedules a microtask that calls <see cref="ProcessBackupElementQueue"/>.
     /// </summary>
-    public Action? BackupQueueMicrotaskRequested { get; set; }
+    public Action? BackupQueueMicrotaskRequested
+    {
+        get => IsScoped ? Document.CustomElements.BackupQueueMicrotaskRequested : _backupRequested;
+        set
+        {
+            if (IsScoped)
+            {
+                Document.CustomElements.BackupQueueMicrotaskRequested = value;
+            }
+            else
+            {
+                _backupRequested = value;
+            }
+        }
+    }
 
     /// <summary>
     /// Whether a public mutating method of <see cref="MutableNode"/> and <see cref="MutableDocument"/> that is called with no reactions scope
@@ -66,13 +107,57 @@ public sealed class CustomElementRegistry
     /// its own scope around every <c>[CEReactions]</c> operation is not affected: an operation inside a pushed scope never opens another.
     /// Set it to false to get the specification's behaviour for calls made with no scope: reactions go on the backup element queue.
     /// </summary>
-    public bool AutomaticReactionScopes { get; set; } = true;
+    public bool AutomaticReactionScopes
+    {
+        get => IsScoped ? Document.CustomElements.AutomaticReactionScopes : _automaticScopes;
+        set
+        {
+            if (IsScoped)
+            {
+                Document.CustomElements.AutomaticReactionScopes = value;
+            }
+            else
+            {
+                _automaticScopes = value;
+            }
+        }
+    }
 
     /// <summary>The document's "throw on dynamic markup insertion counter" (HTML 8.4): raised while a parser-created custom element is constructed. The host's <c>document.write</c> and <c>open</c> throw <see cref="DomExceptionKind.InvalidStateError"/> while it is above zero.</summary>
-    public int ThrowOnDynamicMarkupInsertionCounter { get; internal set; }
+    public int ThrowOnDynamicMarkupInsertionCounter
+    {
+        get => IsScoped ? Document.CustomElements.ThrowOnDynamicMarkupInsertionCounter : _dynamicMarkupCounter;
+        internal set
+        {
+            if (IsScoped)
+            {
+                Document.CustomElements.ThrowOnDynamicMarkupInsertionCounter = value;
+            }
+            else
+            {
+                _dynamicMarkupCounter = value;
+            }
+        }
+    }
+
+    private int _dynamicMarkupCounter;
 
     /// <summary>Called by the parser's "create an element for a token" before a custom element is constructed (HTML 13.2.6.1, step 6): the host performs a microtask checkpoint, but only when its JavaScript execution context stack is empty.</summary>
-    public Action? PerformMicrotaskCheckpoint { get; set; }
+    public Action? PerformMicrotaskCheckpoint
+    {
+        get => IsScoped ? Document.CustomElements.PerformMicrotaskCheckpoint : _checkpoint;
+        set
+        {
+            if (IsScoped)
+            {
+                Document.CustomElements.PerformMicrotaskCheckpoint = value;
+            }
+            else
+            {
+                _checkpoint = value;
+            }
+        }
+    }
 
     /// <summary>The number of element queues on the custom element reactions stack.</summary>
     public int ReactionsStackDepth => Document.CeStackDepth;
@@ -92,11 +177,14 @@ public sealed class CustomElementRegistry
     internal void Add(CustomElementDefinition definition)
     {
         _definitions.Add(definition);
+        Document.CeDefinitionAdded();
         _byName[definition.Name] = definition;
         _byIdentity[definition.CapturedIdentity] = definition;
     }
 
     internal bool HasIdentity(object identity) => _byIdentity.ContainsKey(identity);
+
+    internal CustomElementDefinition? GetByIdentity(object identity) => _byIdentity.TryGetValue(identity, out CustomElementDefinition? d) ? d : null;
 
     /// <summary>
     /// Defines a custom element (HTML 4.13.4 <c>define</c>) and queues an upgrade reaction for every element of the document, in shadow-including
@@ -108,7 +196,7 @@ public sealed class CustomElementRegistry
     public void Define(CustomElementDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        Document.CeDefine(definition);
+        Document.CeDefine(this, definition);
     }
 
     /// <summary>The definition registered under <paramref name="name"/> (HTML 4.13.4 <c>get</c>), or null.</summary>
@@ -135,7 +223,29 @@ public sealed class CustomElementRegistry
     /// </summary>
     /// <param name="root">The root node.</param>
     /// <exception cref="DomException"><see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>.</exception>
-    public void Upgrade(MutableNode root) => Document.CeUpgradeTree(root);
+    public void Upgrade(MutableNode root) => Document.CeUpgradeTree(this, root);
+
+    /// <summary>
+    /// <c>initialize(root)</c> (HTML 4.13.4): gives this registry to every inclusive descendant of <paramref name="root"/> that has a null registry
+    /// (and to a shadow root or the document root that has none), permanently, and tries to upgrade the elements that now belong to it.
+    /// </summary>
+    /// <param name="root">The root: an element, a shadow root, a fragment or the document.</param>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.NotSupportedError"/> when this is the global registry and the root is the document, or does not belong to the global registry.</exception>
+    public void Initialize(MutableNode root) => Document.CeInitialize(this, root);
+
+    /// <summary>
+    /// The definition a constructor stands for when the host runs the base <c>HTMLElement</c> constructor (HTML 3.2.8.1 steps 1 to 3): the one in the
+    /// registry the constructor is being run for during an upgrade or <c>createElement</c>, else the one in the global registry, else null (a scoped-only
+    /// constructor called directly: the host throws a <c>TypeError</c>).
+    /// </summary>
+    /// <param name="constructorIdentity">The <see cref="CustomElementDefinition.ConstructorIdentity"/> of the running constructor (<c>new.target</c>).</param>
+    /// <returns>The definition, or null.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="constructorIdentity"/> is null.</exception>
+    public CustomElementDefinition? ResolveConstructor(object constructorIdentity)
+    {
+        ArgumentNullException.ThrowIfNull(constructorIdentity);
+        return Document.CeResolveConstructor(constructorIdentity);
+    }
 
     /// <summary>The custom element state of an element (HTML 4.13.3). Non-elements and non-HTML elements are <see cref="CustomElementState.Uncustomized"/>.</summary>
     /// <param name="element">A node of this document.</param>

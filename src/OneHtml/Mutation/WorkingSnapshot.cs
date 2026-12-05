@@ -207,7 +207,7 @@ public sealed partial class MutableDocument
 
         // A shadow root's markup is parsed in the context of its host.
         int context = _kind[slot] == (byte)NodeKind.ShadowRoot ? _owner[slot] : slot;
-        MutableNode frag = ParseFragment(html, Make(context), declarative);
+        MutableNode frag = ParseFragmentCore(html, context, declarative, CeContextSel(slot));
         int target = AuxOf(slot) >= 0 ? _aux[slot] : slot;
         if (MoOn)
         {
@@ -249,7 +249,7 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.HierarchyRequest, "There is no element to be the context of the markup.");
         }
 
-        MutableNode frag = ParseFragment(html, Make(parent));
+        MutableNode frag = ParseFragmentCore(html, parent, false, CeContextSel(parent));
         int reference = position switch
         {
             InsertPosition.BeforeBegin => slot,

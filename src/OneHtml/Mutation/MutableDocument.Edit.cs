@@ -348,6 +348,9 @@ public sealed partial class MutableDocument
             return;
         }
 
+        // A node taken out of template content is still a node of the template contents owner document until it is inserted elsewhere.
+        bool fromTemplate = (_ceData is not null || _ceRegistry is not null) && CeInTemplateContent(n);
+
         BaseRec r = TouchStruct(n);
         RecordLinks(_prev[n]);
         RecordLinks(_next[n]);
@@ -461,6 +464,11 @@ public sealed partial class MutableDocument
         }
 
         ValidatePreInsert(parent, node, reference, replacing);
+        if (_ceData is not null || _ceRegistry is not null)
+        {
+            CeAdoptOnInsert(parent, node);
+        }
+
         if (reference == node)
         {
             reference = _next[node];

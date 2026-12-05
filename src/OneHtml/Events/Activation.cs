@@ -114,7 +114,7 @@ internal static class BuiltInActivation
                     ActivateInput(n, e, hooks);
                     break;
                 case "button":
-                    ActivateButton(n, hooks);
+                    ActivateButton(n, e, hooks);
                     break;
                 case "label":
                     ActivateLabel(n, e, originalTarget, hooks);
@@ -133,11 +133,12 @@ internal static class BuiltInActivation
         string type = InputType(n);
         if (type is "checkbox" or "radio")
         {
-            // HTML 4.10.5.1.15 and .16 input activation behavior.
+            // HTML 4.10.5.1.15 and .16 input activation behavior. The events are trusted when the click that activated the control was
+            // (a pointer or key press the host dispatched), untrusted after click() or a script-made click.
             if (n.IsConnected)
             {
-                EventDispatcher.Dispatch(n, new DomEvent("input", bubbles: true, composed: true), hooks);
-                EventDispatcher.Dispatch(n, new DomEvent("change", bubbles: true), hooks);
+                EventDispatcher.Dispatch(n, new DomEvent("input", bubbles: true, composed: true) { IsTrusted = e.IsTrusted }, hooks);
+                EventDispatcher.Dispatch(n, new DomEvent("change", bubbles: true) { IsTrusted = e.IsTrusted }, hooks);
             }
 
             return;
@@ -152,15 +153,15 @@ internal static class BuiltInActivation
         {
             case "submit":
             case "image":
-                SubmitFormOf(n, n, hooks);
+                SubmitFormOf(n, n, e.IsTrusted, hooks);
                 break;
             case "reset":
-                ResetFormOf(n, hooks);
+                ResetFormOf(n, e.IsTrusted, hooks);
                 break;
         }
     }
 
-    private static void ActivateButton(MutableNode n, EventHostHooks hooks)
+    private static void ActivateButton(MutableNode n, DomEvent e, EventHostHooks hooks)
     {
         if (IsDisabled(n))
         {
@@ -170,15 +171,15 @@ internal static class BuiltInActivation
         string type = (n.GetAttribute("type") ?? string.Empty).ToLowerInvariantAscii();
         if (type == "reset")
         {
-            ResetFormOf(n, hooks);
+            ResetFormOf(n, e.IsTrusted, hooks);
         }
         else if (type != "button")
         {
-            SubmitFormOf(n, n, hooks);
+            SubmitFormOf(n, n, e.IsTrusted, hooks);
         }
     }
 
-    private static void SubmitFormOf(MutableNode control, MutableNode submitter, EventHostHooks hooks)
+    private static void SubmitFormOf(MutableNode control, MutableNode submitter, bool trusted, EventHostHooks hooks)
     {
         MutableNode form = FormOwner(control);
         if (form.IsNull)
@@ -193,14 +194,14 @@ internal static class BuiltInActivation
             return;
         }
 
-        var ev = new SubmitEvent("submit", bubbles: true, cancelable: true) { Submitter = submitter };
+        var ev = new SubmitEvent("submit", bubbles: true, cancelable: true) { Submitter = submitter, IsTrusted = trusted };
         if (EventDispatcher.Dispatch(form, ev, hooks))
         {
             hooks.SubmitForm(form, submitter);
         }
     }
 
-    private static void ResetFormOf(MutableNode control, EventHostHooks hooks)
+    private static void ResetFormOf(MutableNode control, bool trusted, EventHostHooks hooks)
     {
         MutableNode form = FormOwner(control);
         if (form.IsNull)
@@ -208,7 +209,7 @@ internal static class BuiltInActivation
             return;
         }
 
-        if (EventDispatcher.Dispatch(form, new DomEvent("reset", bubbles: true, cancelable: true), hooks))
+        if (EventDispatcher.Dispatch(form, new DomEvent("reset", bubbles: true, cancelable: true) { IsTrusted = trusted }, hooks))
         {
             form.ResetFormState();
             hooks.ResetForm(form);

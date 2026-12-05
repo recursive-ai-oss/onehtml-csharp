@@ -36,6 +36,48 @@ public sealed partial class MutableDocument
         set => Events.Hooks = value;
     }
 
+    /// <summary>
+    /// HTML 8.4.3 "erase all event listeners and handlers", given this document: removes every listener and event handler of the document and of
+    /// every shadow-including descendant of it (open and closed shadow roots included), and of the window target when asked. Nodes outside the
+    /// tree, template contents and host-registered activation behaviours are untouched. It is what <c>document.open()</c> does before it
+    /// replaces the children (steps 9 and 10); <see cref="Parsing.DocumentOpenHost.EraseEventListeners"/> calls it by default.
+    /// </summary>
+    /// <param name="includeWindow">Also erase the listeners of <see cref="EventWindow"/> (step 10, when the document is the window's active document). Default false.</param>
+    public void EraseAllEventListeners(bool includeWindow = false)
+    {
+        if (_events is null)
+        {
+            return;
+        }
+
+        // An explicit stack: the walk never follows input depth.
+        var stack = new System.Collections.Generic.Stack<MutableNode>();
+        stack.Push(Root);
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            _events.Get(n)?.Clear();
+            if (n.Kind == NodeKind.Element)
+            {
+                MutableNode sr = n.ShadowRoot;
+                if (!sr.IsNull)
+                {
+                    stack.Push(sr);
+                }
+            }
+
+            for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                stack.Push(c);
+            }
+        }
+
+        if (includeWindow)
+        {
+            _events.Window?.ListenersOrNull?.Clear();
+        }
+    }
+
     // DOM 4.3.1 step 6: slotchange bubbles, is not composed, and is fired at each signalled slot that is still alive. Listener errors go
     // to the event hooks, so one slot cannot stop the next. Called from NotifyMutationObservers before the slot-change hooks run.
     private static void FireSlotChangeEvent(MutableNode slot)

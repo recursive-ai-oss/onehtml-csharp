@@ -1138,6 +1138,7 @@ internal sealed class XmlParser
         }
 
         FlushText();
+        _d.CeXmlElementCreated(el, Parent);
         Parent.AppendChild(el);
         if (empty)
         {

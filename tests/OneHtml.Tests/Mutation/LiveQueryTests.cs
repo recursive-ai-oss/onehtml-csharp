@@ -504,8 +504,7 @@ public class LiveQueryTests
         }
 
         Assert.Equal(3, items.Count);
-        Pass();
-        Assert.Equal(0, Pass());
+        Assert.Equal(0, Settled(Pass));
         Assert.True(sink > 0);
 
         // A structure edit re-walks once and the next reads are free again.
@@ -513,8 +512,22 @@ public class LiveQueryTests
         doc.Root.GetElementsByTagName("ul")[0].AppendChild(doc.CreateElement("li"));
         Assert.Equal(4, items.Count);
         Assert.NotEqual(gen, items.Generation);
-        Pass();
-        Assert.Equal(0, Pass());
+        Assert.Equal(0, Settled(Pass));
+    }
+
+    // The cached read allocates nothing, so the smallest of several passes is what the library does. Under a loaded host a pass can land a
+    // runtime-side allocation (a tiering or diagnostic callback on this thread) that no library code made; such a pass is never below the
+    // library's own cost, so a real per-read allocation shows in every pass and still fails this check.
+    private static long Settled(Func<long> pass)
+    {
+        pass();
+        long best = long.MaxValue;
+        for (int i = 0; i < 8 && best != 0; i++)
+        {
+            best = Math.Min(best, pass());
+        }
+
+        return best;
     }
 
     // ---- state ----

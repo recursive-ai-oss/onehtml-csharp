@@ -69,6 +69,9 @@ internal sealed partial class TreeBuilder
         _mode = Mode.Initial;
     }
 
+    // The working node a mirror element is being linked into while it is made, or -1: it decides the element's custom element registry.
+    private int _registryParent = -1;
+
     private ReadOnlySpan<char> Txt => _text is not null ? _text : _tz.TextView;
 
     private void SetKey(int id, int slot)
@@ -107,8 +110,10 @@ internal sealed partial class TreeBuilder
         switch ((NodeKind)_a.Kind[id])
         {
             case NodeKind.Element:
-                if (doc.ParserCeActive)
+                if (doc.ParserHasRegistry)
                 {
+                    // The element gets the custom element registry of the node it is being created for (HTML 13.2.6.1, "looking up a custom
+                    // element registry"); the same rule as the batch parse, which reads it from the finished tree.
                     // HTML 13.2.6.1 "create an element for a token" with "will execute script": the registry constructs a custom element
                     // synchronously and appends the token's attributes afterwards.
                     var attrs = new List<MutableAttr>(_a.AttrCount[id]);
@@ -119,7 +124,7 @@ internal sealed partial class TreeBuilder
                         attrs.Add(new MutableAttr((AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), _names.NameOf(_a.AName[row]), new string(AttrValue(row))));
                     }
 
-                    slot = doc.ParserCreateForToken(_names.NameOf(_a.Name[id]), (ElementNamespace)_a.Ns[id], attrs, (_a.Flags[id] & F.IntegrationPoint) != 0);
+                    slot = doc.ParserCreateForToken(_names.NameOf(_a.Name[id]), (ElementNamespace)_a.Ns[id], attrs, (_a.Flags[id] & F.IntegrationPoint) != 0, _registryParent);
                     SetKey(id, slot);
                 }
                 else
@@ -206,7 +211,17 @@ internal sealed partial class TreeBuilder
         }
 
         int ps = RealOf(parent);
-        int ns = RealOf(node);
+        _registryParent = ps;
+        int ns;
+        try
+        {
+            ns = RealOf(node);
+        }
+        finally
+        {
+            _registryParent = -1;
+        }
+
         _doc.ParserInsert(ps, ns, before < 0 ? -1 : RealOf(before));
     }
 
@@ -260,9 +275,9 @@ internal sealed partial class TreeBuilder
         }
     }
 
-    private void AttachShadowLive(int host, int root, int bits)
+    private void AttachShadowLive(int host, int root, int bits, string? referenceTarget)
     {
-        int slot = _doc!.ParserAttachShadow(RealOf(host), bits);
+        int slot = _doc!.ParserAttachShadow(RealOf(host), bits, referenceTarget);
         SetKey(root, slot);
     }
 

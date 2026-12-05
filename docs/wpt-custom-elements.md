@@ -6,20 +6,19 @@ The library's tests translate the DOM-level assertions of these pages into C# (`
 
 | Status | Files | Test calls |
 |---|---:|---:|
-| translated | 1 | 3 |
-| partial | 59 | 358 |
-| none | 143 | 814 |
+| translated | 14 | 58 |
+| partial | 78 | 544 |
+| none | 111 | 573 |
 | support | 10 | 60 |
 | **all** | **213** | **1235** |
 
-Of 203 test files, 60 have C# coverage (1 translated, 59 partial), holding 361 of 1175 test calls. "Test calls" counts `test()`, `promise_test()` and reactions.js helper calls in the file; a helper call stands for several tests, so the numbers show size, not a pass count.
+Of 203 test files, 92 have C# coverage (14 translated, 78 partial), holding 602 of 1175 test calls. "Test calls" counts `test()`, `promise_test()` and reactions.js helper calls in the file; a helper call stands for several tests, so the numbers show size, not a pass count.
 
 ## Files with no coverage, by reason
 
 | Reason | Files | Test calls |
 |---|---:|---:|
 | tests a Web IDL interface or reflection the library does not have; the attribute change it causes is covered by the translated reactions tests | 47 | 219 |
-| scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit | 38 | 332 |
 | needs the incremental parser or a script runtime (document.write, script execution during parsing); the hook it calls, CreateElementForToken, is covered | 16 | 83 |
 | host work (events, focus, rendering, form submission, labels); the library holds the data; or form.elements, fieldset.elements and namedItem collections the library does not have | 12 | 57 |
 | tests JavaScript classes, prototypes, new.target, realms or garbage collection, not DOM behaviour | 11 | 50 |
@@ -27,9 +26,14 @@ Of 203 test files, 60 have C# coverage (1 translated, 59 partial), holding 361 o
 | createElementNS with prefixes and namespace checks; the library creates elements by namespace enum and has no prefixes | 4 | 12 |
 | element-reference ARIA reflection and ElementInternals-driven behaviours (IDL) | 4 | 36 |
 | adoptNode between documents; the library cannot adopt between documents yet | 2 | 12 |
-| ElementInternals.shadowRoot is not implemented | 1 | 7 |
+| browsing contexts and per-window objects | 2 | 1 |
 | print rendering | 1 | 0 |
 | live Range boundaries; a later unit | 1 | 2 |
+| importNode between two documents; the library cannot adopt between documents | 1 | 15 |
+| adoptNode between documents; the library cannot adopt between documents | 1 | 36 |
+| the XML parser | 1 | 4 |
+| every case adopts a subtree into another document (an iframe) | 1 | 33 |
+| documents with no browsing context and no registry (new Document()); a MutableDocument always has the global registry | 1 | 9 |
 | window error events; the library hands the exception to ExceptionReporter (covered by A_callback_that_throws_is_reported_and_the_rest_still_run) | 1 | 4 |
 
 ## Files
@@ -69,7 +73,7 @@ Of 203 test files, 60 have C# coverage (1 translated, 59 partial), holding 361 o
 | `element-internals-aria-element-reflection-shadow-including-root.tentative.html` | 7 | none | element-reference ARIA reflection and ElementInternals-driven behaviours (IDL) |
 | `element-internals-aria-element-reflection.html` | 9 | none | element-reference ARIA reflection and ElementInternals-driven behaviours (IDL) |
 | `element-internals-behaviors.tentative.html` | 10 | none | element-reference ARIA reflection and ElementInternals-driven behaviours (IDL) |
-| `element-internals-shadowroot.html` | 7 | none | ElementInternals.shadowRoot is not implemented |
+| `element-internals-shadowroot.html` | 7 | translated | ElementInternals_shadowRoot_reveals_the_root_the_element_attached_itself, ElementInternals_attachInternals_timing_and_pre_attached_roots, ElementInternals_shadowRoot_reveals_declarative_roots_even_when_closed |
 | `enqueue-custom-element-callback-reactions-inside-another-callback.html` | 8 | partial | A_host_scope_defers_reactions_until_it_pops, Scopes_nest_and_each_pop_runs_its_own_queue, Reactions_made_while_reactions_run_go_to_the_enclosing_queue; tests whose triggers are JavaScript property setters run the same operations through the host's brackets |
 | `form-associated/ElementInternals-NotSupportedError.html` | 1 | partial | Form_internals_throw_NotSupportedError_for_other_elements |
 | `form-associated/ElementInternals-behavior-accessibility.tentative.html` | 10 | none | element-reference ARIA reflection and ElementInternals-driven behaviours (IDL) |
@@ -179,45 +183,45 @@ Of 203 test files, 60 have C# coverage (1 translated, 59 partial), holding 361 o
 | `reactions/customized-builtins/HTMLTableColElement.html` | 1 | none | tests a Web IDL interface or reflection the library does not have; the attribute change it causes is covered by the translated reactions tests |
 | `reactions/customized-builtins/HTMLTimeElement.html` | 1 | none | tests a Web IDL interface or reflection the library does not have; the attribute change it causes is covered by the translated reactions tests |
 | `reactions/with-exceptions.html` | 1 | partial | A_callback_that_throws_is_reported_and_the_rest_still_run, Without_a_reporter_callback_exceptions_are_rethrown_after_all_reactions_ran |
-| `registries/Construct.html` | 3 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/CustomElementRegistry-define.html` | 3 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/CustomElementRegistry-initialize.html` | 13 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/CustomElementRegistry-multi-register.html` | 2 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/CustomElementRegistry-upgrade.html` | 5 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/Document-createElement.html` | 10 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/Document-createElementNS.html` | 10 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/Document-customElementRegistry.html` | 4 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/Document-importNode-cross-document.window.js` | 15 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/Document-importNode.html` | 20 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/Element-customElementRegistry-exceptions.html` | 3 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/Element-customElementRegistry.html` | 11 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/Element-innerHTML.html` | 12 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/ShadowRoot-init-customElementRegistry.html` | 12 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/ShadowRoot-init-declarative.html` | 3 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/ShadowRoot-innerHTML.html` | 4 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/adoption.window.js` | 36 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/constructor-direct-call-fallback-registry.window.js` | 2 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/constructor-reentry-createElement.window.js` | 4 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/constructor-reentry-with-different-definition.html` | 4 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
+| `registries/Construct.html` | 3 | translated | ScopedRegistryTests.A_constructor_with_only_a_scoped_definition_fails_when_called_directly, ScopedRegistryTests.A_direct_call_uses_the_global_registry_to_create_an_element, ScopedRegistryTests.A_constructor_can_create_elements_of_another_registry_before_or_after_super |
+| `registries/CustomElementRegistry-define.html` | 3 | translated | ScopedRegistryTests.Define_a_scoped_registry_is_not_the_global_one_and_definitions_stay_apart |
+| `registries/CustomElementRegistry-initialize.html` | 13 | partial | ScopedRegistryTests.Initialize_throws_for_the_global_registry_on_a_document_and_works_on_trees, ScopedRegistryTests.Initialize_sets_the_global_registry_on_a_null_registry_tree_but_not_on_nested_roots, ScopedRegistryTests.Initialize_with_a_scoped_registry_is_permanent_and_skips_elements_that_have_one, ScopedRegistryTests.Initialize_is_a_no_op_on_a_subtree_with_a_non_null_registry, ScopedRegistryTests.Initialize_sets_the_registry_of_shadow_root_descendants_with_no_registry; the tests that make a Document with new Document() (a document with no registry) and the typeof checks are not translated |
+| `registries/CustomElementRegistry-multi-register.html` | 2 | translated | ScopedRegistryTests.The_same_constructor_can_be_registered_in_different_registries_but_not_twice_in_one |
+| `registries/CustomElementRegistry-upgrade.html` | 5 | partial | ScopedRegistryTests.Upgrade_only_touches_candidates_of_the_registry_it_is_called_on, ScopedRegistryTests.Upgrade_leaves_candidates_without_a_registry_alone_and_later_definitions_apply; the typeof check is JavaScript |
+| `registries/Document-createElement.html` | 10 | partial | ScopedRegistryTests.CreateElement_uses_the_global_registry_by_default_and_the_given_one_when_asked, ScopedRegistryTests.CreateElement_with_a_null_registry_makes_elements_that_are_never_upgraded, ScopedRegistryTests.CreateElement_candidates_of_a_scoped_registry_upgrade_when_defined_and_connected; createElementNS is CreateElement with the namespace; the test on a document with no browsing context (new Document()) is not translated |
+| `registries/Document-createElementNS.html` | 10 | partial | ScopedRegistryTests.CreateElement_uses_the_global_registry_by_default_and_the_given_one_when_asked, ScopedRegistryTests.CreateElement_with_a_null_registry_makes_elements_that_are_never_upgraded, ScopedRegistryTests.CreateElement_candidates_of_a_scoped_registry_upgrade_when_defined_and_connected; createElementNS is CreateElement with the namespace; the test on a document with no browsing context (new Document()) is not translated |
+| `registries/Document-customElementRegistry.html` | 4 | partial | ScopedRegistryTests.The_document_registry_is_the_global_one; documents without a browsing context and iframes are not translated |
+| `registries/Document-importNode-cross-document.window.js` | 15 | none | importNode between two documents; the library cannot adopt between documents |
+| `registries/Document-importNode.html` | 20 | partial | ScopedRegistryTests.ImportNode_clones_with_the_global_registry_by_default_and_the_targets_registry_if_it_has_one, ScopedRegistryTests.ImportNode_preserves_a_null_registry_that_is_kept_null, ScopedRegistryTests.ImportNode_of_a_shadow_host_with_a_declarative_root_uses_the_documents_or_the_given_registry, ScopedRegistryTests.ImportNode_keeps_the_registry_an_element_has_even_when_it_is_not_the_global_one, ScopedRegistryTests.ImportNode_of_template_content_uses_the_global_or_the_given_registry, ScopedRegistryTests.ImportNode_of_template_content_leaves_nested_template_content_inert, ScopedRegistryTests.ImportNode_depth_follows_the_deep_flag, ScopedRegistryTests.ImportNode_fallback_reaches_null_registry_descendants_under_a_non_null_ancestor; the node of the second test of a document with no registry is an element with a null registry; the IDL option conversions are the host's |
+| `registries/Element-customElementRegistry-exceptions.html` | 3 | partial | ScopedRegistryTests.A_failed_element_keeps_its_registry; the declarative-shadow-tree test runs in an iframe |
+| `registries/Element-customElementRegistry.html` | 11 | partial | ScopedRegistryTests.Element_registry_defaults_follow_the_document_and_declarative_roots, ScopedRegistryTests.A_clone_of_a_null_registry_shadow_tree_stays_null_until_it_is_inserted_or_initialized, ScopedRegistryTests.Element_registry_of_createElement_results_and_inside_constructors; the test that moves an element into an iframe document is not translated |
+| `registries/Element-innerHTML.html` | 12 | partial | ScopedRegistryTests.InnerHtml_uses_the_registry_of_the_element_it_is_set_on, ScopedRegistryTests.InnerHtml_on_an_inserted_element_keeps_using_the_registry_it_was_created_with, ScopedRegistryTests.InnerHtml_and_insertAdjacentHTML_in_a_null_registry_tree_make_null_registry_elements, ScopedRegistryTests.InnerHtml_on_a_template_uses_the_content_registry_and_adoption_gives_the_documents, ScopedRegistryTests.InsertAdjacentHtml_outside_the_element_uses_the_registry_of_the_containing_scope; the createContextualFragment tests need Range and the outerHTML setter test needs outerHTML, which the library does not have |
+| `registries/ShadowRoot-init-customElementRegistry.html` | 12 | translated | ScopedRegistryTests.AttachShadow_registry_defaults_to_the_global_one_and_takes_the_option, ScopedRegistryTests.AttachShadow_with_a_null_registry_gives_a_null_registry_root, ScopedRegistryTests.AttachShadow_null_registry_on_a_null_registry_host_from_template_content |
+| `registries/ShadowRoot-init-declarative.html` | 3 | translated | ScopedRegistryTests.A_null_registry_declarative_root_gives_attachShadow_the_documents_registry |
+| `registries/ShadowRoot-innerHTML.html` | 4 | translated | ScopedRegistryTests.ShadowRoot_innerHTML_uses_the_roots_scoped_registry, ScopedRegistryTests.ShadowRoot_innerHTML_prefers_the_scoped_registry_over_the_global_definition_of_the_name, ScopedRegistryTests.ShadowRoot_innerHTML_does_not_upgrade_inside_a_template_and_makes_unknown_elements |
+| `registries/adoption.window.js` | 36 | none | adoptNode between documents; the library cannot adopt between documents |
+| `registries/constructor-direct-call-fallback-registry.window.js` | 2 | translated | ScopedRegistryTests.A_global_only_constructor_called_directly_works_during_a_scoped_upgrade |
+| `registries/constructor-reentry-createElement.window.js` | 4 | translated | ScopedRegistryTests.Re_entry_via_createElement_with_a_different_registry, ScopedRegistryTests.A_global_only_constructor_called_directly_works_during_a_scoped_createElement |
+| `registries/constructor-reentry-with-different-definition.html` | 4 | translated | ScopedRegistryTests.Re_entry_via_upgrade_in_the_other_registry_before_and_after_super, ScopedRegistryTests.Re_entry_via_a_direct_call_before_and_after_super_creates_one_element_or_blocks_the_nested_call; instanceof is checked by the definition the element was constructed with |
 | `registries/define-customized-builtins.html` | 2 | partial | Define_extends_a_valid_custom_name_or_an_unknown_element_throws, Define_extends_a_known_element_works_and_getters_report_it; the IDL conversions of the options dictionary are the host's |
-| `registries/define.html` | 13 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/element-mutation-null-registry-removal.html` | 1 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/element-mutation.html` | 5 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/global.window.js` | 5 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/initial-about-blank.window.js` | 1 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/per-document.html` | 0 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/pseudo-class-defined.window.js` | 3 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/scoped-custom-element-registry-customelementregistry-attribute-in-xhtml.xhtml` | 4 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/scoped-custom-element-registry-customelementregistry-attribute.html` | 17 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/scoped-registry-append.html` | 16 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/scoped-registry-define-upgrade-criteria.html` | 14 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/scoped-registry-define-upgrade-order.html` | 7 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/scoped-registry-effective-global-registry.html` | 33 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/scoped-registry-initialize-upgrades.html` | 6 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/scoped-registry-initialize.html` | 9 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/scoped-registry-registry-define-get-etc.html` | 7 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/template.window.js` | 10 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
-| `registries/upgrade.html` | 5 | none | scoped custom element registries (new CustomElementRegistry(), the customElementRegistry property); a later unit |
+| `registries/define.html` | 13 | partial | Define_with_an_invalid_name_throws_SyntaxError, Define_accepts_valid_names, Define_twice_and_define_with_a_used_constructor_throw_NotSupportedError; the constructor-type, prototype and callback-getter tests are JavaScript |
+| `registries/element-mutation-null-registry-removal.html` | 1 | translated | ScopedRegistryTests.A_null_registry_element_keeps_it_after_removal_from_a_null_registry_root |
+| `registries/element-mutation.html` | 5 | partial | ScopedRegistryTests.Mutations_do_not_change_the_registry_of_an_element; append, prepend and insertBefore are translated; the file runs the same cases for the other mutation methods |
+| `registries/global.window.js` | 5 | translated | ScopedRegistryTests.The_global_registry_refuses_nodes_and_options_of_another_document |
+| `registries/initial-about-blank.window.js` | 1 | none | browsing contexts and per-window objects |
+| `registries/per-document.html` | 0 | none | browsing contexts and per-window objects |
+| `registries/pseudo-class-defined.window.js` | 3 | partial | ScopedRegistryTests.Defined_does_not_care_about_the_registry_and_follows_initialize; a document with no browsing context is stood for by elements with a null registry |
+| `registries/scoped-custom-element-registry-customelementregistry-attribute-in-xhtml.xhtml` | 4 | none | the XML parser |
+| `registries/scoped-custom-element-registry-customelementregistry-attribute.html` | 17 | partial | ScopedRegistryTests.The_parser_gives_elements_with_the_customelementregistry_attribute_and_their_descendants_a_null_registry, ScopedRegistryTests.Setting_the_attribute_after_creation_does_not_change_the_registry_and_clones_keep_null, ScopedRegistryTests.Descendants_of_an_element_with_a_null_registry_use_it_and_the_attribute_in_a_constructor_changes_nothing; the iframe and srcdoc documents are not translated; their cases run in one document |
+| `registries/scoped-registry-append.html` | 16 | partial | ScopedRegistryTests.Appending_nodes_with_a_null_registry_within_the_document_does_not_set_the_registry, ScopedRegistryTests.A_node_taken_out_of_template_content_gets_the_global_registry_when_it_is_inserted, ScopedRegistryTests.Declarative_roots_in_cloned_template_content_gain_or_keep_registries_when_adopted, ScopedRegistryTests.Adopted_null_registry_elements_take_the_effective_global_registry_of_their_parent; the cases that insert nodes from another document, and adoptNode, are not translated |
+| `registries/scoped-registry-define-upgrade-criteria.html` | 14 | partial | ScopedRegistryTests.Defining_in_a_scoped_registry_upgrades_the_nodes_associated_with_it, ScopedRegistryTests.Defining_in_the_global_registry_does_not_touch_roots_that_use_a_scoped_registry, ScopedRegistryTests.Defining_in_the_global_registry_affects_roots_that_also_use_the_global_registry, ScopedRegistryTests.Defining_in_a_scoped_registry_affects_all_its_roots_and_no_other_tree, ScopedRegistryTests.Defining_in_a_scoped_registry_upgrades_nodes_moved_to_another_tree, ScopedRegistryTests.Defining_in_a_scoped_registry_does_not_upgrade_disconnected_elements; the tests with iframes, other windows, constructed documents and detached frames are not translated |
+| `registries/scoped-registry-define-upgrade-order.html` | 7 | partial | ScopedRegistryTests.Upgrade_order_is_tree_order_in_one_tree_scope_and_shadow_including_across_scopes; the four tests of the upgrade order across documents (iframes) are not translated |
+| `registries/scoped-registry-effective-global-registry.html` | 33 | none | every case adopts a subtree into another document (an iframe) |
+| `registries/scoped-registry-initialize-upgrades.html` | 6 | partial | ScopedRegistryTests.Initialize_upgrades_the_element_it_is_given_and_only_elements_of_the_registry, ScopedRegistryTests.Initialize_upgrades_already_initialized_elements_and_declarative_and_imperative_roots; the three document variants stand for one: an element with a null registry stands for one of a document with no browsing context |
+| `registries/scoped-registry-initialize.html` | 9 | none | documents with no browsing context and no registry (new Document()); a MutableDocument always has the global registry |
+| `registries/scoped-registry-registry-define-get-etc.html` | 7 | partial | ScopedRegistryTests.Scoped_registries_do_not_inherit_names_or_classes_and_may_reuse_a_global_name, ScopedRegistryTests.Scoped_registries_call_the_defined_hook_for_their_own_definitions_only; whenDefined promises are the host's; the Defined hook is checked |
+| `registries/template.window.js` | 10 | partial | ScopedRegistryTests.Serializing_roots_writes_shadowrootcustomelementregistry_when_the_root_differs_from_the_document, ScopedRegistryTests.A_declarative_root_takes_its_default_registry_from_its_node_document_and_upgrades_after_adoption; the reflection test (shadowRootCustomElementRegistry as a string) is IDL; the serializations in a document with no registry are not translated |
+| `registries/upgrade.html` | 5 | translated | ScopedRegistryTests.Upgrade_upgrades_an_element_directly_and_the_descendants_of_a_node_including_shadow_trees, ScopedRegistryTests.Upgrade_does_not_reach_elements_in_template_contents |
 | `registries/valid-custom-element-names.html` | 3 | translated | Define_with_an_invalid_name_throws_SyntaxError, Define_accepts_valid_names |
 | `shadow-descendant-lifecycle-order.html` | 2 | partial | Wpt_shadow_descendant_lifecycle_order_visits_closed_and_nested_shadow_trees_before_light_children, Wpt_shadow_descendant_lifecycle_order_a_failed_upgrade_does_not_skip_shadow_descendants_or_siblings; the adoption step of the first test needs adoptNode between documents |
 | `state/ElementInternals-states.html` | 4 | partial | CustomStateSet_behaves_as_a_set_in_insertion_order; the iteration and DOMString conversions are Web IDL setlike behaviour |

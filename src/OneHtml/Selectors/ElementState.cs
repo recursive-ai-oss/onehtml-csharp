@@ -259,8 +259,8 @@ internal static class ElementState
         int f = Find(n, "form");
         if (f >= 0)
         {
-            // HTML 4.10.18.3: the form attribute names a form in the same tree, so a control inside a shadow root looks in that root.
-            Node target = n.GetElementById(n.AttrValue(f).ToString());
+            // The id is looked up in the control's own tree scope; a host found there stands for the form its root's reference target names.
+            Node target = n.ReferencedElementOf(n.AttrValue(f));
             return IsHtml(target, "form") ? target.Index : -1;
         }
 

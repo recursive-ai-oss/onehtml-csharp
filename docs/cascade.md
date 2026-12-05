@@ -355,7 +355,7 @@ No loop follows input depth: gathering uses an explicit stack, ancestor chains a
 
 ## Not supported
 
-- **Other pseudo-elements.** Styles are served for `::before`, `::after`, `::marker`, `::selection`, `::placeholder` and the
+- **Other pseudo-elements.** Styles are served for `::before`, `::after`, `::marker`, `::selection`, `::placeholder`, `::first-line`, `::first-letter` and the
   range slider parts (see `PseudoElementKind`); rules with any other pseudo-element are parsed and never match.
 - `@scope` and `@container` rules are reported (`UnsupportedRule`) and skipped. `@property` registrations, `@starting-style`,
   animations and transitions are ignored (no clock; `@keyframes` rules are collected, see below). `ident()`, `if()` and container-query units are not implemented.
@@ -378,7 +378,7 @@ No loop follows input depth: gathering uses an explicit stack, ancestor chains a
 ## Pseudo-element styles
 
 `GetPseudoStyle(element, PseudoElementKind)` returns the computed style of the `::before`, `::after`, `::marker`, `::selection`,
-`::placeholder` or range slider part (`::slider-thumb`, `::slider-track`, `::slider-fill`) of an element, or `null` when no rule styles it (then no box is generated for `::before` and `::after`). A selector is indexed
+`::placeholder`, `::first-line`, `::first-letter` or range slider part (`::slider-thumb`, `::slider-track`, `::slider-fill`) of an element, or `null` when no rule styles it (then no box is generated for `::before` and `::after`). A selector is indexed
 only when the pseudo-element is the last simple selector of its last compound; it matches when everything before the
 pseudo-element matches the originating element (Selectors 4 section 3.6), with the originating element's specificity plus
 one type selector for the pseudo-element. The cascade is the element cascade restricted to those rules: no `style`
@@ -415,6 +415,21 @@ style fixes with `!important`. Chrome 156 shows the same: grey `color` (`#757575
 placeholder is shown and `display: none` while a value hides it (`:placeholder-shown` is false). The HTML Standard gives no such rules, and
 the spec's list of properties for `::placeholder` (those of `::first-line`) is narrower than what Chrome applies; the library follows Chrome
 here. Chrome's `direction`, `overflow` and `text-overflow` are not modelled.
+
+### `::first-line` and `::first-letter`
+
+`GetPseudoStyle(element, PseudoElementKind.FirstLine)` and `FirstLetter` give the style the rules of CSS Pseudo-Elements 4 sections 2.1 and 2.2
+produce, in the ordinary cascade (an inherited property comes from the originating element, as for `::before`). Only the properties that apply to
+the pseudo-element are kept; a declaration of any other property in its rules has no effect:
+
+- `::first-line`: `color`, `opacity`, every `font*`, `background*`, `text-decoration*`, `text-underline*`, `text-emphasis*`, `text-shadow`,
+  `text-transform`, `-webkit-text-*`, `word-spacing`, `letter-spacing`, `line-height`, `vertical-align`, `text-box-trim` and `text-box-edge`;
+- `::first-letter`: those, and `margin*`, `padding*`, `border*` (not `border-collapse` or `border-spacing`), `float`, `initial-letter` and `box-decoration-break`;
+- custom properties always apply.
+
+The library has no layout, so which text the line or the letter covers, and whether the element has a first line at all, is the renderer's:
+the style exists whenever a rule styles it, as for `::before`. A `::first-letter` does not inherit from the `::first-line` of the same
+element. Through a `::part()` selector (`x::part(p)::first-line`) the scoped rules apply as for the other pseudo-elements.
 
 ### Range slider parts: `::slider-thumb`, `::slider-track`, `::slider-fill`
 

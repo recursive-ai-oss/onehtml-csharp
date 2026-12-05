@@ -45,9 +45,37 @@ public sealed partial class MutableDocument
         public bool AttachedInternals;
         public int FormOwner = -1;
         public bool Disabled;
+
+        // The element's (or shadow root's) custom element registry: the document's global one unless set otherwise (DOM 4.9 "custom element registry").
+        public RegMode Mode;
+        public CustomElementRegistry? Scoped;
+        public bool KeepNull;
+
+        // A detached node whose node document is the template contents owner document (a clone or a fragment of template content).
+        public bool TemplateDocument;
+    }
+
+    // What an element's or shadow root's custom element registry is: the document's global registry (the default, stored as nothing), null, or a scoped one.
+    private enum RegMode : byte
+    {
+        Global = 0,
+        Null = 1,
+        Scoped = 2,
+    }
+
+    private readonly record struct RegSel(RegMode Mode, CustomElementRegistry? Scoped)
+    {
+        public static RegSel Global => new(RegMode.Global, null);
+
+        public static RegSel Null => new(RegMode.Null, null);
+
+        public static RegSel Of(CustomElementRegistry? r) => r is null ? Null : r.IsScoped ? new(RegMode.Scoped, r) : Global;
     }
 
     private CustomElementRegistry? _ceRegistry;
+    private int _ceDefCount;
+    private List<CustomElementRegistry>? _ceScopedRegistries;
+    private Dictionary<object, CustomElementRegistry>? _ceActiveConstructors;
     private Dictionary<int, CeData>? _ceData;
     private List<List<MutableNode>>? _ceStack;
     private List<MutableNode>? _ceBackup;
@@ -59,7 +87,6 @@ public sealed partial class MutableDocument
     private bool _ceRemoveConnected;
     private bool _ceFormsDirty;
     private int _ceDepth;
-    private bool _ceSuppressImport;
     private HashSet<int>? _ceTxnChanged;
     private List<int>? _ceTxnOrder;
 
@@ -73,15 +100,17 @@ public sealed partial class MutableDocument
         {
             if (_ceRegistry is null)
             {
-                _ceRegistry = new CustomElementRegistry(this);
-                CeScanIsValues();
+                _ceRegistry = new CustomElementRegistry(this, false);
+                CeScanParsed();
             }
 
             return _ceRegistry;
         }
     }
 
-    private bool CeActive => _ceRegistry is { Count: > 0 };
+    private bool CeActive => _ceDefCount > 0;
+
+    internal void CeDefinitionAdded() => _ceDefCount++;
 
     internal int CeStackDepth => _ceStack?.Count ?? 0;
 
@@ -89,22 +118,69 @@ public sealed partial class MutableDocument
 
     // ---- registry data ----
 
-    // The "is value" of an element parsed before the registry existed comes from its is attribute, which is where the parser took it.
-    private void CeScanIsValues()
+    // What the parser decided before the registry existed: the "is value" of an element comes from its is attribute, an element with a
+    // customelementregistry attribute and everything below it has a null registry, so has everything in a shadow root made from a template with
+    // shadowrootcustomelementregistry, and so has everything in template content (HTML 4.13.6, 13.2.6.4.4; DOM 4.2.1, the inert document).
+    private void CeScanParsed()
     {
-        for (int s = 0; s < _count; s++)
+        var stack = new Stack<(int Slot, RegSel Sel, bool Tpl)>();
+        stack.Push((0, RegSel.Global, false));
+        while (stack.Count > 0)
         {
-            if ((_flags[s] & FLive) == 0 || _kind[s] != (byte)NodeKind.Element || _ns[s] != (byte)ElementNamespace.Html || _attrCount[s] == 0)
+            (int s, RegSel sel, bool tpl) = stack.Pop();
+            if (_kind[s] == (byte)NodeKind.Element)
             {
-                continue;
+                RegSel mine = sel;
+                bool marker = _ns[s] == (byte)ElementNamespace.Html && _attrCount[s] > 0 && AttrValueOf(s, "customelementregistry") is not null;
+                if (marker)
+                {
+                    mine = RegSel.Null;
+                }
+
+                if (_ns[s] == (byte)ElementNamespace.Html && _attrCount[s] > 0)
+                {
+                    string? v = AttrValueOf(s, "is");
+                    if (v is not null)
+                    {
+                        CeData d = CeEnsure(s);
+                        d.IsValue = v;
+                        d.State = CustomElementState.Undefined;
+                    }
+                }
+
+                if (mine.Mode != RegMode.Global)
+                {
+                    CeSetSel(s, mine);
+                }
+
+                if (marker)
+                {
+                    CeEnsure(s).KeepNull = true;
+                }
+
+                sel = mine;
+                int root = RootOfHost(s);
+                if (root >= 0)
+                {
+                    RegSel rootSel = (_dataOff[root] & ShadowBits.NullRegistry) != 0 || tpl ? RegSel.Null : RegSel.Global;
+                    if (rootSel.Mode != RegMode.Global)
+                    {
+                        CeSetSel(root, rootSel);
+                        CeEnsure(root).KeepNull = (_dataOff[root] & ShadowBits.NullRegistry) != 0;
+                    }
+
+                    stack.Push((root, rootSel, tpl));
+                }
+
+                if (_name[s] == N.Template && _ns[s] == (byte)ElementNamespace.Html && AuxOf(s) >= 0)
+                {
+                    stack.Push((AuxOf(s), RegSel.Null, true));
+                }
             }
 
-            string? v = AttrValueOf(s, "is");
-            if (v is not null)
+            for (int c = _last[s]; c >= 0; c = _prev[c])
             {
-                CeData d = CeEnsure(s);
-                d.IsValue = v;
-                d.State = CustomElementState.Undefined;
+                stack.Push((c, sel, tpl));
             }
         }
     }
@@ -196,9 +272,9 @@ public sealed partial class MutableDocument
     // ---- definition lookup and creation ----
 
     // HTML 4.13.3 "look up a custom element definition".
-    private CustomElementDefinition? CeLookup(ElementNamespace ns, string localName, string? isValue)
+    private static CustomElementDefinition? CeLookup(CustomElementRegistry? reg, ElementNamespace ns, string localName, string? isValue)
     {
-        if (_ceRegistry is not { Count: > 0 } reg || ns != ElementNamespace.Html)
+        if (reg is not { Count: > 0 } || ns != ElementNamespace.Html)
         {
             return null;
         }
@@ -227,14 +303,42 @@ public sealed partial class MutableDocument
     /// <param name="isValue">The <c>is</c> value, or null. It is not copied to an attribute.</param>
     /// <exception cref="ArgumentNullException"><paramref name="localName"/> is null.</exception>
     /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacter"/> for a malformed name; <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
-    public MutableNode CreateElement(string localName, ElementNamespace ns, string? isValue)
+    public MutableNode CreateElement(string localName, ElementNamespace ns, string? isValue) => CreateElementCore(localName, ns, isValue, RegSel.Global);
+
+    /// <summary>
+    /// <see cref="CreateElement(string, ElementNamespace, string?)"/> with the <c>customElementRegistry</c> option of <c>createElement()</c>
+    /// (DOM 4.5 "flatten element creation options"): the new element belongs to <paramref name="registry"/>, and its definition is looked up there.
+    /// A null <paramref name="registry"/> gives the element a null registry, so it is never upgraded until <see cref="CustomElementRegistry.Initialize"/>.
+    /// </summary>
+    /// <param name="localName">The element name.</param>
+    /// <param name="ns">The namespace.</param>
+    /// <param name="isValue">The <c>is</c> value, or null. It must be null when a registry is given.</param>
+    /// <param name="registry">The registry, a registry of this document (the global one or a scoped one), or null for a null registry.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="localName"/> is null.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.NotSupportedError"/> when <paramref name="isValue"/> is not null, or the registry belongs to another document; <see cref="DomExceptionKind.InvalidCharacter"/> for a malformed name; <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    public MutableNode CreateElement(string localName, ElementNamespace ns, string? isValue, CustomElementRegistry? registry)
+    {
+        if (isValue is not null)
+        {
+            throw new DomException(DomExceptionKind.NotSupportedError, "The is option and the customElementRegistry option cannot be used together.");
+        }
+
+        if (registry is not null && !ReferenceEquals(registry.Document, this))
+        {
+            throw new DomException(DomExceptionKind.NotSupportedError, "The registry belongs to another document.");
+        }
+
+        return CreateElementCore(localName, ns, null, RegSel.Of(registry));
+    }
+
+    private MutableNode CreateElementCore(string localName, ElementNamespace ns, string? isValue, RegSel sel)
     {
         ArgumentNullException.ThrowIfNull(localName);
         CheckElementName(localName);
         bool own = CeBegin(false);
         try
         {
-            return Make(CeCreate(ns == ElementNamespace.Html ? AsciiLower(localName) : localName, ns, isValue, true));
+            return Make(CeCreate(ns == ElementNamespace.Html ? AsciiLower(localName) : localName, ns, isValue, true, sel));
         }
         finally
         {
@@ -244,10 +348,90 @@ public sealed partial class MutableDocument
 
     private int CeNewElement(string localName, ElementNamespace ns) => CreateElementAtom(ns, InternName(localName));
 
-    // DOM 4.5 "create an element", HTML 4.13.3 steps for custom elements. The name is already checked and case-folded.
-    private int CeCreate(string localName, ElementNamespace ns, string? isValue, bool sync)
+    private CustomElementRegistry? CeRegistryOfSel(RegSel sel) => sel.Mode switch
     {
-        CustomElementDefinition? def = CeLookup(ns, localName, isValue);
+        RegMode.Global => _ceRegistry,
+        RegMode.Null => null,
+        _ => sel.Scoped,
+    };
+
+    // The registry of an element or shadow root (DOM 4.9): the document's global registry unless set otherwise.
+    internal CustomElementRegistry? CeRegOf(int s)
+    {
+        CeData? d = CeGet(s);
+        if (d is null || d.Mode == RegMode.Global)
+        {
+            return _ceRegistry;
+        }
+
+        return d.Mode == RegMode.Null ? null : d.Scoped;
+    }
+
+    private RegSel CeSelOf(int s)
+    {
+        CeData? d = CeGet(s);
+        return d is null ? RegSel.Global : new RegSel(d.Mode, d.Scoped);
+    }
+
+    // DOM 4.5 "clone a single node": the copy's registry is the original's; an original with a null registry that does not keep it null takes the fallback.
+    private void CeCloneRegistry(int src, int copy, RegSel fallback)
+    {
+        if (_kind[src] != (byte)NodeKind.Element)
+        {
+            return;
+        }
+
+        CeData? d = CeGet(src);
+        if (d is null)
+        {
+            return;
+        }
+
+        RegSel sel = new(d.Mode, d.Scoped);
+        if (sel.Mode == RegMode.Null && !d.KeepNull)
+        {
+            sel = fallback;
+        }
+
+        CeSetSel(copy, sel);
+        if (d.KeepNull)
+        {
+            CeEnsure(copy).KeepNull = true;
+        }
+    }
+
+    private void CeCloneRootRegistry(int src, int copy)
+    {
+        CeData? d = CeGet(src);
+        if (d is null)
+        {
+            return;
+        }
+
+        CeSetSel(copy, new RegSel(d.Mode, d.Scoped));
+        if (d.KeepNull)
+        {
+            CeEnsure(copy).KeepNull = true;
+        }
+    }
+
+    private void CeSetSel(int s, RegSel sel)
+    {
+        if (sel.Mode == RegMode.Global && CeGet(s) is null)
+        {
+            return;
+        }
+
+        CeData d = CeEnsure(s);
+        d.Mode = sel.Mode;
+        d.Scoped = sel.Scoped;
+    }
+
+    // DOM 4.5 "create an element", HTML 4.13.3 steps for custom elements. The name is already checked and case-folded.
+    private int CeCreate(string localName, ElementNamespace ns, string? isValue, bool sync, RegSel sel)
+    {
+        CustomElementRegistry? registry = CeRegistryOfSel(sel);
+        CustomElementDefinition? def = CeLookup(registry, ns, localName, isValue);
         if (def is null)
         {
             int s = CeNewElement(localName, ns);
@@ -258,6 +442,7 @@ public sealed partial class MutableDocument
                 d.State = CustomElementState.Undefined;
             }
 
+            CeSetSel(s, sel);
             return s;
         }
 
@@ -267,6 +452,7 @@ public sealed partial class MutableDocument
             CeData d = CeEnsure(s);
             d.IsValue = isValue;
             d.State = CustomElementState.Undefined;
+            CeSetSel(s, sel);
             CeEnqueueUpgrade(s, def);
             return s;
         }
@@ -275,11 +461,16 @@ public sealed partial class MutableDocument
         {
             int s = CeNewElement(localName, ns);
             CeEnsure(s).State = CustomElementState.Undefined;
+            CeSetSel(s, sel);
             CeEnqueueUpgrade(s, def);
             return s;
         }
 
         CeEnterDepth();
+        object identity = def.CapturedIdentity;
+        _ceActiveConstructors ??= new(ReferenceEqualityComparer.Instance);
+        _ceActiveConstructors.TryGetValue(identity, out CustomElementRegistry? previous);
+        _ceActiveConstructors[identity] = registry!;
         try
         {
             MutableNode result = def.Construct(this);
@@ -320,12 +511,14 @@ public sealed partial class MutableDocument
             }
 
             CeGet(r)?.IsValue = null;
+            CeSetSel(r, sel);
             return r;
         }
         catch (Exception e) when (e is not (DomException { Kind: DomExceptionKind.LimitExceeded } or OutOfMemoryException))
         {
             int s = CeNewElement(localName, ns);
             CeEnsure(s).State = CustomElementState.Failed;
+            CeSetSel(s, sel);
             if (_ceRegistry?.ExceptionReporter is { } report)
             {
                 report(e);
@@ -337,6 +530,14 @@ public sealed partial class MutableDocument
         finally
         {
             _ceDepth--;
+            if (previous is null)
+            {
+                _ceActiveConstructors.Remove(identity);
+            }
+            else
+            {
+                _ceActiveConstructors[identity] = previous;
+            }
         }
     }
 
@@ -351,9 +552,37 @@ public sealed partial class MutableDocument
     }
 
     // HTML 13.2.6.1 "create an element for a token".
-    internal MutableNode CeCreateForToken(string localName, ElementNamespace ns, IReadOnlyList<MutableAttr> attributes, bool forFragment)
+    internal MutableNode CeCreateForToken(string localName, ElementNamespace ns, IReadOnlyList<MutableAttr> attributes, bool forFragment, MutableNode registryParent = default, bool parentGiven = false)
     {
         CheckElementName(localName);
+        // The registry the parser gives the element: that of the node it is created for (HTML 13.2.6.1 step "looking up a custom element registry
+        // given targetParent"), the document's when there is none; null, and kept null, for an HTML element with a customelementregistry attribute.
+        RegSel sel = RegSel.Global;
+        if (parentGiven)
+        {
+            int p = Check(registryParent);
+            sel = _kind[p] switch
+            {
+                (byte)NodeKind.Element or (byte)NodeKind.ShadowRoot => CeContextSel(p),
+                (byte)NodeKind.Document => RegSel.Global,
+                _ => RegSel.Null,
+            };
+        }
+
+        bool keepNull = false;
+        if (ns == ElementNamespace.Html)
+        {
+            foreach (MutableAttr a in attributes)
+            {
+                if (a.Namespace == AttributeNamespace.None && a.LocalName == "customelementregistry")
+                {
+                    sel = RegSel.Null;
+                    keepNull = true;
+                    break;
+                }
+            }
+        }
+
         string name = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
         string? isValue = null;
         foreach (MutableAttr a in attributes)
@@ -366,7 +595,7 @@ public sealed partial class MutableDocument
         }
 
         CustomElementRegistry? reg = _ceRegistry;
-        CustomElementDefinition? def = CeLookup(ns, name, isValue);
+        CustomElementDefinition? def = CeLookup(CeRegistryOfSel(sel), ns, name, isValue);
         bool willExecute = def is not null && !forFragment;
         if (willExecute)
         {
@@ -378,11 +607,16 @@ public sealed partial class MutableDocument
         MutableNode result;
         try
         {
-            int s = CeCreate(name, ns, isValue, willExecute);
+            int s = CeCreate(name, ns, isValue, willExecute, sel);
+            if (keepNull)
+            {
+                CeEnsure(s).KeepNull = true;
+            }
+
             result = Make(s);
             foreach (MutableAttr a in attributes)
             {
-                result.SetAttribute(a.Namespace, a.LocalName, a.Value);
+                SetAttrValue(result.Slot, a.Namespace, a.LocalName, a.Value, checkName: false);
             }
         }
         catch
@@ -425,9 +659,15 @@ public sealed partial class MutableDocument
     }
 
     // An element made from markup (fragment parsing, import): DOM "create an element" with the synchronous flag unset.
-    private void CeFinishCreatedFromMarkup(int s, string? isValue)
+    private void CeFinishCreatedFromMarkup(int s, string? isValue, RegSel sel)
     {
-        if (_ceRegistry is null || _ceSuppressImport)
+        if (_ceRegistry is null && sel.Mode == RegMode.Global)
+        {
+            return;
+        }
+
+        CeSetSel(s, sel);
+        if (_ceRegistry is null)
         {
             return;
         }
@@ -439,7 +679,7 @@ public sealed partial class MutableDocument
             d.State = CustomElementState.Undefined;
         }
 
-        CustomElementDefinition? def = CeLookup((ElementNamespace)_ns[s], _names.NameOf(_name[s]), isValue);
+        CustomElementDefinition? def = CeLookup(CeRegistryOfSel(sel), (ElementNamespace)_ns[s], _names.NameOf(_name[s]), isValue);
         if (def is not null)
         {
             CeEnsure(s).State = CustomElementState.Undefined;
@@ -447,17 +687,18 @@ public sealed partial class MutableDocument
         }
     }
 
+    // The node document of the node's tree is the template contents owner document: the tree is template content, or a detached piece of it.
     private bool CeInTemplateContent(int s)
     {
         int root = CeTreeRoot(s);
-        return _kind[root] == (byte)NodeKind.DocumentFragment && _owner[root] >= 0;
+        return (_kind[root] == (byte)NodeKind.DocumentFragment && _owner[root] >= 0) || (_ceData is not null && CeGet(root) is { TemplateDocument: true });
     }
 
     // ---- HTML element constructor (HTML 3.2.8.1) ----
 
     internal MutableNode CeConstructHtmlElement(CustomElementDefinition definition)
     {
-        if (!ReferenceEquals(definition.Registry, _ceRegistry) || _ceRegistry is null)
+        if (definition.Registry is null || !ReferenceEquals(definition.Registry.Document, this))
         {
             throw new DomException(DomExceptionKind.TypeError, "Illegal constructor: the definition is not defined in this registry.");
         }
@@ -469,6 +710,11 @@ public sealed partial class MutableDocument
             CeData d = CeEnsure(s);
             d.State = CustomElementState.Custom;
             d.Def = definition;
+
+            // The registry of the new element is the one the constructor is being run for (HTML 3.2.8.1), else the definition's own.
+            CustomElementRegistry? active = null;
+            _ceActiveConstructors?.TryGetValue(definition.CapturedIdentity, out active);
+            CeSetSel(s, RegSel.Of(active ?? definition.Registry));
             if (definition.CapturedFormAssociated)
             {
                 (_ceFaces ??= []).Add(s);
@@ -487,11 +733,190 @@ public sealed partial class MutableDocument
         return Make(last);
     }
 
+    // HTML 3.2.8.1 "HTML element constructors" steps 1-3, for the host: which definition a constructor stands for. A constructor being run for a
+    // registry (an upgrade or a createElement) resolves there; any other call, such as `new C()` from author code, resolves in the global registry.
+    internal CustomElementDefinition? CeResolveConstructor(object identity)
+    {
+        if (_ceActiveConstructors is not null && _ceActiveConstructors.TryGetValue(identity, out CustomElementRegistry? active) && active.GetByIdentity(identity) is { } found)
+        {
+            return found;
+        }
+
+        return _ceRegistry?.GetByIdentity(identity);
+    }
+
+    internal CustomElementRegistry CeCreateScoped()
+    {
+        _ = CustomElements;
+        var r = new CustomElementRegistry(this, true);
+        (_ceScopedRegistries ??= []).Add(r);
+        return r;
+    }
+
+    // HTML 4.13.4 initialize(root).
+    internal void CeInitialize(CustomElementRegistry reg, MutableNode rootNode)
+    {
+        if (!rootNode.IsNull && !ReferenceEquals(rootNode.Document, this))
+        {
+            throw new DomException(DomExceptionKind.NotSupportedError, "A registry initializes nodes of its own document only.");
+        }
+
+        int root = Check(rootNode);
+        _ = CustomElements;
+        bool own = CeBegin(true);
+        try
+        {
+            if (!reg.IsScoped && (_kind[root] == (byte)NodeKind.Document || CeInTemplateContent(root)))
+            {
+                throw new DomException(DomExceptionKind.NotSupportedError, "A global registry cannot initialize a document or a subtree of a document that has another registry.");
+            }
+
+            if (_kind[root] == (byte)NodeKind.ShadowRoot && CeGet(root) is { Mode: RegMode.Null })
+            {
+                CeSetSel(root, RegSel.Of(reg));
+                CeGet(root)!.KeepNull = false;
+            }
+
+            // The inclusive descendants of the root in tree order: shadow trees are separate trees and are not entered.
+            var stack = new Stack<int>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                int s = stack.Pop();
+                for (int c = _last[s]; c >= 0; c = _prev[c])
+                {
+                    stack.Push(c);
+                }
+
+                if (_kind[s] != (byte)NodeKind.Element)
+                {
+                    continue;
+                }
+
+                if (CeGet(s) is { Mode: RegMode.Null })
+                {
+                    CeSetSel(s, RegSel.Of(reg));
+                    CeGet(s)!.KeepNull = false;
+                }
+
+                if (ReferenceEquals(CeRegOf(s), reg))
+                {
+                    CeTryUpgrade(s);
+                }
+            }
+        }
+        finally
+        {
+            CeEnd(own);
+        }
+    }
+
+    // ---- adoption between the document and its template contents ----
+
+    // Whether the node's node document is the template contents owner document: it is in template content, or it is the root of a detached copy of such content.
+    private bool CeNodeIsInTemplateDocument(int s) => CeInTemplateContent(s);
+
+    // The content of a template belongs to another document, the template contents owner document, whose custom element registry is null. A node that
+    // moves between the two is adopted (DOM 4.5 "adopt"): a null registry that is not kept null, or a global one, is replaced by the effective global
+    // registry of the new document's, or of the parent's, registry.
+    private void CeAdoptOnInsert(int parent, int node)
+    {
+        // Only a node that leaves template content is adopted into a document with a registry. One that goes into template content keeps what it has:
+        // the web-platform-tests (scoped-registry-append.html, "Global registry element should gain effective global registry of scoped registry")
+        // expect an element that was global to be global again after the content is adopted into a document.
+        if (CeInTemplateContent(parent) || !CeInTemplateContent(node))
+        {
+            return;
+        }
+
+        if (CeGet(node) is { } nd)
+        {
+            nd.TemplateDocument = false;
+        }
+
+        foreach (int x in Subtree(node))
+        {
+            if (_kind[x] != (byte)NodeKind.Element && _kind[x] != (byte)NodeKind.ShadowRoot)
+            {
+                continue;
+            }
+
+            CeData? d = CeGet(x);
+            RegMode mode = d?.Mode ?? RegMode.Global;
+            bool keep = d?.KeepNull ?? false;
+            if (!((mode == RegMode.Null && !keep) || mode == RegMode.Global))
+            {
+                continue;
+            }
+
+            RegSel reg;
+            if (_kind[x] == (byte)NodeKind.ShadowRoot)
+            {
+                // DOM 4.5 "adopt": a shadow root takes the new document's registry.
+                reg = RegSel.Global;
+            }
+            else
+            {
+                int p = x == node ? -1 : _parent[x];
+                if (mode == RegMode.Global || p < 0 || _kind[p] == (byte)NodeKind.DocumentFragment)
+                {
+                    reg = RegSel.Global;
+                }
+                else
+                {
+                    reg = _kind[p] == (byte)NodeKind.Document ? RegSel.Global : CeSelOf(p);
+                }
+
+                // The effective global registry of a registry: itself when it is global, else null.
+                if (reg.Mode == RegMode.Scoped)
+                {
+                    reg = RegSel.Null;
+                }
+            }
+
+            CeSetSel(x, reg);
+        }
+    }
+
+    /// <summary>
+    /// The registry of a node (DOM 4.9 "look up a custom element registry"): an element's or a shadow root's own, the global registry for the
+    /// document, null for anything else. The global registry is <see cref="CustomElements"/>.
+    /// </summary>
+    /// <param name="node">A node of this document.</param>
+    /// <returns>The registry, or null.</returns>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>.</exception>
+    public CustomElementRegistry? GetCustomElementRegistry(MutableNode node)
+    {
+        int s = Check(node);
+        switch ((NodeKind)_kind[s])
+        {
+            case NodeKind.Document:
+                return CustomElements;
+            case NodeKind.Element or NodeKind.ShadowRoot:
+                CeData? d = CeGet(s);
+                if (d is null || d.Mode == RegMode.Global)
+                {
+                    return CustomElements;
+                }
+
+                return d.Mode == RegMode.Null ? null : d.Scoped;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// A scoped registry (<c>new CustomElementRegistry()</c> of the HTML Standard). It belongs to this document: it can be given to the elements and shadow
+    /// roots of this document, and cannot be used with another.
+    /// </summary>
+    /// <returns>A new registry with <see cref="CustomElementRegistry.IsScoped"/> true and no definitions.</returns>
+    public CustomElementRegistry CreateScopedCustomElementRegistry() => CeCreateScoped();
+
     // ---- define and upgrade ----
 
-    internal void CeDefine(CustomElementDefinition def)
+    internal void CeDefine(CustomElementRegistry reg, CustomElementDefinition def)
     {
-        CustomElementRegistry reg = CustomElements;
+        _ = CustomElements;
         bool own = CeBegin(true);
         try
         {
@@ -512,6 +937,11 @@ public sealed partial class MutableDocument
 
             if (def.Extends is not null)
             {
+                if (reg.IsScoped)
+                {
+                    throw new DomException(DomExceptionKind.NotSupportedError, "A scoped registry cannot define a customized built-in element.");
+                }
+
                 if (TreeBuilder.IsValidCustomElementName(def.Extends) || !CeKnownHtmlElement(def.Extends))
                 {
                     throw new DomException(DomExceptionKind.NotSupportedError, "\"" + def.Extends + "\" cannot be extended.");
@@ -554,6 +984,12 @@ public sealed partial class MutableDocument
                     continue;
                 }
 
+                // Only elements that belong to this registry (HTML 4.13.4 "upgrade particular elements within a document").
+                if (!ReferenceEquals(CeRegOf(s), reg))
+                {
+                    continue;
+                }
+
                 CeEnqueueUpgrade(s, def);
             }
 
@@ -577,7 +1013,7 @@ public sealed partial class MutableDocument
     // DOM 4.9 attachShadow: a valid custom element name or an is value, and a definition that disables shadow.
     internal bool CeShadowDisabled(int s)
     {
-        if (_ceRegistry is not { Count: > 0 } || _kind[s] != (byte)NodeKind.Element || _ns[s] != (byte)ElementNamespace.Html)
+        if (!CeActive || _kind[s] != (byte)NodeKind.Element || _ns[s] != (byte)ElementNamespace.Html)
         {
             return false;
         }
@@ -589,20 +1025,19 @@ public sealed partial class MutableDocument
             return false;
         }
 
-        return CeLookup(ElementNamespace.Html, name, isValue) is { CapturedDisableShadow: true };
+        return CeLookup(CeRegOf(s), ElementNamespace.Html, name, isValue) is { CapturedDisableShadow: true };
     }
 
-    internal void CeUpgradeTree(MutableNode root)
+    internal void CeUpgradeTree(CustomElementRegistry reg, MutableNode root)
     {
         int r = Check(root);
-        CustomElementRegistry reg = CustomElements;
-        _ = reg;
+        _ = CustomElements;
         bool own = CeBegin(true);
         try
         {
             foreach (int s in Subtree(r))
             {
-                if (_kind[s] == (byte)NodeKind.Element)
+                if (_kind[s] == (byte)NodeKind.Element && ReferenceEquals(CeRegOf(s), reg))
                 {
                     CeTryUpgrade(s);
                 }
@@ -621,7 +1056,7 @@ public sealed partial class MutableDocument
             return;
         }
 
-        CustomElementDefinition? def = CeLookup((ElementNamespace)_ns[s], _names.NameOf(_name[s]), CeGet(s)?.IsValue);
+        CustomElementDefinition? def = CeLookup(CeRegOf(s), (ElementNamespace)_ns[s], _names.NameOf(_name[s]), CeGet(s)?.IsValue);
         if (def is not null)
         {
             CeEnqueueUpgrade(s, def);
@@ -653,6 +1088,10 @@ public sealed partial class MutableDocument
 
         def.ConstructionStack.Add(s);
         CeEnterDepth();
+        object identity = def.CapturedIdentity;
+        _ceActiveConstructors ??= new(ReferenceEqualityComparer.Instance);
+        _ceActiveConstructors.TryGetValue(identity, out CustomElementRegistry? previous);
+        _ceActiveConstructors[identity] = def.Registry!;
         try
         {
             if (def.CapturedDisableShadow && RootOfHost(s) >= 0)
@@ -678,6 +1117,14 @@ public sealed partial class MutableDocument
         {
             _ceDepth--;
             def.ConstructionStack.RemoveAt(def.ConstructionStack.Count - 1);
+            if (previous is null)
+            {
+                _ceActiveConstructors.Remove(identity);
+            }
+            else
+            {
+                _ceActiveConstructors[identity] = previous;
+            }
         }
 
         if (def.CapturedFormAssociated)
@@ -915,7 +1362,7 @@ public sealed partial class MutableDocument
     // A call with no reactions scope pushed opens its own, so a C# caller sees the reactions before the call returns.
     internal bool CeBegin(bool force)
     {
-        if (_ceRegistry is not { AutomaticReactionScopes: true } || (!force && _ceRegistry.Count == 0) || (_ceStack is { Count: > 0 }))
+        if (_ceRegistry is not { AutomaticReactionScopes: true } || (!force && !CeActive) || (_ceStack is { Count: > 0 }))
         {
             return false;
         }
@@ -998,7 +1445,7 @@ public sealed partial class MutableDocument
             int c = copy.Slot;
             if (d._kind[c] == (byte)NodeKind.Element && d._ns[c] == (byte)ElementNamespace.Html)
             {
-                d.CeFinishCreatedFromMarkup(c, d.CeGet(source.Slot)?.IsValue);
+                d.CeFinishCreatedFromMarkup(c, d.CeGet(source.Slot)?.IsValue, d.CeSelOf(c));
             }
         }
 
@@ -1095,6 +1542,13 @@ public sealed partial class MutableDocument
     {
         int s = Check(element);
         return CeGet(s)?.Internals?.States.Contains(state) == true;
+    }
+
+    // HTML 4.13.7 ElementInternals.shadowRoot: the host's root, closed or not, when it is available to element internals.
+    internal MutableNode CeInternalsShadowRoot(int s)
+    {
+        int root = RootOfHost(s);
+        return root >= 0 && (_dataOff[root] & ShadowBits.AvailableToInternals) != 0 ? Make(root) : default;
     }
 
     internal bool CeHasStateSlot(int s, string state) => CeGet(s)?.Internals?.States.Contains(state) == true;
@@ -1345,6 +1799,18 @@ public sealed partial class MutableDocument
 
     // ---- snapshot facts ----
 
+    // The registry an element inherits (HTML 13.3 "get the inherited custom element registry"): its parent's, or the document's when the parent is null or a plain fragment.
+    private RegSel CeInheritedSel(int s)
+    {
+        int p = _parent[s];
+        if (p < 0 || _kind[p] == (byte)NodeKind.DocumentFragment)
+        {
+            return CeInTemplateContent(s) ? RegSel.Null : RegSel.Global;
+        }
+
+        return _kind[p] == (byte)NodeKind.Document ? RegSel.Global : CeSelOf(p);
+    }
+
     internal CustomElementFacts? CeBuildFacts(List<int> order)
     {
         if (_ceData is null || _ceData.Count == 0)
@@ -1355,9 +1821,26 @@ public sealed partial class MutableDocument
         var undefined = new System.Collections.BitArray(order.Count);
         Dictionary<int, string[]>? states = null;
         Dictionary<int, KeyValuePair<string, string>[]>? aria = null;
+        Dictionary<int, string>? isValues = null;
+        HashSet<int>? registryAttrs = null;
         for (int i = 0; i < order.Count; i++)
         {
             int s = order[i];
+            if (_kind[s] == (byte)NodeKind.ShadowRoot)
+            {
+                // HTML 13.3: the shadowrootcustomelementregistry attribute is written unless the root and its document both use the global registry, or both null.
+                RegSel docSel = CeInTemplateContent(s) ? RegSel.Null : RegSel.Global;
+                RegSel rootSel = CeSelOf(s);
+                bool bothNull = docSel.Mode == RegMode.Null && rootSel.Mode == RegMode.Null;
+                bool bothGlobal = docSel.Mode == RegMode.Global && rootSel.Mode == RegMode.Global;
+                if (!bothNull && !bothGlobal)
+                {
+                    (registryAttrs ??= []).Add(i);
+                }
+
+                continue;
+            }
+
             if (_kind[s] != (byte)NodeKind.Element || _ns[s] != (byte)ElementNamespace.Html)
             {
                 continue;
@@ -1365,7 +1848,24 @@ public sealed partial class MutableDocument
 
             CustomElementState st = CeState(s);
             undefined[i] = st is not (CustomElementState.Uncustomized or CustomElementState.Custom);
-            if (CeGet(s)?.Internals is { } ints)
+            CeData? data = CeGet(s);
+            if (data?.IsValue is { } iv && AttrValueOf(s, "is") is null)
+            {
+                (isValues ??= [])[i] = iv;
+            }
+
+            if (data is not null && (data.Mode != RegMode.Global || CeInheritedSel(s).Mode != RegMode.Global) && _attrCount[s] >= 0)
+            {
+                RegSel mine = new(data.Mode, data.Scoped);
+                RegSel inherited = CeInheritedSel(s);
+                bool same = mine.Mode == inherited.Mode && ReferenceEquals(mine.Scoped, inherited.Scoped);
+                if (!same && (mine.Mode is RegMode.Null or RegMode.Scoped) && AttrValueOf(s, "customelementregistry") is null)
+                {
+                    (registryAttrs ??= []).Add(i);
+                }
+            }
+
+            if (data?.Internals is { } ints)
             {
                 if (ints.States.Count > 0)
                 {
@@ -1379,6 +1879,6 @@ public sealed partial class MutableDocument
             }
         }
 
-        return new CustomElementFacts(undefined, states, aria);
+        return new CustomElementFacts(undefined, states, aria, isValues, registryAttrs);
     }
 }

@@ -210,8 +210,9 @@ public class WptShadowPartPageTests
         Check("after-i", PseudoElementKind.After);
         Check("placeholder-i", PseudoElementKind.Placeholder);
         Check("selection-i", PseudoElementKind.Selection);
+        Check("first-line-i", PseudoElementKind.FirstLine);
+        Check("first-letter-i", PseudoElementKind.FirstLetter);
         Assert.Equal(KnownPseudoElementFailures, bad);
-        // ::first-line and ::first-letter in selected host is styled: DocumentStyles.GetPseudoStyle has no kind for them (see the expectations file).
     }
 
     [Fact]

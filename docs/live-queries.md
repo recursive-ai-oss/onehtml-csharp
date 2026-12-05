@@ -75,7 +75,7 @@ The library sees no pointer, no URL and no registry, so the host supplies them o
 | `:active` | `ActiveElement` and its ancestors |
 | `:target`, `:target-within` | `TargetElement` |
 | `:checked`, `:disabled`, `:enabled`, `:indeterminate`, `:read-only`, `:read-write` | the attributes, replaced per element by `SetCheckedOverride`, `SetDisabledOverride`, `SetIndeterminateOverride` (the same rules as `FormStateOverrides`; `ClearFormStateOverrides`; an override dies with its element) |
-| `:defined`, `:state(x)` | `CustomElementStates` (`ICustomElementStates`). With none, the snapshot answers: a valid custom element name is not defined, and `:state()` never matches |
+| `:defined`, `:state(x)` | `CustomElementStates` (`ICustomElementStates`). With none, the document's own custom element state answers (the same as a snapshot of it): a valid custom element name with no definition is not defined, and `:state()` matches the states in `ElementInternals.States` |
 
 Labels' controls (`HoverControl`, `ActiveControl`) are not derived. `:visited` never matches. The state setters are plain properties and do
 not count as tree changes. A node of another document is `WrongDocument`.

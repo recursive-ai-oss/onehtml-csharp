@@ -43,6 +43,15 @@ internal sealed class Arena
     public int[] AValOff;
     public int[] AValLen;
 
+    // Namespaces beyond HTML, SVG and MathML, present only in snapshots of a mutable document that used createElementNS or friends.
+    // Uris[0] is null (no namespace). NodeUri holds an index into Uris for elements of ElementNamespace.Other; NodePrefix and AttrPrefix
+    // hold a name atom plus one (0 for none); AttrUri holds an index into Uris for attributes flagged AF.Ext.
+    public string?[]? Uris;
+    public int[]? NodeUri;
+    public int[]? NodePrefix;
+    public int[]? AttrUri;
+    public int[]? AttrPrefix;
+
     // Text the source does not hold verbatim: decoded character references, replaced characters, merged runs.
     public char[] Side = [];
     public int SideLen;

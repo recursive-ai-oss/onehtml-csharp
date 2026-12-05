@@ -6,13 +6,13 @@ The library's tests translate the DOM-level assertions of these pages into C# (`
 
 | Status | Files | Test calls |
 |---|---:|---:|
-| translated | 14 | 58 |
-| partial | 78 | 544 |
-| none | 111 | 573 |
+| translated | 15 | 91 |
+| partial | 80 | 595 |
+| none | 108 | 489 |
 | support | 10 | 60 |
 | **all** | **213** | **1235** |
 
-Of 203 test files, 92 have C# coverage (14 translated, 78 partial), holding 602 of 1175 test calls. "Test calls" counts `test()`, `promise_test()` and reactions.js helper calls in the file; a helper call stands for several tests, so the numbers show size, not a pass count.
+Of 203 test files, 95 have C# coverage (15 translated, 80 partial), holding 686 of 1175 test calls. "Test calls" counts `test()`, `promise_test()` and reactions.js helper calls in the file; a helper call stands for several tests, so the numbers show size, not a pass count.
 
 ## Files with no coverage, by reason
 
@@ -29,10 +29,7 @@ Of 203 test files, 92 have C# coverage (14 translated, 78 partial), holding 602 
 | browsing contexts and per-window objects | 2 | 1 |
 | print rendering | 1 | 0 |
 | live Range boundaries; a later unit | 1 | 2 |
-| importNode between two documents; the library cannot adopt between documents | 1 | 15 |
-| adoptNode between documents; the library cannot adopt between documents | 1 | 36 |
 | the XML parser | 1 | 4 |
-| every case adopts a subtree into another document (an iframe) | 1 | 33 |
 | documents with no browsing context and no registry (new Document()); a MutableDocument always has the global registry | 1 | 9 |
 | window error events; the library hands the exception to ExceptionReporter (covered by A_callback_that_throws_is_reported_and_the_rest_still_run) | 1 | 4 |
 
@@ -191,7 +188,7 @@ Of 203 test files, 92 have C# coverage (14 translated, 78 partial), holding 602 
 | `registries/Document-createElement.html` | 10 | partial | ScopedRegistryTests.CreateElement_uses_the_global_registry_by_default_and_the_given_one_when_asked, ScopedRegistryTests.CreateElement_with_a_null_registry_makes_elements_that_are_never_upgraded, ScopedRegistryTests.CreateElement_candidates_of_a_scoped_registry_upgrade_when_defined_and_connected; createElementNS is CreateElement with the namespace; the test on a document with no browsing context (new Document()) is not translated |
 | `registries/Document-createElementNS.html` | 10 | partial | ScopedRegistryTests.CreateElement_uses_the_global_registry_by_default_and_the_given_one_when_asked, ScopedRegistryTests.CreateElement_with_a_null_registry_makes_elements_that_are_never_upgraded, ScopedRegistryTests.CreateElement_candidates_of_a_scoped_registry_upgrade_when_defined_and_connected; createElementNS is CreateElement with the namespace; the test on a document with no browsing context (new Document()) is not translated |
 | `registries/Document-customElementRegistry.html` | 4 | partial | ScopedRegistryTests.The_document_registry_is_the_global_one; documents without a browsing context and iframes are not translated |
-| `registries/Document-importNode-cross-document.window.js` | 15 | none | importNode between two documents; the library cannot adopt between documents |
+| `registries/Document-importNode-cross-document.window.js` | 15 | partial | ScopedRegistryAdoptionTests.Importing_an_element_from_another_document_keeps_a_scoped_registry, ScopedRegistryAdoptionTests.Importing_a_clonable_shadow_tree_from_another_document_keeps_a_scoped_registry; the halves whose target document has a null registry or a document-level scoped registry (createHTMLDocument, initialize(document)) are not translated: every MutableDocument has a global registry |
 | `registries/Document-importNode.html` | 20 | partial | ScopedRegistryTests.ImportNode_clones_with_the_global_registry_by_default_and_the_targets_registry_if_it_has_one, ScopedRegistryTests.ImportNode_preserves_a_null_registry_that_is_kept_null, ScopedRegistryTests.ImportNode_of_a_shadow_host_with_a_declarative_root_uses_the_documents_or_the_given_registry, ScopedRegistryTests.ImportNode_keeps_the_registry_an_element_has_even_when_it_is_not_the_global_one, ScopedRegistryTests.ImportNode_of_template_content_uses_the_global_or_the_given_registry, ScopedRegistryTests.ImportNode_of_template_content_leaves_nested_template_content_inert, ScopedRegistryTests.ImportNode_depth_follows_the_deep_flag, ScopedRegistryTests.ImportNode_fallback_reaches_null_registry_descendants_under_a_non_null_ancestor; the node of the second test of a document with no registry is an element with a null registry; the IDL option conversions are the host's |
 | `registries/Element-customElementRegistry-exceptions.html` | 3 | partial | ScopedRegistryTests.A_failed_element_keeps_its_registry; the declarative-shadow-tree test runs in an iframe |
 | `registries/Element-customElementRegistry.html` | 11 | partial | ScopedRegistryTests.Element_registry_defaults_follow_the_document_and_declarative_roots, ScopedRegistryTests.A_clone_of_a_null_registry_shadow_tree_stays_null_until_it_is_inserted_or_initialized, ScopedRegistryTests.Element_registry_of_createElement_results_and_inside_constructors; the test that moves an element into an iframe document is not translated |
@@ -199,7 +196,7 @@ Of 203 test files, 92 have C# coverage (14 translated, 78 partial), holding 602 
 | `registries/ShadowRoot-init-customElementRegistry.html` | 12 | translated | ScopedRegistryTests.AttachShadow_registry_defaults_to_the_global_one_and_takes_the_option, ScopedRegistryTests.AttachShadow_with_a_null_registry_gives_a_null_registry_root, ScopedRegistryTests.AttachShadow_null_registry_on_a_null_registry_host_from_template_content |
 | `registries/ShadowRoot-init-declarative.html` | 3 | translated | ScopedRegistryTests.A_null_registry_declarative_root_gives_attachShadow_the_documents_registry |
 | `registries/ShadowRoot-innerHTML.html` | 4 | translated | ScopedRegistryTests.ShadowRoot_innerHTML_uses_the_roots_scoped_registry, ScopedRegistryTests.ShadowRoot_innerHTML_prefers_the_scoped_registry_over_the_global_definition_of_the_name, ScopedRegistryTests.ShadowRoot_innerHTML_does_not_upgrade_inside_a_template_and_makes_unknown_elements |
-| `registries/adoption.window.js` | 36 | none | adoptNode between documents; the library cannot adopt between documents |
+| `registries/adoption.window.js` | 36 | partial | ScopedRegistryAdoptionTests.An_element_appended_into_another_document_keeps_a_scoped_registry_and_takes_the_global_one, ScopedRegistryAdoptionTests.A_shadow_root_goes_with_its_host_and_follows_the_same_rule; the halves whose target document has a null registry or a document-level scoped registry (createHTMLDocument, initialize(document)) are not translated: every MutableDocument has a global registry |
 | `registries/constructor-direct-call-fallback-registry.window.js` | 2 | translated | ScopedRegistryTests.A_global_only_constructor_called_directly_works_during_a_scoped_upgrade |
 | `registries/constructor-reentry-createElement.window.js` | 4 | translated | ScopedRegistryTests.Re_entry_via_createElement_with_a_different_registry, ScopedRegistryTests.A_global_only_constructor_called_directly_works_during_a_scoped_createElement |
 | `registries/constructor-reentry-with-different-definition.html` | 4 | translated | ScopedRegistryTests.Re_entry_via_upgrade_in_the_other_registry_before_and_after_super, ScopedRegistryTests.Re_entry_via_a_direct_call_before_and_after_super_creates_one_element_or_blocks_the_nested_call; instanceof is checked by the definition the element was constructed with |
@@ -216,7 +213,7 @@ Of 203 test files, 92 have C# coverage (14 translated, 78 partial), holding 602 
 | `registries/scoped-registry-append.html` | 16 | partial | ScopedRegistryTests.Appending_nodes_with_a_null_registry_within_the_document_does_not_set_the_registry, ScopedRegistryTests.A_node_taken_out_of_template_content_gets_the_global_registry_when_it_is_inserted, ScopedRegistryTests.Declarative_roots_in_cloned_template_content_gain_or_keep_registries_when_adopted, ScopedRegistryTests.Adopted_null_registry_elements_take_the_effective_global_registry_of_their_parent; the cases that insert nodes from another document, and adoptNode, are not translated |
 | `registries/scoped-registry-define-upgrade-criteria.html` | 14 | partial | ScopedRegistryTests.Defining_in_a_scoped_registry_upgrades_the_nodes_associated_with_it, ScopedRegistryTests.Defining_in_the_global_registry_does_not_touch_roots_that_use_a_scoped_registry, ScopedRegistryTests.Defining_in_the_global_registry_affects_roots_that_also_use_the_global_registry, ScopedRegistryTests.Defining_in_a_scoped_registry_affects_all_its_roots_and_no_other_tree, ScopedRegistryTests.Defining_in_a_scoped_registry_upgrades_nodes_moved_to_another_tree, ScopedRegistryTests.Defining_in_a_scoped_registry_does_not_upgrade_disconnected_elements; the tests with iframes, other windows, constructed documents and detached frames are not translated |
 | `registries/scoped-registry-define-upgrade-order.html` | 7 | partial | ScopedRegistryTests.Upgrade_order_is_tree_order_in_one_tree_scope_and_shadow_including_across_scopes; the four tests of the upgrade order across documents (iframes) are not translated |
-| `registries/scoped-registry-effective-global-registry.html` | 33 | none | every case adopts a subtree into another document (an iframe) |
+| `registries/scoped-registry-effective-global-registry.html` | 33 | translated | ScopedRegistryAdoptionTests.Effective_global_registry_after_adoption_follows_the_parent, ScopedRegistryAdoptionTests.A_child_of_an_exclusive_fragment_uses_the_new_documents_registry_directly |
 | `registries/scoped-registry-initialize-upgrades.html` | 6 | partial | ScopedRegistryTests.Initialize_upgrades_the_element_it_is_given_and_only_elements_of_the_registry, ScopedRegistryTests.Initialize_upgrades_already_initialized_elements_and_declarative_and_imperative_roots; the three document variants stand for one: an element with a null registry stands for one of a document with no browsing context |
 | `registries/scoped-registry-initialize.html` | 9 | none | documents with no browsing context and no registry (new Document()); a MutableDocument always has the global registry |
 | `registries/scoped-registry-registry-define-get-etc.html` | 7 | partial | ScopedRegistryTests.Scoped_registries_do_not_inherit_names_or_classes_and_may_reuse_a_global_name, ScopedRegistryTests.Scoped_registries_call_the_defined_hook_for_their_own_definitions_only; whenDefined promises are the host's; the Defined hook is checked |

@@ -408,15 +408,19 @@ public class DomExceptionTests
     }
 
     [Fact]
-    public void A_node_of_another_document_as_the_node_to_insert_is_a_wrong_document_error_since_there_is_no_adoption()
+    public void A_node_of_another_document_as_the_node_to_insert_is_adopted_after_the_hierarchy_checks()
     {
         MutableDocument d = NewDoc();
         MutableDocument other = NewDoc();
-        Throws(DomExceptionKind.WrongDocumentError, () => d.Root.AppendChild(Div(other)));
-        Throws(DomExceptionKind.WrongDocumentError, () => Div(d).ReplaceChild(Div(other), Div(d)));
-        // The argument checks run first: a foreign or released node is reported before any hierarchy check.
+        // Pre-insertion validity comes before the adoption, so a refused insertion leaves the node in its document.
+        MutableNode foreign = Div(other);
+        Throws(DomExceptionKind.HierarchyRequestError, () => d.Root.AppendChild(foreign));
+        Throws(DomExceptionKind.NotFoundError, () => Div(d).ReplaceChild(Div(other), Div(d)));
         MutableNode text = d.CreateTextNode("x");
-        Throws(DomExceptionKind.WrongDocumentError, () => text.AppendChild(Div(other)));
+        Throws(DomExceptionKind.HierarchyRequestError, () => text.AppendChild(foreign));
+        Assert.False(foreign.IsStale);
+        // A foreign document node is never insertable.
+        Throws(DomExceptionKind.HierarchyRequestError, () => Div(d).AppendChild(other.Root));
         MutableNode released = Div(d);
         d.Release(released);
         Throws(DomExceptionKind.StaleNode, () => text.AppendChild(released));

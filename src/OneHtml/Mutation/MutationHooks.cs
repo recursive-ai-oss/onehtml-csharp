@@ -39,10 +39,31 @@ public class MutationHooks
     {
     }
 
-    /// <summary>The adopting steps (DOM 4.4 adopt). Reserved: the library has no adoption between documents yet, so this is never called today. It is here so a hook object written now keeps working when adoption arrives.</summary>
+    /// <summary>
+    /// The adopting steps (DOM 4.5 adopt), run on the hooks of the document the node moved to, for the adopted node and each of its shadow-including
+    /// descendants in tree order, after <see cref="NodeAdopted"/> for the same node. <paramref name="node"/> is the node's <b>new</b> handle.
+    /// </summary>
     /// <param name="node">The adopted node.</param>
     /// <param name="oldDocument">The document it came from.</param>
     public virtual void AdoptingSteps(MutableNode node, MutableDocument oldDocument)
+    {
+    }
+
+    /// <summary>
+    /// A node moved to another document: <paramref name="oldNode"/> was freed and <paramref name="newNode"/> is the same node in this document. A
+    /// runtime that keeps an object per node replaces its key here. Run for every adopted node, in tree order, just before <see cref="AdoptingSteps"/>.
+    /// </summary>
+    /// <param name="oldNode">The handle in the old document; stale, but its <see cref="MutableNode.Key"/> still names what the runtime stored.</param>
+    /// <param name="newNode">The handle in this document.</param>
+    public virtual void NodeAdopted(MutableNode oldNode, MutableNode newNode)
+    {
+    }
+
+    /// <summary>An attribute node moved to another document together with its element, or was adopted by <see cref="MutableNode.SetAttributeNode"/>. Like <see cref="NodeAdopted"/> for attribute nodes.</summary>
+    /// <param name="oldNode">The handle in the old document (stale).</param>
+    /// <param name="newNode">The handle in this document.</param>
+    /// <param name="oldDocument">The document it came from.</param>
+    public virtual void AttributeAdopted(MutableAttrNode oldNode, MutableAttrNode newNode, MutableDocument oldDocument)
     {
     }
 
@@ -61,6 +82,18 @@ public class MutationHooks
     /// <param name="oldValue">The value before; null when the attribute was added.</param>
     /// <param name="value">The value after; null when the attribute was removed.</param>
     public virtual void AttributeChangeSteps(MutableNode element, string localName, AttributeNamespace ns, string? oldValue, string? value)
+    {
+    }
+
+    /// <summary>
+    /// The attribute change steps with the attribute's namespace URI, which <see cref="AttributeChangeSteps"/> cannot give for <see cref="AttributeNamespace.Other"/>. Run right after it, for every change, with the same values.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="localName">The attribute's local name.</param>
+    /// <param name="namespaceUri">The attribute's namespace URI; <see langword="null"/> for none.</param>
+    /// <param name="oldValue">The value before; null when the attribute was added.</param>
+    /// <param name="value">The value after; null when the attribute was removed.</param>
+    public virtual void AttributeChangeStepsNs(MutableNode element, string localName, string? namespaceUri, string? oldValue, string? value)
     {
     }
 
@@ -387,7 +420,7 @@ public sealed partial class MutableDocument
         }
     }
 
-    private void FireAttribute(int element, string localName, AttributeNamespace ns, string? oldValue, string? value)
+    private void FireAttribute(int element, string localName, AttributeNamespace ns, string? oldValue, string? value, string? namespaceUri = null)
     {
         HookReg[]? regs = _hooks;
         if (regs is null)
@@ -400,6 +433,7 @@ public sealed partial class MutableDocument
             if (HookMatches(r, element))
             {
                 r.Hooks.AttributeChangeSteps(Make(element), localName, ns, oldValue, value);
+                r.Hooks.AttributeChangeStepsNs(Make(element), localName, namespaceUri, oldValue, value);
             }
         }
     }

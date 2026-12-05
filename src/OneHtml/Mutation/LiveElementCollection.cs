@@ -178,23 +178,17 @@ public sealed class LiveElementCollection : IReadOnlyList<MutableNode>
         switch (_filter)
         {
             case Filter.TagName:
-                return _a == "*" || (_doc.NsOf(slot) == (byte)ElementNamespace.Html ? _doc.LocalNameOf(slot) == _lower : _doc.LocalNameOf(slot) == _a);
+                // DOM 4.2.6: an HTML element of an HTML document is compared with the lower-cased name, any other element with the name as given; both by qualified name.
+                return _a == "*" || (_doc.IsHtmlElementInHtmlDocument(slot) ? _doc.ElementQualifiedName(slot) == _lower : _doc.ElementQualifiedName(slot) == _a);
             case Filter.TagNameNS:
 
-                return (_b == "*" || (_b is not null && _b == NamespaceUri((ElementNamespace)_doc.NsOf(slot)))) && (_a == "*" || _doc.LocalNameOf(slot) == _a);
+                return (_b == "*" || string.Equals(_doc.ElementUriOf(slot), _b, StringComparison.Ordinal)) && (_a == "*" || _doc.LocalNameOf(slot) == _a);
             case Filter.ClassName:
                 return _doc.HasAllClasses(slot, _classes!, quirks);
             default:
                 return _doc.NsOf(slot) == (byte)ElementNamespace.Html && _doc.AttrValue(slot, "name") == _a;
         }
     }
-
-    private static string NamespaceUri(ElementNamespace ns) => ns switch
-    {
-        ElementNamespace.Svg => "http://www.w3.org/2000/svg",
-        ElementNamespace.MathMl => "http://www.w3.org/1998/Math/MathML",
-        _ => "http://www.w3.org/1999/xhtml",
-    };
 
     internal void Add(int slot)
     {

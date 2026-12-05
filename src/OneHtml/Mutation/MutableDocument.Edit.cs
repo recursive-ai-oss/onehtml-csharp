@@ -111,7 +111,7 @@ public sealed partial class MutableDocument
             for (int k = 0; k < list.Length; k++)
             {
                 AttrRec a = AttrRecAt(_attrStart[e] + k);
-                list[k] = new BaseAttr(a.Ns, _names.NameOf(a.Name), new string(_pool, a.Off, a.Len));
+                list[k] = new BaseAttr(a.Ns, _names.NameOf(a.Name), new string(_pool, a.Off, a.Len), a.Ns == AttributeNamespace.Other ? AttrUriOfRow(a, 0) : null);
             }
 
             r.Attrs = list;
@@ -897,7 +897,7 @@ public sealed partial class MutableDocument
         while (stack.Count > 0)
         {
             int n = stack.Pop();
-            if (_kind[n] == (byte)NodeKind.Text)
+            if (_kind[n] == (byte)NodeKind.Text && (_flags[n] & FCData) == 0)
             {
                 texts.Add(n);
             }
@@ -928,7 +928,7 @@ public sealed partial class MutableDocument
 
             var run = new List<int>();
             var sb = new System.Text.StringBuilder();
-            for (int s = _next[n]; s >= 0 && _kind[s] == (byte)NodeKind.Text; s = _next[s])
+            for (int s = _next[n]; s >= 0 && _kind[s] == (byte)NodeKind.Text && (_flags[s] & FCData) == 0; s = _next[s])
             {
                 run.Add(s);
                 sb.Append(DataOf(s));
@@ -975,7 +975,8 @@ public sealed partial class MutableDocument
         return -1;
     }
 
-    // Finds an attribute with no namespace by name, folding ASCII case for HTML elements as Node.GetAttribute does; -1 when absent.
+    // DOM "get an attribute by name": the first attribute whose qualified name is the argument (folded to ASCII lower case for an element in the
+    // HTML namespace of an HTML document); -1 when absent. An attribute in no namespace has its local name as qualified name.
     internal int FindAttrByName(int e, string name)
     {
         if (_kind[e] != (byte)NodeKind.Element)
@@ -983,18 +984,13 @@ public sealed partial class MutableDocument
             return -1;
         }
 
-        bool fold = _ns[e] == (byte)ElementNamespace.Html;
+        bool fold = _ns[e] == (byte)ElementNamespace.Html && !_xml;
         string want = fold ? AsciiLower(name) : name;
         int st = _attrStart[e];
         for (int k = 0; k < _attrCount[e]; k++)
         {
             AttrRec r = AttrRecAt(st + k);
-            if (r.Ns != AttributeNamespace.None)
-            {
-                continue;
-            }
-
-            string actual = _names.NameOf(r.Name);
+            string actual = r.Ns == AttributeNamespace.None ? _names.NameOf(r.Name) : QualifiedAttrName(r);
             if (string.Equals(actual, want, StringComparison.Ordinal))
             {
                 return st + k;
@@ -1004,7 +1000,7 @@ public sealed partial class MutableDocument
         return -1;
     }
 
-    private void AddAttrCore(int e, AttributeNamespace ns, int atom, ReadOnlySpan<char> value)
+    private void AddAttrCore(int e, AttributeNamespace ns, int atom, ReadOnlySpan<char> value, int uriIdx = 0, int prefixPlus1 = 0)
     {
         if (_attrCount[e] >= _opt.MaxAttributesPerElement)
         {
@@ -1034,7 +1030,7 @@ public sealed partial class MutableDocument
             _attrLen += newCap;
         }
 
-        SetAttrRow(_attrStart[e] + _attrCount[e], atom, ns, off, value.Length);
+        SetAttrRow(_attrStart[e] + _attrCount[e], atom, ns, off, value.Length, uriIdx, prefixPlus1);
         _attrCount[e]++;
         _attrLive++;
     }
@@ -1052,10 +1048,25 @@ public sealed partial class MutableDocument
             CheckName(name);
         }
 
-        string n = _ns[e] == (byte)ElementNamespace.Html && ns == AttributeNamespace.None ? AsciiLower(name) : name;
+        string n = _ns[e] == (byte)ElementNamespace.Html && !_xml && ns == AttributeNamespace.None ? AsciiLower(name) : name;
         CheckValue(value.Length);
-        int atom = InternName(n);
-        int i = FindAttr(e, ns, atom);
+        // DOM "set an attribute value" finds the attribute by qualified name, so setAttribute("xlink:href") changes the XLink attribute.
+        int i = ns == AttributeNamespace.None ? FindAttrByName(e, n) : FindAttr(e, ns, InternName(n));
+        if (i >= 0)
+        {
+            SetAttrValueCore(e, i, AttrNs(i), _aName[i], value, 0, 0, 0);
+        }
+        else
+        {
+            SetAttrValueCore(e, -1, ns, InternName(n), value, 0, 0, 0);
+        }
+    }
+
+    // Changes the attribute at row i of element e (absolute index into the rows), or adds one when i is -1. attachExt, when not zero, is an
+    // attribute-extension entry that becomes the row's identity (setAttributeNode); the row it replaces is detached with its old value.
+    private void SetAttrValueCore(int e, int i, AttributeNamespace ns, int atom, string value, int uriIdx, int prefixPlus1, int attachExt)
+    {
+        string n = _names.NameOf(atom);
         bool idIndexed = _idIndexes is not null && ns == AttributeNamespace.None && atom == N.Id;
         string? oldIdForIndex = idIndexed && i >= 0 ? IdOf(e) : null;
         string? previous = _rootCount > 0 && ns == AttributeNamespace.None && (atom == _atomSlotAttr || atom == _atomNameAttr) && i >= 0
@@ -1068,38 +1079,67 @@ public sealed partial class MutableDocument
             oldValue = new string(_pool, _aOff[i], _aLen[i]);
         }
 
+        string? nsUri = ns == AttributeNamespace.None ? null : AttrUriOfRow(i >= 0 ? AttrRecAt(i) : new AttrRec { Ns = ns }, uriIdx);
         if (MoOn && (i >= 0 || (_attrCount[e] < _opt.MaxAttributesPerElement && _attrLive < _opt.MaxTotalAttributes)))
         {
             // DOM 4.9 "change"/"append an attribute" queue the record before the value changes, and also when it stays the same.
             MoPrecheck();
-            MoQueueAttribute(e, ns, n, oldValue);
+            MoQueueAttribute(e, ns, n, oldValue, nsUri);
         }
 
         if (i >= 0)
         {
-            if (_pool.AsSpan(_aOff[i], _aLen[i]).SequenceEqual(value))
+            if (attachExt == 0 && _pool.AsSpan(_aOff[i], _aLen[i]).SequenceEqual(value))
             {
                 // The same value still counts as a change for the version counters and the attribute change steps (DOM 4.9 "change").
                 BumpAttribute(atom);
                 if (hooked)
                 {
-                    FireAttribute(e, n, ns, oldValue, value);
+                    FireAttribute(e, n, ns, oldValue, value, nsUri);
                 }
 
                 return;
             }
 
+            AttrRec replacedRow = AttrRecAt(i);
+            string? replacedValue = attachExt != 0 && replacedRow.Ext != 0 ? new string(_pool, replacedRow.Off, replacedRow.Len) : null;
             TouchAttrs(e);
             int off = PoolAdd(value);
             PoolKill(_aLen[i]);
-            i = FindAttr(e, ns, atom);
             _aOff[i] = off;
             _aLen[i] = value.Length;
+            if (attachExt != 0)
+            {
+                // The new attribute node takes the row; the node it replaces keeps its old value outside the element.
+                if (replacedRow.Ext != 0)
+                {
+                    ExtDetach(replacedRow.Ext, replacedRow, replacedValue!);
+                }
+
+                // The attribute that replaces it may be in the same namespace under another prefix, which only the row's columns hold.
+                SetAttrRowNamespace(i, ns, _aext[attachExt].Uri, _aext[attachExt].Prefix);
+                _aExt![i] = attachExt;
+                _aext[attachExt].Owner = e;
+                SetDetachedValue(ref _aext[attachExt], null);
+            }
         }
         else
         {
             TouchAttrs(e);
-            AddAttrCore(e, ns, atom, value);
+            AddAttrCore(e, ns, atom, value, uriIdx, prefixPlus1);
+            if (attachExt != 0)
+            {
+                int row = _attrStart[e] + _attrCount[e] - 1;
+                if (_aExt is not null && _aExt[row] != 0)
+                {
+                    FreeExt(_aExt[row]);
+                }
+
+                EnsureAttrExtColumns();
+                _aExt![row] = attachExt;
+                _aext[attachExt].Owner = e;
+                SetDetachedValue(ref _aext[attachExt], null);
+            }
         }
 
         if (idIndexed)
@@ -1121,35 +1161,60 @@ public sealed partial class MutableDocument
 
         if (hooked)
         {
-            FireAttribute(e, n, ns, oldValue, value);
+            FireAttribute(e, n, ns, oldValue, value, nsUri);
+        }
+    }
+
+    // Sets the namespace flag and the URI and prefix columns of an existing row.
+    private void SetAttrRowNamespace(int row, AttributeNamespace ns, int uriIdx, int prefixPlus1)
+    {
+        _aFlags[row] = (byte)((_aFlags[row] & ~(AF.NsMask | AF.Ext)) | (ns == AttributeNamespace.Other ? AF.Ext : (byte)ns << AF.NsShift));
+        if (ns == AttributeNamespace.Other)
+        {
+            EnsureAttrExtColumns();
+            _aUri![row] = uriIdx;
+            _aPfx![row] = prefixPlus1;
+        }
+        else if (_aUri is not null)
+        {
+            _aUri[row] = 0;
+            _aPfx![row] = 0;
         }
     }
 
     internal bool RemoveAttrByName(int e, string name)
     {
         int i = FindAttrByName(e, name);
-        if (i < 0)
-        {
-            return false;
-        }
+        return i >= 0 && RemoveAttrRow(e, i);
+    }
 
+    // DOM "remove an attribute": the row leaves the element; an Attr handle given out for it stays valid, detached, with the value it had.
+    internal bool RemoveAttrRow(int e, int i)
+    {
+        AttrRec row = AttrRecAt(i);
+        string? nsUri = row.Ns == AttributeNamespace.None ? null : AttrUriOfRow(row, 0);
         if (MoOn)
         {
             MoPrecheck();
-            MoQueueAttribute(e, AttrNs(i), _names.NameOf(_aName[i]), new string(_pool, _aOff[i], _aLen[i]));
+            MoQueueAttribute(e, row.Ns, _names.NameOf(row.Name), new string(_pool, row.Off, row.Len), nsUri);
         }
 
         TouchAttrs(e);
         int idx = i - _attrStart[e];
-        int removedAtom = _aName[i];
-        AttributeNamespace removedNs = AttrNs(i);
-        string? removedValue = _hooks is not null || _rootCount > 0 ? new string(_pool, _aOff[i], _aLen[i]) : null;
+        int removedAtom = row.Name;
+        AttributeNamespace removedNs = row.Ns;
+        string? removedValue = _hooks is not null || _rootCount > 0 || row.Ext != 0 ? new string(_pool, row.Off, row.Len) : null;
         if (_idIndexes is not null && removedAtom == N.Id && removedNs == AttributeNamespace.None)
         {
             IdChanging(e, IdOf(e), null);
         }
 
-        PoolKill(_aLen[i]);
+        if (row.Ext != 0)
+        {
+            ExtDetach(row.Ext, row, removedValue!);
+        }
+
+        PoolKill(row.Len);
         int count = _attrCount[e];
         CopyAttrRows(i + 1, i, count - idx - 1);
         _attrCount[e] = count - 1;
@@ -1169,7 +1234,7 @@ public sealed partial class MutableDocument
 
         if (_hooks is not null)
         {
-            FireAttribute(e, _names.NameOf(removedAtom), removedNs, removedValue, null);
+            FireAttribute(e, _names.NameOf(removedAtom), removedNs, removedValue, null, nsUri);
         }
 
         return true;
@@ -1183,7 +1248,7 @@ public sealed partial class MutableDocument
 
     // ---- class list (DOM DOMTokenList over the class attribute) ----
 
-    private static List<string> ClassTokens(string? value)
+    internal static List<string> ClassTokens(string? value)
     {
         var tokens = new List<string>();
         if (value is null)
@@ -1220,7 +1285,7 @@ public sealed partial class MutableDocument
 
     internal static bool IsAsciiSpace(char c) => c is ' ' or '\t' or '\n' or '\f' or '\r';
 
-    private static void CheckToken(string token)
+    internal static void CheckToken(string token)
     {
         ArgumentNullException.ThrowIfNull(token);
         if (token.Length == 0)
@@ -1359,6 +1424,11 @@ public sealed partial class MutableDocument
                 if (_aux[s] >= 0)
                 {
                     stack.Push(_aux[s]);
+                }
+
+                if (_aextLive > 0)
+                {
+                    ReleaseElementAttrs(s);
                 }
 
                 for (int k = 0; k < _attrCount[s]; k++)

@@ -232,7 +232,7 @@ public sealed partial class MutableDocument
         _ => null,
     };
 
-    private void MoQueue(MutationRecordType type, int target, string? name, AttributeNamespace ns, string? oldValue, List<int>? added, List<int>? removed, int previous, int next, MutableNode[]? removedHandles = null)
+    private void MoQueue(MutationRecordType type, int target, string? name, AttributeNamespace ns, string? oldValue, List<int>? added, List<int>? removed, int previous, int next, MutableNode[]? removedHandles = null, string? attributeNamespaceUri = null)
     {
         if (_moRegs is null)
         {
@@ -281,7 +281,7 @@ public sealed partial class MutableDocument
         MutableNode target0 = Make(target);
         MutableNode prev = Make(previous);
         MutableNode nxt = Make(next);
-        string? nsUri = NamespaceUri(ns);
+        string? nsUri = attributeNamespaceUri ?? NamespaceUri(ns);
         foreach ((MutationObserver mo, string? old) in interested)
         {
             mo.Queue.Add(new MutationRecord(type, target0, addedNodes, removedNodes, prev, nxt, name, nsUri, old));
@@ -308,8 +308,8 @@ public sealed partial class MutableDocument
     private void MoQueueCharacterData(int slot, string oldValue) =>
         MoQueue(MutationRecordType.CharacterData, slot, null, AttributeNamespace.None, oldValue, null, null, -1, -1);
 
-    private void MoQueueAttribute(int element, AttributeNamespace ns, string name, string? oldValue) =>
-        MoQueue(MutationRecordType.Attributes, element, name, ns, oldValue, null, null, -1, -1);
+    private void MoQueueAttribute(int element, AttributeNamespace ns, string name, string? oldValue, string? nsUri = null) =>
+        MoQueue(MutationRecordType.Attributes, element, name, ns, oldValue, null, null, -1, -1, null, nsUri);
 
     // DOM 4.2.3 "remove" steps, from the point a node leaves its parent: the removing steps, transient registered observers, the record
     // unless suppressed, then the children changed steps.

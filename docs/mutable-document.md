@@ -164,10 +164,10 @@ Existing typed exceptions apply otherwise: `ArgumentNullException`/`ArgumentExce
 
 ### Rules the mutation methods follow
 
-- **Insertion** follows the DOM Standard's "ensure pre-insertion validity", "pre-insert", "insert", "adopt" and "remove" algorithms: a node already in a tree is removed from its old parent first (that is how a move is made); inserting a document fragment inserts its children and empties it; an ancestor can't be inserted into its descendant; a document root accepts at most one element child, at most one doctype before it, comments and processing instructions; text can't be a child of a document; a node from another `MutableDocument` is a `WrongDocument` error (use `Import`). All checks happen before anything changes.
+- **Insertion** follows the DOM Standard's "ensure pre-insertion validity", "pre-insert", "insert", "adopt" and "remove" algorithms: a node already in a tree is removed from its old parent first (that is how a move is made); inserting a document fragment inserts its children and empties it; an ancestor can't be inserted into its descendant; a document root accepts at most one element child, at most one doctype before it, comments and processing instructions; text can't be a child of a document; a node from another `MutableDocument` is adopted (copied into this document and the original released; `dom-node-model.md` section 6) after the checks pass. All checks happen before anything changes.
 - **Attributes.** `SetAttribute(name, …)` on an HTML element lowercases the name with ASCII case folding (DOM "set an attribute value"; the document is an HTML document). Names must be non-empty and contain no ASCII whitespace, NUL, `/`, `>` or `=` (`InvalidCharacter`). Setting an existing attribute keeps its position; a new one goes last. Setting a value equal to the current one is a no-op and records nothing.
 - **Class list** follows DOMTokenList: tokens split on ASCII whitespace; add/remove/toggle edit the `class` attribute through the ordered set serializer (duplicates collapse, order of first occurrence kept); a token with whitespace or an empty token is `InvalidCharacter`. A class edit that changes nothing writes nothing. A class edit that changes the token set rewrites the whole attribute value in normalized form, as the DOM does.
-- **Text.** The DOM does not merge adjacent text nodes, so neither does this layer; there is no `Normalize`, and a commit never merges text nodes.
+- **Text.** The DOM does not merge adjacent text nodes, so neither does a commit; `Normalize` merges them when a caller asks (`dom-node-model.md` section 4).
 - **`SetInnerHtml`/`ParseFragment`** build a `FragmentContext` from the element (name, namespace, form association, quirks mode of the document) and use the existing fragment parser. Scripts stay inert text. `template` elements get a content fragment as the parser does.
 - **Serialization of a `template`** and of void/raw-text elements follows HTML 13.3 as the existing `Document.SerializeNode` does.
 
@@ -382,7 +382,7 @@ These were open in the first draft and are settled.
 
 - **Snapshots on demand**, typically one per flush: the engine commits as often as it must, then takes `ChangesSince(lastStyledSnapshot)` and one snapshot.
 - **Change lists are in first-touch order**; document order comes from the snapshot index.
-- **Adjacent text nodes are kept** as the DOM has them; a commit never merges them and there is no `Normalize`.
+- **Adjacent text nodes are kept** as the DOM has them; a commit never merges them (`Normalize` does when called).
 - **Focus fix-up and events belong to the engine.** The library clears a removed focus, hover, active or target node and reports which (`ClearedContexts`).
 - **Detached nodes are freed only by `Release`**; no weak handles or finalizers.
 - **No rollback.** Edits are validated when made, and the only commit-time failure is observer nesting.
@@ -392,7 +392,7 @@ These were open in the first draft and are settled.
 - **Single writer**, with immutable commit and snapshot objects readable from any thread.
 - **Accessibility cost** is linear passes plus incremental names, and the update is explicit, never automatic.
 - **Limits:** the defaults in section 2 (4M nodes, depth 4096, 256 journal commits) stand.
-- **`Import` and `CloneNode` work within one `MutableDocument`;** `Import(Node)` from a `Document` snapshot copies a subtree in. Nodes of another `MutableDocument` are a `WrongDocument` error.
+- **`Import(Node)`** copies a subtree of a snapshot in; **`CloneNode`** copies within one document. Nodes of another `MutableDocument` are adopted or imported with `AdoptNode`, `ImportNode` and by insertion (`dom-node-model.md` section 6).
 
 ## 13. Open items
 

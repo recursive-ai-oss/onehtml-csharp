@@ -196,7 +196,8 @@ internal static class HtmlSerializer
 
     private static void WriteOpen(Document doc, Arena a, int e, StringBuilder sb)
     {
-        sb.Append('<').Append(doc.Names.NameOf(a.Name[e]));
+        sb.Append('<');
+        AppendElementName(doc, a, e, sb);
         if (doc.CustomFacts is { } facts)
         {
             // HTML 13.3: the is value of an element created with one, and the boundary of a null or scoped custom element registry.
@@ -220,6 +221,17 @@ internal static class HtmlSerializer
             sb.Append(' ');
             int nsBits = (a.AFlags[at] & AF.NsMask) >> AF.NsShift;
             string local = doc.Names.NameOf(a.AName[at]);
+            if ((a.AFlags[at] & AF.Ext) != 0)
+            {
+                // HTML 13.3: an attribute in any other namespace is written with its qualified name.
+                nsBits = 0;
+                int pfx = a.AttrPrefix![at];
+                if (pfx != 0)
+                {
+                    sb.Append(doc.Names.NameOf(pfx - 1)).Append(':');
+                }
+            }
+
             switch ((AttributeNamespace)nsBits)
             {
                 case AttributeNamespace.XLink:
@@ -250,8 +262,24 @@ internal static class HtmlSerializer
         sb.Append('>');
     }
 
-    private static void WriteClose(Document doc, Arena a, int e, StringBuilder sb) =>
-        sb.Append("</").Append(doc.Names.NameOf(a.Name[e])).Append('>');
+    private static void WriteClose(Document doc, Arena a, int e, StringBuilder sb)
+    {
+        sb.Append("</");
+        AppendElementName(doc, a, e, sb);
+        sb.Append('>');
+    }
+
+    // HTML 13.3 step "If current node is an element in the HTML namespace, the MathML namespace, or the SVG namespace, then let tagname be
+    // current node's local name. Otherwise, let tagname be current node's qualified name."
+    private static void AppendElementName(Document doc, Arena a, int e, StringBuilder sb)
+    {
+        if (a.Ns[e] == (byte)ElementNamespace.Other && a.NodePrefix is { } pf && pf[e] != 0)
+        {
+            sb.Append(doc.Names.NameOf(pf[e] - 1)).Append(':');
+        }
+
+        sb.Append(doc.Names.NameOf(a.Name[e]));
+    }
 
     private static void WriteLeaf(Document doc, Arena a, int n, bool scripting, StringBuilder sb)
     {

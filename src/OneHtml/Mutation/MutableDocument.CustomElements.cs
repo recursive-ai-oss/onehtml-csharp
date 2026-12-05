@@ -272,9 +272,11 @@ public sealed partial class MutableDocument
     // ---- definition lookup and creation ----
 
     // HTML 4.13.3 "look up a custom element definition".
-    private static CustomElementDefinition? CeLookup(CustomElementRegistry? reg, ElementNamespace ns, string localName, string? isValue)
+    // A scoped registry that came along with an element adopted from another document is not consulted: its definitions construct elements of its own
+    // document, and this library keeps one set of reaction queues per document.
+    private CustomElementDefinition? CeLookup(CustomElementRegistry? reg, ElementNamespace ns, string localName, string? isValue)
     {
-        if (reg is not { Count: > 0 } || ns != ElementNamespace.Html)
+        if (reg is not { Count: > 0 } || ns != ElementNamespace.Html || !ReferenceEquals(reg.Document, this))
         {
             return null;
         }
@@ -338,7 +340,7 @@ public sealed partial class MutableDocument
         bool own = CeBegin(false);
         try
         {
-            return Make(CeCreate(ns == ElementNamespace.Html ? AsciiLower(localName) : localName, ns, isValue, true, sel));
+            return Make(CeCreate(ns == ElementNamespace.Html && !_xml ? AsciiLower(localName) : localName, ns, isValue, true, sel));
         }
         finally
         {
@@ -583,7 +585,7 @@ public sealed partial class MutableDocument
             }
         }
 
-        string name = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
+        string name = ns == ElementNamespace.Html && !_xml ? AsciiLower(localName) : localName;
         string? isValue = null;
         foreach (MutableAttr a in attributes)
         {
@@ -1431,21 +1433,12 @@ public sealed partial class MutableDocument
             }
         }
 
-        public override void AdoptingSteps(MutableNode node, MutableDocument oldDocument)
-        {
-            int s = node.Slot;
-            if (d._kind[s] == (byte)NodeKind.Element && d.CeState(s) == CustomElementState.Custom)
-            {
-                d.CeEnqueueCallback(s, CeKind.Adopted, null, from: oldDocument);
-            }
-        }
-
         public override void CloningSteps(MutableNode copy, MutableNode source, bool subtree)
         {
             int c = copy.Slot;
             if (d._kind[c] == (byte)NodeKind.Element && d._ns[c] == (byte)ElementNamespace.Html)
             {
-                d.CeFinishCreatedFromMarkup(c, d.CeGet(source.Slot)?.IsValue, d.CeSelOf(c));
+                d.CeFinishCreatedFromMarkup(c, source.Document!.CeGet(source.Slot)?.IsValue, d.CeSelOf(c));
             }
         }
 

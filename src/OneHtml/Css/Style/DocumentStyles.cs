@@ -631,7 +631,7 @@ public sealed class DocumentStyles
     private static List<string> KeyframesDiff(DocumentStyles old, DocumentStyles now)
     {
         Dictionary<string, KeyframesRule> a = old._engine.Db.KeyframeWinners, b = now._engine.Db.KeyframeWinners;
-        if (ReferenceEquals(a, b) || (a.Count == 0 && b.Count == 0))
+        if (ReferenceEquals(a, b) || (a.Count == 0 && b.Count == 0 && old._engine.Db.ScopedKeyframeWinners.Count == 0 && now._engine.Db.ScopedKeyframeWinners.Count == 0))
         {
             return [];
         }
@@ -650,6 +650,23 @@ public sealed class DocumentStyles
             if (!a.ContainsKey(k))
             {
                 names.Add(k);
+            }
+        }
+
+        foreach (KeyValuePair<(int Root, string Name), KeyframesRule> kv in now._engine.Db.ScopedKeyframeWinners)
+        {
+            bool same = old._engine.Db.ScopedKeyframeWinners.TryGetValue(kv.Key, out KeyframesRule? before) && before.Signature == kv.Value.Signature;
+            if (!same && !names.Contains(kv.Key.Name))
+            {
+                names.Add(kv.Key.Name);
+            }
+        }
+
+        foreach ((int Root, string Name) k in old._engine.Db.ScopedKeyframeWinners.Keys)
+        {
+            if (!now._engine.Db.ScopedKeyframeWinners.ContainsKey(k) && !names.Contains(k.Name))
+            {
+                names.Add(k.Name);
             }
         }
 
@@ -735,7 +752,9 @@ public sealed class DocumentStyles
         if (change.SheetsChanged || reindexed)
         {
             newDb = new RuleGatherer(newDocument, newContext, options, cancellationToken).Build();
-            if (newDb.Quirks != _engine.Db.Quirks || newDb.LayerSignature != _engine.Db.LayerSignature)
+
+            // A style remembers the tree its animation-name came from by the root's index, so moved indices need new styles.
+            if (newDb.Quirks != _engine.Db.Quirks || newDb.LayerSignature != _engine.Db.LayerSignature || (reindexed && (newDb.HasScopedKeyframes || _engine.Db.HasScopedKeyframes)))
             {
                 return new RestyleResult(new DocumentStyles(newDocument, newContext, options, new StyleEngine(newDocument, newContext, newDb, options), null), [], true);
             }

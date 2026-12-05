@@ -180,6 +180,9 @@ internal sealed class KeyframeEntry
     public string? Url;
     public Stylesheet Sheet = null!;
     public DeclarationValidator? Validator;
+
+    /// <summary>The shadow root whose tree holds the rule, -1 for the document tree, user-agent and user sheets.</summary>
+    public int ScopeRoot = -1;
 }
 
 internal sealed class KeyframeBlockData
@@ -438,7 +441,7 @@ internal static class KeyframeResolver
 
     public static ResolvedKeyframes? Resolve(RuleDatabase db, ComputedStyle style, string name, int animationIndex)
     {
-        if (!db.KeyframeWinners.TryGetValue(name, out KeyframesRule? rule))
+        if (!db.FindKeyframes(style.AnimationScope, name, out KeyframesRule? rule))
         {
             return null;
         }
@@ -448,7 +451,7 @@ internal static class KeyframeResolver
         string defaultKey = NormalizeText(defaultTf);
         int mode = LogicalMap.ModeIndex(style.GetPropertyValue("writing-mode").Trim().AsciiLower(), style.GetPropertyValue("direction").Trim().AsciiLower() == "rtl");
 
-        KeyframeBlockData[] data = rule.Data;
+        KeyframeBlockData[] data = rule!.Data;
         var expansions = new Dictionary<ParsedDeclaration, ShorthandExpansion?>();
         var blocks = new List<Block>(data.Length);
         foreach (KeyframeBlockData d in data)

@@ -1,0 +1,806 @@
+using System;
+using System.Collections.Generic;
+using RecursiveAI.OneHtml.Dom;
+
+namespace RecursiveAI.OneHtml.Mutation;
+
+/// <summary>What <see cref="MutableNode.AttachShadow"/> creates a shadow root with (DOM 4.9 <c>ShadowRootInit</c>).</summary>
+public sealed class ShadowRootInit
+{
+    /// <summary>Starts an initializer.</summary>
+    /// <param name="mode">The root's mode; it is required, as in the DOM.</param>
+    public ShadowRootInit(ShadowRootMode mode) => Mode = mode;
+
+    /// <summary>The mode of the root.</summary>
+    public ShadowRootMode Mode { get; }
+
+    /// <summary>The root's delegates focus flag. Default <see langword="false"/>.</summary>
+    public bool DelegatesFocus { get; init; }
+
+    /// <summary>The root's slot assignment mode. Default <see cref="SlotAssignmentMode.Named"/>.</summary>
+    public SlotAssignmentMode SlotAssignment { get; init; }
+
+    /// <summary>The root's clonable flag. Default <see langword="false"/>.</summary>
+    public bool Clonable { get; init; }
+
+    /// <summary>The root's serializable flag. Default <see langword="false"/>.</summary>
+    public bool Serializable { get; init; }
+}
+
+public sealed partial class MutableDocument
+{
+    // Live slot assignment (DOM 4.2.2). Everything here stays empty, and every hook below is one comparison, until the document
+    // has a shadow root.
+    private int _rootCount;
+    private bool _quiet;
+    private readonly int _atomSlot;
+    private readonly int _atomNameAttr;
+    private readonly int _atomSlotAttr;
+    private Dictionary<int, int>? _assignedOf;
+    private Dictionary<int, List<int>>? _assignedLists;
+    private Dictionary<int, int>? _manualOf;
+    private Dictionary<int, List<int>>? _manualLists;
+    private Dictionary<int, Dictionary<string, int>>? _slotMaps;
+    private readonly List<int> _signalSlots = [];
+    private readonly HashSet<int> _signalSet = [];
+    private readonly HashSet<int> _txnSlots = [];
+    private readonly HashSet<int> _txnFlat = [];
+    private readonly List<int> _txnRoots = [];
+
+    /// <summary>
+    /// A seam for custom element definitions that disable shadow roots (HTML 4.13, "disable shadow"). It is called with the local name of
+    /// an element whose name is a valid custom element name, and <see cref="MutableNode.AttachShadow"/> throws
+    /// <see cref="DomExceptionKind.NotSupported"/> when it returns true. <see langword="null"/>, the default, never refuses.
+    /// </summary>
+    public Func<string, bool>? CustomElementDisablesShadow { get; set; }
+
+    /// <summary>
+    /// The slots whose assigned nodes changed, or whose fallback content may have changed, since the list was last taken: DOM "signal slots"
+    /// (4.2.2.5), each slot once, in the order it was signalled. The script runtime or event dispatcher fires <c>slotchange</c> at each; the
+    /// library only keeps the list.
+    /// </summary>
+    public IReadOnlyList<MutableNode> PendingSlotChanges
+    {
+        get
+        {
+            var list = new List<MutableNode>(_signalSlots.Count);
+            foreach (int s in _signalSlots)
+            {
+                if ((_flags[s] & FLive) != 0)
+                {
+                    list.Add(Make(s));
+                }
+            }
+
+            return list;
+        }
+    }
+
+    /// <summary>Returns <see cref="PendingSlotChanges"/> and empties the list (the "notify mutation observers" step that fires <c>slotchange</c>).</summary>
+    public IReadOnlyList<MutableNode> TakeSlotChanges()
+    {
+        IReadOnlyList<MutableNode> list = PendingSlotChanges;
+        _signalSlots.Clear();
+        _signalSet.Clear();
+        return list;
+    }
+
+    private bool HasShadow => _rootCount > 0;
+
+    internal int RootOfHost(int s)
+    {
+        if (_kind[s] != (byte)NodeKind.Element)
+        {
+            return -1;
+        }
+
+        int r = _aux[s];
+        return r >= 0 && _kind[r] == (byte)NodeKind.ShadowRoot ? r : -1;
+    }
+
+    internal int HostOfRoot(int s) => _kind[s] == (byte)NodeKind.ShadowRoot ? _owner[s] : -1;
+
+    internal bool RootFlag(int s, int bit) => _kind[s] == (byte)NodeKind.ShadowRoot && (_dataOff[s] & bit) != 0;
+
+    internal bool IsRootSlot(int s) => _kind[s] == (byte)NodeKind.ShadowRoot;
+
+    internal int TreeRootOf(int s)
+    {
+        int x = s;
+        int steps = 0;
+        while (_parent[x] >= 0 && ++steps <= _count)
+        {
+            x = _parent[x];
+        }
+
+        return x;
+    }
+
+    internal bool IsSlotElement(int s) => _kind[s] == (byte)NodeKind.Element && _ns[s] == (byte)ElementNamespace.Html && _name[s] == _atomSlot;
+
+    private static bool IsSlottable(NodeKind k) => k is NodeKind.Element or NodeKind.Text;
+
+    private string AttrOrEmpty(int e, int atom)
+    {
+        int i = FindAttr(e, AttributeNamespace.None, atom);
+        return i < 0 ? string.Empty : new string(_pool, _attrs[i].Off, _attrs[i].Len);
+    }
+
+    // The slot name of a slot, or the slottable name of a slottable (DOM 4.2.2.1).
+    private string SlotNameOf(int slot) => AttrOrEmpty(slot, _atomNameAttr);
+
+    private string SlottableName(int s) => _kind[s] == (byte)NodeKind.Element ? AttrOrEmpty(s, _atomSlotAttr) : string.Empty;
+
+    private Dictionary<string, int> SlotMap(int root)
+    {
+        _slotMaps ??= [];
+        if (_slotMaps.TryGetValue(root, out Dictionary<string, int>? map))
+        {
+            return map;
+        }
+
+        map = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = NextPreorder(root, root); i >= 0; i = NextPreorder(i, root))
+        {
+            if (IsSlotElement(i))
+            {
+                map.TryAdd(SlotNameOf(i), i);
+            }
+        }
+
+        _slotMaps[root] = map;
+        return map;
+    }
+
+    private int NextPreorder(int i, int scope)
+    {
+        int c = _first[i];
+        if (c >= 0)
+        {
+            return c;
+        }
+
+        while (i >= 0 && i != scope)
+        {
+            int n = _next[i];
+            if (n >= 0)
+            {
+                return n;
+            }
+
+            i = _parent[i];
+        }
+
+        return -1;
+    }
+
+    /// <summary>DOM "find a slot" with the open flag unset.</summary>
+    private int FindSlot(int slottable)
+    {
+        int p = _parent[slottable];
+        if (p < 0)
+        {
+            return -1;
+        }
+
+        int shadow = RootOfHost(p);
+        if (shadow < 0)
+        {
+            return -1;
+        }
+
+        if ((_dataOff[shadow] & ShadowBits.Manual) != 0)
+        {
+            return _manualOf is not null && _manualOf.TryGetValue(slottable, out int slot) && TreeRootOf(slot) == shadow ? slot : -1;
+        }
+
+        return SlotMap(shadow).TryGetValue(SlottableName(slottable), out int s) ? s : -1;
+    }
+
+    /// <summary>DOM "find slottables".</summary>
+    private List<int> FindSlottables(int slot)
+    {
+        var result = new List<int>();
+        int root = TreeRootOf(slot);
+        if (_kind[root] != (byte)NodeKind.ShadowRoot)
+        {
+            return result;
+        }
+
+        int host = _owner[root];
+        if (host < 0)
+        {
+            return result;
+        }
+
+        if ((_dataOff[root] & ShadowBits.Manual) != 0)
+        {
+            if (_manualLists is not null && _manualLists.TryGetValue(slot, out List<int>? nodes))
+            {
+                foreach (int n in nodes)
+                {
+                    if (_parent[n] == host)
+                    {
+                        result.Add(n);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        string name = SlotNameOf(slot);
+        if (!SlotMap(root).TryGetValue(name, out int first) || first != slot)
+        {
+            return result;
+        }
+
+        for (int c = _first[host]; c >= 0; c = _next[c])
+        {
+            if (IsSlottable((NodeKind)_kind[c]) && string.Equals(SlottableName(c), name, StringComparison.Ordinal))
+            {
+                result.Add(c);
+            }
+        }
+
+        return result;
+    }
+
+    private void SignalSlot(int slot)
+    {
+        _txnSlots.Add(slot);
+        _txnFlat.Add(slot);
+        if (_quiet)
+        {
+            return;
+        }
+
+        if (_signalSet.Add(slot))
+        {
+            _signalSlots.Add(slot);
+        }
+    }
+
+    private int AssignedCount(int slot) => _assignedLists is not null && _assignedLists.TryGetValue(slot, out List<int>? l) ? l.Count : 0;
+
+    /// <summary>DOM "assign slottables" for a slot.</summary>
+    private void AssignSlottables(int slot)
+    {
+        List<int> now = FindSlottables(slot);
+        List<int>? before = null;
+        _assignedLists?.TryGetValue(slot, out before);
+        bool same = before is null ? now.Count == 0 : before.Count == now.Count;
+        if (same && before is not null)
+        {
+            for (int i = 0; i < now.Count; i++)
+            {
+                if (before[i] != now[i])
+                {
+                    same = false;
+                    break;
+                }
+            }
+        }
+
+        if (same)
+        {
+            return;
+        }
+
+        SignalSlot(slot);
+        _assignedOf ??= [];
+        _assignedLists ??= [];
+        if (before is not null)
+        {
+            foreach (int n in before)
+            {
+                if (_assignedOf.TryGetValue(n, out int s) && s == slot)
+                {
+                    _assignedOf.Remove(n);
+                }
+            }
+        }
+
+        if (now.Count == 0)
+        {
+            _assignedLists.Remove(slot);
+        }
+        else
+        {
+            _assignedLists[slot] = now;
+            foreach (int n in now)
+            {
+                _assignedOf[n] = slot;
+            }
+        }
+    }
+
+    /// <summary>DOM "assign slottables for a tree".</summary>
+    private void AssignForTree(int root)
+    {
+        _slotMaps?.Remove(root);
+        for (int i = root; i >= 0; i = NextPreorder(i, root))
+        {
+            if (IsSlotElement(i))
+            {
+                AssignSlottables(i);
+            }
+        }
+    }
+
+    private void AssignSlot(int slottable)
+    {
+        int slot = FindSlot(slottable);
+        if (slot >= 0)
+        {
+            AssignSlottables(slot);
+        }
+    }
+
+    private bool SubtreeHasSlot(int node)
+    {
+        for (int i = node; i >= 0; i = NextPreorder(i, node))
+        {
+            if (IsSlotElement(i))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // ---- hooks from the structure and attribute primitives ----
+
+    // After node was linked under parent: the insert steps of DOM 4.2.3 that concern slots.
+    private void OnLinked(int parent, int node)
+    {
+        int r = RootOfHost(parent);
+        if (r >= 0 && (_dataOff[r] & ShadowBits.Manual) == 0 && IsSlottable((NodeKind)_kind[node]))
+        {
+            AssignSlot(node);
+        }
+
+        if (IsSlotElement(parent) && _kind[TreeRootOf(parent)] == (byte)NodeKind.ShadowRoot && AssignedCount(parent) == 0)
+        {
+            SignalSlot(parent);
+        }
+
+        if (SubtreeHasSlot(node))
+        {
+            AssignForTree(TreeRootOf(node));
+        }
+
+        AssignNestedRoots(node);
+    }
+
+    // A subtree built without hooks (a parsed or cloned fragment) may hold hosts whose roots have never been assigned.
+    private void AssignNestedRoots(int node)
+    {
+        var stack = new Stack<int>();
+        stack.Push(node);
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            int r = RootOfHost(n);
+            if (r >= 0)
+            {
+                AssignForTree(r);
+                stack.Push(r);
+            }
+
+            for (int c = _first[n]; c >= 0; c = _next[c])
+            {
+                stack.Push(c);
+            }
+        }
+    }
+
+    private void ForgetShadowSlot(int s)
+    {
+        _assignedOf?.Remove(s);
+        _assignedLists?.Remove(s);
+        _manualOf?.Remove(s);
+        _manualLists?.Remove(s);
+        _slotMaps?.Remove(s);
+        _txnFlat.Remove(s);
+        _txnSlots.Remove(s);
+        if (_signalSet.Remove(s))
+        {
+            _signalSlots.Remove(s);
+        }
+    }
+
+    // After node was unlinked from parent: the remove steps.
+    private void OnUnlinked(int parent, int node)
+    {
+        if (_assignedOf is not null && _assignedOf.TryGetValue(node, out int slot))
+        {
+            AssignSlottables(slot);
+        }
+
+        if (IsSlotElement(parent) && _kind[TreeRootOf(parent)] == (byte)NodeKind.ShadowRoot && AssignedCount(parent) == 0)
+        {
+            SignalSlot(parent);
+        }
+
+        if (SubtreeHasSlot(node))
+        {
+            AssignForTree(TreeRootOf(parent));
+            AssignForTree(node);
+        }
+    }
+
+    // After an attribute of e changed from oldValue to newValue (null: absent): the attribute change steps for slot and name.
+    private void OnAttributeChanged(int e, int atom, string? oldValue, string? newValue)
+    {
+        if (atom == _atomNameAttr && IsSlotElement(e))
+        {
+            if ((oldValue ?? string.Empty) == (newValue ?? string.Empty))
+            {
+                return;
+            }
+
+            AssignForTree(TreeRootOf(e));
+        }
+        else if (atom == _atomSlotAttr)
+        {
+            if ((oldValue ?? string.Empty) == (newValue ?? string.Empty))
+            {
+                return;
+            }
+
+            if (_assignedOf is not null && _assignedOf.TryGetValue(e, out int slot))
+            {
+                AssignSlottables(slot);
+            }
+
+            AssignSlot(e);
+        }
+    }
+
+    // ---- attach, assign ----
+
+    internal static bool IsValidShadowHostName(string name) => name switch
+    {
+        "article" or "aside" or "blockquote" or "body" or "div" or "footer" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "header" or "main" or "nav" or "p" or "section" or "span" => true,
+        _ => IsValidCustomName(name),
+    };
+
+    internal static bool IsValidCustomName(string name) => Dom.TreeBuilder.IsValidCustomElementName(name);
+
+    internal MutableNode AttachShadowRoot(int e, ShadowRootInit init, bool declarative)
+    {
+        if (_kind[e] != (byte)NodeKind.Element || _ns[e] != (byte)ElementNamespace.Html)
+        {
+            throw new DomException(DomExceptionKind.NotSupported, "Only an HTML element can host a shadow root.");
+        }
+
+        string name = _names.NameOf(_name[e]);
+        if (!IsValidShadowHostName(name))
+        {
+            throw new DomException(DomExceptionKind.NotSupported, "<" + name + "> cannot host a shadow root.");
+        }
+
+        if (IsValidCustomName(name) && CustomElementDisablesShadow is { } disables && disables(name))
+        {
+            throw new DomException(DomExceptionKind.NotSupported, "The custom element definition for <" + name + "> disables shadow roots.");
+        }
+
+        int existing = RootOfHost(e);
+        if (existing >= 0)
+        {
+            // DOM 4.9: a host whose root came from declarative markup with the same mode keeps it, emptied and no longer declarative.
+            bool existingClosed = (_dataOff[existing] & ShadowBits.Closed) != 0;
+            if ((_dataOff[existing] & ShadowBits.Declarative) == 0 || existingClosed != (init.Mode == ShadowRootMode.Closed))
+            {
+                throw new DomException(DomExceptionKind.NotSupported, "The element already has a shadow root.");
+            }
+
+            RemoveAllChildren(existing);
+            _dataOff[existing] &= ~ShadowBits.Declarative;
+            _dirty = true;
+            return Make(existing);
+        }
+
+        int root = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
+        int bits = 0;
+        if (init.Mode == ShadowRootMode.Closed)
+        {
+            bits |= ShadowBits.Closed;
+        }
+
+        if (init.DelegatesFocus)
+        {
+            bits |= ShadowBits.DelegatesFocus;
+        }
+
+        if (init.Clonable)
+        {
+            bits |= ShadowBits.Clonable;
+        }
+
+        if (init.Serializable)
+        {
+            bits |= ShadowBits.Serializable;
+        }
+
+        if (init.SlotAssignment == SlotAssignmentMode.Manual)
+        {
+            bits |= ShadowBits.Manual;
+        }
+
+        if (declarative)
+        {
+            bits |= ShadowBits.Declarative;
+        }
+
+        _dataOff[root] = bits;
+
+        // The root did not exist when the transaction began, so nodes put into it are not "attached" in the baseline.
+        Rec(root);
+        _owner[root] = e;
+        _aux[e] = root;
+        _rootCount++;
+        _txnRoots.Add(root);
+        _txnFlat.Add(e);
+        _height[e] = Math.Max(_height[e], 1);
+        _dirty = true;
+
+        // A host's light children now have a root to be slotted into (named mode); the new root has no slots yet, so there is nothing to assign.
+        return Make(root);
+    }
+
+    internal void AssignManually(int slot, ReadOnlySpan<int> nodes)
+    {
+        if (!IsSlotElement(slot))
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequest, "Only a slot element can take manually assigned nodes.");
+        }
+
+        _manualOf ??= [];
+        _manualLists ??= [];
+        if (_manualLists.TryGetValue(slot, out List<int>? old))
+        {
+            foreach (int n in old)
+            {
+                if (_manualOf.TryGetValue(n, out int s) && s == slot)
+                {
+                    _manualOf.Remove(n);
+                }
+            }
+        }
+
+        var set = new List<int>();
+        foreach (int n in nodes)
+        {
+            if (IsSlottable((NodeKind)_kind[n]) && !set.Contains(n))
+            {
+                set.Add(n);
+            }
+        }
+
+        foreach (int n in set)
+        {
+            if (_manualOf.TryGetValue(n, out int prior) && _manualLists.TryGetValue(prior, out List<int>? pl))
+            {
+                pl.Remove(n);
+            }
+
+            _manualOf[n] = slot;
+        }
+
+        _manualLists[slot] = set;
+        _dirty = true;
+        AssignForTree(TreeRootOf(slot));
+    }
+
+    // For a snapshot: slot index to the indices of its manually assigned nodes, for slots and nodes in the arena.
+    internal Dictionary<int, int[]>? ManualAssignmentsFor(int[]? idx, Dictionary<int, int>? dict)
+    {
+        if (_manualLists is null || _manualLists.Count == 0)
+        {
+            return null;
+        }
+
+        var result = new Dictionary<int, int[]>();
+        foreach ((int slot, List<int> nodes) in _manualLists)
+        {
+            int si = idx is not null ? idx[slot] : (dict!.TryGetValue(slot, out int v) ? v : -1);
+            if (si < 0)
+            {
+                continue;
+            }
+
+            var list = new List<int>();
+            foreach (int n in nodes)
+            {
+                int ni = idx is not null ? idx[n] : (dict!.TryGetValue(n, out int w) ? w : -1);
+                if (ni >= 0)
+                {
+                    list.Add(ni);
+                }
+            }
+
+            if (list.Count > 0)
+            {
+                result[si] = [.. list];
+            }
+        }
+
+        return result.Count == 0 ? null : result;
+    }
+
+    internal void InitializeShadowState()
+    {
+        int roots = 0;
+        for (int i = 0; i < _count; i++)
+        {
+            if ((_flags[i] & FLive) != 0 && _kind[i] == (byte)NodeKind.ShadowRoot)
+            {
+                roots++;
+            }
+        }
+
+        if (roots == 0)
+        {
+            return;
+        }
+
+        _rootCount = roots;
+        _quiet = true;
+        try
+        {
+            for (int i = 0; i < _count; i++)
+            {
+                if ((_flags[i] & FLive) != 0 && _kind[i] == (byte)NodeKind.ShadowRoot && _owner[i] >= 0)
+                {
+                    AssignForTree(i);
+                }
+            }
+        }
+        finally
+        {
+            _quiet = false;
+            _txnSlots.Clear();
+            _txnFlat.Clear();
+        }
+    }
+
+    // ---- reads ----
+
+    internal int AssignedSlotOf(int s) => _assignedOf is not null && _assignedOf.TryGetValue(s, out int slot) ? slot : -1;
+
+    internal List<MutableNode> AssignedNodesOf(int slot, bool flatten)
+    {
+        var result = new List<MutableNode>();
+        if (!IsSlotElement(slot) || _kind[TreeRootOf(slot)] != (byte)NodeKind.ShadowRoot)
+        {
+            return result;
+        }
+
+        if (!flatten)
+        {
+            if (_assignedLists is not null && _assignedLists.TryGetValue(slot, out List<int>? l))
+            {
+                foreach (int n in l)
+                {
+                    result.Add(Make(n));
+                }
+            }
+
+            return result;
+        }
+
+        // DOM "find flattened slottables", iteratively: a stack of (list, position) frames.
+        var stack = new Stack<(List<int> Items, int Pos)>();
+        stack.Push((SlottablesOrChildren(slot), 0));
+        while (stack.Count > 0)
+        {
+            (List<int> items, int pos) = stack.Pop();
+            if (pos >= items.Count)
+            {
+                continue;
+            }
+
+            stack.Push((items, pos + 1));
+            int n = items[pos];
+            if (IsSlotElement(n) && _kind[TreeRootOf(n)] == (byte)NodeKind.ShadowRoot)
+            {
+                stack.Push((SlottablesOrChildren(n), 0));
+            }
+            else
+            {
+                result.Add(Make(n));
+            }
+        }
+
+        return result;
+    }
+
+    private List<int> SlottablesOrChildren(int slot)
+    {
+        if (_assignedLists is not null && _assignedLists.TryGetValue(slot, out List<int>? l) && l.Count > 0)
+        {
+            return l;
+        }
+
+        var kids = new List<int>();
+        for (int c = _first[slot]; c >= 0; c = _next[c])
+        {
+            if (IsSlottable((NodeKind)_kind[c]))
+            {
+                kids.Add(c);
+            }
+        }
+
+        return kids;
+    }
+
+    // ---- what a commit reports ----
+
+    // The shadow related lists of the transaction being committed, as handles; clears the transaction's records.
+    private (IReadOnlyList<MutableNode> Flat, IReadOnlyList<MutableNode> Slots, IReadOnlyList<MutableNode> Roots) TakeShadowTxn(IReadOnlyList<MutableNode> childListChanged)
+    {
+        var flat = new List<MutableNode>();
+        var seen = new HashSet<int>();
+        void AddFlat(int s)
+        {
+            if (s >= 0 && (_flags[s] & FLive) != 0 && seen.Add(s))
+            {
+                flat.Add(Make(s));
+            }
+        }
+
+        foreach (MutableNode p in childListChanged)
+        {
+            int s = p.Slot;
+            if (s < 0 || !Alive(p.Key))
+            {
+                continue;
+            }
+
+            if (_kind[s] == (byte)NodeKind.ShadowRoot)
+            {
+                AddFlat(_owner[s]);
+            }
+            else if (RootOfHost(s) >= 0 || (IsSlotElement(s) && AssignedCount(s) > 0))
+            {
+                // Light children of a host and fallback content of a filled slot are not in the flat tree; slot assignment reports the rest.
+                continue;
+            }
+            else
+            {
+                AddFlat(s);
+            }
+        }
+
+        foreach (int s in _txnFlat)
+        {
+            AddFlat(s);
+        }
+
+        var slots = new List<MutableNode>();
+        foreach (int s in _txnSlots)
+        {
+            if ((_flags[s] & FLive) != 0)
+            {
+                slots.Add(Make(s));
+            }
+        }
+
+        var roots = new List<MutableNode>();
+        foreach (int r in _txnRoots)
+        {
+            if ((_flags[r] & FLive) != 0)
+            {
+                roots.Add(Make(r));
+            }
+        }
+
+        _txnFlat.Clear();
+        _txnSlots.Clear();
+        _txnRoots.Clear();
+        return (flat, slots, roots);
+    }
+}

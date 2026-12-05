@@ -46,6 +46,13 @@ public sealed partial class MutableDocument
             int p = _parent[x];
             if (p < 0)
             {
+                // A shadow root is part of its host's tree.
+                if (_kind[x] == (byte)NodeKind.ShadowRoot && _owner[x] >= 0)
+                {
+                    x = _owner[x];
+                    continue;
+                }
+
                 return false;
             }
 
@@ -196,17 +203,24 @@ public sealed partial class MutableDocument
     private void ValidatePreInsert(int parent, int node, int reference, int replacing)
     {
         NodeKind pk = (NodeKind)_kind[parent];
-        if (pk is not (NodeKind.Document or NodeKind.DocumentFragment or NodeKind.Element))
+        if (pk is not (NodeKind.Document or NodeKind.DocumentFragment or NodeKind.Element or NodeKind.ShadowRoot))
         {
             throw new DomException(DomExceptionKind.HierarchyRequest, "The parent cannot have children.");
         }
 
-        for (int p = parent; p >= 0; p = _parent[p])
+        // DOM 4.2.3: a node cannot go into a host-including descendant of itself, so the walk goes from a shadow root to its host.
+        int guard = 0;
+        for (int p = parent; p >= 0 && guard++ <= _count; p = _parent[p] >= 0 ? _parent[p] : (_kind[p] == (byte)NodeKind.ShadowRoot ? _owner[p] : -1))
         {
             if (p == node)
             {
                 throw new DomException(DomExceptionKind.HierarchyRequest, "A node cannot be inserted into itself or a descendant.");
             }
+        }
+
+        if (_kind[node] == (byte)NodeKind.ShadowRoot)
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequest, "A shadow root cannot be inserted.");
         }
 
         if (reference >= 0 && _parent[reference] != parent)
@@ -359,6 +373,10 @@ public sealed partial class MutableDocument
         _prev[n] = -1;
         _next[n] = -1;
         _dirty = true;
+        if (_rootCount > 0)
+        {
+            OnUnlinked(p, n);
+        }
     }
 
     private void LinkBefore(int p, int n, int reference)
@@ -414,6 +432,10 @@ public sealed partial class MutableDocument
         }
 
         _dirty = true;
+        if (_rootCount > 0)
+        {
+            OnLinked(p, n);
+        }
     }
 
     internal void InsertNode(int parent, int node, int reference, int replacing = -1)
@@ -483,9 +505,9 @@ public sealed partial class MutableDocument
     internal void ReplaceAllChildren(int parent, ReadOnlySpan<int> nodes)
     {
         NodeKind pk = (NodeKind)_kind[parent];
-        if (pk is not (NodeKind.DocumentFragment or NodeKind.Element))
+        if (pk is not (NodeKind.DocumentFragment or NodeKind.Element or NodeKind.ShadowRoot))
         {
-            throw new DomException(DomExceptionKind.HierarchyRequest, "Only an element or a fragment can have its children replaced.");
+            throw new DomException(DomExceptionKind.HierarchyRequest, "Only an element, a shadow root or a fragment can have its children replaced.");
         }
 
         foreach (int n in nodes)
@@ -496,7 +518,7 @@ public sealed partial class MutableDocument
                 throw new DomException(DomExceptionKind.HierarchyRequest, "This node cannot be a child here.");
             }
 
-            for (int p = parent; p >= 0; p = _parent[p])
+            for (int p = parent; p >= 0; p = _parent[p] >= 0 ? _parent[p] : (_kind[p] == (byte)NodeKind.ShadowRoot ? _owner[p] : -1))
             {
                 if (p == n)
                 {
@@ -533,6 +555,7 @@ public sealed partial class MutableDocument
                 break;
             case NodeKind.Element:
             case NodeKind.DocumentFragment:
+            case NodeKind.ShadowRoot:
                 CheckValue(text.Length);
                 int t = text.Length == 0 ? -1 : CreateData(NodeKind.Text, text).Slot;
                 RemoveAllChildren(slot);
@@ -622,6 +645,17 @@ public sealed partial class MutableDocument
             int p = _parent[x];
             if (p < 0)
             {
+                if (_kind[x] == (byte)NodeKind.ShadowRoot && _owner[x] >= 0)
+                {
+                    x = _owner[x];
+                    if (++steps > _count)
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
                 return false;
             }
 
@@ -726,6 +760,9 @@ public sealed partial class MutableDocument
         CheckValue(value.Length);
         int atom = InternName(n);
         int i = FindAttr(e, ns, atom);
+        string? previous = _rootCount > 0 && ns == AttributeNamespace.None && (atom == _atomSlotAttr || atom == _atomNameAttr) && i >= 0
+            ? new string(_pool, _attrs[i].Off, _attrs[i].Len)
+            : null;
         if (i >= 0)
         {
             if (_pool.AsSpan(_attrs[i].Off, _attrs[i].Len).SequenceEqual(value))
@@ -747,6 +784,10 @@ public sealed partial class MutableDocument
         }
 
         _dirty = true;
+        if (_rootCount > 0 && ns == AttributeNamespace.None && (atom == _atomSlotAttr || atom == _atomNameAttr))
+        {
+            OnAttributeChanged(e, atom, previous, value);
+        }
     }
 
     internal bool RemoveAttrByName(int e, string name)
@@ -759,6 +800,8 @@ public sealed partial class MutableDocument
 
         TouchAttrs(e);
         int idx = i - _attrStart[e];
+        int removedAtom = _attrs[i].Name;
+        string? removedValue = _rootCount > 0 ? new string(_pool, _attrs[i].Off, _attrs[i].Len) : null;
         PoolKill(_attrs[i].Len);
         int count = _attrCount[e];
         Array.Copy(_attrs, i + 1, _attrs, i, count - idx - 1);
@@ -766,6 +809,11 @@ public sealed partial class MutableDocument
         _attrLive--;
         _attrDead++;
         _dirty = true;
+        if (_rootCount > 0 && (removedAtom == _atomSlotAttr || removedAtom == _atomNameAttr))
+        {
+            OnAttributeChanged(e, removedAtom, removedValue, null);
+        }
+
         return true;
     }
 
@@ -958,6 +1006,11 @@ public sealed partial class MutableDocument
             else if (_kind[s] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction)
             {
                 PoolKill(_dataLen[s]);
+            }
+
+            if (_rootCount > 0)
+            {
+                ForgetShadowSlot(s);
             }
 
             _gen[s]++;

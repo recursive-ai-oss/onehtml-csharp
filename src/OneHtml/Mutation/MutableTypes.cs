@@ -38,6 +38,9 @@ public enum DomExceptionKind
 
     /// <summary>A limit of <see cref="MutableDocumentOptions"/> would be exceeded.</summary>
     LimitExceeded = 5,
+
+    /// <summary>The operation is not supported for this node, as <c>NotSupportedError</c> in the DOM (attaching a shadow root to an element that cannot host one).</summary>
+    NotSupported = 6,
 }
 
 /// <summary>A DOM-level failure. The document is unchanged when one is thrown, except for <see cref="DomExceptionKind.LimitExceeded"/> from observer nesting, where the commit is complete.</summary>
@@ -103,6 +106,6 @@ public sealed class MutableDocumentOptions
     /// <summary>How many commits back <see cref="MutableDocument.ChangesSince"/> can name nodes precisely. Default 256.</summary>
     public int JournalCommits { get; init; } = 256;
 
-    /// <summary>The parse limits for <see cref="MutableDocument.ParseFragment"/> and <see cref="MutableNode.SetInnerHtml"/>; <see langword="null"/> means <see cref="ParseLimits.Default"/>.</summary>
+    /// <summary>The parse limits for <see cref="MutableDocument.ParseFragment(string, MutableNode)"/> and <see cref="MutableNode.SetInnerHtml"/>; <see langword="null"/> means <see cref="ParseLimits.Default"/>.</summary>
     public ParseLimits? FragmentLimits { get; init; }
 }

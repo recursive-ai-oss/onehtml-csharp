@@ -5,7 +5,7 @@
 # --- CSS Color 4/5 ---
 color-valid-color-mix-function\.html	.*	.*	The specified value of color-mix() is not kept as written; ToCss returns the mixed color (CSS Color 5 section 3 serializes a color-mix() whose operands are not all resolved as the function). Only the computed result is modeled.
 color-valid-relative-color\.html	.*	.*	The specified value of a relative color is not kept as written; ToCss returns the resolved color (CSS Color 5 section 4 serializes the specified value as the function).
-color-computed-none\.html	.*	.*	Missing (none) components are carried through mixes and relative colors only for hue and alpha and for same-space operands; the analogous-component rules of CSS Color 4 section 12.4 between different spaces, and single-operand color-mix(), are not implemented.
+color-computed-none\.html	.*	.*	Missing (none) components carry between spaces by the analogous-component table of CSS Color 4 section 12.2 (ColorSpaces); what remains is the specified-value form (none kept in the serialized function, hsl() and hwb() results written as functions) and single-operand color-mix().
 color-computed-powerless\.html	.*	.*	Powerless-component thresholds are applied on conversion to a polar space (CSS Color 4 section 12.4) but not on authored colors in the mix space, nor in single-operand color-mix().
 color-computed-color-mix-function\.html	.*	.*	Single-operand and 0%-weighted color-mix(), and none/powerless operands of hwb and hsl mixes, are not implemented (CSS Color 5 section 3).
 color-computed-relative-color\.html	.*	.*	Symbols repeated in all channels (r r r / r) and relative colors from currentcolor need the cascade; none carried from a bare symbol is implemented.

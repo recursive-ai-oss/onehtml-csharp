@@ -301,6 +301,7 @@ internal static class ColorMath
         double[] xyz = ToXyz65(c);
         double[] o = FromXyz65(xyz, target);
         byte missing = (byte)(c.MissingMask & 8);
+        missing |= CarryMissing(c.Space, c.MissingMask, target);
         if (IsHuePowerless(c, target, o))
         {
             // Color 4 §12.4: a hue that carries no information after a conversion is treated as missing, so that
@@ -309,6 +310,40 @@ internal static class ColorMath
         }
 
         return new CssColor(target, o[0], o[1], o[2], c.Alpha, missing, false);
+    }
+
+    // CSS Color 4 §12.2: a component that is missing in the source stays missing in the analogous component of the target.
+    internal static byte CarryMissing(ColorSpace source, byte sourceMask, ColorSpace target)
+    {
+        if ((sourceMask & 7) == 0)
+        {
+            return 0;
+        }
+
+        byte result = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            if ((sourceMask & (1 << i)) == 0)
+            {
+                continue;
+            }
+
+            ColorComponentRole role = ColorSpaces.GetComponentRole(source, i);
+            if (role == ColorComponentRole.None)
+            {
+                continue;
+            }
+
+            for (int j = 0; j < 3; j++)
+            {
+                if (ColorSpaces.GetComponentRole(target, j) == role)
+                {
+                    result |= (byte)(1 << j);
+                }
+            }
+        }
+
+        return result;
     }
 
     // Thresholds follow the precision the spec gives for each space: chroma below 0.0015 in lab and lch, 0.000004 in

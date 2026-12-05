@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Analogous color components** (CSS Color 4 section 12.2): `CssColor.ConvertTo`, `color-mix()` and relative colors carry a missing (`none`) component into the component of the same role in the target space (red/X, green/Y, blue/Z, lightness, chroma or saturation, hue, the opponent axes), before interpolation. `ColorSpaces.GetComponentRole`, `ColorComponentRole` and `ColorSpaces.CarryMissingComponents` expose the table. Recorded against Chrome 156: 264 of 272 mixes agree.
+
+### Changed
+
+- **Focus update steps order** (HTML 6.6.4): the focused element changes before `blur` and `focusout` fire, so those listeners see the old element without `:focus`/`:focus-within` and not as `activeElement`, and `focus`/`focusin` fire after the new element is focused. A blur listener that refocuses elsewhere stops the pending focus.
+
 ## [1.9.0-preview.2] - 2026-12-05
 
 ### Added

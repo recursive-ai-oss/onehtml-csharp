@@ -280,6 +280,57 @@ public class FocusTests
         Assert.False(Focus.FocusElement(EV.Doc("<p id=q>x</p>").Root.FirstChild.IsNull ? default : EV.Doc("<p>x</p>").DocumentElement.LastChild.FirstChild));
     }
 
+    [Fact] // HTML 6.6.4 focus update steps: the focused area changes before blur and focusout run
+    public void Blur_and_focusout_see_the_new_focus_state()
+    {
+        MutableDocument d = EV.Doc("<div id=w><input id=a></div><div id=h><template shadowrootmode=open><input id=b></template></div>");
+        MutableNode a = EV.In(d, "a");
+        MutableNode w = EV.In(d, "w");
+        MutableNode h = EV.In(d, "h");
+        var log = new List<string>();
+        foreach (string type in new[] { "blur", "focusout", "focus", "focusin" })
+        {
+            string t = type;
+            d.Root.AddEventListener(t, e =>
+            {
+                MutableNode active = Focus.ActiveElement(d.Root);
+                log.Add(t + ":" + (active.IsNull ? "none" : active.GetAttribute("id")) + ":" + (a.Matches(":focus") ? "F" : "-") + (w.Matches(":focus-within") ? "W" : "-"));
+            }, ListenerOptions.ForCapture(true));
+        }
+
+        Assert.True(Focus.FocusElement(a));
+        log.Clear();
+        Focus.Unfocus(a);
+        EV.Is(log, "blur:none:--", "focusout:none:--");
+
+        log.Clear();
+        Assert.True(Focus.FocusElement(a));
+        Assert.True(Focus.FocusElement(EV.In(d, "b")));
+        // Old element lost :focus before blur; the new one is the document's active element (the host, retargeted) from blur on, and focus sees it too.
+        EV.Is(log, "focus:a:FW", "focusin:a:FW", "blur:h:--", "focusout:h:--", "focus:h:--", "focusin:h:--");
+        Assert.Equal("h", Focus.ActiveElement(d.Root).GetAttribute("id"));
+        Assert.True(h.Matches(":focus-within"));
+    }
+
+    [Fact] // a blur handler that moves focus elsewhere stops the original update
+    public void A_blur_handler_that_refocuses_cancels_the_pending_focus()
+    {
+        MutableDocument d = EV.Doc("<input id=a><input id=b><input id=c>");
+        var log = new List<string>();
+        d.Root.AddEventListener("focus", e => log.Add("focus:" + EV.Name(e.Target)), ListenerOptions.ForCapture(true));
+        d.Root.AddEventListener("blur", e =>
+        {
+            if (EV.Name(e.Target) == "a")
+            {
+                Focus.FocusElement(EV.In(d, "c"));
+            }
+        }, ListenerOptions.ForCapture(true));
+        Assert.True(Focus.FocusElement(EV.In(d, "a")));
+        Focus.FocusElement(EV.In(d, "b"));
+        EV.Is(log, "focus:a", "focus:c");
+        Assert.Equal("c", Focus.FocusedElement(d).GetAttribute("id"));
+    }
+
     [Fact] // focus-tabindex-order-shadow-*: positive tabindex first, then tree order; hosts and slots own scopes
     public void Sequential_order_follows_tabindex_and_scopes()
     {

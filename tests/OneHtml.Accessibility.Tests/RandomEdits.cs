@@ -36,12 +36,41 @@ internal static class RandomEdits
         "",
     ];
 
+    /// <summary>The nodes of the document in tree order, entering each shadow root before its host's light children (for a document with no roots, the same as <c>Root.Descendants</c>).</summary>
+    internal static IEnumerable<Node> ShadowIncludingDescendants(Document doc)
+    {
+        var stack = new Stack<Node>();
+        for (Node c = doc.Root.LastChild; !c.IsNull; c = c.PreviousSibling)
+        {
+            stack.Push(c);
+        }
+
+        while (stack.Count > 0)
+        {
+            Node n = stack.Pop();
+            yield return n;
+            for (Node c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            {
+                stack.Push(c);
+            }
+
+            Node root = n.IsElement ? n.ShadowRoot : default;
+            if (!root.IsNull)
+            {
+                for (Node c = root.LastChild; !c.IsNull; c = c.PreviousSibling)
+                {
+                    stack.Push(c);
+                }
+            }
+        }
+    }
+
     public static List<Edit> Next(Document doc, Random rng, int count)
     {
         var elements = new List<Node>();
         var texts = new List<Node>();
         var ids = new List<string>();
-        foreach (Node n in doc.Root.Descendants)
+        foreach (Node n in ShadowIncludingDescendants(doc))
         {
             if (n.IsElement)
             {

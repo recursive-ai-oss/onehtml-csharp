@@ -316,7 +316,7 @@ internal sealed class ScrollableRegionFocusableRule : StructureRule
             return true;
         }
 
-        for (Node ch = e.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+        foreach (Node ch in FlatTree.ContentChildren(e))
         {
             if (ch.Kind == NodeKind.Text && !IsBlank(ch.Data))
             {

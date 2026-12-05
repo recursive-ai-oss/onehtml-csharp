@@ -196,19 +196,19 @@ internal sealed class AutocompleteValidRule : AriaRule
             return true;
         }
 
-        for (Node a = el; !a.IsNull && a.IsElement; a = a.ParentElement)
+        for (Node a = el; !a.IsNull && a.IsElement; a = FlatTree.ParentElement(a))
         {
             if (string.Equals(a.GetAttribute("aria-disabled"), "true", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
 
-            Node parent = a.ParentElement;
+            Node parent = FlatTree.ParentElement(a);
             if (!parent.IsNull && parent.LocalName == "fieldset" && parent.Namespace == ElementNamespace.Html && parent.HasAttribute("disabled"))
             {
                 // Controls inside the fieldset's first legend child are not disabled by it (HTML 4.10.18.5 "Enabling and disabling form controls").
                 Node firstLegend = default;
-                for (Node ch = parent.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+                foreach (Node ch in FlatTree.ContentChildren(parent))
                 {
                     if (ch.IsElement && ch.LocalName == "legend")
                     {

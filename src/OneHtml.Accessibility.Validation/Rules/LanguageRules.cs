@@ -49,7 +49,7 @@ internal static class LanguageSupport
         }
 
         Node body = default;
-        for (Node ch = html.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+        foreach (Node ch in FlatTree.ContentChildren(html))
         {
             if (ch.IsElement && ch.Namespace == ElementNamespace.Html && ch.LocalName == "body")
             {
@@ -84,7 +84,7 @@ internal static class LanguageSupport
                 owners.Add(owner);
             }
 
-            for (Node ch = el.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+            foreach (Node ch in FlatTree.ContentChildren(el))
             {
                 if (ch.Kind == NodeKind.Text)
                 {

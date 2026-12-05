@@ -53,12 +53,18 @@ internal sealed class DuplicateIdRule : StructureRule
         HashSet<string> referenced = index.Referenced;
         foreach (Node e in Elements(context))
         {
-            if (!IsHtmlOrSvg(e) || e.GetAttribute("id") is not { Length: > 0 } id || !Applies(context, e, id, referenced))
+            if (!IsHtmlOrSvg(e) || e.GetAttribute("id") is not { Length: > 0 } id)
             {
                 continue;
             }
 
-            int n = byId[id].Count;
+            string key = ScopedKey(index, e, id);
+            if (!Applies(context, e, key, referenced))
+            {
+                continue;
+            }
+
+            int n = byId[key].Count;
             if (n == 1)
             {
                 reporter.Passed(e);
@@ -70,12 +76,23 @@ internal sealed class DuplicateIdRule : StructureRule
         }
     }
 
-    private sealed record IdIndex(Dictionary<string, List<Node>> ById, HashSet<string> Referenced);
+    private sealed record IdIndex(Dictionary<string, List<Node>> ById, HashSet<string> Referenced, bool HasRoots);
+
+    // An id is unique within its tree scope (HTML 3.2.6.1): the same id in two shadow trees is two different ids, and an ID reference
+    // reaches only the scope of the element that holds it. Keys carry the scope's root.
+    private static string ScopedKey(IdIndex index, Node e, string id) => index.HasRoots ? e.GetRootNode().Index.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + id : id;
 
     private static IdIndex BuildIndex(CheckContext context, System.Threading.CancellationToken ct)
     {
         var byId = new Dictionary<string, List<Node>>(StringComparer.Ordinal);
         var referenced = new HashSet<string>(StringComparer.Ordinal);
+        bool hasRoots = false;
+        for (int i = 1; i < context.Document.NodeCount && !hasRoots; i++)
+        {
+            hasRoots = context.Document.GetNode(i).IsShadowRoot;
+        }
+
+        var scopes = new IdIndex(byId, referenced, hasRoots);
         foreach (Node e in context.AllElements())
         {
             ct.ThrowIfCancellationRequested();
@@ -86,9 +103,10 @@ internal sealed class DuplicateIdRule : StructureRule
 
             if (e.GetAttribute("id") is { Length: > 0 } id)
             {
-                if (!byId.TryGetValue(id, out List<Node>? list))
+                string key = ScopedKey(scopes, e, id);
+                if (!byId.TryGetValue(key, out List<Node>? list))
                 {
-                    byId[id] = list = [];
+                    byId[key] = list = [];
                 }
 
                 list.Add(e);
@@ -98,17 +116,20 @@ internal sealed class DuplicateIdRule : StructureRule
             {
                 if (e.GetAttribute(attr) is { } v)
                 {
-                    referenced.UnionWith(Tokens(v));
+                    foreach (string token in Tokens(v))
+                    {
+                        referenced.Add(ScopedKey(scopes, e, token));
+                    }
                 }
             }
 
             if (IsHtml(e, "label") && e.GetAttribute("for") is { } f && f.Length > 0)
             {
-                referenced.Add(f);
+                referenced.Add(ScopedKey(scopes, e, f));
             }
         }
 
-        return new IdIndex(byId, referenced);
+        return scopes;
     }
 
     private bool Applies(CheckContext c, Node e, string id, HashSet<string> referenced)

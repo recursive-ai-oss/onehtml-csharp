@@ -122,7 +122,9 @@ internal sealed class LayoutRules
         foreach (Attr a in el.Attributes)
         {
             string n = a.LocalName;
-            if (n is "id" or "title" or "tabindex" or "role" || n.StartsWith("aria-", StringComparison.Ordinal))
+            // An id keeps an element only in the document's own tree: in a shadow tree Chromium treats an element with only an id as
+            // uninteresting (profile entry shadow-id-uninteresting).
+            if ((n == "id" && !el.IsInShadowTree) || n is "title" or "tabindex" or "role" || n.StartsWith("aria-", StringComparison.Ordinal))
             {
                 return true;
             }
@@ -159,7 +161,7 @@ internal sealed class LayoutRules
             }
         }
 
-        Node n = el.FirstChild;
+        Node n = el.FlatFirstChild;
         while (!n.IsNull)
         {
             bool descend = false;
@@ -195,22 +197,22 @@ internal sealed class LayoutRules
                 }
             }
 
-            if (descend && !n.FirstChild.IsNull)
+            if (descend && !n.FlatFirstChild.IsNull)
             {
-                n = n.FirstChild;
+                n = n.FlatFirstChild;
                 continue;
             }
 
-            while (!n.IsNull && n.NextSibling.IsNull)
+            while (!n.IsNull && n.FlatNextSibling.IsNull)
             {
-                n = n.Parent;
+                n = n.FlatParent;
                 if (n.IsNull || n.Index == el.Index)
                 {
                     return content;
                 }
             }
 
-            n = n.NextSibling;
+            n = n.FlatNextSibling;
         }
 
         return content;
@@ -232,7 +234,7 @@ internal sealed class LayoutRules
             return false;
         }
 
-        return IsInlineSibling(text.PreviousSibling) && IsInlineSibling(text.NextSibling);
+        return IsInlineSibling(text.FlatPreviousSibling) && IsInlineSibling(text.FlatNextSibling);
     }
 
     private bool IsInlineSibling(Node n) => n.IsElement && _facts.TryGet(n, out NodeFacts f) && f.HasLayout && f.GetStyle("display") == "inline" && f.GetStyle("position") is not ("absolute" or "fixed") && f.GetStyle("float") is null or "none";
@@ -333,7 +335,7 @@ internal sealed class LayoutRules
         int rows = 0;
         bool firstCell = true;
         int scanned = 0;
-        Node d = table.FirstChild;
+        Node d = table.FlatFirstChild;
         while (!d.IsNull)
         {
             // Nested tables would make a scan per table quadratic; evidence past this many nodes is not looked for.
@@ -377,19 +379,19 @@ internal sealed class LayoutRules
             }
 
             // Next node in document order within the table, not entering a nested table.
-            Node next = skip ? default : d.FirstChild;
+            Node next = skip ? default : d.FlatFirstChild;
             if (next.IsNull)
             {
                 Node up = d;
                 while (true)
                 {
-                    if (!up.NextSibling.IsNull)
+                    if (!up.FlatNextSibling.IsNull)
                     {
-                        next = up.NextSibling;
+                        next = up.FlatNextSibling;
                         break;
                     }
 
-                    up = up.Parent;
+                    up = up.FlatParent;
                     if (up.IsNull || up.Index == table.Index)
                     {
                         break;

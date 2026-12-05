@@ -31,10 +31,10 @@ internal sealed class StateHelpers
     /// </summary>
     public bool SiblingHasAriaSelected(Node el)
     {
-        Node container = el.ParentElement;
+        Node container = FlatTree.ParentElement(el);
         bool found = false;
         int steps = 0;
-        for (Node a = el.ParentElement; !a.IsNull && a.IsElement && steps++ < 100_000; a = a.ParentElement)
+        for (Node a = FlatTree.ParentElement(el); !a.IsNull && a.IsElement && steps++ < 100_000; a = FlatTree.ParentElement(a))
         {
             if (_isContainer(a))
             {
@@ -85,7 +85,7 @@ internal sealed class StateHelpers
         chain.Clear();
         byte mode = 0;
         int steps = 0;
-        for (Node a = el; !a.IsNull && a.IsElement; a = a.ParentElement)
+        for (Node a = el; !a.IsNull && a.IsElement; a = FlatTree.ParentElement(a))
         {
             if (_editableMode.TryGetValue(a.Index, out byte cached))
             {
@@ -142,6 +142,10 @@ internal sealed class StateHelpers
         return _radioGroups.TryGetValue((FormOf(radio), name), out bool missing) && missing;
     }
 
+    /// <summary>
+    /// The form that owns the radio button, or a key for its tree scope when it has none: a radio group is formed by the buttons of
+    /// one form, or of one tree scope when they have no form (HTML section 4.10.5.1.18), so buttons in different shadow trees never share a group.
+    /// </summary>
     private static int FormOf(Node el)
     {
         int steps = 0;
@@ -153,14 +157,14 @@ internal sealed class StateHelpers
             }
         }
 
-        return -1;
+        return -2 - el.GetRootNode().Index;
     }
 
     private Dictionary<(int, string), bool> IndexRadioGroups()
     {
         var required = new HashSet<(int, string)>();
         var checkedGroups = new HashSet<(int, string)>();
-        foreach (Node e in _doc.Root.DescendantElements)
+        foreach (Node e in FlatTree.ShadowIncludingElements(_doc))
         {
             if (e.Namespace != ElementNamespace.Html || e.LocalName != "input" || HtmlSemantics.GetInputType(e) != HtmlInputType.Radio
                 || e.GetAttribute("name") is not { Length: > 0 } name)

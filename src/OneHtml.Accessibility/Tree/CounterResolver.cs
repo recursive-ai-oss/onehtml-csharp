@@ -87,7 +87,7 @@ internal sealed class CounterResolver
             {
                 Enter(cur, live, result);
                 open.Add(cur.Index);
-                descend = !cur.FirstChild.IsNull;
+                descend = !cur.FlatFirstChild.IsNull;
                 if (!descend)
                 {
                     Leave(cur, live, result);
@@ -97,21 +97,21 @@ internal sealed class CounterResolver
 
             if (descend)
             {
-                cur = cur.FirstChild;
+                cur = cur.FlatFirstChild;
                 continue;
             }
 
             // Next sibling, leaving elements while there is none.
             while (!cur.IsNull)
             {
-                Node next = cur.NextSibling;
+                Node next = cur.FlatNextSibling;
                 if (!next.IsNull)
                 {
                     cur = next;
                     break;
                 }
 
-                Node parent = cur.Parent;
+                Node parent = cur.FlatParent;
                 if (parent.IsNull || parent.Index == 0)
                 {
                     cur = default;
@@ -134,7 +134,7 @@ internal sealed class CounterResolver
     private void Enter(Node e, List<Counter> live, Dictionary<long, Dictionary<string, List<int>>> result)
     {
         ComputedStyle style = _styles.GetStyle(e);
-        int level = e.Parent.Index;
+        int level = e.FlatParent.Index;
         Apply(style, level, live, implicitListItem: true);
 
         // ::before is the element's first child, so its own counter properties apply inside the element's scope.

@@ -404,7 +404,7 @@ public sealed class ReadingView
                 return false;
             }
 
-            for (Node cur = text.Parent; !cur.IsNull && cur.IsElement; cur = cur.Parent)
+            for (Node cur = text.FlatParent; !cur.IsNull && cur.IsElement; cur = cur.FlatParent)
             {
                 if (_nameLabels.Contains(cur.Index))
                 {

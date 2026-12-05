@@ -157,7 +157,7 @@ internal sealed class TreeBuilder
 
     private void PushChildren(Stack<(int Index, int Depth)> stack, Node parent, int depth)
     {
-        for (Node c = parent.LastChild; !c.IsNull; c = c.PreviousSibling)
+        for (Node c = parent.FlatLastChild; !c.IsNull; c = c.FlatPreviousSibling)
         {
             if (c.IsElement && !_hidden.NotRendered(c.Index) && _owns.OwnerOf(c.Index) < 0)
             {
@@ -191,7 +191,7 @@ internal sealed class TreeBuilder
             return false;
         }
 
-        for (Node a = el.Parent; a.IsElement; a = a.Parent)
+        for (Node a = el.FlatParent; a.IsElement; a = a.FlatParent)
         {
             if (IsLeafControl(a))
             {
@@ -216,7 +216,7 @@ internal sealed class TreeBuilder
     private void CreateNodes()
     {
         Create(AxNodeKind.Document, _doc.Root);
-        Node cur = _doc.Root.FirstChild;
+        Node cur = _doc.Root.FlatFirstChild;
         int visited = 0;
         while (!cur.IsNull)
         {
@@ -237,7 +237,7 @@ internal sealed class TreeBuilder
 
                     // The text of a textarea or option is the control's value or label, not content a user reads on its own:
                     // Chromium exposes no children for either (profile entry text-control-leaves).
-                    descend = !cur.FirstChild.IsNull && !IsLeafControl(cur);
+                    descend = !cur.FlatFirstChild.IsNull && !IsLeafControl(cur);
                 }
             }
             else if (cur.Kind == NodeKind.Text && !_hidden.NotRendered(cur.Index) && KeepText(cur))
@@ -247,20 +247,20 @@ internal sealed class TreeBuilder
 
             if (descend)
             {
-                cur = cur.FirstChild;
+                cur = cur.FlatFirstChild;
                 continue;
             }
 
             while (!cur.IsNull)
             {
-                Node next = cur.NextSibling;
+                Node next = cur.FlatNextSibling;
                 if (!next.IsNull)
                 {
                     cur = next;
                     break;
                 }
 
-                cur = cur.Parent;
+                cur = cur.FlatParent;
                 if (cur.IsNull || cur.Index == 0)
                 {
                     cur = default;
@@ -281,12 +281,12 @@ internal sealed class TreeBuilder
     /// <summary>HTML section 4.11.1: the summary element that is the first summary child of a details element.</summary>
     private static bool IsFirstSummary(Node el)
     {
-        if (el.LocalName != "summary" || el.ParentElement is not { IsNull: false } p || p.Namespace != ElementNamespace.Html || p.LocalName != "details")
+        if (el.LocalName != "summary" || FlatTree.ParentElement(el) is not { IsNull: false } p || p.Namespace != ElementNamespace.Html || p.LocalName != "details")
         {
             return false;
         }
 
-        for (Node s = el.PreviousElementSibling; !s.IsNull; s = s.PreviousElementSibling)
+        for (Node s = FlatTree.PreviousElementSibling(el); !s.IsNull; s = FlatTree.PreviousElementSibling(s))
         {
             if (s.Namespace == ElementNamespace.Html && s.LocalName == "summary")
             {
@@ -342,7 +342,7 @@ internal sealed class TreeBuilder
             return _layout.IsRenderedWhiteSpace(text);
         }
 
-        Node parent = text.Parent;
+        Node parent = text.FlatParent;
         return parent.IsElement && IsInline(parent);
     }
 
@@ -368,10 +368,10 @@ internal sealed class TreeBuilder
             if (owner < 0)
             {
                 // The nearest ancestor with a node: the parent unless it was left out (OmittedByLayout).
-                Node up = n.DomNode.Parent;
+                Node up = n.DomNode.FlatParent;
                 while (!up.IsNull && _byDom[up.Index] is null)
                 {
-                    up = up.Parent;
+                    up = up.FlatParent;
                 }
 
                 parent = up.IsNull ? null : _byDom[up.Index];
@@ -746,8 +746,8 @@ internal sealed class TreeBuilder
                 continue;
             }
 
-            bool nested = n.DomNode.ParentElement is { IsNull: false } parent && parent.Namespace == ElementNamespace.Svg;
-            if ((n.DomNode.FirstChild.IsNull || nested) && n.Name.IsEmpty)
+            bool nested = FlatTree.ParentElement(n.DomNode) is { IsNull: false } parent && parent.Namespace == ElementNamespace.Svg;
+            if ((n.DomNode.FlatFirstChild.IsNull || nested) && n.Name.IsEmpty)
             {
                 // An svg with nothing in it, or one nested in another svg, and no name has no node in Chromium's tree.
                 n.InternalRole = null;
@@ -801,7 +801,7 @@ internal sealed class TreeBuilder
     private static bool HoldsOnlyText(AxNode label, AxNode control)
     {
         // An element child other than the control (a b whose node was left out, say) makes it a label with content.
-        for (Node d = label.DomNode.FirstChild; !d.IsNull; d = d.NextSibling)
+        for (Node d = label.DomNode.FlatFirstChild; !d.IsNull; d = d.FlatNextSibling)
         {
             if (d.IsElement && d.Index != control.DomNode.Index)
             {
@@ -890,14 +890,14 @@ internal sealed class TreeBuilder
         n.Role = "StaticText";
         n.Hidden = _hidden.Get(n.DomNode);
         // The static text is the rendered text, so text-transform applies (profile entry text-transform-static-text).
-        string transform = n.DomNode.Parent.IsElement ? _styles.GetStyle(n.DomNode.Parent).GetPropertyValue("text-transform") : string.Empty;
+        string transform = n.DomNode.FlatParent.IsElement ? _styles.GetStyle(n.DomNode.FlatParent).GetPropertyValue("text-transform") : string.Empty;
         string text = TreeText.ApplyTextTransform(TreeText.Collapse(n.DomNode.Data), transform);
         bool onlyWhiteSpace = text.Length == 0;
         // Collapsed white space keeps one space at an end only where an inline neighbour follows or precedes.
         ReadOnlySpan<char> d = n.DomNode.Data;
         bool startSpace = d.Length > 0 && TreeText.IsWs(d[0]);
         bool endSpace = d.Length > 0 && TreeText.IsWs(d[^1]);
-        Node parent = n.DomNode.Parent;
+        Node parent = n.DomNode.FlatParent;
         bool blockParent = parent.IsElement && !IsInline(parent);
         if (text.Length == 0)
         {
@@ -905,12 +905,12 @@ internal sealed class TreeBuilder
         }
         else
         {
-            if (startSpace && !(blockParent && n.DomNode.PreviousSibling.IsNull))
+            if (startSpace && !(blockParent && n.DomNode.FlatPreviousSibling.IsNull))
             {
                 text = " " + text;
             }
 
-            if (endSpace && !(blockParent && n.DomNode.NextSibling.IsNull))
+            if (endSpace && !(blockParent && n.DomNode.FlatNextSibling.IsNull))
             {
                 text += " ";
             }
@@ -950,7 +950,8 @@ internal sealed class TreeBuilder
         if ((h.Reasons & HiddenReasons.Inert) != 0)
         {
             bool own = n.Kind == AxNodeKind.Element && _hidden.Own(n.DomNode.Index).HasFlag(HiddenReasons.Inert);
-            reasons.Add(own ? "inertElement" : "inertSubtree");
+            // Chrome lists the nodes of a shadow tree under an inert host (and what is slotted into it) as inertElement (profile entry inert-across-shadow).
+            reasons.Add(own || (h.IsInherited && CrossesShadowBoundary(n.DomNode, h.Origin)) ? "inertElement" : "inertSubtree");
         }
     }
 
@@ -966,7 +967,7 @@ internal sealed class TreeBuilder
         }
 
         int steps = 0;
-        for (Node a = el.ParentElement; !a.IsNull && a.IsElement && steps++ < 100_000; a = a.ParentElement)
+        for (Node a = FlatTree.ParentElement(el); !a.IsNull && a.IsElement && steps++ < 100_000; a = FlatTree.ParentElement(a))
         {
             string? name = _roles[a].Role?.Name;
             if (name is null or "generic" or "group" or "none" or "presentation")
@@ -1021,7 +1022,7 @@ internal sealed class TreeBuilder
         }
 
         if (origin == RoleOrigin.Implicit && role is { Name: "listitem" or "generic" } && el.Namespace == ElementNamespace.Html && el.LocalName == "li"
-            && el.ParentElement is { IsNull: false } listParent && listParent.Namespace == ElementNamespace.Html && listParent.LocalName is "ul" or "ol" or "menu"
+            && FlatTree.ParentElement(el) is { IsNull: false } listParent && listParent.Namespace == ElementNamespace.Html && listParent.LocalName is "ul" or "ol" or "menu"
             && _roles[listParent].ExplicitRole is { Name: not ("list" or "none" or "presentation" or "generic") })
         {
             // An li whose list element was given another role (menu, menubar, tablist) is not a list item: Chromium ignores it as presentational
@@ -1108,10 +1109,10 @@ internal sealed class TreeBuilder
     /// </summary>
     private bool? OptionSelected(Node option)
     {
-        Node select = option.ParentElement;
+        Node select = FlatTree.ParentElement(option);
         if (!select.IsNull && select.Namespace == ElementNamespace.Html && select.LocalName == "optgroup")
         {
-            select = select.ParentElement;
+            select = FlatTree.ParentElement(select);
         }
 
         if (select.IsNull || select.Namespace != ElementNamespace.Html || select.LocalName != "select")
@@ -1191,7 +1192,7 @@ internal sealed class TreeBuilder
         Node table = el;
         while (!table.IsNull && !(table.IsElement && table.Namespace == ElementNamespace.Html && table.LocalName == "table"))
         {
-            table = table.Parent;
+            table = table.FlatParent;
         }
 
         if (table.IsNull)
@@ -1308,7 +1309,7 @@ internal sealed class TreeBuilder
                 return "listitem";
             case "aside" when role.Name == "complementary" && n.Name.IsEmpty:
                 // An unnamed aside nested in sectioning content or in another complementary landmark is not a landmark of its own.
-                for (Node p = el.ParentElement; !p.IsNull; p = p.ParentElement)
+                for (Node p = FlatTree.ParentElement(el); !p.IsNull; p = FlatTree.ParentElement(p))
                 {
                     if (p.Namespace == ElementNamespace.Html && p.LocalName is "article" or "aside" or "nav" or "section"
                         || TreeText.EqualsIgnoreCase(p.GetAttribute("role"), "complementary"))
@@ -1378,6 +1379,21 @@ internal sealed class TreeBuilder
         n.IgnoredReasons = reasons;
     }
 
+    /// <summary>True when the flat tree path from <paramref name="node"/> up to <paramref name="origin"/> passes a shadow boundary: a step whose flat parent is not its DOM parent.</summary>
+    private static bool CrossesShadowBoundary(Node node, Node origin)
+    {
+        int steps = 0;
+        for (Node c = node; !c.IsNull && c.Index != origin.Index && steps++ < 100_000; c = c.FlatParent)
+        {
+            if (c.FlatParent.Index != c.Parent.Index)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The elements Chromium leaves out of the exposed tree although they have the generic role: the document element, the body and the bold and italic elements (profile entry generic-pruning).</summary>
     private static bool IsRootWrapper(Node el) => el.Namespace == ElementNamespace.Html && el.LocalName is "html" or "body" or "b" or "i";
 
@@ -1434,7 +1450,7 @@ internal sealed class TreeBuilder
         int count = 0;
         while (OwnsMap.NextToken(value, ref pos, out string id) && count++ < _opt.MaxIdReferences)
         {
-            Node t = _doc.GetElementById(id);
+            Node t = n.DomNode.GetElementById(id);
             if (t.IsNull)
             {
                 if (!broken.Contains(id))
@@ -1688,12 +1704,12 @@ internal sealed class TreeBuilder
         }
     }
 
-    private int FormOwnerIndex(Node el)
+    private static int FormOwnerIndex(Node el)
     {
         string? form = el.GetAttribute("form");
         if (form is not null)
         {
-            Node f = _doc.GetElementById(form);
+            Node f = el.GetElementById(form);
             return f.IsNull ? -1 : f.Index;
         }
 
@@ -1705,7 +1721,8 @@ internal sealed class TreeBuilder
             }
         }
 
-        return -1;
+        // No form: the buttons of one tree scope form a group; a shadow tree is its own scope (HTML section 4.10.5.1.18).
+        return -2 - el.GetRootNode().Index;
     }
 
     // ---- required context and owned elements (WAI-ARIA 1.2 sections 5.2.3 and 5.2.4) ----

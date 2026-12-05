@@ -19,7 +19,7 @@ internal sealed class DependencyIndex
     public DependencyIndex(Document doc, int maxReferences, CancellationToken ct)
     {
         int visited = 0;
-        foreach (Node e in doc.Root.DescendantElements)
+        foreach (Node e in FlatTree.ShadowIncludingElements(doc))
         {
             if ((++visited & 1023) == 0)
             {
@@ -64,10 +64,21 @@ internal sealed class DependencyIndex
     public void Dependents(Document doc, int index, List<int> into, ref long work)
     {
         Node n = doc.GetNode(index);
-        Node parent = n.Parent;
-        if (!parent.IsNull && parent.Index != 0)
+        // The flat parent reads its children's text for its name; the DOM parent matters for the figure rule below.
+        Node flatParent = n.FlatParent;
+        if (!flatParent.IsNull && flatParent.Index != 0)
         {
-            into.Add(parent.Index);
+            into.Add(flatParent.Index);
+        }
+
+        Node parent = n.Parent;
+        if (!parent.IsNull && parent.Index != 0 && parent.Kind != NodeKind.ShadowRoot)
+        {
+            if (parent.Index != flatParent.Index)
+            {
+                into.Add(parent.Index);
+            }
+
             if (parent.Namespace == ElementNamespace.Html && parent.LocalName == "figure")
             {
                 // An img that fills its figure is named by the figure's figcaption (HTML-AAM section 4.1.1), so the
@@ -98,7 +109,7 @@ internal sealed class DependencyIndex
         {
             if (n.GetAttribute("for") is { } f)
             {
-                Node target = doc.GetElementById(f);
+                Node target = n.GetElementById(f);
                 if (!target.IsNull)
                 {
                     into.Add(target.Index);
@@ -206,6 +217,8 @@ internal sealed class UpdatePlan
         // An ID names the first element that carries it (HTML section 3.2.6.2), so an element that gains, loses or changes an ID
         // takes a reference with it from the element that held the ID, or hands it to the next one. A label's control is such a
         // reader: it is found through the ID in the label's for attribute.
+        List<Node> newScopes = TreeScopes(_newDoc);
+        List<Node> oldScopes = TreeScopes(oldDoc);
         void MarkIdHolders(string? id)
         {
             if (string.IsNullOrEmpty(id))
@@ -213,16 +226,23 @@ internal sealed class UpdatePlan
                 return;
             }
 
-            Node holder = _newDoc.GetElementById(id);
-            if (!holder.IsNull)
+            // An id is looked up in every tree scope: each shadow root has its own first holder.
+            foreach (Node scope in newScopes)
             {
-                Mark(holder.Index);
+                Node holder = scope.GetElementById(id);
+                if (!holder.IsNull)
+                {
+                    Mark(holder.Index);
+                }
             }
 
-            Node before = oldDoc.GetElementById(id);
-            if (!before.IsNull)
+            foreach (Node scope in oldScopes)
             {
-                Mark(_oldToNew[before.Index]);
+                Node before = scope.GetElementById(id);
+                if (!before.IsNull)
+                {
+                    Mark(_oldToNew[before.Index]);
+                }
             }
         }
 
@@ -278,8 +298,8 @@ internal sealed class UpdatePlan
                 continue;
             }
 
-            int op = oldNode.Parent.IsNull ? -1 : _oldToNew[oldNode.Parent.Index];
-            int np = node.Parent.IsNull ? -1 : node.Parent.Index;
+            int op = oldNode.FlatParent.IsNull ? -1 : _oldToNew[oldNode.FlatParent.Index];
+            int np = node.FlatParent.IsNull ? -1 : node.FlatParent.Index;
             bool differs = op != np
                 || hidden.Reasons(n) != oldHidden.Reasons(o) || hidden.Own(n) != oldHidden.Own(o);
             if (!differs && node.IsElement)
@@ -345,6 +365,22 @@ internal sealed class UpdatePlan
                 Mark(d);
             }
         }
+    }
+
+    /// <summary>The roots of the tree scopes of a document: the document itself and each shadow root.</summary>
+    private static List<Node> TreeScopes(Document doc)
+    {
+        var list = new List<Node> { doc.Root };
+        for (int i = 1; i < doc.NodeCount; i++)
+        {
+            Node n = doc.GetNode(i);
+            if (n.IsShadowRoot)
+            {
+                list.Add(n);
+            }
+        }
+
+        return list;
     }
 
     private bool OwnedDiffers(List<int>? now, List<int>? before)

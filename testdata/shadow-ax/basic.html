@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Shadow basics</title></head>
+<body>
+<x-card id="card">
+  <template shadowrootmode="open" shadowrootserializable>
+    <article>
+      <h2><slot name="title">Fallback title</slot></h2>
+      <p>Before <slot></slot> after</p>
+      <slot name="empty"><button>Fallback button</button></slot>
+    </article>
+  </template>
+  <span slot="title">Real title</span>
+  <a href="/one">first link</a>
+  <b>bold light text</b>
+  <i slot="nothing">unassigned</i>
+</x-card>
+<x-closed><template shadowrootmode="closed" shadowrootserializable><button>Closed root button</button></template></x-closed>
+</body></html>

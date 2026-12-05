@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Shadow forms and focus</title></head>
+<body>
+<form id="f1" aria-label="outer form"><input id="o1" name="a"></form>
+<x-field id="h1">
+  <template shadowrootmode="open" shadowrootserializable>
+    <label for="in">Name</label>
+    <input id="in" type="text" required>
+    <fieldset><legend>Choice</legend>
+      <input type="radio" name="r" id="r1" checked><label for="r1">One</label>
+      <input type="radio" name="r" id="r2"><label for="r2">Two</label>
+    </fieldset>
+  </template>
+</x-field>
+<x-field id="h2">
+  <template shadowrootmode="open" shadowrootserializable>
+    <input type="radio" name="r" id="r3"><label for="r3">Other group</label>
+  </template>
+</x-field>
+<x-focus id="df" tabindex="0">
+  <template shadowrootmode="open" shadowrootserializable shadowrootdelegatesfocus>
+    <button id="first">first inner</button><button id="second">second inner</button>
+  </template>
+</x-focus>
+<x-focus id="plain" tabindex="0">
+  <template shadowrootmode="open" shadowrootserializable>
+    <button>inner of plain</button>
+  </template>
+</x-focus>
+<button id="after">after</button>
+</body></html>

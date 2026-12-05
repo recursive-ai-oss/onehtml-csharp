@@ -3,6 +3,7 @@ using System.Text;
 using System.Collections.Generic;
 using System.Threading;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Accessibility.Tree;
 
 namespace RecursiveAI.OneHtml.Accessibility.Aria;
 
@@ -157,11 +158,24 @@ public static class RoleComputer
 
         public RoleMap Run()
         {
-            // Explicit traversal: stack[d] is the state that applies to the children of the element at depth d.
+            // Explicit traversal over the flat tree: stack[d] is the state that applies to the children of the element at depth d.
+            // Light children that are not in the flat tree (no slot took them) are walked afterwards as trees of their own.
+            var detached = new List<Node>();
+            int visited = 0;
+            Walk(_doc.Root.FlatFirstChild, detached, ref visited);
+            for (int d = 0; d < detached.Count; d++)
+            {
+                Walk(detached[d], detached, ref visited);
+            }
+
+            return new RoleMap(_doc, _role, _explicit, _implicit, _whenNamed, _origin, _flags, _diagStart, _diagCount, _allDiagnostics.ToArray());
+        }
+
+        private void Walk(Node start, List<Node> detached, ref int visited)
+        {
             _stack[0] = default;
             int depth = 0;
-            Node cur = _doc.Root.FirstChild;
-            int visited = 0;
+            Node cur = start;
             while (!cur.IsNull)
             {
                 if ((++visited & 1023) == 0)
@@ -178,20 +192,21 @@ public static class RoleComputer
                     }
 
                     ProcessElement(cur, ref _stack[depth], out _stack[depth + 1]);
-                    descend = !cur.FirstChild.IsNull;
+                    FlatTree.AddDetachedChildren(cur, detached);
+                    descend = !cur.FlatFirstChild.IsNull;
                 }
 
                 if (descend)
                 {
                     depth++;
-                    cur = cur.FirstChild;
+                    cur = cur.FlatFirstChild;
                     continue;
                 }
 
                 // Advance to the next sibling, climbing while there is none.
                 while (!cur.IsNull)
                 {
-                    Node next = cur.NextSibling;
+                    Node next = cur.FlatNextSibling;
                     if (!next.IsNull)
                     {
                         cur = next;
@@ -205,11 +220,9 @@ public static class RoleComputer
                     }
 
                     depth--;
-                    cur = cur.Parent;
+                    cur = cur.FlatParent;
                 }
             }
-
-            return new RoleMap(_doc, _role, _explicit, _implicit, _whenNamed, _origin, _flags, _diagStart, _diagCount, _allDiagnostics.ToArray());
         }
 
         private void ProcessElement(Node n, ref Frame parent, out Frame child)
@@ -338,6 +351,13 @@ public static class RoleComputer
             }
 
             bool focusable = !inert && IsFocusable(n, html, local, hasTabindex && tabindexValid, editable, disabled, isFirstSummary);
+
+            // HTML section 6.6.4 (focus delegate): a shadow host whose root delegates focus is not itself a focusable area; focusing it
+            // moves focus to the first focusable element of its root. Chrome reports no focusable state for such a host (profile entry delegates-focus-host).
+            if (focusable && n.ShadowRoot is { IsNull: false } shadow && shadow.DelegatesFocus)
+            {
+                focusable = false;
+            }
 
             // ---- role resolution ----
             AriaRole? role;
@@ -482,7 +502,7 @@ public static class RoleComputer
 
         private static bool RowHasDataCell(Node tr)
         {
-            for (Node c = tr.FirstChild; !c.IsNull; c = c.NextSibling)
+            for (Node c = tr.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
             {
                 if (HtmlSemantics.IsHtml(c, "td"))
                 {
@@ -569,7 +589,7 @@ public static class RoleComputer
                     _scratch.Add(new RoleDiagnostic(RoleDiagnosticKind.DeprecatedAttribute, name, null, "Deprecated."));
                 }
 
-                AttributeValueChecker.Check(_doc, prop, name, attr.Value, _options.MaxIdReferencesPerAttribute, _scratch);
+                AttributeValueChecker.Check(n, prop, name, attr.Value, _options.MaxIdReferencesPerAttribute, _scratch);
             }
 
             // Required states and properties apply to explicit roles; a native element supplies its own (ARIA in

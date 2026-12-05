@@ -1,0 +1,9 @@
+<!DOCTYPE html><html><body>
+<label for="h">Label text</label>
+<x-a id="h"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="inner"><input id="inner"></template></x-a>
+<x-b id="g"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="btn"><button id="btn"></button></template></x-b>
+<span id="lbl">Named by ref</span>
+<div role="group" aria-labelledby="g">x</div>
+<button aria-labelledby="lbl" id="out"></button>
+<x-c aria-labelledby="lbl" id="c"><template shadowrootmode="open" shadowrootserializable shadowrootreferencetarget="z"><p id="z">z</p></template></x-c>
+</body></html>

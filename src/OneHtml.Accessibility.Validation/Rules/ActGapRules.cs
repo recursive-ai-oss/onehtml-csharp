@@ -366,7 +366,7 @@ internal sealed class DecorativeImageRule : AriaRule
     // ACT e88epe: an ancestor named from the author's aria-label or aria-labelledby already speaks for the picture inside it.
     private static bool NamedAncestor(CheckContext context, Node e)
     {
-        for (Node p = e.ParentElement; !p.IsNull; p = p.ParentElement)
+        for (Node p = FlatTree.ParentElement(e); !p.IsNull; p = FlatTree.ParentElement(p))
         {
             if (context.Find(p) is { } a && a.Name.Source is AxTextSource.AriaLabel or AxTextSource.LabelledBy && !NameSupport.IsEmptyText(a.Name.Value))
             {
@@ -443,7 +443,7 @@ internal sealed class IdenticalLinksSameContextRule : AriaRule
 
     private static int ContextOf(CheckContext context, Node link)
     {
-        for (Node p = link.ParentElement; !p.IsNull; p = p.ParentElement)
+        for (Node p = FlatTree.ParentElement(link); !p.IsNull; p = FlatTree.ParentElement(p))
         {
             string display = context.Styles.GetStyle(p).GetPropertyValue("display");
             if (display is "block" or "list-item" or "table-cell" or "flow-root" || display.StartsWith("table", StringComparison.Ordinal) || display.StartsWith("flex", StringComparison.Ordinal) || display.StartsWith("grid", StringComparison.Ordinal))

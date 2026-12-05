@@ -777,6 +777,12 @@ bool anchorOk = anStyle.Left.NeedsAnchorResolution && anStyle.Left.AnchorText ==
     && anStyle.GetComputedValue("left") == "anchor(--a right, 5px)";
 Console.WriteLine($"anchor: {anchorOk}");
 
+// attr() substituted at computed-value time: typed, with a fallback, and a unit keyword.
+RecursiveAI.OneHtml.Document attrDoc = RecursiveAI.OneHtml.Document.Parse("<style>#a{width:attr(data-w type(<length>), 1px);height:attr(data-h px);color:attr(data-c type(<color>), blue)}</style><div id=a data-w=5em data-h=7 data-c=bad>");
+var attrStyle = RecursiveAI.OneHtml.Css.DocumentStyles.Create(attrDoc).GetStyle(attrDoc.GetElementById("a"));
+bool attrOk = attrStyle.GetComputedValue("width") == "5em" && attrStyle.GetComputedValue("height") == "7px" && attrStyle.GetComputedValue("color") == "rgb(0, 0, 255)";
+Console.WriteLine($"attr: {attrOk}");
+
 // Highlight pseudo-element styles by name, and the legacy -webkit-box display.
 var hlDoc = RecursiveAI.OneHtml.Document.Parse("<style>#d::highlight(x){color:red;background-color:yellow;margin:9px} #p::highlight(x){color:blue} #p{display:-webkit-inline-box;float:left} #d::spelling-error{color:green}</style><div id=d><p id=p><b id=b>t</b></p></div>");
 var hlStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(hlDoc);
@@ -790,7 +796,7 @@ bool highlightOk = hlStyles.GetHighlightStyle(hlDoc.GetElementById("b"), "x").Ge
     && hlStyles.GetStyle(hlDoc.GetElementById("p")).Display.ToCss() == "-webkit-box"
     && hlStyles.GetStyle(hlDoc.GetElementById("p")).Display.Inside == RecursiveAI.OneHtml.Css.DisplayInside.WebkitBox;
 Console.WriteLine($"highlight={highlightOk}");
-return highlightOk && kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk ? 0 : 1;
+return highlightOk && kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

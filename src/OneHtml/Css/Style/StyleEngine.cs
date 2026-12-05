@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Selectors;
@@ -56,6 +57,9 @@ internal sealed class CascadeScratch
     public int Epoch;
     public readonly List<int> Touched = [];
     public readonly Dictionary<string, Cand> Custom = new(StringComparer.Ordinal);
+
+    /// <summary>For a rule that matched through <c>::part()</c>: the host its selector matched. An <c>attr()</c> in such a rule reads the host's attribute (CSS Values 5 section 8.7).</summary>
+    public readonly Dictionary<int, int> AttrHost = [];
     public readonly List<RuleSel> Candidates = [];
     public readonly List<RuleSel> Matched = [];
     public readonly List<RuleSel> DynamicMatched = [];
@@ -623,7 +627,12 @@ internal sealed class StyleEngine
                 List<RuleSel>? list = null;
                 if (pseudo is null ? Db.PartRules.TryGetValue(scope, out list) : Db.ScopedPseudoRules.TryGetValue((-1000 - scope, pseudo), out list))
                 {
+                    int before = s.Matched.Count;
                     SelectorMatcher.FilterPart(el, host, names, list!, options, s.Matched);
+                    for (int k = before; k < s.Matched.Count; k++)
+                    {
+                        s.AttrHost[s.Matched[k].Rule.Id] = host;
+                    }
                 }
             }
 
@@ -990,6 +999,7 @@ internal sealed class StyleEngine
         s.Touched.Clear();
         s.Custom.Clear();
         s.Sources.Clear();
+        s.AttrHost.Clear();
         s.BucketMode = -1;
         s.ElCtx = ContextOf(el);
         s.Options = options;
@@ -1031,6 +1041,7 @@ internal sealed class StyleEngine
         MergeLogical(s, mode);
 
         // 4. Roll back where a winner is revert, revert-layer or revert-rule.
+        AttrKeywords(el, s);
         ResolveRollbacks(s, mode);
 
         if (overrides is not null)
@@ -1087,6 +1098,7 @@ internal sealed class StyleEngine
         CascadeScratch s = GetScratch();
         s.Candidates.Clear();
         s.Matched.Clear();
+        s.AttrHost.Clear();
         index?.Collect(el, s.Candidates);
         bool scopedPseudo = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         if (s.Candidates.Count == 0 && !inherits && !scopedPseudo)
@@ -1195,6 +1207,7 @@ internal sealed class StyleEngine
 
         int mode = ComputeMode(s, elementStyle);
         MergeLogical(s, mode);
+        AttrKeywords(el, s);
         ResolveRollbacks(s, mode);
         s.Touched.Sort();
         return Finish(el, s, elementStyle, mode);
@@ -1632,6 +1645,161 @@ internal sealed class StyleEngine
         return s.SlotBuckets.GetValueOrDefault(slot);
     }
 
+    // ---- attr() (CSS Values 5 section 8.7) ----
+
+    // A value made for an element: the element's attribute values are part of what the style is a function of, so values are interned by them and elements
+    // that read the same attribute values still share one style.
+    private readonly ConcurrentDictionary<(StyleValue, string), StyleValue> _attrBound = new();
+
+    // The common value reads one attribute (the user-agent sheet's `size` is one): it is looked up by the attribute's text as a span, so a restyle that
+    // finds the value already bound allocates nothing. Values that read several attributes, or an attribute that holds an attr() of its own, take the
+    // signature string.
+    private sealed class SingleAttrBinds
+    {
+        public readonly ConcurrentDictionary<string, StyleValue> ByValue = new(StringComparer.Ordinal);
+        public StyleValue? Absent;
+    }
+
+    private readonly ConcurrentDictionary<StyleValue, SingleAttrBinds> _attrBoundSingle = new();
+
+    private StyleValue BindAttrs(Node el, StyleValue v)
+    {
+        if (v.AttrNames is { Length: 1 } one)
+        {
+            SingleAttrBinds binds = _attrBoundSingle.GetOrAdd(v, static _ => new SingleAttrBinds());
+            if (!el.TryGetAttributeValue(one[0], out ReadOnlySpan<char> text))
+            {
+                return binds.Absent ??= v.ForElement(el);
+            }
+
+            if (!text.Contains("attr(", StringComparison.OrdinalIgnoreCase))
+            {
+                var lookup = binds.ByValue.GetAlternateLookup<ReadOnlySpan<char>>();
+                if (lookup.TryGetValue(text, out StyleValue? hit))
+                {
+                    return hit;
+                }
+
+                return binds.ByValue.GetOrAdd(text.ToString(), static (_, a) => a.v.ForElement(a.el), (v, el));
+            }
+        }
+
+        return _attrBound.GetOrAdd((v, AttrSignature(el, v)), static (k, e) => k.Item1.ForElement(e), el);
+    }
+
+    // The attribute values an attr() in the value can read, as one string: the named attributes (the lengths keep one value from running into the next), or
+    // every attribute when the names are not known from the tokens or an attribute value holds an attr() of its own, which can name any other.
+    private static string AttrSignature(Node el, StyleValue v)
+    {
+        var sb = new StringBuilder();
+        string[]? names = v.AttrNames;
+        if (names is not null)
+        {
+            bool all = false;
+            foreach (string n in names)
+            {
+                if (el.GetAttribute(n) is { } val)
+                {
+                    sb.Append(val.Length).Append(':').Append(val);
+                    all |= val.Contains("attr(", StringComparison.OrdinalIgnoreCase);
+                }
+                else
+                {
+                    sb.Append('-');
+                }
+
+                sb.Append(';');
+            }
+
+            if (!all)
+            {
+                return sb.ToString();
+            }
+
+            sb.Clear();
+        }
+
+        sb.Append('*');
+        foreach (Attr a in el.Attributes)
+        {
+            string name = a.LocalName;
+            ReadOnlySpan<char> val = a.Value;
+            sb.Append(name.Length).Append(':').Append(name).Append(val.Length).Append(':').Append(val).Append(';');
+        }
+
+        return sb.ToString();
+    }
+
+    // The element an attr() in a declaration reads: the one the style is for, except that a rule that matched through ::part() reads the host its selector matched.
+    private static Node AttrOwner(Node el, CascadeScratch s, StyleRule? rule) =>
+        rule is not null && s.AttrHost.Count > 0 && s.AttrHost.TryGetValue(rule.Id, out int host) ? new Node(el.Document!, host) : el;
+
+    private static readonly IReadOnlyDictionary<string, string> NoCustom = new Dictionary<string, string>(0);
+
+    // A winning value that is one attr() and substitutes to a CSS-wide keyword stands for that keyword (CSS Values 5 section 8.7.1 substitutes tokens, and a
+    // keyword in a declaration's place is the keyword), so it takes part in the cascade as one: revert and revert-layer roll back to the declarations below it.
+    // Only values that need nothing but attributes are read here; one that needs a custom property is substituted when the style is built.
+    private static void AttrKeywords(Node el, CascadeScratch s)
+    {
+        for (int i = 0; i < s.Touched.Count; i++)
+        {
+            int id = s.Touched[i];
+            Cand c = s.Best[id];
+            if (c.V!.NeedsAttrs && AttrKeyword(AttrOwner(el, s, c.Rule), c.V) is { } keyword)
+            {
+                c.V = c.V.WithKeyword(keyword);
+                s.Best[id] = c;
+            }
+        }
+
+        List<string>? names = null;
+        foreach (KeyValuePair<string, Cand> kv in s.Custom)
+        {
+            if (kv.Value.V!.NeedsAttrs)
+            {
+                (names ??= []).Add(kv.Key);
+            }
+        }
+
+        if (names is null)
+        {
+            return;
+        }
+
+        foreach (string name in names)
+        {
+            Cand c = s.Custom[name];
+            if (AttrKeyword(AttrOwner(el, s, c.Rule), c.V!) is { } keyword)
+            {
+                c.V = c.V!.WithKeyword(keyword);
+                s.Custom[name] = c;
+            }
+        }
+    }
+
+    private static CssWideKeyword? AttrKeyword(Node el, StyleValue v)
+    {
+        if (v.Keyword != CssWideKeyword.None || v.Declaration?.ShorthandName is not null)
+        {
+            return null;
+        }
+
+        TokenRange r = TokenRange.Of(v.Tokens).Trim();
+        if (r.IsEmpty || !r.IsFunction(r.From, "attr") || r.Next(r.From) != r.To)
+        {
+            return null;
+        }
+
+        SubstitutionResult sub = VarSubstitution.Substitute(v.Tokens, NoCustom, null, new AttrScope(el.GetAttribute));
+        if (!sub.IsValid)
+        {
+            return null;
+        }
+
+        CssWideKeyword k = CssWideKeywords.Detect(sub.Value);
+        return k == CssWideKeyword.None ? null : k;
+    }
+
     // ---- building the style ----
 
     private ComputedStyle Finish(Node el, CascadeScratch s, ComputedStyle? parent, int mode)
@@ -1648,6 +1816,11 @@ internal sealed class StyleEngine
         {
             ids[i] = s.Touched[i];
             vals[i] = s.Best[ids[i]].V!;
+            if (vals[i].NeedsAttrs && vals[i].AttrElement.IsNull)
+            {
+                vals[i] = BindAttrs(AttrOwner(el, s, s.Best[ids[i]].Rule), vals[i]);
+            }
+
             if (svgChild && ids[i] == PositionId)
             {
                 // Only the outermost svg element of a fragment is a CSS box that can be positioned; inside it SVG's own rules place shapes, and Chrome
@@ -1706,7 +1879,9 @@ internal sealed class StyleEngine
             SortNames(s.KeyCNames, cn);
             for (int i = 0; i < cn; i++)
             {
-                s.KeyCVals[i] = s.Custom[s.KeyCNames[i]].V!;
+                Cand cc = s.Custom[s.KeyCNames[i]];
+                StyleValue cv = cc.V!;
+                s.KeyCVals[i] = cv.NeedsAttrs && cv.AttrElement.IsNull ? BindAttrs(AttrOwner(el, s, cc.Rule), cv) : cv;
             }
         }
 
@@ -1999,7 +2174,7 @@ internal sealed class StyleEngine
     }
 
     /// <summary>Applies CSS-wide keywords and <c>var()</c>; null means the property takes its default (inherit or initial).</summary>
-    private static StyleValue? ResolveValue(int slot, StyleValue v, ComputedStyle? parent, CustomProps custom, ref Dictionary<ParsedDeclaration, ShorthandExpansion?>? expansions)
+    private StyleValue? ResolveValue(int slot, StyleValue v, ComputedStyle? parent, CustomProps custom, ref Dictionary<ParsedDeclaration, ShorthandExpansion?>? expansions)
     {
         switch (v.Keyword)
         {
@@ -2026,8 +2201,8 @@ internal sealed class StyleEngine
             expansions ??= [];
             if (!expansions.TryGetValue(d, out ShorthandExpansion? ex))
             {
-                SubstitutionResult sub = VarSubstitution.Substitute(d.FullValue, custom.Values);
-                ex = sub.IsValid && !VarSubstitution.ContainsVar(sub.Value) ? Shorthands.Expand(shorthand, sub.Value) : null;
+                SubstitutionResult sub = VarSubstitution.Substitute(d.FullValue, custom.Values, null, v.NewAttrScope(), custom.Tainted);
+                ex = sub.IsValid && !UrlTaint.Violates(sub) && !VarSubstitution.ContainsVar(sub.Value) ? Shorthands.Expand(shorthand, sub.Value) : null;
                 if (ex is not null && ex.Status is ShorthandStatus.Invalid or ShorthandStatus.PendingSubstitution or ShorthandStatus.NotShorthand)
                 {
                     ex = null;
@@ -2061,8 +2236,8 @@ internal sealed class StyleEngine
             return null;
         }
 
-        SubstitutionResult r = VarSubstitution.Substitute(v.Tokens, custom.Values);
-        if (!r.IsValid)
+        SubstitutionResult r = VarSubstitution.Substitute(v.Tokens, custom.Values, null, v.NewAttrScope(), custom.Tainted);
+        if (!r.IsValid || UrlTaint.Violates(r) || (slot == PropertyIds.FontSize && ReadsFontRelativeProperty(r, custom)))
         {
             return null;
         }
@@ -2079,7 +2254,61 @@ internal sealed class StyleEngine
             return null;
         }
 
+        // What an attr() produced is checked against the property's full grammar: the parse-time check of untyped properties is lenient, but a value that
+        // came out of an attribute has to be valid as written (CSS Values 5 section 8.7: otherwise the declaration is invalid at computed-value time).
+        if (v.NeedsAttrs && TypedOrChecked(slot) && !DeclarationSupport.IsSupported(PropertyIds.Info[slot].Name, value))
+        {
+            return null;
+        }
+
         return new StyleValue(slot, null, value, CssWideKeyword.None, d, false, r.Text);
+    }
+
+    // A font-size that reads a registered custom property written in font-relative units of this element is a cycle: the property is computed against the
+    // font size it feeds (CSS Properties and Values API 1 section 2.4, CSS Variables 1 section 3.2). The declaration is invalid at computed-value time.
+    private bool ReadsFontRelativeProperty(SubstitutionResult r, CustomProps custom)
+    {
+        if (Registry is null || r.Used is null || custom.Winners is null)
+        {
+            return false;
+        }
+
+        foreach (string name in r.Used)
+        {
+            if (Registry.TryGet(name, out RegisteredProperty? rp) && !rp!.IsUniversal && custom.Winners.TryGetValue(name, out StyleValue? w) && UsesFontRelativeUnit(w.Tokens))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool UsesFontRelativeUnit(ComponentValueList value)
+    {
+        TokenRange t = TokenRange.Of(value);
+        for (int i = t.From; i < t.To; i++)
+        {
+            if (t.Kind(i) == CssTokenKind.Dimension && t.TryUnit(i, out CssUnit unit) && CssUnits.IsFontRelative(unit) && CssUnits.GetName(unit)[0] != 'r')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The set that records which custom properties hold attr()-tainted text, for an element that declares properties: a copy of what it inherits, and null when
+    // nothing it inherits or declares can be tainted.
+    private static HashSet<string>? NeedsTaintSet(CustomProps inherited, Dictionary<string, StyleValue> winners)
+    {
+        bool any = inherited.Tainted is not null;
+        foreach (StyleValue w in winners.Values)
+        {
+            any |= w.NeedsAttrs;
+        }
+
+        return !any ? null : inherited.Tainted is null ? [] : new HashSet<string>(inherited.Tainted, StringComparer.Ordinal);
     }
 
     private static bool TypedOrChecked(int slot) => !PropertyIds.Info[slot].IsShorthand;
@@ -2118,7 +2347,8 @@ internal sealed class StyleEngine
             return inherited;
         }
 
-        Dictionary<string, string> resolved = specified.Count == 0 ? [] : VarSubstitution.ResolveCustomProperties(specified, inherited.Values);
+        HashSet<string>? tainted = NeedsTaintSet(inherited, winners);
+        Dictionary<string, string> resolved = specified.Count == 0 ? [] : VarSubstitution.ResolveCustomProperties(specified, inherited.Values, null, null, name => winners.TryGetValue(name, out StyleValue? w) ? w.NewAttrScope() : null, tainted);
         var all = new Dictionary<string, string>(inherited.Values, StringComparer.Ordinal);
         foreach (string r in removed)
         {
@@ -2135,7 +2365,7 @@ internal sealed class StyleEngine
             all[kv.Key] = kv.Value;
         }
 
-        return new CustomProps(all, winners.Count == 0 ? null : winners);
+        return new CustomProps(all, winners.Count == 0 ? null : winners, tainted is { Count: > 0 } ? tainted : null);
     }
 
     // Custom properties when some are registered (CSS Properties and Values API 1 sections 2 to 5): a registered property that does not inherit
@@ -2178,7 +2408,7 @@ internal sealed class StyleEngine
 
         if (names.Length == 0)
         {
-            return copied ? new CustomProps(cur, inherited.Winners) : inherited;
+            return copied ? new CustomProps(cur, inherited.Winners, inherited.Tainted) : inherited;
         }
 
         var specified = new Dictionary<string, ComponentValueList>(names.Length, StringComparer.Ordinal);
@@ -2217,6 +2447,7 @@ internal sealed class StyleEngine
             }
         }
 
+        HashSet<string>? tainted = NeedsTaintSet(inherited, winners);
         if (specified.Count > 0)
         {
             LengthContext? ctx = null;
@@ -2229,7 +2460,7 @@ internal sealed class StyleEngine
 
                 LengthContext lc = ctx ??= CustomLengthContext(parent, ids, vals) with { DarkScheme = UsedDarkFor(parent, ids, vals) };
                 return r.Compute(text, in lc);
-            });
+            }, name => winners.TryGetValue(name, out StyleValue? w) ? w.NewAttrScope() : null, tainted);
             foreach (string name in specified.Keys)
             {
                 if (resolved.TryGetValue(name, out string? typed))
@@ -2250,7 +2481,7 @@ internal sealed class StyleEngine
             return inherited;
         }
 
-        return new CustomProps(cur, winners.Count == 0 ? inherited.Winners : winners);
+        return new CustomProps(cur, winners.Count == 0 ? inherited.Winners : winners, tainted is { Count: > 0 } ? tainted : inherited.Tainted);
     }
 
     /// <summary>

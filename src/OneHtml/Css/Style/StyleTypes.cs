@@ -335,6 +335,45 @@ public sealed class StyleValue
 
     internal bool Pending { get; }
 
+    /// <summary>True when the value has an <c>attr()</c>, which reads an attribute of the element the style is for.</summary>
+    internal bool NeedsAttrs { get; init; }
+
+    /// <summary>The element whose attributes an <c>attr()</c> in this value reads, once the value is made for it; the null node before that.</summary>
+    internal Node AttrElement { get; init; }
+
+    private sealed class NameList(string[]? names)
+    {
+        public string[]? Names { get; } = names;
+    }
+
+    private NameList? _attrNames;
+
+    /// <summary>The attribute names the value's <c>attr()</c> functions read, or null when they cannot be told from the tokens (so any attribute may matter).</summary>
+    internal string[]? AttrNames
+    {
+        get
+        {
+            NameList? h = System.Threading.Volatile.Read(ref _attrNames);
+            if (h is null)
+            {
+                var list = new System.Collections.Generic.List<string>();
+                h = new NameList(AttrFunction.TryStaticNames(Tokens, list) ? [.. list] : null);
+                System.Threading.Volatile.Write(ref _attrNames, h);
+            }
+
+            return h.Names;
+        }
+    }
+
+    /// <summary>The attribute reader for substitution, or null when the value has no <c>attr()</c> or is not yet made for an element.</summary>
+    internal AttrScope? NewAttrScope() => NeedsAttrs && !AttrElement.IsNull ? new AttrScope(AttrElement.GetAttribute) : null;
+
+    /// <summary>This value made for an element, so substitution can read its attributes. Styles are shared by value, so the caller interns the result per attribute signature.</summary>
+    internal StyleValue ForElement(Node element) => new(PropertyId, CustomName, Tokens, Keyword, Declaration, Pending, _text) { NeedsAttrs = NeedsAttrs, AttrElement = element };
+
+    /// <summary>This value with another keyword, for an <c>attr()</c> that substituted to a CSS-wide keyword.</summary>
+    internal StyleValue WithKeyword(CssWideKeyword keyword) => new(PropertyId, CustomName, Tokens, keyword, Declaration, false, _text) { NeedsAttrs = false };
+
     /// <summary>The value as component values. Empty for an initial value the property table has no CSS text for.</summary>
     public ComponentValueList Tokens { get; }
 

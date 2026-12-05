@@ -1,0 +1,2 @@
+# Known failures of the web-platform-tests attr() replay (WptAttrTests). One line per file and call:
+# file regex (file name), call regex (function | arguments), reason. Every line must match at least one failure.

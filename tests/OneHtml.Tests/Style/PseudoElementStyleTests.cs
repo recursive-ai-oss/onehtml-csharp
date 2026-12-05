@@ -20,7 +20,8 @@ public class PseudoElementStyleTests
         Assert.Equal("block", before.Display.ToString());
         ContentValue content = before.Content!;
         Assert.Equal(2, content.Items.Count);
-        Assert.Equal(ContentItemKind.Attr, content.Items[1].Kind);
+        Assert.Equal(ContentItemKind.Text, content.Items[1].Kind);
+        Assert.Equal("T", content.Items[1].Text);
         Assert.True(Pseudo(h, "a", PseudoElementKind.After)!.Content!.IsNone);
         Assert.Equal("red", Pseudo(h, "a", PseudoElementKind.Marker)!.GetPropertyValue("color"));
         Assert.Null(Pseudo(h, "b", PseudoElementKind.Before));

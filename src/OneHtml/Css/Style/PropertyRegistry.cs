@@ -45,12 +45,12 @@ internal sealed class PropertyRegistry
 
     /// <summary>
     /// Whether a custom property declaration survives parse time (CSS Properties and Values API 1 section 2.2: a declaration of a registered property
-    /// whose value does not match the syntax is dropped when it is parsed, so an earlier valid one stands). Values with <c>var()</c>, CSS-wide keywords
+    /// whose value does not match the syntax is dropped when it is parsed, so an earlier valid one stands). Values with <c>var()</c> or <c>attr()</c>, CSS-wide keywords
     /// and properties that are not registered or have the universal syntax always survive; the first two are checked at computed-value time.
     /// </summary>
     public bool Survives(StyleValue v, string name)
     {
-        if (v.Keyword != CssWideKeyword.None || !_byName.TryGetValue(name, out RegisteredProperty? rp) || rp.IsUniversal || VarSubstitution.ContainsVar(v.Tokens))
+        if (v.Keyword != CssWideKeyword.None || !_byName.TryGetValue(name, out RegisteredProperty? rp) || rp.IsUniversal || VarSubstitution.ContainsSubstitution(v.Tokens))
         {
             return true;
         }

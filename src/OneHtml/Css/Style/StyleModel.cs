@@ -353,7 +353,7 @@ internal sealed class ParsedDeclaration
         {
             string name = node.Name;
             CssWideKeyword kw = CssWideKeywords.Detect(value);
-            d.Values = [new StyleValue(-1, name, value, kw, d, false, null)];
+            d.Values = [new StyleValue(-1, name, value, kw, d, false, null) { NeedsAttrs = kw == CssWideKeyword.None && AttrFunction.ContainsAttr(value) }];
             return d;
         }
 
@@ -390,7 +390,8 @@ internal sealed class ParsedDeclaration
             return d;
         }
 
-        bool hasVar = VarSubstitution.ContainsVar(value);
+        bool hasVar = VarSubstitution.ContainsSubstitution(value);
+        bool hasAttr = hasVar && AttrFunction.ContainsAttr(value);
         if (hasVar && !VarSubstitution.IsValidSyntax(value))
         {
             return null;
@@ -416,7 +417,7 @@ internal sealed class ParsedDeclaration
                         int lid = PropertyIds.Get(l.Name);
                         if (lid >= 0)
                         {
-                            list.Add(new StyleValue(lid, null, value, CssWideKeyword.None, d, true, null));
+                            list.Add(new StyleValue(lid, null, value, CssWideKeyword.None, d, true, null) { NeedsAttrs = hasAttr });
                         }
                     }
 
@@ -458,7 +459,7 @@ internal sealed class ParsedDeclaration
                     if (hasVar)
                     {
                         d.ShorthandName = null;
-                        d.Values = [new StyleValue(id, null, value, CssWideKeyword.None, d, true, null)];
+                        d.Values = [new StyleValue(id, null, value, CssWideKeyword.None, d, true, null) { NeedsAttrs = hasAttr }];
                         return d;
                     }
 
@@ -480,7 +481,7 @@ internal sealed class ParsedDeclaration
 
         if (hasVar)
         {
-            d.Values = [new StyleValue(id, null, value, CssWideKeyword.None, d, true, null)];
+            d.Values = [new StyleValue(id, null, value, CssWideKeyword.None, d, true, null) { NeedsAttrs = hasAttr }];
             return d;
         }
 
@@ -501,7 +502,7 @@ internal sealed class ParsedDeclaration
     /// <summary>Asks the caller's validator about an untyped property's value; keywords, typed properties and values with <c>var()</c> are never asked.</summary>
     private static bool Accepts(DeclarationValidator validator, StyleOrigin origin, string name, CssWideKeyword keyword, ComponentValueList value)
     {
-        if (keyword != CssWideKeyword.None || TypedProperties.IsTyped(name) || VarSubstitution.ContainsVar(value))
+        if (keyword != CssWideKeyword.None || TypedProperties.IsTyped(name) || VarSubstitution.ContainsSubstitution(value))
         {
             return true;
         }

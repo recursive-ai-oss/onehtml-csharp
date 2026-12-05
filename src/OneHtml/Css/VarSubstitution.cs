@@ -145,6 +145,25 @@ public sealed class VarLimits
     public int MaxTotalLength { get; init; } = 1 << 24;
 }
 
+/// <summary>The element an <c>attr()</c> reads from while a value is substituted, and the bookkeeping that bounds the work (CSS Values 5 section 8.7).</summary>
+internal sealed class AttrScope(Func<string, string?> get)
+{
+    /// <summary>The value of the attribute on the element (or originating element) the style applies to, or null when it has none.</summary>
+    public Func<string, string?> Get { get; } = get;
+
+    /// <summary>The attributes being substituted into one another right now.</summary>
+    public HashSet<string> Active { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>How many attribute values deep the substitution is.</summary>
+    public int Depth { get; set; }
+
+    /// <summary>Tokens visited over the whole substitution, nested attribute values included.</summary>
+    public long Steps;
+
+    /// <summary>The custom properties whose values were substituted, nested attribute values included.</summary>
+    public List<string> Used { get; } = [];
+}
+
 /// <summary>Why a substitution produced no value.</summary>
 public enum SubstitutionStatus : byte
 {
@@ -164,12 +183,24 @@ public enum SubstitutionStatus : byte
 /// <summary>The outcome of substituting <c>var()</c> into a value.</summary>
 public readonly struct SubstitutionResult
 {
-    internal SubstitutionResult(SubstitutionStatus status, string text, CssTree? tree)
+    internal SubstitutionResult(SubstitutionStatus status, string text, CssTree? tree, string? cycle = null, (int Start, int End)[]? tainted = null, List<string>? used = null)
     {
         Status = status;
         Text = text;
         Tree = tree;
+        Cycle = cycle;
+        Tainted = tainted;
+        Used = used;
     }
+
+    /// <summary>The custom properties whose values were substituted (not the ones a fallback stood in for), or null when none were.</summary>
+    internal List<string>? Used { get; }
+
+    /// <summary>The attribute whose value, substituted, led back to itself (CSS Values 5 section 8.7); the <c>attr()</c> reading that attribute takes its fallback.</summary>
+    internal string? Cycle { get; }
+
+    /// <summary>The character ranges of <see cref="Text"/> that came from an <c>attr()</c> (they are "attr()-tainted" and may not become URLs), or null when none did.</summary>
+    internal (int Start, int End)[]? Tainted { get; }
 
     /// <summary>Whether and why substitution produced a value.</summary>
     public SubstitutionStatus Status { get; }
@@ -232,10 +263,18 @@ public static class VarSubstitution
             {
                 return false;
             }
+
+            if (r.IsFunction(i, "attr") && !AttrFunction.IsValidSyntax(r.Inner(i)))
+            {
+                return false;
+            }
         }
 
         return true;
     }
+
+    /// <summary>True when the value has a <c>var()</c>, <c>env()</c> or <c>attr()</c>: text known only at computed-value time, so the declaration waits for substitution.</summary>
+    internal static bool ContainsSubstitution(ComponentValueList value) => ContainsVar(value) || AttrFunction.ContainsAttr(value);
 
     private static bool IsValidEnvFunction(TokenRange args) => TryEnvReference(args, out _, out _, out _, out _);
 
@@ -378,7 +417,7 @@ public static class VarSubstitution
     /// property is absent and a <c>var()</c> reading it without a fallback is invalid too). A registered property's computed value, not its
     /// substituted text, is what <c>var()</c> reads (CSS Properties and Values API 1 section 2.4).
     /// </summary>
-    internal static Dictionary<string, string> ResolveCustomProperties(IReadOnlyDictionary<string, ComponentValueList> specified, IReadOnlyDictionary<string, string>? inherited, VarLimits? limits, Func<string, string, string?>? typer)
+    internal static Dictionary<string, string> ResolveCustomProperties(IReadOnlyDictionary<string, ComponentValueList> specified, IReadOnlyDictionary<string, string>? inherited, VarLimits? limits, Func<string, string, string?>? typer, Func<string, AttrScope?>? attrsOf = null, HashSet<string>? tainted = null)
     {
         ArgumentNullException.ThrowIfNull(specified);
         limits ??= VarLimits.Default;
@@ -392,21 +431,52 @@ public static class VarSubstitution
         }
 
         // Edges: custom properties referenced by var() anywhere in the value, fallbacks included.
+        // A var() inside an attr() fallback is read only when the fallback is used, so it orders the work but does not make a cycle on its own: a
+        // fallback that is taken and leads back is found when it is substituted (CSS Values 5 section 8.7.1: unused fallbacks are not substituted).
         var edges = new List<int>[n];
+        var hard = new List<int>[n];
         for (int i = 0; i < n; i++)
         {
             edges[i] = [];
+            hard[i] = [];
             TokenRange r = TokenRange.Of(specified[names[i]]);
+            List<(int From, int To)>? soft = null;
             for (int k = r.From; k < r.To; k++)
             {
-                if (r.IsFunction(k, "var") && TryReferenceName(r, k, out string? target, out _, out _) && index.TryGetValue(target!, out int t))
+                if (r.IsFunction(k, "attr"))
+                {
+                    AttrFunction.Split(r.Inner(k), out _, out int fb, out int ft);
+                    if (fb >= 0)
+                    {
+                        (soft ??= []).Add((fb, ft));
+                    }
+                }
+                else if (r.IsFunction(k, "var") && TryReferenceName(r, k, out string? target, out _, out _) && index.TryGetValue(target!, out int t))
                 {
                     edges[i].Add(t);
+                    bool inFallback = false;
+                    if (soft is not null)
+                    {
+                        foreach ((int a, int b) in soft)
+                        {
+                            inFallback |= k >= a && k < b;
+                        }
+                    }
+
+                    if (!inFallback)
+                    {
+                        hard[i].Add(t);
+                    }
                 }
+            }
+
+            if (attrsOf?.Invoke(names[i]) is { } scope && AttrFunction.ContainsAttr(specified[names[i]]))
+            {
+                AddAttributeDependencies(specified[names[i]], scope, index, edges[i], hard[i], limits);
             }
         }
 
-        bool[] inCycle = FindCycles(edges);
+        bool[] inCycle = FindCycles(hard);
 
         // Resolve in dependency order (post-order of an iterative DFS), skipping cyclic properties.
         var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -445,7 +515,9 @@ public static class VarSubstitution
                     continue;
                 }
 
-                SubstitutionResult res = Substitute(specified[names[node]], lookup, limits);
+                // A property that is declared again no longer holds what it inherited: it is tainted only if its own value is.
+                tainted?.Remove(names[node]);
+                SubstitutionResult res = Substitute(specified[names[node]], lookup, limits, attrsOf?.Invoke(names[node]), tainted);
                 if (res.IsValid)
                 {
                     string? text = typer is null ? res.Text : typer(names[node], res.Text);
@@ -453,6 +525,10 @@ public static class VarSubstitution
                     {
                         total += text.Length;
                         resolved[names[node]] = text;
+                        if (res.Tainted is not null)
+                        {
+                            tainted?.Add(names[node]);
+                        }
                     }
                 }
             }
@@ -472,9 +548,18 @@ public static class VarSubstitution
     public static SubstitutionResult Substitute(ComponentValueList value, IReadOnlyDictionary<string, string> customProperties, VarLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(customProperties);
+        return Substitute(value, customProperties, limits, null);
+    }
+
+    /// <summary>
+    /// As the public overload; with <paramref name="attrs"/> the value's <c>attr()</c> functions are substituted too, read from the element it names, in the same pass
+    /// as <c>var()</c> (CSS Values 5 section 8.7: both are arbitrary substitution functions). Without it an <c>attr()</c> stays as written.
+    /// </summary>
+    internal static SubstitutionResult Substitute(ComponentValueList value, IReadOnlyDictionary<string, string> customProperties, VarLimits? limits, AttrScope? attrs, HashSet<string>? tainted = null)
+    {
         limits ??= VarLimits.Default;
         TokenRange top = TokenRange.Of(value);
-        if (!ContainsVar(value))
+        if (!ContainsVar(value) && !(attrs is not null && AttrFunction.ContainsAttr(value)))
         {
             string raw = top.RawText();
             return new SubstitutionResult(SubstitutionStatus.Ok, raw, null);
@@ -483,7 +568,9 @@ public static class VarSubstitution
         var sb = new Emitter(limits);
         var frames = new Stack<Frame>();
         frames.Push(new Frame(top, top.From, top.To, top.IsEmpty ? 0 : top.Tree.Tokens[top.From].Start));
-        long steps = 0;
+        List<string>? used = attrs?.Used;
+        long localSteps = 0;
+        ref long steps = ref (attrs is null ? ref localSteps : ref attrs.Steps);
         while (frames.Count > 0)
         {
             Frame f = frames.Pop();
@@ -499,7 +586,8 @@ public static class VarSubstitution
                 }
 
                 bool isEnv = r.IsFunction(i, "env");
-                if (!isEnv && !r.IsFunction(i, "var"))
+                bool isAttr = attrs is not null && r.IsFunction(i, "attr");
+                if (!isEnv && !isAttr && !r.IsFunction(i, "var"))
                 {
                     i++;
                     continue;
@@ -512,11 +600,18 @@ public static class VarSubstitution
                     return Fail(SubstitutionStatus.LimitExceeded);
                 }
 
-                string? name;
+                string? name = null;
                 int fbFrom;
                 int fbTo;
                 string? text;
-                if (isEnv)
+                if (isAttr)
+                {
+                    if (!TryEvaluateAttr(r, i, customProperties, limits, attrs!, out text, out fbFrom, out fbTo, out SubstitutionResult attrFail))
+                    {
+                        return attrFail;
+                    }
+                }
+                else if (isEnv)
                 {
                     // CSS Environment Variables 1 section 3: a known name with the right number of indices gives its value, otherwise the fallback, otherwise the value is invalid at computed-value time.
                     if (!TryEnvReference(r.Inner(i), out name, out int indices, out fbFrom, out fbTo))
@@ -533,14 +628,23 @@ public static class VarSubstitution
                         return Fail(SubstitutionStatus.Syntax);
                     }
 
-                    customProperties.TryGetValue(name!, out text);
+                    // A name the lookup does not hold is guaranteed-invalid, whatever the lookup leaves in the out value.
+                    if (!customProperties.TryGetValue(name!, out text))
+                    {
+                        text = null;
+                    }
+                    else
+                    {
+                        used?.Add(name!);
+                    }
                 }
 
                 int after = close < f.End ? close + 1 : f.End;
                 int afterText = close < f.End ? r.Tree.Tokens[close].End : (f.End > f.Range.From ? r.Tree.Tokens[f.End - 1].End : 0);
                 if (text is not null)
                 {
-                    if (!sb.Substituted(text))
+                    // The text of a custom property that holds attr()-tainted text is tainted too, however many properties it passed through.
+                    if (!sb.Substituted(text, isAttr || (!isEnv && tainted is not null && tainted.Contains(name!))))
                     {
                         return Fail(SubstitutionStatus.LimitExceeded);
                     }
@@ -586,9 +690,149 @@ public static class VarSubstitution
             return Fail(SubstitutionStatus.LimitExceeded);
         }
 
-        return new SubstitutionResult(SubstitutionStatus.Ok, result.Trim(' ', '\t', '\n', '\r', '\f'), tree);
+        string trimmedResult = result.Trim(' ', '\t', '\n', '\r', '\f');
+        return new SubstitutionResult(SubstitutionStatus.Ok, trimmedResult, tree, null, sb.HasTaint ? sb.TaintedRanges(LeadingWhitespace(result), trimmedResult.Length) : null, used is { Count: > 0 } ? used : null);
 
         static SubstitutionResult Fail(SubstitutionStatus s) => new(s, string.Empty, null);
+    }
+
+    // How many attribute values may be substituted inside one another. Each level reads a different attribute (a repeat is a cycle), so this only bounds the work.
+    private const int MaxAttrDepth = 16;
+
+    // Replaces one attr() (CSS Values 5 section 8.7.1). Returns false when the whole substitution fails (with the result in fail). Otherwise text is what replaces
+    // the function; null text means "use the fallback" when there is one (fbFrom >= 0) and invalid when there is none.
+    private static bool TryEvaluateAttr(TokenRange r, int fn, IReadOnlyDictionary<string, string> props, VarLimits limits, AttrScope attrs, out string? text, out int fbFrom, out int fbTo, out SubstitutionResult fail)
+    {
+        text = null;
+        fail = default;
+        AttrFunction.Split(r.Inner(fn), out TokenRange first, out fbFrom, out fbTo);
+        if (attrs.Depth >= MaxAttrDepth)
+        {
+            fail = new SubstitutionResult(SubstitutionStatus.LimitExceeded, string.Empty, null);
+            return false;
+        }
+
+        // A var() in the name or type argument is substituted before the arguments are read.
+        TokenRange args = first;
+        bool ok = true;
+        for (int k = first.From; k < first.To && ok; k++)
+        {
+            if (first.IsFunction(k, "var") || first.IsFunction(k, "env"))
+            {
+                SubstitutionResult e = Substitute(first.ToList(), props, limits, null);
+                if (e.IsValid)
+                {
+                    args = TokenRange.Of(e.Value);
+                }
+                else
+                {
+                    ok = false;
+                }
+
+                break;
+            }
+        }
+
+        bool syntaxOmitted = true;
+        bool parsed = false;
+        string? result = null;
+        if (ok && AttrFunction.TryParseSpec(args, out AttrSpec spec))
+        {
+            parsed = true;
+            syntaxOmitted = spec.Type == AttrTypeKind.None;
+            if (!spec.Namespaced && attrs.Get(spec.Name) is { } value)
+            {
+                // Reading an attribute that is being substituted, of any type, is a cycle: the attr() that started it takes its fallback.
+                if (attrs.Active.Contains(spec.Name))
+                {
+                    fail = new SubstitutionResult(SubstitutionStatus.InvalidAtComputedValueTime, string.Empty, null, spec.Name);
+                    return false;
+                }
+
+                if (spec.Type != AttrTypeKind.Syntax)
+                {
+                    result = AttrFunction.Literal(in spec, value);
+                }
+                else
+                {
+                    string substituted = value;
+                    bool failed = false;
+                    if (value.Contains("attr(", StringComparison.OrdinalIgnoreCase) || value.Contains("var(", StringComparison.OrdinalIgnoreCase) || value.Contains("env(", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // The value is parsed with the arbitrary substitution functions in it substituted first.
+                        attrs.Active.Add(spec.Name);
+                        attrs.Depth++;
+                        SubstitutionResult n;
+                        try
+                        {
+                            n = Substitute(CssTree.ParseComponentValueList(value, new CssParseOptions { MaxInputLength = Math.Max(limits.MaxOutputLength, 1), MaxTokens = limits.MaxOutputLength + 1 }).Values, props, limits, attrs);
+                        }
+                        catch (CssLimitExceededException)
+                        {
+                            n = new SubstitutionResult(SubstitutionStatus.LimitExceeded, string.Empty, null);
+                        }
+                        finally
+                        {
+                            attrs.Depth--;
+                            attrs.Active.Remove(spec.Name);
+                        }
+
+                        if (n.IsValid)
+                        {
+                            substituted = n.Text;
+                        }
+                        else if (n.Cycle is not null && string.Equals(n.Cycle, spec.Name, StringComparison.Ordinal))
+                        {
+                            failed = true;
+                        }
+                        else if (n.Cycle is null && n.Status == SubstitutionStatus.Syntax)
+                        {
+                            // A value that is not even well formed (an unclosed var() or attr()) does not parse: the fallback.
+                            failed = true;
+                        }
+                        else
+                        {
+                            fail = n;
+                            return false;
+                        }
+                    }
+
+                    if (!failed && RegisteredProperty.MatchesSyntax(spec.Syntax!, substituted))
+                    {
+                        result = AttrFunction.NormalizeUnits(substituted.Trim(' ', '\t', '\n', '\r', '\f'));
+                    }
+                }
+            }
+        }
+
+        if (result is null && fbFrom < 0)
+        {
+            if (!parsed)
+            {
+                // The first argument is not <attr-name> <attr-type>? (it came out of a var(), or the function is cut short): nothing to fall back on.
+                fail = new SubstitutionResult(SubstitutionStatus.Syntax, string.Empty, null);
+                return false;
+            }
+
+            if (syntaxOmitted)
+            {
+                result = "\"\"";
+            }
+        }
+
+        text = result;
+        return true;
+    }
+
+    private static int LeadingWhitespace(string s)
+    {
+        int i = 0;
+        while (i < s.Length && s[i] is ' ' or '\t' or '\n' or '\r' or '\f')
+        {
+            i++;
+        }
+
+        return i;
     }
 
     private readonly record struct Frame(TokenRange Range, int Pos, int End, int CopyFrom);
@@ -597,7 +841,32 @@ public static class VarSubstitution
     private sealed class Emitter(VarLimits limits)
     {
         private readonly StringBuilder _sb = new();
+        private List<(int Start, int End)>? _tainted;
+
+        public bool HasTaint => _tainted is not null;
         private bool _afterSubstitution;
+
+        // The ranges of the output that an attr() produced, relative to the output with its leading white space cut off and clamped to its length.
+        public (int Start, int End)[]? TaintedRanges(int leading, int length)
+        {
+            if (_tainted is null)
+            {
+                return null;
+            }
+
+            var list = new List<(int, int)>(_tainted.Count);
+            foreach ((int a, int b) in _tainted)
+            {
+                int x = Math.Clamp(a - leading, 0, length);
+                int y = Math.Clamp(b - leading, 0, length);
+                if (y > x)
+                {
+                    list.Add((x, y));
+                }
+            }
+
+            return list.Count == 0 ? null : [.. list];
+        }
 
         public bool Text(string text, int from, int to)
         {
@@ -622,7 +891,7 @@ public static class VarSubstitution
             return true;
         }
 
-        public bool Substituted(string text)
+        public bool Substituted(string text, bool fromAttr = false)
         {
             if ((long)_sb.Length + text.Length + 4 > limits.MaxOutputLength)
             {
@@ -634,7 +903,13 @@ public static class VarSubstitution
                 _sb.Append("/**/");
             }
 
+            int start = _sb.Length;
             _sb.Append(text);
+            if (fromAttr && text.Length > 0)
+            {
+                (_tainted ??= []).Add((start, _sb.Length));
+            }
+
             _afterSubstitution = text.Length > 0;
             return true;
         }
@@ -678,6 +953,49 @@ public static class VarSubstitution
         fallbackFrom = Math.Min(r.SkipWs(j + 1), close);
         fallbackTo = close;
         return true;
+    }
+
+    // The custom properties a value reaches through the attributes its attr() functions read: an attribute value is substituted in place, so a var() written in it
+    // is a reference of the property that reads it, for the order the properties are resolved in (the result must not depend on it) and for cycles.
+    private static void AddAttributeDependencies(ComponentValueList tokens, AttrScope scope, Dictionary<string, int> index, List<int> edges, List<int> hard, VarLimits limits)
+    {
+        var names = new List<string>();
+        if (!AttrFunction.TryStaticNames(tokens, names, syntaxOnly: true))
+        {
+            return;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int q = 0; q < names.Count && q < 256; q++)
+        {
+            if (!seen.Add(names[q]) || scope.Get(names[q]) is not { } value || value.Length > limits.MaxOutputLength
+                || (value.IndexOf("var(", StringComparison.OrdinalIgnoreCase) < 0 && value.IndexOf("attr(", StringComparison.OrdinalIgnoreCase) < 0))
+            {
+                continue;
+            }
+
+            CssTree tree;
+            try
+            {
+                tree = CssTree.ParseComponentValueList(value);
+            }
+            catch (CssLimitExceededException)
+            {
+                continue;
+            }
+
+            TokenRange r = TokenRange.Of(tree.Values);
+            for (int k = r.From; k < r.To; k++)
+            {
+                if (r.IsFunction(k, "var") && TryReferenceName(r, k, out string? target, out _, out _) && index.TryGetValue(target!, out int t))
+                {
+                    edges.Add(t);
+                    hard.Add(t);
+                }
+            }
+
+            AttrFunction.TryStaticNames(tree.Values, names, syntaxOnly: true);
+        }
     }
 
     // Iterative Tarjan strongly connected components; a node is cyclic when its component has more than one node or it refers to itself.

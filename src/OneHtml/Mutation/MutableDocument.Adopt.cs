@@ -135,15 +135,15 @@ public sealed partial class MutableDocument
         try
         {
             var stack = new Stack<(int Src, int Dst, bool Children)>();
+            var kids = new List<(int Src, int Dst)>();
             stack.Push((s, root, children));
-            pairs?.Add((s, root));
             while (stack.Count > 0)
             {
                 (int sn, int dn, bool withChildren) = stack.Pop();
+                pairs?.Add((sn, dn));
                 if (src._kind[sn] == (byte)NodeKind.Element && src.AuxOf(sn) >= 0 && AuxOf(dn) >= 0)
                 {
                     stack.Push((src._aux[sn], _aux[dn], withChildren));
-                    pairs?.Add((src._aux[sn], _aux[dn]));
                 }
 
                 int sr = src.RootOfHost(sn);
@@ -155,7 +155,6 @@ public sealed partial class MutableDocument
                     _aux[dn] = rd;
                     _rootCount++;
                     stack.Push((sr, rd, true));
-                    pairs?.Add((sr, rd));
                 }
 
                 if (!withChildren)
@@ -163,13 +162,18 @@ public sealed partial class MutableDocument
                     continue;
                 }
 
-                // Children are pushed after the root, so they are handled first; the pair list is kept in tree order by adding at creation.
+                // The children are made in order and pushed in reverse, so that they are handled in tree order after the shadow root (which was pushed last, so it is handled first).
+                kids.Clear();
                 for (int c = src._first[sn]; c >= 0; c = src._next[c])
                 {
                     int cd = TransferShallow(src, c, attrPairs);
                     AppendRaw(dn, cd);
-                    pairs?.Add((c, cd));
-                    stack.Push((c, cd, true));
+                    kids.Add((c, cd));
+                }
+
+                for (int i = kids.Count - 1; i >= 0; i--)
+                {
+                    stack.Push((kids[i].Src, kids[i].Dst, true));
                 }
             }
         }
@@ -179,7 +183,42 @@ public sealed partial class MutableDocument
             throw;
         }
 
+        RecomputeHeights(root);
         return root;
+    }
+
+    // The subtree was built top-down, so the heights its parents got while it grew are too small; the depth check relies on them being upper bounds.
+    private void RecomputeHeights(int root)
+    {
+        var order = new List<int>();
+        var stack = new Stack<int>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            order.Add(n);
+            _height[n] = 0;
+            for (int c = _first[n]; c >= 0; c = _next[c])
+            {
+                stack.Push(c);
+            }
+
+            // A template's content and a shadow root are trees of their own.
+            if (_kind[n] == (byte)NodeKind.Element && _aux[n] >= 0)
+            {
+                stack.Push(_aux[n]);
+            }
+        }
+
+        for (int i = order.Count - 1; i > 0; i--)
+        {
+            int n = order[i];
+            int p = _parent[n];
+            if (p >= 0 && _height[p] < _height[n] + 1)
+            {
+                _height[p] = _height[n] + 1;
+            }
+        }
     }
 
     // ---- adopt (DOM 4.5) ----
@@ -206,6 +245,8 @@ public sealed partial class MutableDocument
             CeData? sd = src.CeGet(pairs[i].Old);
             if (sd is not null && src._kind[pairs[i].Old] == (byte)NodeKind.Element)
             {
+                // Reactions need a registry to be queued on and processed by, so a document that takes in a custom element gets one.
+                _ = CustomElements;
                 CeData nd = CeEnsure(pairs[i].New);
                 nd.State = sd.State;
                 nd.Def = sd.Def;
@@ -261,6 +302,25 @@ public sealed partial class MutableDocument
         FreeExt(idx);
     }
 
+    // DOM adopt step 2: the node leaves its parent. The reactions that causes (disconnectedCallback) run before the node is freed, with the handle it has.
+    private void RemoveFromParentRunningReactions(int s)
+    {
+        if (_parent[s] < 0)
+        {
+            return;
+        }
+
+        bool own = CeBegin(false);
+        try
+        {
+            RemoveNode(_parent[s], s);
+        }
+        finally
+        {
+            CeEnd(own);
+        }
+    }
+
     private void CheckAdoptable(MutableNode node)
     {
         int s = Check(node);
@@ -294,7 +354,6 @@ public sealed partial class MutableDocument
         MutableDocument src = node.Document!;
         src.CheckAdoptable(node);
         bool own = CeBegin(false);
-        bool srcOwn = ReferenceEquals(src, this) ? false : src.CeBegin(false);
         try
         {
             int s = node.Slot;
@@ -311,17 +370,14 @@ public sealed partial class MutableDocument
             var pairs = new List<(int Old, int New)>();
             var attrPairs = new List<(int Old, int New)>();
             int copy = TransferSubtree(src, s, true, false, pairs, attrPairs);
-            if (src._parent[s] >= 0)
+            try
             {
-                try
-                {
-                    src.RemoveNode(src._parent[s], s);
-                }
-                catch
-                {
-                    Release(Make(copy));
-                    throw;
-                }
+                src.RemoveFromParentRunningReactions(s);
+            }
+            catch
+            {
+                Release(Make(copy));
+                throw;
             }
 
             FinishAdoption(src, s, pairs, attrPairs);
@@ -329,11 +385,6 @@ public sealed partial class MutableDocument
         }
         finally
         {
-            if (!ReferenceEquals(src, this))
-            {
-                src.CeEnd(srcOwn);
-            }
-
             CeEnd(own);
         }
     }
@@ -376,7 +427,7 @@ public sealed partial class MutableDocument
                 foreach ((int old, _) in roots)
                 {
                     // Taken out of the fragment with the usual records, then freed.
-                    src.RemoveNode(s, old);
+                    src.RemoveFromParentRunningReactions(old);
                 }
 
                 FinishAdoptionOfRoots(src, roots, pairs, attrPairs);
@@ -389,11 +440,7 @@ public sealed partial class MutableDocument
         int copy = TransferSubtree(src, s, true, false, p, ap);
         commit = () =>
         {
-            if (src._parent[s] >= 0)
-            {
-                src.RemoveNode(src._parent[s], s);
-            }
-
+            src.RemoveFromParentRunningReactions(s);
             FinishAdoption(src, s, p, ap);
         };
         return copy;
@@ -419,6 +466,7 @@ public sealed partial class MutableDocument
             CeData? sd = src.CeGet(pairs[i].Old);
             if (sd is not null && src._kind[pairs[i].Old] == (byte)NodeKind.Element)
             {
+                _ = CustomElements;
                 CeData nd = CeEnsure(pairs[i].New);
                 nd.State = sd.State;
                 nd.Def = sd.Def;
@@ -658,6 +706,32 @@ public sealed partial class MutableDocument
         {
             CeEnd(own);
         }
+    }
+
+    /// <summary>
+    /// DOM <c>importNode</c> for an attribute node: a detached attribute node of this document with the same name, namespace, prefix and value. The original is untouched.
+    /// </summary>
+    /// <param name="attribute">An attribute node of any <see cref="MutableDocument"/>.</param>
+    /// <exception cref="DomException">The node was released, or a limit would be exceeded.</exception>
+    public MutableAttrNode ImportNode(MutableAttrNode attribute)
+    {
+        if (attribute.IsNull)
+        {
+            throw new ArgumentException("The attribute node is the null node.", nameof(attribute));
+        }
+
+        MutableDocument src = attribute.Document!;
+        int si = src.AttrCheck(attribute);
+        string local = src.AttrLocalName(si);
+        AttributeNamespace ns = src.AttrNsOf(si);
+        string? uri = src.AttrNamespaceUri(si);
+        string? prefix = src.AttrPrefixOfNode(si);
+        string value = src.AttrValueOfNode(si);
+        int idx = NewExt(-1, ns == AttributeNamespace.Other ? UriIndex(uri) : 0, ns == AttributeNamespace.Other && prefix is not null ? InternName(prefix.AsSpan()) + 1 : 0, true);
+        _aext[idx].Name = InternName(local);
+        _aext[idx].Ns = ns;
+        _aext[idx].Value = value;
+        return MakeAttr(idx);
     }
 
     /// <summary>

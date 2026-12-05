@@ -72,6 +72,10 @@ public readonly struct MutableAttrNode : IEquatable<MutableAttrNode>
         set => _doc!.SetAttrNodeValue(I, value);
     }
 
+    /// <summary>DOM <c>cloneNode</c>: a detached attribute node of the same document with the same name, namespace, prefix and value.</summary>
+    /// <exception cref="DomException">The node was released, or a limit would be exceeded.</exception>
+    public MutableAttrNode CloneNode() => _doc!.ImportNode(this);
+
     /// <summary>DOM <c>lookupNamespaceURI</c>: the namespace bound to <paramref name="prefix"/> in the scope of the owner element, or <see langword="null"/> (also for a detached attribute).</summary>
     /// <param name="prefix">A prefix, or null for the default namespace.</param>
     public string? LookupNamespaceUri(string? prefix) => MutableDocument.LocateNamespaceOfAttr(this, string.IsNullOrEmpty(prefix) ? null : prefix);

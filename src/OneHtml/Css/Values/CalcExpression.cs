@@ -69,6 +69,9 @@ public readonly record struct LengthContext
     /// <summary>Dynamic viewport height in px; 0 means the same as <see cref="ViewportHeight"/>.</summary>
     public double DynamicViewportHeight { get; init; }
 
+    /// <summary>True when the element's used color scheme is dark, so a registered <c>&lt;color&gt;</c> value resolves <c>light-dark()</c> and system colors against it. Set by the cascade; not part of the public contract.</summary>
+    internal bool DarkScheme { get; init; }
+
     /// <summary>The query container's content width in px for <c>cqw</c>; NaN or unset means "no container", and the small viewport is used (Containment §4.1).</summary>
     public double ContainerWidth { get; init; }
 

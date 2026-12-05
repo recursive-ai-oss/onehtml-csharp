@@ -212,7 +212,9 @@ internal sealed class StyleEngine
         _validator = options.DeclarationValidator;
         BaseLength = context.CreateLengthContext();
         Registry = PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, BaseLength);
-        ColorOptions = new ColorParseOptions { DarkScheme = context.Media.ColorScheme == PrefersColorScheme.Dark };
+        MediaDark = context.Media.ColorScheme == PrefersColorScheme.Dark;
+        LightColors = new ColorParseOptions { DarkScheme = false };
+        DarkColors = new ColorParseOptions { DarkScheme = true };
         RuleSummary sum = db.Shared is { } shared ? shared.Summary! : new RuleSummary();
         sum = sum.Clone();
         Summarize(db.Rules, db.Shared?.Rules.Count ?? 0, sum);
@@ -414,7 +416,55 @@ internal sealed class StyleEngine
     /// <summary>The registered custom properties (the context's, then the sheets' <c>@property</c> rules), or null when there are none.</summary>
     public PropertyRegistry? Registry { get; }
 
-    public ColorParseOptions ColorOptions { get; }
+    /// <summary>Whether the context prefers a dark color scheme (the user's preference, which decides among the schemes an element's <c>color-scheme</c> allows).</summary>
+    public bool MediaDark { get; }
+
+    public ColorParseOptions LightColors { get; }
+
+    public ColorParseOptions DarkColors { get; }
+
+    internal static readonly int ColorSchemeId = PropertyIds.Get("color-scheme");
+
+    /// <summary>
+    /// The used color scheme of an element (CSS Color Adjust 1 section 2.1) from its computed <c>color-scheme</c> text: a list naming one
+    /// scheme uses it (<c>only</c> or not); a list naming both, or <c>normal</c>, follows the user's preference.
+    /// </summary>
+    internal bool UsedDark(string colorScheme)
+    {
+        bool light = false, dark = false;
+        foreach (string word in colorScheme.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (word.Equals("light", StringComparison.OrdinalIgnoreCase))
+            {
+                light = true;
+            }
+            else if (word.Equals("dark", StringComparison.OrdinalIgnoreCase))
+            {
+                dark = true;
+            }
+        }
+
+        return light == dark ? MediaDark : dark;
+    }
+
+    /// <summary>The used color scheme of an element being built: its own <c>color-scheme</c> declaration when it has a plain one, else what it inherits.</summary>
+    private bool UsedDarkFor(ComputedStyle? parent, int[] ids, StyleValue[] vals)
+    {
+        bool inherited = parent?.UsedDarkScheme ?? MediaDark;
+        int at = Array.IndexOf(ids, ColorSchemeId);
+        if (at < 0)
+        {
+            return inherited;
+        }
+
+        StyleValue v = vals[at];
+        return v.Keyword switch
+        {
+            CssWideKeyword.None => VarSubstitution.ContainsVar(v.Tokens) ? inherited : UsedDark(v.Text),
+            CssWideKeyword.Initial => MediaDark,
+            _ => inherited,
+        };
+    }
 
     /// <summary>True when some selector uses <c>:has()</c> or position pseudo-classes, so matching shares bulk caches under a lock.</summary>
     public bool UsesBulkCaches { get; }
@@ -1919,7 +1969,7 @@ internal sealed class StyleEngine
                     return text;
                 }
 
-                LengthContext lc = ctx ??= CustomLengthContext(parent, ids, vals);
+                LengthContext lc = ctx ??= CustomLengthContext(parent, ids, vals) with { DarkScheme = UsedDarkFor(parent, ids, vals) };
                 return r.Compute(text, in lc);
             });
             foreach (string name in specified.Keys)

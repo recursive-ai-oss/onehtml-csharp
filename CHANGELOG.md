@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `light-dark()` and the system colors follow the element's used color scheme (its `color-scheme`; `normal` and a list naming both schemes follow `prefers-color-scheme`), not only the media preference. A registered `<color>` custom property computes `light-dark()` and system colors under that scheme, so `background-color: var(--x)` is green for `color-scheme: dark; --x: light-dark(red, green)`. System colors have a dark palette for the dark scheme.
 - Importing a node into another `MutableDocument` keeps the reference target of a clonable shadow root it brings along.
 
 ### Changed

@@ -46,7 +46,10 @@ public sealed partial class ComputedStyle
         return result;
     }
 
-    private ColorParseOptions ColorOptions => Engine.ColorOptions;
+    private ColorParseOptions ColorOptions => UsedDarkScheme ? Engine.DarkColors : Engine.LightColors;
+
+    /// <summary>Whether the element's used color scheme is dark, which <c>light-dark()</c> and the system colors follow (CSS Color Adjust 1 section 2.1, CSS Color 5 section 4).</summary>
+    internal bool UsedDarkScheme => Engine.UsedDark(Get(StyleEngine.ColorSchemeId).Text);
 
     /// <summary>
     /// The element's computed <c>display</c>: the declared value, blockified as CSS Display 3 section 2.7 requires for an element that is

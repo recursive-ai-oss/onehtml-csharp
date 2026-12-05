@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.9.0-preview.2] - 2026-12-05
+
 ### Added
 
 - **SVG presentation attributes join the cascade** (SVG 2 section 6.6): on SVG elements `fill="red"`, `font-size="50"`, `text-anchor`, `stroke-width`, `opacity`, `transform` (and `patternTransform`, `gradientTransform`), the geometry attributes of the elements that have them, `d` and the rest of the list in `docs/cascade.md` are hints of zero specificity: author rules and `style=""` win, children inherit, and an invalid value is ignored. Bare numbers are px; `transform` uses the SVG list syntax. Edits to these attributes restyle like any other. HTML elements ignore them. The WPT `svg/styling/presentation-attributes-*` pages pass in full.

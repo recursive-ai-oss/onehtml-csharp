@@ -15,6 +15,8 @@ public class CustomElementRestyleTests
         "x-b:not(:state(on)){color:orange}x-a:state(--hot) + p{color:purple}div:has(x-b:state(on)){padding-left:2px}" +
         "</style></head><body><div id=d><x-a id=a1></x-a><p id=p1>t</p><x-b id=b1></x-b><x-a id=a2></x-a></div><x-b id=b2></x-b></body></html>";
 
+    private static readonly string[] s_statuses = ["translated", "partial", "none", "support"];
+
     private static MutableNode Find(MutableDocument d, string id) => MutableDocumentTests.Find(d, id);
 
     private static void AssertSame(DocumentStyles actual, DocumentStyles expected, string what)
@@ -116,5 +118,49 @@ public class CustomElementRestyleTests
         d.Commit();
         DocumentChanges since = d.ChangesSince(s1);
         Assert.Equal(["b1"], since.CustomElementsChanged.Select(n => n.GetAttribute("id")));
+    }
+
+    // The ledger of the vendored custom-elements/ suite (testdata/wpt/custom-elements/ledger.tsv) names only files that exist and tests that exist.
+    [Fact]
+    public void The_wpt_ledger_names_existing_files_and_tests()
+    {
+        string vendor = System.IO.Path.Combine(TestPaths.TestData, "wpt", "custom-elements");
+        string[] lines = System.IO.File.ReadAllLines(System.IO.Path.Combine(vendor, "ledger.tsv"));
+        Assert.Equal(213, lines.Length - 1);
+        var sums = System.IO.File.ReadAllLines(System.IO.Path.Combine(vendor, "SHA256SUMS")).Select(l => l.Split("  ", 2)[1]).ToHashSet();
+        Assert.Equal(213, sums.Count);
+        var known = new Dictionary<string, System.Type>
+        {
+            ["CustomElementTests"] = typeof(CustomElementTests),
+            ["CustomElementRestyleTests"] = typeof(CustomElementRestyleTests),
+        };
+        int named = 0;
+        foreach (string line in lines.Skip(1))
+        {
+            string[] c = line.Split('\t');
+            Assert.Contains("custom-elements/" + c[0], sums);
+            Assert.Contains(c[2], s_statuses);
+            if (c[3].Length == 0)
+            {
+                Assert.True(c[2] is "none" or "support", c[0] + " claims coverage but names no test");
+                continue;
+            }
+
+            Assert.True(c[2] is "translated" or "partial", c[0]);
+            foreach (string name in c[3].Split(',', System.StringSplitOptions.TrimEntries))
+            {
+                string[] parts = name.Split('.');
+                if (parts[0] == "ElementInternalsAriaTests")
+                {
+                    continue; // in the accessibility test assembly
+                }
+
+                Assert.True(known.TryGetValue(parts[0], out System.Type? t), name);
+                Assert.NotNull(t!.GetMethod(parts[1]));
+                named++;
+            }
+        }
+
+        Assert.True(named > 100);
     }
 }

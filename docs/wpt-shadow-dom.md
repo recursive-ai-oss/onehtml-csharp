@@ -10,14 +10,14 @@ The area and class come from text rules over each file, so a row can be wrong; a
 - **translate**: a testharness test, a crash test or a script-built reftest whose behaviour OneHtml builds in C#. Its assertions become C# tests in the owning feature area (lists below). MutationObserver, custom elements, events, focus, `ElementInternals` and imperative `attachShadow`/`assign` are DOM features, not script-only.
 - **script**: checks JavaScript-language behaviour itself. Counted, not run, each with its reason.
 
-Totals: **588 tests** — 41 runnable, 541 translate, 6 script. Support files (references, resources, scripts, stylesheets): 61.
+Totals: **588 tests** — 41 runnable, 541 translate, 6 script. Support files (references, resources, scripts, stylesheets): 62.
 
 ## Counts per directory
 
 | Directory | Tests | Runnable | Translate | Script | Support files |
 |---|---:|---:|---:|---:|---:|
 | `css/css-shadow` | 207 | 37 | 169 | 1 | 23 |
-| `shadow-dom (top level)` | 101 | 3 | 98 | 0 | 14 |
+| `shadow-dom (top level)` | 101 | 3 | 98 | 0 | 15 |
 | `shadow-dom/crashtests` | 25 | 1 | 24 | 0 | 0 |
 | `shadow-dom/declarative` | 57 | 0 | 56 | 1 | 6 |
 | `shadow-dom/focus` | 40 | 0 | 40 | 0 | 1 |
@@ -27,7 +27,7 @@ Totals: **588 tests** — 41 runnable, 541 translate, 6 script. Support files (r
 | `shadow-dom/reference-target` | 16 | 0 | 16 | 0 | 2 |
 | `shadow-dom/resources` | 0 | 0 | 0 | 0 | 4 |
 | `shadow-dom/untriaged` | 59 | 0 | 59 | 0 | 8 |
-| **Total** | 588 | 41 | 541 | 6 | 61 |
+| **Total** | 588 | 41 | 541 | 6 | 62 |
 
 ## Translation lists by feature area
 

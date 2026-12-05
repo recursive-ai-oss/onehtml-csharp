@@ -81,6 +81,14 @@ public sealed class StyleSourceOptions
     /// </summary>
     public IReadOnlyDictionary<Node, IReadOnlyList<ConstructedStyleSheet>>? ShadowAdoptedStyleSheets { get; init; }
 
+    /// <summary>
+    /// Sheets the host set directly on <c>style</c> and <c>link</c> elements of the document (the elements are nodes of the document the styles
+    /// are made for; other keys are ignored). A <c>style</c> element's entry replaces the sheet parsed from its text, without rewriting the text;
+    /// a <c>link</c> element's entry is the sheet that arrived for it, used without asking <see cref="Resolver"/>. The element's own
+    /// <c>disabled</c>, <c>type</c> and <c>media</c> attributes and, for a link, <c>rel</c> and <c>href</c> still decide whether it applies. None by default.
+    /// </summary>
+    public IReadOnlyDictionary<Node, ElementSheet>? ElementSheets { get; init; }
+
     /// <summary>Sheets of the user origin, in order. Empty by default.</summary>
     public IReadOnlyList<Stylesheet>? UserSheets { get; init; }
 
@@ -128,6 +136,7 @@ public sealed class StyleSourceOptions
         BaseUrl = BaseUrl,
         Resolver = resolver,
         UserSheets = UserSheets,
+        ElementSheets = ElementSheets,
         DocumentAdoptedStyleSheets = DocumentAdoptedStyleSheets,
         ShadowAdoptedStyleSheets = ShadowAdoptedStyleSheets,
         IncludeUserAgentSheet = IncludeUserAgentSheet,

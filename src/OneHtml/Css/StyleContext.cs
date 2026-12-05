@@ -153,6 +153,50 @@ public sealed record StyleContext
     /// <summary>The media features.</summary>
     public MediaFeatures Media { get; init; } = MediaFeatures.Default;
 
+    /// <summary>
+    /// What the computed <c>font-family</c> reads when no declaration sets it: the platform's default family, which CSS Fonts 4 section 2.1 leaves to the
+    /// user agent. <c>"Times New Roman"</c> by default, as headless Chrome reports on Linux; a host with other platform fonts sets its own. The text is
+    /// returned as given (quote a name that needs it).
+    /// </summary>
+    public string DefaultFontFamily { get; init; } = "\"Times New Roman\"";
+
+    private IReadOnlyList<RegisteredProperty> _registered = [];
+
+    /// <summary>
+    /// The custom properties registered through the API (<c>CSS.registerProperty</c>), in registration order. Empty by default. An <c>@property</c>
+    /// rule of the same name in a style sheet is overridden by the registration here. Make a context with <see cref="WithRegisteredProperties(IEnumerable{ValueTuple{string, string, bool, string}})"/>.
+    /// </summary>
+    public IReadOnlyList<RegisteredProperty> RegisteredProperties { get => _registered; init => _registered = value ?? []; }
+
+    /// <summary>
+    /// The same context with these custom properties registered (CSS Properties and Values API 1, <c>CSS.registerProperty</c>); it replaces any earlier
+    /// registrations of the context. A property that is registered computes typed values, inherits only when told to, and starts from its initial value.
+    /// </summary>
+    /// <param name="properties">The registrations: name (<c>--x</c>), syntax string (<c>&lt;length&gt;</c>, <c>*</c>, ...), whether it inherits, and the initial value (required unless the syntax is <c>*</c>).</param>
+    /// <exception cref="ArgumentException">A registration is invalid, or a name is registered twice.</exception>
+    public StyleContext WithRegisteredProperties(IEnumerable<(string Name, string Syntax, bool Inherits, string? InitialValue)> properties)
+    {
+        ArgumentNullException.ThrowIfNull(properties);
+        var list = new List<RegisteredProperty>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((string name, string syntax, bool inherits, string? initial) in properties)
+        {
+            RegisteredProperty p = RegisteredProperty.Create(name, syntax, inherits, initial);
+            if (!seen.Add(p.Name))
+            {
+                throw new ArgumentException("The property " + p.Name + " is registered twice.", nameof(properties));
+            }
+
+            list.Add(p);
+        }
+
+        return this with { RegisteredProperties = list };
+    }
+
+    /// <summary>The same context with these registrations (already validated, for example from <see cref="RegisteredProperty.Create"/>).</summary>
+    /// <param name="properties">The registrations.</param>
+    public StyleContext WithRegisteredProperties(IReadOnlyList<RegisteredProperty> properties) => this with { RegisteredProperties = properties };
+
     /// <summary>The focused element (<c>:focus</c>, and <c>:focus-within</c> on it and its ancestors); the null node for none.</summary>
     public Node Focus { get; init; }
 

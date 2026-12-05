@@ -211,6 +211,7 @@ internal sealed class StyleEngine
         _parse = options.ParseOptions ?? CssParseOptions.Default;
         _validator = options.DeclarationValidator;
         BaseLength = context.CreateLengthContext();
+        Registry = PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, BaseLength);
         ColorOptions = new ColorParseOptions { DarkScheme = context.Media.ColorScheme == PrefersColorScheme.Dark };
         RuleSummary sum = db.Shared is { } shared ? shared.Summary! : new RuleSummary();
         sum = sum.Clone();
@@ -409,6 +410,9 @@ internal sealed class StyleEngine
     public RuleDatabase Db { get; }
 
     public LengthContext BaseLength { get; }
+
+    /// <summary>The registered custom properties (the context's, then the sheets' <c>@property</c> rules), or null when there are none.</summary>
+    public PropertyRegistry? Registry { get; }
 
     public ColorParseOptions ColorOptions { get; }
 
@@ -1599,7 +1603,7 @@ internal sealed class StyleEngine
     private ComputedStyle Build(ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int mode)
     {
         // Custom properties first: var() in ordinary properties reads them.
-        CustomProps custom = BuildCustom(parent, cNames, cVals);
+        CustomProps custom = Registry is null ? BuildCustom(parent, cNames, cVals) : BuildCustomRegistered(Registry, parent, cNames, cVals, ids, vals);
 
         var ownIds = new List<int>(ids.Length);
         var ownVals = new List<StyleValue>(ids.Length);
@@ -1813,5 +1817,163 @@ internal sealed class StyleEngine
         }
 
         return new CustomProps(all, winners.Count == 0 ? null : winners);
+    }
+
+    // Custom properties when some are registered (CSS Properties and Values API 1 sections 2 to 5): a registered property that does not inherit
+    // starts from its initial value in every element, one that is set takes the typed computed form of its value, and a value that does not match the
+    // syntax (once var() is substituted) is invalid at computed-value time, so the property behaves as unset: it keeps the inherited value if it
+    // inherits and takes the initial value if not.
+    private CustomProps BuildCustomRegistered(PropertyRegistry registry, ComputedStyle? parent, string[] names, StyleValue[] values, int[] ids, StyleValue[] vals)
+    {
+        CustomProps inherited = parent?.Custom ?? CustomProps.Empty;
+        Dictionary<string, string> cur = inherited.Values;
+        bool copied = false;
+
+        void Set(string name, string? value)
+        {
+            if (!copied)
+            {
+                cur = new Dictionary<string, string>(cur, StringComparer.Ordinal);
+                copied = true;
+            }
+
+            if (value is null)
+            {
+                cur.Remove(name);
+            }
+            else
+            {
+                cur[name] = value;
+            }
+        }
+
+        foreach (RegisteredProperty rp in parent is null ? registry.All : registry.NonInheriting)
+        {
+            string? initial = registry.InitialOf(rp);
+            bool has = cur.TryGetValue(rp.Name, out string? existing);
+            if (initial is null ? has : !has || !string.Equals(existing, initial, StringComparison.Ordinal))
+            {
+                Set(rp.Name, initial);
+            }
+        }
+
+        if (names.Length == 0)
+        {
+            return copied ? new CustomProps(cur, inherited.Winners) : inherited;
+        }
+
+        var specified = new Dictionary<string, ComponentValueList>(names.Length, StringComparer.Ordinal);
+        var winners = new Dictionary<string, StyleValue>(StringComparer.Ordinal);
+        var initialNames = new List<string>();
+        var inheritNames = new List<string>();
+        for (int i = 0; i < names.Length; i++)
+        {
+            StyleValue v = values[i];
+            switch (v.Keyword)
+            {
+                case CssWideKeyword.Initial:
+                    initialNames.Add(names[i]);
+                    break;
+                case CssWideKeyword.Inherit:
+                    inheritNames.Add(names[i]);
+                    break;
+                case CssWideKeyword.None:
+                    specified[names[i]] = v.Tokens;
+                    winners[names[i]] = v;
+                    break;
+            }
+        }
+
+        foreach (string name in initialNames)
+        {
+            Set(name, registry.TryGet(name, out RegisteredProperty? rp) ? registry.InitialOf(rp!) : null);
+        }
+
+        foreach (string name in inheritNames)
+        {
+            // Only a property that does not inherit differs: the others already hold the parent's value.
+            if (registry.TryGet(name, out RegisteredProperty? rp) && !rp!.Inherits)
+            {
+                Set(name, parent is not null && parent.Custom.Values.TryGetValue(name, out string? pv) ? pv : null);
+            }
+        }
+
+        if (specified.Count > 0)
+        {
+            Dictionary<string, string> resolved = VarSubstitution.ResolveCustomProperties(specified, cur);
+            LengthContext? ctx = null;
+            foreach (string name in specified.Keys)
+            {
+                registry.TryGet(name, out RegisteredProperty? rp);
+                bool ok = resolved.TryGetValue(name, out string? text);
+                if (rp is null)
+                {
+                    Set(name, ok ? text : null);
+                }
+                else if (ok)
+                {
+                    string? typed;
+                    if (rp.IsUniversal)
+                    {
+                        typed = text;
+                    }
+                    else
+                    {
+                        LengthContext lc = ctx ??= CustomLengthContext(parent, ids, vals);
+                        typed = rp.Compute(text!, in lc);
+                    }
+
+                    if (typed is not null)
+                    {
+                        Set(name, typed);
+                    }
+                }
+
+                // else: invalid at computed-value time; the value stays what unset gives (set above).
+            }
+        }
+
+        if (!copied)
+        {
+            return inherited;
+        }
+
+        return new CustomProps(cur, winners.Count == 0 ? inherited.Winners : winners);
+    }
+
+    // The lengths a registered property's value resolves against: this element's font-size (read from its own cascaded declaration when that is
+    // a plain value, else the parent's) and the root's. A font-size that itself uses var() resolves against the parent's here.
+    private LengthContext CustomLengthContext(ComputedStyle? parent, int[] ids, StyleValue[] vals)
+    {
+        double parentPx = parent?.FontSizePx ?? 16;
+        double rootPx = 16;
+        if (parent is not null)
+        {
+            ComputedStyle r = parent;
+            while (r.Parent is not null)
+            {
+                r = r.Parent;
+            }
+
+            rootPx = r.FontSizePx;
+        }
+
+        double px = parentPx;
+        for (int i = 0; i < ids.Length; i++)
+        {
+            if (ids[i] == PropertyIds.FontSize)
+            {
+                StyleValue v = vals[i];
+                if (v.Keyword == CssWideKeyword.None && !VarSubstitution.ContainsVar(v.Tokens) && TypedProperties.TryParseFontSize(v.Tokens, out FontSizeValue? fs) && fs is not null)
+                {
+                    LengthContext ctx0 = BaseLength with { FontSize = parentPx, RootFontSize = parent is null ? 16 : rootPx };
+                    px = fs.ResolvePx(in ctx0);
+                }
+
+                break;
+            }
+        }
+
+        return BaseLength with { FontSize = px, RootFontSize = parent is null ? px : rootPx };
     }
 }

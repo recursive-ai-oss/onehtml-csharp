@@ -11,6 +11,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `ElementNamespace.Other` and `AttributeNamespace.Other` are new enum members for namespaces beyond HTML, SVG and MathML (and XLink, XML, XMLNS); parsed documents never contain them. Code that switches over `ElementNamespace` with a default arm should check for `Other`.
 - `DomException` has a public constructor, `DomException(DomExceptionKind, string)`.
 
+### Added (CSSOM support)
+
+- **Style sheets set directly on elements** (CSSOM 6.1): `MutableNode.OwnSheet` (`ElementSheet`, with `ElementSheet.FromText`, a `Disabled` flag and a null resource meaning "the element's own") replaces a `style` element's sheet or supplies the sheet that arrived for a `link`, without rewriting the element's text or attributes and without a resolver. A commit reports it in `DocumentChanges.AdoptedStyleSheetsChanged`, and a restyle re-matches only what the old and new rules reach. `StyleSourceOptions.ElementSheets` does the same for immutable documents. See `docs/cssom-support.md`.
+- `SelectorList.ToHtmlString()`: `selectorText` as a browser reports it in an HTML document (`A.B>C` is `a.B > c`).
+- `DeclarationSupport.IsSupported` matches values against the property's full value definition (sequences, groups, functions, repetition), so `width: x` and `calc(1px+2px)` are not supported. The cascade's own parse-time check is unchanged.
+- `SpecifiedValueText.Serialize` writes a value with its math functions simplified (`calc(1px + 2PX)` is `calc(3px)`); `GetComputedValue` resolves a length-valued math function to px.
+- System colors compute to sRGB in `GetComputedValue` (the initial `color` is `rgb(0, 0, 0)`), and `StyleContext.DefaultFontFamily` (`"Times New Roman"` by default) is the computed `font-family` when none is declared.
+- **Registered custom properties** (CSS Properties and Values API 1): `StyleContext.WithRegisteredProperties(...)`, `StyleContext.RegisteredProperties`, `RegisteredProperty` and `@property` rules. Registered properties compute typed values, inherit only when told to, start from their initial values and fall back to `unset` when a value does not match.
+
 ### Added
 
 - Adopting or importing a node between `MutableDocument`s keeps its scoped custom element registry and a kept-null registry, and gives a global registry the new document's (DOM 4.5 "adopt"; `docs/custom-elements.md`). `ImportNode(node, deep, registry)` is one method: `deep` is now false by default, as in `importNode`, and the optional `registry` is the fallback registry for copies that have none.

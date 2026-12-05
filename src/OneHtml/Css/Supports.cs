@@ -224,7 +224,12 @@ public static class DeclarationSupport
     /// </summary>
     /// <param name="property">The property name.</param>
     /// <param name="value">The value, without <c>!important</c>.</param>
-    public static bool IsSupported(string property, ComponentValueList value)
+    public static bool IsSupported(string property, ComponentValueList value) => Check(property, value, strict: true);
+
+    // The cascade's parse-time check: the same rules without the value-definition matcher, so which declarations the cascade drops is unchanged.
+    internal static bool IsSupportedForCascade(string property, ComponentValueList value) => Check(property, value, strict: false);
+
+    private static bool Check(string property, ComponentValueList value, bool strict)
     {
         ArgumentNullException.ThrowIfNull(property);
         if (property.StartsWith("--", StringComparison.Ordinal))
@@ -282,6 +287,13 @@ public static class DeclarationSupport
             if (result != SimpleSyntax.Result.Unhandled)
             {
                 return result == SimpleSyntax.Result.Valid;
+            }
+
+            // A grammar with sequences, groups, functions or repetition: match it as a value definition (CSS Values 4 section 2). A value
+            // the matcher cannot decide (a type it does not know, a very long value) stays supported.
+            if (strict)
+            {
+                return ValueGrammar.Validate(syntax, r, 0) != ValueGrammar.Outcome.NoMatch;
             }
         }
 
@@ -400,11 +412,11 @@ internal static partial class SimpleSyntax
         return Result.Invalid;
     }
 
-    private static bool Supported(string name) => name is "length" or "length-percentage" or "percentage" or "number" or "integer" or "color"
+    internal static bool Supported(string name) => name is "length" or "length-percentage" or "percentage" or "number" or "integer" or "color"
         or "time" or "angle" or "resolution" or "string" or "url" or "custom-ident" or "dashed-ident" or "ident" or "flex" or "frequency"
         or "zero" or "alpha-value" or "image";
 
-    private static bool Matches(string type, bool nonNegative, TokenRange r, int i)
+    internal static bool Matches(string type, bool nonNegative, TokenRange r, int i)
     {
         QuantityKinds nn = nonNegative ? QuantityKinds.NonNegative : 0;
         switch (type)

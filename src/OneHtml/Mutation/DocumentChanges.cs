@@ -134,7 +134,8 @@ public sealed class DocumentChanges
     public IReadOnlyList<MutableNode> ShadowRootsAttached { get; internal init; } = [];
 
     /// <summary>
-    /// The document node or shadow roots whose <see cref="MutableNode.AdoptedStyleSheets"/> were set during the commit (once each, in the order first set).
+    /// The document node or shadow roots whose <see cref="MutableNode.AdoptedStyleSheets"/> were set during the commit, and the <c>style</c> and <c>link</c>
+    /// elements whose <see cref="MutableNode.OwnSheet"/> was set (once each, in the order first set).
     /// A restyle treats the rules of the old and new lists as changed rules. A holder that was removed is not listed.
     /// </summary>
     public IReadOnlyList<MutableNode> AdoptedStyleSheetsChanged { get; internal init; } = [];

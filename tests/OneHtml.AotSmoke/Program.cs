@@ -545,7 +545,25 @@ bool liveQueryOk = lqDiv.QuerySelector("div p.x") == lqP && lqP.Closest("div") =
     && lqRoot.GetElementById("in") == lqIn && lqDoc.GetElementById("in").IsNull && lqBefore == 1 && lqPs.Count == 2 && lqDoc.HasPendingChanges;
 Console.WriteLine($"liveQueries={liveQueryOk}");
 
-return nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+// CSSOM support: a sheet set on an element, selector text, declaration validity, calc simplification and registered custom properties.
+RecursiveAI.OneHtml.Mutation.MutableDocument cssomDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><style id=s>p{color:red}</style><body><p id=a>x</p>");
+RecursiveAI.OneHtml.Mutation.DocumentCommit cssomFirst = cssomDoc.Commit();
+RecursiveAI.OneHtml.Css.DocumentStyles cssomBefore = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomFirst.Snapshot.Document, null, cssomDoc.CreateStyleSourceOptions(cssomFirst.Snapshot));
+RecursiveAI.OneHtml.Mutation.MutableNode cssomStyle = cssomDoc.Root.QuerySelector("#s");
+cssomStyle.OwnSheet = RecursiveAI.OneHtml.Css.ElementSheet.FromText("p{color:green}");
+RecursiveAI.OneHtml.Mutation.DocumentCommit cssomCommit = cssomDoc.Commit();
+RecursiveAI.OneHtml.Css.RestyleResult cssomRestyle = cssomBefore.Restyle(cssomCommit);
+bool cssomSheetOk = cssomStyle.TextContent == "p{color:red}" && cssomRestyle.Styles.GetStyle(cssomCommit.Snapshot.Document.GetElementById("a")).GetComputedValue("color") == "rgb(0, 128, 0)";
+bool cssomSelectorOk = RecursiveAI.OneHtml.Selectors.SelectorList.Parse("A.B>C").ToHtmlString() == "a.B > c";
+bool cssomSupportOk = !RecursiveAI.OneHtml.Css.DeclarationSupport.IsSupported("width", RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList("x").Values)
+    && RecursiveAI.OneHtml.Css.SpecifiedValueText.Serialize(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList("calc(1px + 2PX)").Values) == "calc(3px)";
+RecursiveAI.OneHtml.Css.StyleContext cssomContext = RecursiveAI.OneHtml.Css.StyleContext.Default.WithRegisteredProperties([("--x", "<length>", false, "4px")]);
+RecursiveAI.OneHtml.Document cssomPage = RecursiveAI.OneHtml.Document.Parse("<div style='--x:9px'><span id=c></span></div>");
+bool cssomRegisteredOk = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomPage, cssomContext).GetStyle(cssomPage.GetElementById("c")).GetPropertyValue("--x") == "4px";
+bool cssomOk = cssomSheetOk && cssomSelectorOk && cssomSupportOk && cssomRegisteredOk;
+Console.WriteLine($"cssom={cssomOk} sheet={cssomSheetOk} selector={cssomSelectorOk} support={cssomSupportOk} registered={cssomRegisteredOk}");
+
+return cssomOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

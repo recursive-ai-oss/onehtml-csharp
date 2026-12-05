@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.Text;
 using RecursiveAI.OneHtml.Css;
@@ -7,11 +8,50 @@ namespace RecursiveAI.OneHtml.Selectors;
 /// <summary>Serialization of selectors per CSSOM ("serialize a selector") and CSS Syntax for &lt;an+b&gt;.</summary>
 internal static class SelectorSerializer
 {
-    public static string Serialize(SelectorList list)
+    // True while serializing for an HTML document: type selector and attribute names are written in lower case, as a browser stores them
+    // (HTML matches them ASCII case-insensitively). Per thread, set only inside Serialize.
+    [ThreadStatic]
+    private static bool s_htmlNames;
+
+    public static string Serialize(SelectorList list, bool htmlDocument = false)
     {
-        var sb = new StringBuilder();
-        Write(sb, list);
-        return sb.ToString();
+        bool saved = s_htmlNames;
+        s_htmlNames = htmlDocument;
+        try
+        {
+            var sb = new StringBuilder();
+            Write(sb, list);
+            return sb.ToString();
+        }
+        finally
+        {
+            s_htmlNames = saved;
+        }
+    }
+
+    private static string Name(string name)
+    {
+        if (!s_htmlNames)
+        {
+            return name;
+        }
+
+        foreach (char c in name)
+        {
+            if (c is >= 'A' and <= 'Z')
+            {
+                return string.Create(name.Length, name, static (span, src) =>
+                {
+                    for (int i = 0; i < span.Length; i++)
+                    {
+                        char ch = src[i];
+                        span[i] = ch is >= 'A' and <= 'Z' ? (char)(ch + 32) : ch;
+                    }
+                });
+            }
+        }
+
+        return name;
     }
 
     private static void Write(StringBuilder sb, SelectorList list)
@@ -87,7 +127,7 @@ internal static class SelectorSerializer
         {
             case SimpleKind.Type:
                 WriteNs(sb, s);
-                sb.Append(s.IsUniversal ? "*" : CssText.Ident(s.Name));
+                sb.Append(s.IsUniversal ? "*" : CssText.Ident(Name(s.Name)));
                 break;
             case SimpleKind.Id:
                 sb.Append('#').Append(CssText.Ident(s.Name));
@@ -98,7 +138,7 @@ internal static class SelectorSerializer
             case SimpleKind.Attribute:
                 sb.Append('[');
                 WriteNs(sb, s);
-                sb.Append(CssText.Ident(s.Name));
+                sb.Append(CssText.Ident(Name(s.Name)));
                 if (s.Op != AttrOp.Exists)
                 {
                     sb.Append(s.Op switch

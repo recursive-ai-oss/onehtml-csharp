@@ -550,7 +550,7 @@ public class MediaAndSupportsTests
     [InlineData("(margin: 1px 2px 3px 4px 5px)", false)]
     [InlineData("(color: notacolor)", false)]
     [InlineData("(width: auto)", true)]
-    [InlineData("(width: -5px)", true)]
+    [InlineData("(width: -5px)", false)]
     [InlineData("(padding-top: -5px)", false)]
     [InlineData("(width: var(--w))", true)]
     [InlineData("selector(a > b)", true)]

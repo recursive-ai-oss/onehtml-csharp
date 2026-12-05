@@ -571,7 +571,7 @@ internal static class KeyframeResolver
             foreach (int id in missing)
             {
                 string pname = PropertyIds.Info[id].Name;
-                string own = style.GetComputedValue(pname);
+                string own = style.GetComputedValue(pname, concreteColors: false);
                 if (!string.IsNullOrWhiteSpace(own))
                 {
                     target.Values[id] = new KeyframeValue(pname, own.Trim());

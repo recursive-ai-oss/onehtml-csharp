@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Shadow hiding</title></head>
+<body>
+<x-a hidden><template shadowrootmode="open" shadowrootserializable><button>in hidden host</button></template></x-a>
+<x-a aria-hidden="true"><template shadowrootmode="open" shadowrootserializable><button>in aria-hidden host</button></template></x-a>
+<x-a inert><template shadowrootmode="open" shadowrootserializable><button>in inert host</button></template></x-a>
+<x-a style="display:contents"><template shadowrootmode="open" shadowrootserializable><button>in contents host</button></template></x-a>
+<x-a><template shadowrootmode="open" shadowrootserializable><div hidden><slot></slot></div><p>visible</p></template><button>slotted into hidden</button></x-a>
+<x-a><template shadowrootmode="open" shadowrootserializable><div aria-hidden="true"><slot></slot></div></template><button>slotted under aria-hidden</button></x-a>
+<x-a><template shadowrootmode="open" shadowrootserializable><style>p { display: none }</style><p>styled away</p><p hidden>attr hidden</p><span>shown</span></template></x-a>
+</body></html>

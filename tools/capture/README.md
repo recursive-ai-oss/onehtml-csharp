@@ -74,6 +74,8 @@ axe-core is `axe.min.js` from the pinned install, read as an opaque string and s
     errors.json        instead of meta.json when a step failed (same shape, with `errors`)
 ```
 
+`dom.json`'s `outerHTML` is `document.documentElement.outerHTML`, except that shadow roots marked serializable are written as `<template shadowrootmode>` (through `Element.getHTML({ serializableShadowRoots: true })`), so the markup parses to the tree the snapshot lists. A root that is not serializable is left out, as in outerHTML.
+
 Files are gzip (mtime 0) of compact UTF-8 JSON. Every file has a `schema` string; the version is the number after `onehtml-capture/`, raised only when meaning changes. Unknown fields are ignorable.
 
 **`ax.json`** (`onehtml-capture/1/ax`): `{"schema", "frames": [{"frameId", "parentFrameId", "url", "nodes": [...], "error"?}]}`. Frames are in document order, the main frame first, at most 50. `nodes` is the `nodes` array of `Accessibility.getFullAXTree` for that frame, unchanged.

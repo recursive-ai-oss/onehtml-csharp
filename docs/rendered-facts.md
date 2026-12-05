@@ -54,7 +54,7 @@ Boolean rare data (`inputChecked`, `optionSelected`, `isClickable`) lists only t
 
 ## Choosing the document
 
-The intended input is Chrome's serialized DOM (`document.documentElement.outerHTML`, optionally preceded by the serialized doctype) parsed by OneHtml, captured in the same session as the snapshot with page script disabled. Parsing the original bytes also works when no script ran or changed the DOM. A DOM that script changed, parsed from the original bytes, is refused (below).
+The intended input is Chrome's serialized DOM (`document.documentElement.outerHTML`, optionally preceded by the serialized doctype; with shadow roots, the serialization that writes each serializable root as a `<template shadowrootmode>`, see below) parsed by OneHtml, captured in the same session as the snapshot with page script disabled. Parsing the original bytes also works when no script ran or changed the DOM. A DOM that script changed, parsed from the original bytes, is refused (below).
 
 ## Mapping rules (`DomSnapshotAdapter.Map`)
 
@@ -62,15 +62,15 @@ Every snapshot node of the chosen snapshot document lands in exactly one categor
 
 | Category | Which nodes | Facts |
 |---|---|---|
-| mapped | the document node, elements, text nodes, comments, and template content (the fragment under a `template` pairs with `TemplateContent`) | on the OneHtml node |
+| mapped | the document node, elements, text nodes, comments, template content (the fragment under a `template` pairs with `TemplateContent`), and the nodes of **author shadow trees** (`shadowRootType` open or closed) and the light nodes slotted into them (see "Shadow roots") | on the OneHtml node |
 | pseudo | a node with a `pseudoType` (or a name starting with `::`) and all its descendants | `GeneratedBox` on the host element: type, identifier, the pseudo-element's box, the boxes of its generated children, and the generated text (the layout text of those boxes in layout order) |
-| shadow | a shadow root (any `shadowRootType`: user-agent, open, closed) and everything below it, including pseudo-elements whose host is inside it | none; user-agent shadow trees of form controls have no OneHtml nodes. The host element keeps its own facts |
+| shadow | a node of a **user-agent** shadow tree (`shadowRootType` user-agent) and everything below it, including pseudo-elements whose host is inside it | none; user-agent shadow trees of form controls have no OneHtml nodes. The host element keeps its own facts |
 | prolog | document-level nodes other than the root element (doctype, comments before or after `<html>`) | none; the document is not required to have them, and when it does they are not compared |
 | other documents | the nodes of every other snapshot document | map each with `Map(..., new DomSnapshotMapOptions { DocumentIndex = n })` against a document parsed from that frame; `RenderedFacts.Frames` lists the frame owner elements and their document indexes |
 
 Layout items follow their node: a mapped node's first layout item becomes its box (a second item for the same node is counted as `LayoutDuplicate` and dropped); items of pseudo-element nodes become generated boxes; items inside shadow trees are dropped (`LayoutShadow`).
 
-Pairing walks both trees in document order, iteratively. Under each pair of parents, the snapshot's children (leaving out pseudo-elements, shadow roots and prolog nodes) and the document's children must line up one to one:
+Pairing walks both trees in flat tree order, iteratively. Under each pair of parents, the snapshot's children (leaving out pseudo-elements, user-agent shadow trees and prolog nodes) and the document's flat tree children (`Node.FlatFirstChild`, `FlatNextSibling`; the DOM children when the document has no shadow roots) must line up one to one:
 
 - elements by local name, compared ASCII case-insensitively (Chrome reports `DIV`, SVG keeps `foreignObject`);
 - text nodes (and CDATA nodes) by their exact characters, including whitespace-only text nodes;
@@ -95,11 +95,22 @@ A snapshot is refused (`DomSnapshotMapResult.Succeeded` is false, `Refusal` says
 
 **Line breaks.** Text and attribute values are compared with every line break (CR LF, lone CR, LF) as one. The document is parsed from markup, and the HTML input stream preprocessing (HTML 13.2.3.5) turns CR LF and CR into LF. A browser's DOM keeps a CR that came from a character reference (`&#13;`) or from script, and serializes it as a raw CR, which the parser then loses. So a snapshot with CR LF in an attribute or text value is the same DOM as a document with LF there. On the corpus capture this was 38 of 67 refusals.
 
-**What stays refused.** A snapshot that cannot be a re-parse of its own serialized DOM. On the corpus capture, 29 pages of 12,750: about 20 hold a custom element with a shadow root, where Chrome's snapshot lists the shadow tree under the host and leaves out the host's light-DOM children (a `<style>` or white space between the tags); a form element the parser would move or drop (a `form` inside a table or another form) so the re-parse has a `div` or `input` where the DOM has the `form`; text nodes the serialization merges or splits; and attribute values that script generated at random between the two reads (`id`). Facts for such a page would have no counterpart for some nodes, so the refusal is the answer.
+**What stays refused.** A snapshot that cannot be a re-parse of its own serialized DOM. On the corpus capture, 29 pages of 12,750: about 20 held a custom element with a shadow root. That count is from before roots were mapped, with the serialization of the time (outerHTML, which leaves the roots out): the snapshot lists the flat tree and the document had no roots, so no pairing was possible. Today such a page is serialized with its serializable roots and compared as flat trees, and is refused only when a root is not serializable. Other causes: a form element the parser would move or drop (a `form` inside a table or another form) so the re-parse has a `div` or `input` where the DOM has the `form`; text nodes the serialization merges or splits; and attribute values that script generated at random between the two reads (`id`). Facts for such a page would have no counterpart for some nodes, so the refusal is the answer.
 
 Also refused: a snapshot document index that does not exist (`DocumentIndexOutOfRange`), a fragment document (`DocumentIsFragment`), and a snapshot document that does not start with a document node (`MalformedSnapshot`).
 
-Declarative shadow DOM written as `<template shadowrootmode>` in the source is consumed by Chrome and, since 1.8, by our parser too (`docs/shadow-dom.md`). The adapter does not map shadow roots yet, so for a page that has them build the facts from the serialized DOM, which has no `template` for them either.
+### Shadow roots
+
+Chrome's snapshot lists the **flat tree**, not the DOM tree (observed on the pages in `testdata/shadow-ax`, Chrome 156):
+
+- There is no node for the shadow root itself. The root's children are children of the host, in the root's order, and each has `shadowRootType` open or closed (as has every node below it).
+- A slot's children are the nodes assigned to it, in assignment order, text and whitespace nodes included. They carry no `shadowRootType`: they are light nodes. When a slot has no assigned node, its own children (fallback content) are listed.
+- A light child of a host that no slot takes, and fallback content of a slot that has assigned nodes, are **not in the snapshot**.
+
+OneHtml's flat tree is the same tree (`docs/shadow-dom.md` section 3), so pairing needs no special case: both sides are walked in flat order, a node of a root pairs with the node of our root, and a slotted node pairs under our slot. The counts and the structure fingerprint are taken over the flat tree on both sides. Nodes in the document that are not in the flat tree get no facts (no box, as in the browser). A page whose snapshot was taken with the roots in place can therefore only be mapped against a document that has the same roots, that is, one parsed from markup in which they are written as `<template shadowrootmode>`:
+
+- Chrome writes a root as such a template only when it is **serializable** (`shadowrootserializable`); `Element.getHTML({ serializableShadowRoots: true })` does it for open and closed roots alike. `tools/capture` serializes the page this way, so a capture of a page with serializable roots maps. A root that is not serializable is missing from `dom.json`, and its snapshot is refused (`NodeCountMismatch`) like any snapshot of a different DOM.
+- The imperative form (`attachShadow` in script) gives a DOM our parser never sees as markup; the mutable layer builds the same tree, and a snapshot of it maps once the document is a snapshot of that mutable document.
 
 ## Building facts directly (`RenderedFactsBuilder`)
 
@@ -148,7 +159,7 @@ Chrome's snapshot carries no pixels. A caller who has colour summaries of the pi
 
 ## What Chrome 156 does (observed on the fixture captures)
 
-- The snapshot has **no shadow roots and no template content fragment**: form controls show no user-agent shadow tree and a `template` element has no children in the node table. The mapper still handles both if a capture has them (tested on synthetic snapshots).
+- The snapshot has **no shadow root nodes and no template content fragment**: form controls show no user-agent shadow tree and a `template` element has no children in the node table; the nodes of author shadow trees are listed in flat order (see "Shadow roots"). The mapper still handles user-agent trees and template content if a capture has them (tested on synthetic snapshots).
 - A **pseudo-element** (`::before`, `::after`, `::marker`) is an element node (`nodeType` 1, name `::before`) child of its host with `pseudoType` set. It has **two layout items under the same node index**: the element's box (no layout text), then an anonymous box carrying the generated text (`layoutText`) with the text box. The first becomes the generated box's own layout; the rest are its further boxes, and their text is the generated text.
 - Every **text node** that is laid out has a layout item with `layoutText`; text boxes refer to it (`start` is relative to that text). Collapsed whitespace text can have a layout item with an empty rectangle.
 - `offsetRects` are relative to the offset parent, `clientRects` are `[clientLeft, clientTop, clientWidth, clientHeight]`, `scrollRects` are `[scrollLeft, scrollTop, scrollWidth, scrollHeight]`; text items have `[]`. `bounds` are absolute document coordinates.

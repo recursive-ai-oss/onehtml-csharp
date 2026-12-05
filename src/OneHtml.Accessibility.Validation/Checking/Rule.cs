@@ -154,7 +154,7 @@ public sealed class CheckContext
     internal int[]? CandidateNodes { get; set; }
 
     /// <summary>
-    /// The elements a rule should examine, in document order (template contents excluded). During a re-check this is only the
+    /// The elements a rule should examine, in shadow-including tree order (template contents excluded; each shadow root's elements follow their host). During a re-check this is only the
     /// elements a node-scoped rule has to look at again, so a rule that iterates this and reports on the element it examined
     /// does the least work with no change to its code.
     /// </summary>
@@ -162,14 +162,14 @@ public sealed class CheckContext
     {
         if (CandidateElements is not { } list)
         {
-            return Document.Root.DescendantElements;
+            return FlatTree.ShadowIncludingElements(Document);
         }
 
         return CandidatesOnly(list);
     }
 
-    /// <summary>Every element of the document in document order (template contents excluded), whatever a re-check restricts <see cref="Elements"/> to. For a rule that must look at the whole page to decide about one element.</summary>
-    public IEnumerable<Node> AllElements() => Document.Root.DescendantElements;
+    /// <summary>Every element of the document in shadow-including tree order (template contents excluded; each shadow root's elements follow their host), whatever a re-check restricts <see cref="Elements"/> to. For a rule that must look at the whole page to decide about one element.</summary>
+    public IEnumerable<Node> AllElements() => FlatTree.ShadowIncludingElements(Document);
 
     /// <summary>
     /// The tree nodes a rule should examine: the whole tree normally, and during a re-check only the nodes whose DOM node the

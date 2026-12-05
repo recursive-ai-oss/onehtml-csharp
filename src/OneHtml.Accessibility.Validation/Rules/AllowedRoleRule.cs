@@ -90,7 +90,7 @@ internal sealed class AriaAllowedRoleRule : AriaRule
             return (true, null); // autonomous custom element: any role unless ElementInternals sets one
         }
 
-        Node parent = el.ParentElement;
+        Node parent = FlatTree.ParentElement(el);
         switch (tag)
         {
             case "a":
@@ -174,7 +174,7 @@ internal sealed class AriaAllowedRoleRule : AriaRule
 
     private static (bool, HashSet<string>?) TableCellRow(CheckContext c, Node el, string tag)
     {
-        for (Node a = el.ParentElement; !a.IsNull; a = a.ParentElement)
+        for (Node a = FlatTree.ParentElement(el); !a.IsNull; a = FlatTree.ParentElement(a))
         {
             if (a.LocalName == "table" && a.NamespaceURI == Html)
             {
@@ -193,7 +193,7 @@ internal sealed class AriaAllowedRoleRule : AriaRule
 
     private static bool HasDescendant(Node el, string tag)
     {
-        foreach (Node d in el.DescendantElements)
+        foreach (Node d in FlatTree.DescendantElements(el))
         {
             if (d.LocalName == tag && d.NamespaceURI == Html)
             {

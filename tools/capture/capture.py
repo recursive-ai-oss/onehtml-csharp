@@ -74,7 +74,16 @@ PROBE_MATH = "(6*7)"
 EXPR_STATE = "location.href + '\\t' + document.readyState"
 EXPR_TITLE = "document.title"
 EXPR_NOSCRIPT = "!!document.querySelector('#n')"
-EXPR_DOM = "document.documentElement.outerHTML"
+# A shadow root marked serializable is written as a declarative <template shadowrootmode>, so a page with shadow roots comes back
+# as markup that parses to the same tree (a plain outerHTML leaves the roots out). Everything else serializes as outerHTML does.
+EXPR_DOM = """(() => {
+  const el = document.documentElement;
+  if (typeof el.getHTML !== 'function') return el.outerHTML;
+  const shell = el.cloneNode(false).outerHTML;
+  const close = '</' + el.localName + '>';
+  if (!shell.endsWith(close)) return el.outerHTML;
+  return shell.slice(0, shell.length - close.length) + el.getHTML({ serializableShadowRoots: true }) + close;
+})()"""
 EXPR_DOCTYPE = ("document.doctype ? new XMLSerializer().serializeToString(document.doctype) : null")
 EXPR_AXE_VERSION = "axe.version"
 EXPR_AXE_RUN = """(async () => {

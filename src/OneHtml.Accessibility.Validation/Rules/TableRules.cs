@@ -23,7 +23,7 @@ internal static class TableSupport
             return true;
         }
 
-        foreach (Node d in table.DescendantElements)
+        foreach (Node d in FlatTree.DescendantElements(table))
         {
             if (d.Namespace != ElementNamespace.Html)
             {
@@ -67,7 +67,7 @@ internal static class TableSupport
     /// <summary>True when the cell has text, or contents that stand for something (an image, a control, a graphic).</summary>
     public static bool HasContent(Node cell)
     {
-        foreach (Node d in cell.Descendants)
+        foreach (Node d in cell.FlatDescendants)
         {
             if (d.Kind == NodeKind.Text)
             {
@@ -299,7 +299,7 @@ internal sealed class TableFakeCaptionRule : AriaRule
             }
 
             bool hasCaption = false;
-            for (Node ch = table.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+            foreach (Node ch in FlatTree.ContentChildren(table))
             {
                 if (ch.IsElement && ch.LocalName == "caption")
                 {
@@ -345,7 +345,7 @@ internal sealed class TableDuplicateNameRule : AriaRule
 
             string s = TableSupport.Collapse(summary);
             Node caption = default;
-            for (Node ch = el.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+            foreach (Node ch in FlatTree.ContentChildren(el))
             {
                 if (ch.IsElement && ch.LocalName == "caption")
                 {

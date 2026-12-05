@@ -147,7 +147,7 @@ internal sealed class AriaValidAttrValueRule : AriaRule
                     bool found = false;
                     foreach (string id in Tokens(v))
                     {
-                        if (!context.Document.GetElementById(id).IsNull)
+                        if (!el.GetElementById(id).IsNull)
                         {
                             found = true;
                             break;
@@ -182,7 +182,7 @@ internal sealed class AriaValidAttrValueRule : AriaRule
                 bool found = false;
                 foreach (string id in Tokens(v))
                 {
-                    if (!context.Document.GetElementById(id).IsNull)
+                    if (!el.GetElementById(id).IsNull)
                     {
                         found = true;
                         break;

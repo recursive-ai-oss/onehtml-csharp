@@ -458,7 +458,7 @@ internal static class FormFields
         var map = new Dictionary<int, List<Node>>();
         long budget = 2_000_000;
         int visited = 0;
-        foreach (Node label in doc.Root.DescendantElements)
+        foreach (Node label in FlatTree.ShadowIncludingElements(doc))
         {
             if ((++visited & 1023) == 0)
             {
@@ -473,7 +473,7 @@ internal static class FormFields
             Node target = default;
             if (label.GetAttribute("for") is { } f)
             {
-                Node t = f.Length == 0 ? default : doc.GetElementById(f);
+                Node t = f.Length == 0 ? default : label.GetElementById(f);
                 if (!t.IsNull && IsLabelable(t))
                 {
                     target = t;
@@ -482,7 +482,7 @@ internal static class FormFields
             else
             {
                 // Labels nested in labels could make this quadratic; the scan has a shared budget like the tree's own.
-                for (Node d = label.NextInDocumentOrder(label); !d.IsNull && budget-- > 0; d = d.NextInDocumentOrder(label))
+                for (Node d = FlatTree.Next(label, label); !d.IsNull && budget-- > 0; d = FlatTree.Next(d, label))
                 {
                     if (IsLabelable(d))
                     {

@@ -38,6 +38,8 @@ internal interface ITreeNav<T> where T : struct, IEquatable<T>
     static abstract T ShadowRootOf(T n);
 
     static abstract bool IsDelegatingRoot(T root);
+
+    static abstract bool HasAssignedNodes(T slot);
 }
 
 internal readonly struct SnapshotNav : ITreeNav<Node>
@@ -67,6 +69,8 @@ internal readonly struct SnapshotNav : ITreeNav<Node>
     public static Node ShadowRootOf(Node n) => n.ShadowRoot;
 
     public static bool IsDelegatingRoot(Node root) => root.DelegatesFocus;
+
+    public static bool HasAssignedNodes(Node slot) => slot.AssignedNodes().Count > 0;
 }
 
 internal readonly struct MutableNav : ITreeNav<MutableNode>
@@ -82,6 +86,8 @@ internal readonly struct MutableNav : ITreeNav<MutableNode>
     public static bool IsClosed(MutableNode root) => root.ShadowRootMode == ShadowRootMode.Closed;
 
     public static bool IsDelegatingRoot(MutableNode root) => root.DelegatesFocus;
+
+    public static bool HasAssignedNodes(MutableNode slot) => slot.Document!.AssignedNodesOf(slot.Slot, false).Count > 0;
 
     public static MutableNode FirstChild(MutableNode n) => n.FirstChild;
 
@@ -472,4 +478,15 @@ public static class ShadowDom
             FocusAlgo<Node, SnapshotNav>.SequentialOrder(root, isFocusable ?? IsFocusableByMarkup, into, maxItems);
         }
     }
+
+    /// <summary>
+    /// The element Tab (<paramref name="forward"/>) or Shift+Tab goes to from <paramref name="start"/> over a snapshot (HTML 6.6.5), or the
+    /// null node. A start outside the order is placed by tree order within its scope and the scopes of the hosts and slots above it.
+    /// </summary>
+    /// <param name="root">The document node.</param>
+    /// <param name="start">The element that has focus.</param>
+    /// <param name="forward">True for Tab.</param>
+    /// <param name="isFocusable">The host's test for a focusable area; null uses <see cref="IsFocusableByMarkup(Node)"/>.</param>
+    public static Node NextSequentialFocus(Node root, Node start, bool forward = true, Func<Node, bool>? isFocusable = null) =>
+        root.IsNull || start.IsNull ? default : FocusAlgo<Node, SnapshotNav>.NextSequential(root, start, forward, isFocusable ?? IsFocusableByMarkup);
 }

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><title>Shadow lists and owns</title></head>
+<body>
+<x-list>
+  <template shadowrootmode="open" shadowrootserializable>
+    <ul><slot></slot></ul>
+  </template>
+  <li>one</li><li>two</li><li>three</li>
+</x-list>
+<ul id="own" aria-owns="e1 e2"><li>native</li></ul>
+<x-owner><template shadowrootmode="open" shadowrootserializable>
+  <ul id="so" aria-owns="s1"><li>inside</li></ul><li id="s1">owned in scope</li><li id="s2">not owned</li>
+</template></x-owner>
+<ul id="crossowner" aria-owns="s1"></ul>
+<x-table><template shadowrootmode="open" shadowrootserializable>
+  <table><caption>Slotted rows</caption><tbody><slot></slot></tbody></table>
+</template>
+  <tr><th>Head</th><td>cell</td></tr>
+</x-table>
+</body></html>

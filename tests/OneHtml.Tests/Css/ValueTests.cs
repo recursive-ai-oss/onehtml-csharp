@@ -290,6 +290,44 @@ public class ShorthandTests
         Assert.Equal("large", Expand("font", "large serif")["font-size"]);
     }
 
+    // CSS Backgrounds 3 section 3.6: in the three- and four-value forms `center` takes the axis the other keyword leaves.
+    [Theory]
+    [InlineData("center right 25%", "right 25%", "center")]
+    [InlineData("center left 25%", "left 25%", "center")]
+    [InlineData("center top 25%", "center", "top 25%")]
+    [InlineData("center bottom 25%", "center", "bottom 25%")]
+    [InlineData("right 25% center", "right 25%", "center")]
+    [InlineData("left 25% center", "left 25%", "center")]
+    [InlineData("top 25% center", "center", "top 25%")]
+    [InlineData("bottom 25% center", "center", "bottom 25%")]
+    [InlineData("top 10px left 5px", "left 5px", "top 10px")]
+    [InlineData("left 5px bottom 10px", "left 5px", "bottom 10px")]
+    public void Background_position_three_and_four_value_forms(string input, string x, string y)
+    {
+        var p = Expand("background-position", input);
+        Assert.Equal(x, p["background-position-x"]);
+        Assert.Equal(y, p["background-position-y"]);
+        var b = Expand("background", input);
+        Assert.Equal(x, b["background-position-x"]);
+        Assert.Equal(y, b["background-position-y"]);
+    }
+
+    [Theory]
+    [InlineData("center center 25%")]
+    [InlineData("center 25% right")]
+    [InlineData("left right 25%")]
+    [InlineData("center left right")]
+    [InlineData("top 10px bottom")]
+    [InlineData("center top 10px left")]
+    [InlineData("left 10px 20px")]
+    [InlineData("25% center right")]
+    [InlineData("center center center")]
+    [InlineData("left center top 10px")]
+    [InlineData("top 10px center left")]
+    [InlineData("center right 25% top")]
+    public void Background_position_invalid_forms_are_still_rejected(string input) =>
+        Expand("background-position", input, ShorthandStatus.Invalid);
+
     [Fact]
     public void Background()
     {

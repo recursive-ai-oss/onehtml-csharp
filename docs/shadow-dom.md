@@ -86,7 +86,7 @@ The overloads without `SerializeOptions` are unchanged and never write roots (as
 - **Locators.** A generated locator is a selector run from the document. A node in a shadow tree has none (`TryGenerate` returns false), so nothing can be matched to a different element.
 - **Editing.** In-memory edits to nodes in a root and to a host's light children are lossless: edits in a root land between the template's tags (`prepend` and `append` on the root itself write inside the template); markup inserted into a root is parsed in the host's context; `replace`, `wrap` and `insert*` with markup that has declarative roots attach them (the edit is checked by re-parsing the whole output, so a fragment whose top-level template would attach only in its final position fails the check, not silently); a re-serialized host is written with its root as `<template shadowrootmode>`. Saved edits for a node in a shadow tree carry no locator: replay finds the node by its source bytes (the anchor, hashed and checked for tag and kind) or goes `stale`.
 - **The mutable layer** carries parsed roots through `Snapshot` (host link, mode and flags) and treats `innerHTML` of a host as its light children. Attaching, assigning and change sets for roots are not part of it yet.
-- **Accessibility and validation** see only the document tree: roots are never entered and a root node never appears in a tree walk.
+- **Accessibility and validation** read the flat tree: `docs/accessibility-tree.md` ("Shadow roots") and `docs/checker.md` ("Shadow roots"). A shadow root node itself never appears in the accessibility tree.
 
 ## 7. Decisions the specs leave open
 

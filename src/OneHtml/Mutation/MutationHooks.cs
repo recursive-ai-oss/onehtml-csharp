@@ -248,29 +248,37 @@ public sealed partial class MutableDocument
         }
 
         bool connected = IsConnectedSlot(node);
-        foreach (int d in Subtree(node))
+        bool savedConnected = CeEnterInsert(connected);
+        try
         {
-            if ((_flags[d] & FLive) == 0)
+            foreach (int d in Subtree(node))
             {
-                continue;
-            }
-
-            HookReg[]? regs = _hooks;
-            if (regs is not null)
-            {
-                foreach (HookReg r in regs)
+                if ((_flags[d] & FLive) == 0)
                 {
-                    if (HookMatches(r, d))
+                    continue;
+                }
+
+                HookReg[]? regs = _hooks;
+                if (regs is not null)
+                {
+                    foreach (HookReg r in regs)
                     {
-                        r.Hooks.InsertionSteps(Make(d));
+                        if (HookMatches(r, d))
+                        {
+                            r.Hooks.InsertionSteps(Make(d));
+                        }
                     }
                 }
-            }
 
-            if (connected)
-            {
-                post.Add(d);
+                if (connected)
+                {
+                    post.Add(d);
+                }
             }
+        }
+        finally
+        {
+            _ceInsertConnected = savedConnected;
         }
     }
 
@@ -302,6 +310,19 @@ public sealed partial class MutableDocument
     private void FireRemoving(int node, int oldParent)
     {
         bool first = true;
+        bool savedRemove = CeEnterRemove(oldParent >= 0 && IsConnectedSlot(oldParent));
+        try
+        {
+            FireRemovingCore(node, oldParent, ref first);
+        }
+        finally
+        {
+            _ceRemoveConnected = savedRemove;
+        }
+    }
+
+    private void FireRemovingCore(int node, int oldParent, ref bool first)
+    {
         foreach (int d in Subtree(node))
         {
             HookReg[]? regs = _hooks;

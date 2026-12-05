@@ -479,6 +479,7 @@ public sealed partial class MutableDocument
         {
             ScriptingEnabled = _scripting,
             ManualSlotAssignments = ManualAssignmentsFor(idx, dict),
+            CustomFacts = CeBuildFacts(order),
         };
         if (wantMaps)
         {

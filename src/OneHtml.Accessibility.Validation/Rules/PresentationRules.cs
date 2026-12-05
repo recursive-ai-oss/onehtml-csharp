@@ -225,7 +225,7 @@ internal sealed class AvoidInlineSpacingRule : AriaRule
     internal static bool Wraps(RenderedFacts facts, Node element)
     {
         int budget = 1_000_000;
-        for (Node n = element.NextInDocumentOrder(element); !n.IsNull && budget-- > 0; n = n.NextInDocumentOrder(element))
+        for (Node n = FlatTree.Next(element, element); !n.IsNull && budget-- > 0; n = FlatTree.Next(n, element))
         {
             if (n.Kind == NodeKind.Text && facts.TryGet(n, out NodeFacts nf) && nf.HasLayout)
             {
@@ -592,13 +592,13 @@ internal sealed class TargetSizeRule : AriaRule
         return t != "#" && !t.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsSummary(Node element) => element.LocalName == "summary" && element.ParentElement is { IsNull: false } p && p.LocalName == "details";
+    private static bool IsSummary(Node element) => element.LocalName == "summary" && FlatTree.ParentElement(element) is { IsNull: false } p && p.LocalName == "details";
 
     // True when an in-flow descendant's box extends past the element's own box (before clipping by ancestors).
     private static bool ContentOverflows(CheckContext context, RenderedFacts facts, Node element, LayoutRect box)
     {
         int budget = 2000;
-        for (Node d = element.NextInDocumentOrder(element); !d.IsNull && budget-- > 0; d = d.NextInDocumentOrder(element))
+        for (Node d = FlatTree.Next(element, element); !d.IsNull && budget-- > 0; d = FlatTree.Next(d, element))
         {
             if (!d.IsElement || !facts.TryGet(d, out NodeFacts df) || !df.HasLayout || df.Layout.BorderBox.IsEmpty)
             {
@@ -649,7 +649,7 @@ internal sealed class TargetSizeRule : AriaRule
             return false;
         }
 
-        for (Node a = from.ParentElement; !a.IsNull; a = a.ParentElement)
+        for (Node a = FlatTree.ParentElement(from); !a.IsNull; a = FlatTree.ParentElement(a))
         {
             outOfFlow |= IsOutOfFlow(childStyle);
             ComputedStyle s = context.Styles.GetStyle(a);
@@ -731,10 +731,10 @@ internal sealed class TargetSizeRule : AriaRule
             return false;
         }
 
-        Node block = element.ParentElement;
+        Node block = FlatTree.ParentElement(element);
         while (!block.IsNull && LinkInTextBlockRule.IsInlineLevel(context.Styles.GetStyle(block)))
         {
-            block = block.ParentElement;
+            block = FlatTree.ParentElement(block);
         }
 
         return !block.IsNull && LinkInTextBlockRule.HasOtherText(context, block, cache);
@@ -846,7 +846,7 @@ internal sealed class TargetSizeRule : AriaRule
         // True when the element or an ancestor is positioned, floated or transformed: it paints in a layer above ordinary in-flow content.
         private bool InPositionedLayer(Node element)
         {
-            for (Node e = element; !e.IsNull; e = e.ParentElement)
+            for (Node e = element; !e.IsNull; e = FlatTree.ParentElement(e))
             {
                 ComputedStyle s = _context.Styles.GetStyle(e);
                 if (s.Position is not (PositionValue.Static or PositionValue.Running) || !s.GetPropertyValue("float").Equals("none", StringComparison.OrdinalIgnoreCase)
@@ -870,7 +870,7 @@ internal sealed class TargetSizeRule : AriaRule
             foreach (Node e in _context.Elements())
             {
                 // The shapes inside an svg report their boxes in the drawing's own units, not in page pixels: only HTML elements and the svg root cover.
-                if (e.NamespaceURI != TextSupport.Html && !(e.LocalName == "svg" && !e.ParentElement.IsNull && e.ParentElement.NamespaceURI == TextSupport.Html))
+                if (e.NamespaceURI != TextSupport.Html && !(e.LocalName == "svg" && !FlatTree.ParentElement(e).IsNull && FlatTree.ParentElement(e).NamespaceURI == TextSupport.Html))
                 {
                     continue;
                 }

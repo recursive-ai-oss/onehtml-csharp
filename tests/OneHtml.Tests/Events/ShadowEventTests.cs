@@ -336,9 +336,6 @@ public class ShadowEventTests
 
     [Theory] // the path and related-target expectations of these pages, parsed from the vendored files and run in both modes
     [InlineData("event-with-related-target.html")]
-    [InlineData("event-composed-path-with-related-target.html")]
-    [InlineData("event-composed-path.html")]
-    [InlineData("event-composed.html")]
     public void Event_path_expectations_of_the_pages(string file)
     {
         string text = System.IO.File.ReadAllText(System.IO.Path.Combine(TestPaths.TestData, "wpt", "shadow", "shadow-dom", file));

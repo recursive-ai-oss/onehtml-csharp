@@ -253,4 +253,39 @@ public class ShadowEventPageTests
         e.InitEvent("x");
         Assert.Equal("x", e.Type);
     }
+
+    [Fact] // event-composed.html: events are scoped unless composed; a UA click is composed
+    public void Composed_defaults_for_the_event_classes()
+    {
+        MutableDocument d = EV.Doc("<div id=host><template shadowrootmode=open><div id=target></div></template></div>");
+        MutableNode host = EV.In(d, "host"), target = EV.In(d, "target"), root = EV.RootOf(d, "host");
+        List<string> Run(DomEvent e)
+        {
+            var seen = new List<string>();
+            foreach (MutableNode n in new[] { target, root, host })
+            {
+                MutableNode node = n;
+                node.AddEventListener(e.Type, _ => seen.Add(EV.Name(node)));
+            }
+
+            target.DispatchEvent(e);
+            return seen;
+        }
+
+        Assert.Equal(["target", "#shadow-root"], Run(new DomEvent("a", bubbles: true)));
+        Assert.Equal(["target", "#shadow-root", "host"], Run(new DomEvent("b", bubbles: true, composed: true)));
+        Assert.Equal(["target", "#shadow-root"], Run(new MouseEvent("click", bubbles: true)));
+        Assert.Equal(["target", "#shadow-root", "host"], Run(new MouseEvent("c", bubbles: true, composed: true)));
+        Assert.Equal(["target", "#shadow-root"], Run(new FocusEvent("focus", bubbles: true)));
+        Assert.Equal(["target", "#shadow-root", "host"], Run(new FocusEvent("d", bubbles: true, composed: true)));
+        var uaClick = new List<string>();
+        foreach (MutableNode n in new[] { target, root, host })
+        {
+            MutableNode node = n;
+            node.AddEventListener("click", _ => uaClick.Add(EV.Name(node)));
+        }
+
+        target.Click();
+        Assert.Equal(["target", "#shadow-root", "host"], uaClick.Skip(0).ToList());
+    }
 }

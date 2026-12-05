@@ -850,6 +850,34 @@ internal static class ElementState
 
     private static bool IsCandidate(Node n) => IsFormControl(n) && !IsBarred(n);
 
+    // HTML 4.13.7.4 and 4.16.3: a form-associated custom element is a candidate for constraint validation unless barred. Its validity flags live in
+    // the host's Valid state (ElementInternals.SetValidity writes it, and an upgraded form-associated element starts valid), so an autonomous
+    // custom element with that state is the one that counts; the state is what tells a form-associated definition from a plain one.
+    private static bool IsFaceCandidate(Node n, FormStateOverrides? ov) =>
+        ov is not null && !IsFormControl(n) && IsCustomElementName(n) && FormStateOverrides.ValidOf(ov.Get(n.Index)) is not null && !IsFaceBarred(n);
+
+    private static bool IsCustomElementName(Node n) => n.IsElement && n.Namespace == ElementNamespace.Html && IsValidCustomElementName(n.LocalName);
+
+    private static bool IsFaceBarred(Node n)
+    {
+        if (Has(n, "disabled") || Has(n, "readonly") || IsDisabledByFieldset(n))
+        {
+            return true;
+        }
+
+        for (Node p = Parent(n); !p.IsNull; p = Parent(p))
+        {
+            if (IsHtml(p, "datalist"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsCandidate(Node n, FormStateOverrides? ov) => IsCandidate(n) || IsFaceCandidate(n, ov);
+
     public static bool IsValidMatch(Node n, bool wantValid) => IsValidMatch(n, wantValid, null);
 
     /// <summary>
@@ -870,7 +898,7 @@ internal static class ElementState
             Node root = n;
             for (Node d = n.NextInDocumentOrder(root); !d.IsNull; d = d.NextInDocumentOrder(root))
             {
-                if (d.IsElement && IsCandidate(d) && !IsControlValid(d, ov))
+                if (d.IsElement && IsCandidate(d, ov) && !IsControlValid(d, ov))
                 {
                     return !wantValid;
                 }
@@ -879,7 +907,7 @@ internal static class ElementState
             return wantValid;
         }
 
-        if (!IsCandidate(n))
+        if (!IsCandidate(n, ov))
         {
             return false;
         }
@@ -892,7 +920,7 @@ internal static class ElementState
     /// <see cref="FormStateKind.UserInteracted"/> flag) that is valid or invalid. They never match without the flag, so a page matches neither until the host reports interaction.
     /// </summary>
     public static bool IsUserValidMatch(Node n, bool wantValid, FormStateOverrides? ov) =>
-        ov is not null && FormStateOverrides.UserInteractedOf(ov.Get(n.Index)) is true && IsCandidate(n) && IsValidMatch(n, wantValid, ov);
+        ov is not null && FormStateOverrides.UserInteractedOf(ov.Get(n.Index)) is true && IsCandidate(n, ov) && IsValidMatch(n, wantValid, ov);
 
     private static bool IsControlValid(Node n, FormStateOverrides? ov) =>
         ov is not null && FormStateOverrides.ValidOf(ov.Get(n.Index)) is { } g ? g : ComputeControlValid(n, ov);

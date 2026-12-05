@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Form-associated custom elements in constraint validation** (HTML 4.13.7.4, 4.16.3): an element whose definition is `formAssociated` is a candidate for `:valid`/`:invalid` unless disabled (its own attribute or a disabled `fieldset`), `readonly` or inside a `datalist`. It is valid until `ElementInternals.SetValidity` sets a flag; `form` and `fieldset` follow their form-associated descendants, and `SetValidity` restyles through the form-state changes (live and incremental).
+- **`PointerEvent.CreateSyntheticClick()`**: the `click` of HTML's "fire a synthetic pointer event" (pointerId -1, empty pointerType, not primary). `Click()` and the click a `label` forwards to its control now dispatch it instead of a plain `MouseEvent`; it is still a `MouseEvent`, so listeners and activation are unchanged.
+- **XML routes:** `MutableNode.InsertAdjacentXml` and `MutableDocument.CreateContextualFragment` (XML fragment parsing in an XML document, so `html`, `head` and `body` in the markup stay; the HTML parser elsewhere). Shadow roots already took `SetInnerXml` and `SerializeChildrenToXml`; those are now tested for roots.
+
 ## [1.9.0-preview.1] - 2026-12-05
 
 ### Fixed

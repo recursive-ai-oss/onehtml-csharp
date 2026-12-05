@@ -396,6 +396,19 @@ Console.WriteLine($"customElements={ceOk} scoped={ceScopedOk} firstLine={partOk}
 ceOk = ceOk && ceScopedOk && partOk && langOk && docRegOk;
 mutationOk = mutationOk && ceOk;
 
+// Script-runtime DOM: the synthetic pointer click and the XML routes (insertAdjacentHTML, createContextualFragment).
+var rtDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.ParseXml("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><div id=\"h\"/></body></html>", "application/xhtml+xml");
+var rtHost = rtDoc.GetElementById("h");
+rtHost.InsertAdjacentXml(RecursiveAI.OneHtml.Mutation.InsertPosition.BeforeEnd, "<i/>");
+var rtFrag = rtDoc.CreateContextualFragment(rtHost, "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body/></html>");
+int rtClickId = 0;
+var rtButton = rtDoc.CreateElement("button");
+RecursiveAI.OneHtml.Events.NodeEvents.AddEventListener(rtButton, "click", e => rtClickId = (e as RecursiveAI.OneHtml.Events.PointerEvent)?.PointerId ?? 0);
+RecursiveAI.OneHtml.Events.NodeEvents.Click(rtButton);
+bool rtOk = rtHost.FirstChild.LocalName == "i" && rtFrag.FirstChild.LocalName == "html" && rtClickId == -1;
+Console.WriteLine($"scriptRuntimeDom={rtOk}");
+mutationOk = mutationOk && rtOk;
+
 Console.WriteLine($"mutation={mutationOk} version={mdoc.Version}");
 
 // Shadow DOM: a declarative root, named slots, the flat tree and serialization with roots.

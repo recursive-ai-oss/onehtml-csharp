@@ -235,7 +235,7 @@ public sealed partial class MutableDocument
         }
     }
 
-    internal void InsertAdjacentHtml(int slot, InsertPosition position, string html)
+    internal void InsertAdjacentHtml(int slot, InsertPosition position, string html, bool xml = false)
     {
         if (_kind[slot] != (byte)NodeKind.Element)
         {
@@ -250,7 +250,7 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.HierarchyRequest, "There is no element to be the context of the markup.");
         }
 
-        MutableNode frag = ParseFragmentCore(html, context, false, CeContextSel(parent));
+        MutableNode frag = xml ? ParseXmlFragment(html, context) : ParseFragmentCore(html, context, false, CeContextSel(parent));
         int reference = position switch
         {
             InsertPosition.BeforeBegin => slot,

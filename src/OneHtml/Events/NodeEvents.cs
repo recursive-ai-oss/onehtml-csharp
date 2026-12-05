@@ -237,7 +237,7 @@ public static class NodeEvents
 
     /// <summary>
     /// The HTML <c>click()</c> method: does nothing for a disabled form control; otherwise dispatches a synthetic, untrusted <c>click</c>
-    /// mouse event that bubbles, is cancelable and composed, so activation behaviour runs (HTML 4.10.18.5 and DOM 2.9).
+    /// <see cref="PointerEvent"/> (<see cref="PointerEvent.CreateSyntheticClick"/>) that bubbles, is cancelable and composed, so activation behaviour runs (HTML 4.10.18.5 and DOM 2.9).
     /// </summary>
     /// <param name="node">The element.</param>
     /// <param name="hooks">Host hooks; null uses the document's.</param>
@@ -248,6 +248,6 @@ public static class NodeEvents
             return;
         }
 
-        EventDispatcher.Dispatch(node, new MouseEvent("click", bubbles: true, cancelable: true, composed: true), hooks);
+        EventDispatcher.Dispatch(node, PointerEvent.CreateSyntheticClick(), hooks);
     }
 }

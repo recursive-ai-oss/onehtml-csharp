@@ -55,6 +55,9 @@ internal static class ComponentsCommand
         public string Detail = string.Empty;
         public int Elements;
         public int Unmapped;
+        /// <summary>With the negative control, the Chrome values replaced and how many of them the comparison reported.</summary>
+        public int Perturbed;
+        public int PerturbedReported;
         public readonly List<string> UnmappedTags = [];
         public int ElementsWithMismatch;
         public readonly Dictionary<string, Tally> Props = new(StringComparer.Ordinal);
@@ -74,7 +77,7 @@ internal static class ComponentsCommand
         foreach (AxCommand.CaptureRef cap in captures)
         {
             var r = new PageResult { Name = cap.Sha };
-            (PageResult? _, string? failure) = Guard.Run(ct => { Compare(cap, r, ct); return r; }, Math.Max(o.TimeoutSeconds, 120));
+            (PageResult? _, string? failure) = Guard.Run(ct => { Compare(cap, r, o.NegativeControl, ct); return r; }, Math.Max(o.TimeoutSeconds, 120));
             if (failure is not null)
             {
                 r.Status = "error";
@@ -87,10 +90,18 @@ internal static class ComponentsCommand
 
         Directory.CreateDirectory(o.Out);
         Write(o, results);
+        if (o.NegativeControl)
+        {
+            int perturbed = results.Sum(x => x.Perturbed);
+            int reported = results.Sum(x => x.PerturbedReported);
+            Console.WriteLine($"components negative control: {reported} of {perturbed} perturbed Chrome values reported");
+            return perturbed > 0 && reported == perturbed ? 0 : 1;
+        }
+
         return 0;
     }
 
-    private static void Compare(AxCommand.CaptureRef cap, PageResult r, CancellationToken ct)
+    private static void Compare(AxCommand.CaptureRef cap, PageResult r, bool negativeControl, CancellationToken ct)
     {
         byte[]? meta = AxCommand.ReadFile(cap.Dir, "meta");
         byte[]? snapJson = AxCommand.ReadFile(cap.Dir, "snapshot");
@@ -160,6 +171,7 @@ internal static class ComponentsCommand
             propNames[i] = names[i].GetString()!;
         }
 
+        int perturbCounter = 0;
         foreach (JsonElement row in sd.RootElement.GetProperty("nodes").EnumerateArray())
         {
             ct.ThrowIfCancellationRequested();
@@ -186,10 +198,23 @@ internal static class ComponentsCommand
 
                 string name = propNames[i];
                 string chrome = v.GetString()!;
+                bool perturbed = negativeControl && listed.Contains(name) && !s_layoutResolved.Contains(name) && ++perturbCounter % 50 == 0;
+                if (perturbed)
+                {
+                    // A control character no normalization maps away, so the value must come out as a difference.
+                    chrome += "\u0002control";
+                    r.Perturbed++;
+                }
+
                 string ours = cs.GetComputedValue(name);
                 bool same = string.Equals(ours, chrome, StringComparison.Ordinal);
                 bool residual = !same && !string.Equals(Normalize(name, ours, cs, node, styles), Normalize(name, chrome, null, node, styles), StringComparison.Ordinal);
                 any |= residual && listed.Contains(name) && !s_layoutResolved.Contains(name);
+                if (perturbed && residual)
+                {
+                    r.PerturbedReported++;
+                }
+
                 Add(listed.Contains(name) ? r.Props : r.Other, name, same, residual, () => $"{r.Name}:{Describe(node)} ours='{Cut(ours)}' chrome='{Cut(chrome)}'");
                 if (residual && listed.Contains(name))
                 {

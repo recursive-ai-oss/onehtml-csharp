@@ -783,6 +783,27 @@ The entries below belong to the accessibility tree (`docs/accessibility-tree.md`
 - **Matches:** Chrome 156 on a probe page and on the Lit, Shoelace and Material Web sample pages: a `display: block` slot holding assigned text is a generic node; an empty block slot and an empty inline-block slot (nothing assigned, no fallback) have no node. Without this entry the sample pages differ from Chrome at every such slot (`docs/shadow-dom.md`, Chrome parity).
 - **Evidence:** **observed in Chrome output**
 
+## `name-descendant-roles`
+
+- **Topic:** which descendants a name from contents reads into
+- **Choice:** When contents are read for a name (not through `aria-labelledby`), a descendant whose role is one of the following contributes its own contents: the roles that name themselves from contents (`button`, `cell`, `checkbox`, `columnheader`, `gridcell`, `heading`, `link`, `menuitem*`, `option`, `radio`, `rowheader`, `switch`, `tab`, `tooltip`, `treeitem`), `textbox`, `searchbox`, the text-level and structural roles that have no name of their own (`caption`, `code`, `definition`, `deletion`, `directory`, `emphasis`, `generic`, `insertion`, `list`, `listitem`, `mark`, `math`, `none`, `paragraph`, `presentation`, `strong`, `subscript`, `superscript`, `term`, `time`, `graphics-object`) and the `doc-` link and heading roles. A descendant with any other role (`group`, `toolbar`, `banner` and the other landmarks, `table`, `grid`, `row`, `tree`, `menu`, `article`, `figure`, `dialog`, `status`, `slider`, `listbox`, `combobox`, `tablist`...) is skipped, so a tree item is not named from the items of its nested `group`. Elements with no ARIA role attribute keep the roles above only when their native role is in the list, except that a native `table`, `thead`, `tbody`, `tfoot` and `tr` are read although the same roles on a `div` are not; `form` and `region` written as a role on an element with no name are plain containers. SVG descendants are always read. A progressbar or meter with an `aria-label` and no value is named by the label instead of contributing an (empty) embedded value.
+- **Matches:** Chrome 156 on probe pages, one descendant of each role in `<div role=button>B...</div>`: `group`, `toolbar`, `banner`, `table`, `grid`, a native `form`, `nav`, `article` and `fieldset` give `B`; `heading`, `list`, `img` with a label, a native `table`, `ul` and an unnamed `section` give `B` and their text. A name taken through `aria-labelledby` reads every descendant.
+- **Evidence:** **observed in Chrome output**
+
+## `name-hidden-slot-text`
+
+- **Topic:** text assigned to a hidden slot
+- **Choice:** Text assigned to a slot is read into a name even when that slot is `visibility: hidden` or `display: none`, provided the slot sits inside an element of its shadow tree; a hidden element that contains the slot, a hidden slot that is a direct child of the shadow root, and a hidden element assigned to the slot still hide their text. A slot with `display: contents` runs on with its neighbours (no space), where other `display: contents` elements are set off by spaces.
+- **Matches:** Chrome 156 on probe pages: a slot in a button's shadow tree with `visibility: hidden` and the host's text `Loading` gives the name `Loading`; the same slot as the direct child of the shadow root of a `role=button` host gives an empty name; `<slot hidden>L</slot>X` gives `LX`; an embedded `svg` named `Loading` after that text gives `Loading Loading`.
+- **Evidence:** **observed in Chrome output**
+
+## `name-labelledby-root-content`
+
+- **Topic:** the element being named reached again through its own `aria-labelledby` chain
+- **Choice:** An element that is named is not part of its own label, except when its `aria-labelledby` chain leads back to it through another element (a popup labelled by the component that holds it): reached there, it is read once as ordinary contents, with step 2B skipped as the AccName step says for a node already inside an `aria-labelledby` traversal.
+- **Matches:** Chrome 156 on the Material Web menu: a popup labelled by its host is named with the items it holds.
+- **Evidence:** **observed in Chrome output**
+
 ## `unslotted-not-rendered`
 
 - **Topic:** light children of a host that no slot takes

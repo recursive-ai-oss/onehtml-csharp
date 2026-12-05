@@ -50,6 +50,9 @@ internal sealed class Options
     /// <summary>With <c>axe</c>, stop starting captures after this many seconds (0 = no limit); the run can be repeated to continue.</summary>
     public int MaxSeconds { get; private set; }
 
+    /// <summary>With <c>components</c>, replaces every 50th Chrome value by a value that cannot be equal and requires the comparison to report each one.</summary>
+    public bool NegativeControl { get; private set; }
+
     /// <summary>With <c>axe</c>, discard earlier per-capture results and redo every capture.</summary>
     public bool Fresh { get; private set; }
 
@@ -71,6 +74,12 @@ internal sealed class Options
             if (a == "--dump")
             {
                 o.Dump = true;
+                continue;
+            }
+
+            if (a == "--negative-control")
+            {
+                o.NegativeControl = true;
                 continue;
             }
 
@@ -133,7 +142,7 @@ internal sealed class Options
           locators, styles, editfuzz: --per-page is the contexts and edit steps (styles) or transactions (editfuzz) per page; --corpus supplies stylesheets for styles (default: the corpus itself)
           axe: the positional argument is the capture directory; --corpus, --facts as for ax; --max-seconds <n> stops starting captures after n seconds (resume by running again),
             --fresh redoes every capture
-          components: the positional argument is a capture directory made by tools/components (Chrome with scripts running); compares computed styles per property, --pages <name prefix,...> as for ax
+          components: the positional argument is a capture directory made by tools/components (Chrome with scripts running); compares computed styles per property, --pages <name prefix,...> as for ax, --negative-control (perturbs every 50th Chrome value and fails unless each one is reported)
           ax: the positional argument is the capture directory; --corpus <dir> supplies stylesheets (a corpus version or a directory of
           pages), --facts on|off|both (default both), --pages <sha256 prefix,...>, --dump (also write dump/<sha>-<viewport>.txt)
         """;

@@ -960,6 +960,27 @@
       "nodes": []
     },
     {
+      "id": "scrollable-region-focusable",
+      "impact": null,
+      "tags": [
+        "cat.keyboard",
+        "wcag2a",
+        "wcag211",
+        "wcag213",
+        "TTv5",
+        "TT4.a",
+        "EN-301-549",
+        "EN-9.2.1.1",
+        "EN-9.2.1.3",
+        "RGAAv4",
+        "RGAA-7.3.2"
+      ],
+      "description": "A scrollable region must be reachable with the keyboard.",
+      "help": "Give the region tabindex 0, or put a focusable element inside it.",
+      "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/scrollable-region-focusable",
+      "nodes": []
+    },
+    {
       "id": "server-side-image-map",
       "impact": null,
       "tags": [
@@ -2883,45 +2904,6 @@
           "onehtml": {
             "outcome": "passed",
             "blocksTask": false,
-            "cssOnly": false,
-            "factsMissing": [],
-            "suggestedEdits": 0
-          }
-        }
-      ]
-    },
-    {
-      "id": "scrollable-region-focusable",
-      "impact": null,
-      "tags": [
-        "cat.keyboard",
-        "wcag2a",
-        "wcag211",
-        "wcag213",
-        "TTv5",
-        "TT4.a",
-        "EN-301-549",
-        "EN-9.2.1.1",
-        "EN-9.2.1.3",
-        "RGAAv4",
-        "RGAA-7.3.2"
-      ],
-      "description": "A scrollable region must be reachable with the keyboard.",
-      "help": "Give the region tabindex 0, or put a focusable element inside it.",
-      "helpUrl": "https://dequeuniversity.com/rules/axe/4.14/scrollable-region-focusable",
-      "nodes": [
-        {
-          "html": "<select id=\"colour\">",
-          "impact": null,
-          "target": [
-            "#colour"
-          ],
-          "any": [],
-          "all": [],
-          "none": [],
-          "onehtml": {
-            "outcome": "passed",
-            "blocksTask": true,
             "cssOnly": false,
             "factsMissing": [],
             "suggestedEdits": 0

@@ -16,6 +16,9 @@ public class ChromeFormControlDefaultsTests
     // (element, property) pairs where the library still differs from Chrome, with the reason; everything else listed in the file must be equal.
     private static readonly HashSet<string> Known =
     [
+        // A hidden input is not rendered (display: none), so its border colours keep the specified currentcolor; Chrome resolves them to the text colour.
+        "hidden border-left-color",
+        "hidden border-top-color",
     ];
 
     private static List<string> Differences()

@@ -182,4 +182,22 @@ public class ScriptHostRegressionTests
 
         Assert.Contains("1 < 2", Find(d, "\0script").TextContent);
     }
+
+    // CSS Scoping 1 section 3.4: a slot with a manually assigned node matches :has-slotted, in live queries too.
+    [Fact]
+    public void Has_slotted_matches_a_slot_with_a_manually_assigned_node_in_live_queries()
+    {
+        MutableDocument d = MutableDocument.Parse("<!doctype html><div id=h></div>");
+        MutableNode host = Find(d, "h");
+        MutableNode root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open) { SlotAssignment = SlotAssignmentMode.Manual });
+        MutableNode s = d.CreateElement("slot");
+        root.AppendChild(s);
+        MutableNode child = host.AppendChild(d.CreateElement("div"));
+        Assert.False(s.Matches(":has-slotted"));
+        s.Assign(child);
+        Assert.True(s.Matches(":has-slotted"));
+        Assert.Single(root.QuerySelectorAll(":has-slotted"));
+        s.Assign();
+        Assert.False(s.Matches(":has-slotted"));
+    }
 }

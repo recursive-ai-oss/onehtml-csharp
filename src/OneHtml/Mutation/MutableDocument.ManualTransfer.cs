@@ -161,5 +161,7 @@ public sealed partial class MutableDocument
         }
 
         _dirty = true;
+        _liveEpoch++;
+        src._liveEpoch++;
     }
 }

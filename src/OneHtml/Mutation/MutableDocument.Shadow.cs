@@ -769,6 +769,7 @@ public sealed partial class MutableDocument
 
         _manualLists[slot] = set;
         _dirty = true;
+        _liveEpoch++; // the live view caches the manual lists
         int tree = TreeRootOf(slot);
         AssignForTree(tree);
         if (priorTrees is not null)

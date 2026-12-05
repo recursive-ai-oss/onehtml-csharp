@@ -738,6 +738,7 @@ public sealed partial class MutableDocument
 
         _manualOf ??= [];
         _manualLists ??= [];
+        int[] oldList = _manualLists.TryGetValue(slot, out List<int>? previous) ? previous.ToArray() : [];
         if (_manualLists.TryGetValue(slot, out List<int>? old))
         {
             foreach (int n in old)
@@ -811,6 +812,14 @@ public sealed partial class MutableDocument
                     AssignForTree(t);
                 }
             }
+        }
+
+        // Browsers fire slotchange on a slot whose manually assigned nodes changed even when none of them is a child of the host, so nothing was slotted
+        // (WPT shadow-dom/imperative-slot-api-cross-shadow-root.html, which Chrome passes). DOM only signals when the assigned nodes change. The signal is
+        // idempotent, so a slot already signalled by the tree run keeps its place in the order.
+        if (!oldList.AsSpan().SequenceEqual(set.ToArray()))
+        {
+            SignalSlot(slot);
         }
     }
 

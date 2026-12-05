@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- **`@container style()` range queries** (CSS Conditional 5): `style(--x > 10px)`, `style(10 < --n <= 20)`, `style(1px <= 1em)`, with `var()`, `env()`, `attr()` and `calc()` on either side. Types must match (the number 0 is a zero length beside a length); an invalid side makes the range false. All 24 range cases of WPT `query-evaluation-style.html` pass, with the 40 custom-property cases of the same page.
+- **`slot.assign()` signals the slot** whenever its manually assigned nodes change, also when none of them is a child of the host and nothing is slotted (Chrome 156 does; DOM only signals when the assigned nodes change).
 - **`color-mix()` mixes `currentcolor` with the element's color** (CSS Color 5): `ColorParseOptions.CurrentColor` is the new input, `ComputedStyle` supplies the element's color, and with none a `currentcolor` operand stays transparent black. A math function that computes to a percentage is a mix percentage (`calc(25% + 25%)`), clamped to 0..100%. Dark-scheme system colours inside a mix are covered by tests.
 - **`pointer-events: bounding-box`** (SVG 2) is a typed value, `PointerEventsValue.BoundingBox`.
 - **`font: caption | icon | menu | message-box | small-caption | status-bar`** computes to 16px Arial, as headless Chrome on Linux reports (it was 13.3333px and the context's default family); the form-control sheet keeps its own 13.3333px.

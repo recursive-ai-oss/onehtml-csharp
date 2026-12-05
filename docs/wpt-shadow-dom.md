@@ -1396,7 +1396,7 @@ No failing file is currently attributed to this library.
 ### Excluded as test bugs
 
 - `css/css-shadow/has-slotted-functional-changing-00{1,2,3,4}.tentative.html` compare against `rgb(0, 0,  255)` with two spaces after the second comma. A computed colour serializes with single spaces (CSS Color 4 section 15.2), so the comparison cannot hold in any engine. Their intent, a slot restyling its siblings when its assigned nodes change, is covered by `Light_children_added_to_and_removed_from_the_host_restyle_has_slotted_dependents` in `ScriptHostRegressionTests`.
-- `shadow-dom/imperative-slot-api-cross-shadow-root.html` expects `slotchange` on a slot that was assigned a node that is not a child of the slot's host. DOM 4.2.2.3 "assign slottables" signals a slot change only when the slot's list of assigned nodes differs, and "find slottables" for a manual slot keeps only nodes whose parent is the host, so the list stays empty and nothing is signalled.
+- `shadow-dom/imperative-slot-api-cross-shadow-root.html` was listed here until Chrome for Testing 156.0.8078.47 passed it (run as a black box with a minimal harness): it is not a test bug. The test expects `slotchange` on a slot that was assigned a node that is not a child of the slot's host. DOM 4.2.2.3 "assign slottables" signals only when the slot's list of assigned nodes differs, and "find slottables" for a manual slot keeps only nodes whose parent is the host, so by the text nothing is signalled; browsers signal the slot whenever its manually assigned nodes change, and so does this library (`HTMLSlotElement.assign`, `docs/shadow-dom.md`).
 
 ### Found by this run, fixed here
 

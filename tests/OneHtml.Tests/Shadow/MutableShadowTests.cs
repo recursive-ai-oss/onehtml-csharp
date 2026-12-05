@@ -127,6 +127,34 @@ public class MutableShadowTests
     }
 
     [Fact]
+    public void Assigning_a_node_of_another_host_signals_both_slots_and_slots_nothing()
+    {
+        MutableDocument d = Doc("<!doctype html><body><div id=hx></div><div id=hy></div>");
+        MutableNode hx = Q(d, "hx");
+        MutableNode hy = Q(d, "hy");
+        MutableNode a = El(d, "slot", ("id", "a"));
+        MutableNode b = El(d, "slot", ("id", "b"));
+        hx.AttachShadow(new ShadowRootInit(ShadowRootMode.Open) { SlotAssignment = SlotAssignmentMode.Manual }).AppendChild(a);
+        hy.AttachShadow(new ShadowRootInit(ShadowRootMode.Open) { SlotAssignment = SlotAssignmentMode.Manual }).AppendChild(b);
+        MutableNode n = El(d, "div", ("id", "n"));
+        hx.AppendChild(n);
+        a.Assign(n);
+        d.Commit();
+        d.TakeSlotChanges();
+
+        // n is not a child of hy, so b holds nothing; browsers still signal b (and a, which lost n).
+        b.Assign(n);
+        Assert.Equal([a, b], d.TakeSlotChanges());
+        Assert.Empty(a.GetAssignedNodes());
+        Assert.Empty(b.GetAssignedNodes());
+        Assert.True(n.AssignedSlot.IsNull);
+
+        // Assigning the same list again changes nothing.
+        b.Assign(n);
+        Assert.Empty(d.PendingSlotChanges);
+    }
+
+    [Fact]
     public void Inserting_and_removing_slottables_reassigns_and_signals()
     {
         MutableDocument d = Doc("<!doctype html><body><div id=h></div>");

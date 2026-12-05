@@ -34,7 +34,7 @@ public class ComputedValueFormsTests
     {
         string v = Computed("<div id=a style='background-image:linear-gradient(to right, red 0%, blue min(40%, 0%))'>x</div>", "a", "background-image");
         Assert.DoesNotContain("min(", v);
-        Assert.Contains("blue 0%", v);
+        Assert.Contains("rgb(0, 0, 255) 0%", v);
     }
 
     [Theory]

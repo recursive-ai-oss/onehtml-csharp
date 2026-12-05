@@ -93,9 +93,10 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
     The suite runner accepts a difference within the rounding; the current text wins.
 - **Missing components.** `rgb()` with `none` serializes as `color(srgb ...)` with `none` kept; `hsl()` and `hwb()` stay
   in their own function with `none` kept (§16.2.2).
-- **Modern forms** print their own function with numbers rounded to six decimals, shortest form. Color 4 requires at
-  least round-trip precision, so six decimals is allowed; tests that expect six significant digits (`73.3386`) differ.
-  Numbers of magnitude 1e15 or more use an exponent.
+- **Modern forms** print their own function with numbers rounded to six significant digits, shortest form, as Chrome
+  writes them (`color(srgb 0.00130719 ...)`, `oklch(0.123457 0.123457 270.123)`); Color 4 section 15.1 leaves the precision to the
+  user agent above round-trip. A number whose exponent is below -4 or at least 6 uses an exponent (`1e-07`, `1.23457e+06`), as C's
+  `%g` does, and a value within 1e-9 of zero is `0`.
 - Parse-time clamps: `lab`/`lch` lightness to 0..100 and `oklab`/`oklch` to 0..1, chroma at least 0, hue taken modulo
   360, `hsl` saturation and lightness to 0..100, `hwb` whiteness and blackness at least 0 (a sum of 100% or more is
   a gray), NaN from math becomes 0, an infinite hue becomes 0. `rgb()` channels clamp to 0..255.

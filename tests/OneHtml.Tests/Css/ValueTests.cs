@@ -181,7 +181,7 @@ public class ValueTests
         Assert.True(CssColor.TryParse("rgb(from red r g b / 50%)", out c));
         Assert.Equal("color(srgb 1 0 0 / 0.5)", c.ToCss());
         Assert.True(CssColor.TryParse("rgb(from rgb(10 20 30) calc(r * 2) g b)", out c));
-        Assert.Equal("color(srgb 0.078431 0.078431 0.117647)", c.ToCss());
+        Assert.Equal("color(srgb 0.0784314 0.0784314 0.117647)", c.ToCss());
         Assert.True(CssColor.TryParse("light-dark(white, black)", out c));
         Assert.Equal("rgb(255, 255, 255)", c.ToCss());
         Assert.True(CssColor.TryParse("light-dark(white, black)", out c, new ColorParseOptions { DarkScheme = true }));

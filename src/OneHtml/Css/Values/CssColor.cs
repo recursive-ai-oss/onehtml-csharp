@@ -261,7 +261,8 @@ internal static class ColorSerializer
         {
             // §16.2.2 and §16.1.1: the legacy form holds 8-bit channels and an 8-bit alpha.
             int alpha8 = (int)Math.Floor((a * 255) + 0.5 + 1e-9);
-            bool opaque = alpha8 >= 255;
+            // An alpha that rounds to 255 but is below one is still written with its alpha (`rgba(1, 2, 3, 1)`), as Chrome does.
+            bool opaque = a >= 1;
             sb.Append(opaque ? "rgb(" : "rgba(");
             sb.Append(Channel8(c.Comp(0))).Append(", ");
             sb.Append(Channel8(c.Comp(1))).Append(", ");
@@ -341,7 +342,10 @@ internal static class ColorSerializer
         return double.IsFinite(v) ? Num(v) + "%" : "calc(" + (double.IsNaN(v) ? "NaN" : v > 0 ? "infinity" : "-infinity") + " * 1%)";
     }
 
-    /// <summary>Numbers are rounded to six decimals, then written in the shortest form (CSS Color 4 §15.1).</summary>
+    /// <summary>
+    /// Numbers are written with six significant digits in the shortest form, as Chrome serializes color components (`color(srgb 0.00130719 ...)`,
+    /// `oklch(0.123457 0.123457 270.123)`). CSS Color 4 section 15.1 asks for at least six digits and leaves the rest to the user agent.
+    /// </summary>
     public static string Num(double v)
     {
         if (double.IsNaN(v))
@@ -354,19 +358,7 @@ internal static class ColorSerializer
             return v > 0 ? "calc(infinity)" : "calc(-infinity)";
         }
 
-        // The 1e-7 slack makes a value that is a tie in exact arithmetic round up despite floating-point error.
-        if (Math.Abs(v) >= 1e15)
-        {
-            // Spelled with an exponent, so the text stays short and below the largest double when read back.
-            return v.ToString("0.#####E+0", CultureInfo.InvariantCulture);
-        }
-
-        double r = Math.Round(v + 1e-7, 6, MidpointRounding.AwayFromZero);
-        if (r == 0)
-        {
-            r = 0;
-        }
-
-        return r.ToString("0.######", CultureInfo.InvariantCulture);
+        // Values within a rounding step of zero are zero, so `-0` and float noise such as 1e-17 never show.
+        return Math.Abs(v) < 1e-9 ? "0" : ComputedNumbers.Format(v);
     }
 }

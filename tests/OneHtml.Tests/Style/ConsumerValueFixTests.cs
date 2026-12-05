@@ -321,30 +321,29 @@ public class ConsumerValueFixTests
     [Fact]
     public void Border_block_and_inline_shorthands_have_computed_values()
     {
-        // Chrome: `2px solid rgb(255, 0, 0)`; this library keeps a named color as written, as it does for the physical border colors.
         ComputedStyle block = Style("border-block:2px solid red");
-        Assert.Equal("2px solid red", block.GetComputedValue("border-block"));
+        Assert.Equal("2px solid rgb(255, 0, 0)", block.GetComputedValue("border-block"));
         Assert.Equal("2px", block.GetComputedValue("border-block-width"));
         Assert.Equal("solid", block.GetComputedValue("border-block-style"));
-        Assert.Equal("red", block.GetComputedValue("border-block-color"));
-        Assert.Equal("2px solid red", block.GetComputedValue("border-block-start"));
-        Assert.Equal("2px solid red", block.GetComputedValue("border-block-end"));
-        Assert.Equal("2px solid red", block.GetComputedValue("border-top"));
+        Assert.Equal("rgb(255, 0, 0)", block.GetComputedValue("border-block-color"));
+        Assert.Equal("2px solid rgb(255, 0, 0)", block.GetComputedValue("border-block-start"));
+        Assert.Equal("2px solid rgb(255, 0, 0)", block.GetComputedValue("border-block-end"));
+        Assert.Equal("2px solid rgb(255, 0, 0)", block.GetComputedValue("border-top"));
         // The inline sides are untouched: no width because the style is none, and the color is the resolved currentcolor.
         Assert.Equal("0px none rgb(0, 0, 0)", block.GetComputedValue("border-inline-start"));
         Assert.Equal(string.Empty, Style("border-inline-start:2px solid red").GetComputedValue("border-inline"));
-        Assert.Equal("2px solid red", Style("border-inline-start:2px solid red").GetComputedValue("border-inline-start"));
+        Assert.Equal("2px solid rgb(255, 0, 0)", Style("border-inline-start:2px solid red").GetComputedValue("border-inline-start"));
         Assert.Equal("0px", Computed("border-inline-width:1px 2px", "border-inline-width"));   // no style, so no width
         Assert.Equal("1px 2px", Computed("border-inline:solid;border-inline-width:1px 2px", "border-inline-width"));
-        Assert.Equal("1px dotted blue", Computed("border-inline:2px solid red;border-block:1px dotted blue", "border-block"));
-        Assert.Equal("2px solid red", Computed("border-inline:2px solid red;border-block:1px dotted blue", "border-inline"));
+        Assert.Equal("1px dotted rgb(0, 0, 255)", Computed("border-inline:2px solid red;border-block:1px dotted blue", "border-block"));
+        Assert.Equal("2px solid rgb(255, 0, 0)", Computed("border-inline:2px solid red;border-block:1px dotted blue", "border-inline"));
     }
 
     [Fact]
     public void Physical_border_shorthands_have_computed_values()
     {
-        Assert.Equal("1px solid red", Computed("border:1px solid red", "border"));
-        Assert.Equal("1px solid red", Computed("border:1px solid red", "border-top"));
+        Assert.Equal("1px solid rgb(255, 0, 0)", Computed("border:1px solid red", "border"));
+        Assert.Equal("1px solid rgb(255, 0, 0)", Computed("border:1px solid red", "border-top"));
         Assert.Equal("1px", Computed("border:1px solid red", "border-width"));
         Assert.Equal("solid", Computed("border:1px solid red", "border-style"));
         Assert.Equal(string.Empty, Computed("border-top:1px solid red", "border"));

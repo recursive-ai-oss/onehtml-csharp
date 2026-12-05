@@ -409,7 +409,7 @@ public sealed partial class MutableDocument
             var seen = new HashSet<int>();
             foreach (int n in nodes)
             {
-                if (_kind[n] == (byte)NodeKind.DocumentFragment)
+                if (IsFragmentLike(n))
                 {
                     var kids = new List<int>();
                     for (int c = _first[n]; c >= 0; c = _next[c])
@@ -453,7 +453,7 @@ public sealed partial class MutableDocument
         if (single)
         {
             int n = nodes[0];
-            if (_kind[n] == (byte)NodeKind.DocumentFragment)
+            if (IsFragmentLike(n))
             {
                 MutableNode[]? addedH = observed ? HandlesOf(added) : null;
                 foreach (int c in added)
@@ -474,7 +474,7 @@ public sealed partial class MutableDocument
 
         foreach (int n in nodes)
         {
-            if (_kind[n] == (byte)NodeKind.DocumentFragment)
+            if (IsFragmentLike(n))
             {
                 _height[n] = 0;
             }

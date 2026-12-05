@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using RecursiveAI.OneHtml.Dom;
 
 namespace RecursiveAI.OneHtml.Mutation;
@@ -653,11 +654,17 @@ public sealed partial class MutableDocument
             }
         }
 
+        // DOM 4.2.2 "assign slottables for a tree" also runs for the tree of every slot that lost a node, since that slot may be elsewhere.
+        List<int>? priorTrees = null;
         foreach (int n in set)
         {
             if (_manualOf.TryGetValue(n, out int prior) && _manualLists.TryGetValue(prior, out List<int>? pl))
             {
                 pl.Remove(n);
+                if (prior != slot)
+                {
+                    (priorTrees ??= []).Add(TreeRootOf(prior));
+                }
             }
 
             _manualOf[n] = slot;
@@ -665,7 +672,18 @@ public sealed partial class MutableDocument
 
         _manualLists[slot] = set;
         _dirty = true;
-        AssignForTree(TreeRootOf(slot));
+        int tree = TreeRootOf(slot);
+        AssignForTree(tree);
+        if (priorTrees is not null)
+        {
+            foreach (int t in priorTrees.Distinct())
+            {
+                if (t != tree)
+                {
+                    AssignForTree(t);
+                }
+            }
+        }
     }
 
     // For a snapshot: slot index to the indices of its manually assigned nodes, for slots and nodes in the arena.

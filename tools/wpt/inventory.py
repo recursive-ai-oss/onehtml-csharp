@@ -34,7 +34,30 @@ for _n in ("get-elements", "html-collection", "selection", "window-frames"):
     SCRIPT_REASONS[f"shadow-dom/leaktests/{_n}.html"] = "garbage collection: asserts a detached tree is collected (WeakRef/gc), which needs a JavaScript heap"
 
 # area, class overrides: path -> (area, class, note)
+# Rows the text rules put in dom-model that exercise events or focus; the events and focus translations own them.
 OVERRIDES = {}
+for _p in (
+    "shadow-dom/untriaged/events/event-dispatch/test-002.html",
+    "shadow-dom/untriaged/events/event-retargeting/test-001.html",
+    "shadow-dom/untriaged/events/event-retargeting/test-003.html",
+    "shadow-dom/untriaged/events/test-001.html",
+):
+    OVERRIDES[_p] = ("events", "translate", "")
+for _p in (
+    "shadow-dom/accesskey.tentative.html",
+    "shadow-dom/crashtests/css-focus-recalc.html",
+    "shadow-dom/untriaged/events/retargeting-focus-events/test-001.html",
+    "shadow-dom/untriaged/events/retargeting-focus-events/test-002.html",
+    "shadow-dom/untriaged/events/retargeting-focus-events/test-003.html",
+    "shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html",
+    "shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html",
+    "shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html",
+    "shadow-dom/untriaged/user-interaction/active-element/test-001.html",
+    "shadow-dom/untriaged/user-interaction/active-element/test-002.html",
+    "shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html",
+    "shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html",
+):
+    OVERRIDES[_p] = ("focus", "translate", "")
 
 AREA_TITLES = OrderedDict([
     ("dom-model", "DOM model and slots"),

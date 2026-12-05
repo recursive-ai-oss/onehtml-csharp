@@ -411,12 +411,25 @@ public static class EditReplay
 
             if (!anchored.IsNull)
             {
-                if (t.Kind == SavedTargetKind.Element && t.Locator is not null)
+                if (t.Kind == SavedTargetKind.Element && (t.Locator is not null || t.Scope.Count > 0))
                 {
-                    SelectorList? list = ParseLocator(t.Locator);
+                    SelectorList? list = null;
+                    Node scopeRoot = doc.Root;
+                    if (t.Scope.Count > 0)
+                    {
+                        if (TryScopeRoot(t, null, out scopeRoot, out _))
+                        {
+                            list = ParseLocator(t.Scope[^1]);
+                        }
+                    }
+                    else
+                    {
+                        list = ParseLocator(t.Locator!);
+                    }
+
                     if (list is not null)
                     {
-                        List<Node> found = doc.Root.QuerySelectorAll(list);
+                        List<Node> found = scopeRoot.QuerySelectorAll(list);
                         if (found.Count == 1 && found[0] != anchored)
                         {
                             Fail(o, EditStatus.Stale, "the bytes of the target are where they were, but the locator now selects a different element");
@@ -436,29 +449,37 @@ public static class EditReplay
                 return ResolveChild(t, o, out node);
             }
 
-            if (string.IsNullOrEmpty(t.Locator))
+            // A target in a shadow tree names its element by a path of locators (outermost host first), the last run inside the innermost root.
+            string? locatorText = t.Scope.Count > 0 ? t.Scope[^1] : t.Locator;
+            Node queryRoot = doc.Root;
+            if (t.Scope.Count > 0 && !TryScopeRoot(t, o, out queryRoot, out _))
+            {
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(locatorText))
             {
                 Fail(o, EditStatus.Stale, "the target has no locator and its source bytes are no longer where they were");
                 return false;
             }
 
-            SelectorList? sel = ParseLocator(t.Locator);
+            SelectorList? sel = ParseLocator(locatorText);
             if (sel is null)
             {
-                Fail(o, EditStatus.Invalid, "the locator is not a valid selector: " + Shorten(t.Locator));
+                Fail(o, EditStatus.Invalid, "the locator is not a valid selector: " + Shorten(locatorText));
                 return false;
             }
 
-            List<Node> matches = doc.Root.QuerySelectorAll(sel);
+            List<Node> matches = queryRoot.QuerySelectorAll(sel);
             if (matches.Count == 0)
             {
-                Fail(o, EditStatus.Stale, "the locator matches nothing: " + Shorten(t.Locator));
+                Fail(o, EditStatus.Stale, "the locator matches nothing: " + Shorten(locatorText));
                 return false;
             }
 
             if (matches.Count > 1)
             {
-                Fail(o, EditStatus.Ambiguous, "the locator matches " + matches.Count + " elements: " + Shorten(t.Locator));
+                Fail(o, EditStatus.Ambiguous, "the locator matches " + matches.Count + " elements: " + Shorten(locatorText));
                 return false;
             }
 
@@ -487,7 +508,7 @@ public static class EditReplay
                 // A locator made of position steps selects whatever sits at that position now; a different path means
                 // the position may hold another element with the same tag, attributes and text. Only a locator that
                 // names the element by itself may ignore it.
-                if (!IsStandalone(t.Locator))
+                if (!IsStandalone(locatorText))
                 {
                     Fail(o, EditStatus.Stale, "the element at the locator's position has the same tag, attributes and text but sits under a different path");
                     return false;
@@ -497,6 +518,56 @@ public static class EditReplay
             }
 
             node = cand;
+            return true;
+        }
+
+        /// <summary>
+        /// Follows the host part of a scope path: each locator must name exactly one element in the current tree, and that element must host a shadow root,
+        /// which becomes the tree for the next locator. A failure is reported on <paramref name="o"/> when there is one.
+        /// </summary>
+        private bool TryScopeRoot(SavedTarget t, ReplayOutcome? o, out Node root, out int level)
+        {
+            root = _doc!.Root;
+            level = 0;
+            for (; level < t.Scope.Count - 1; level++)
+            {
+                string text = t.Scope[level];
+                SelectorList? list = ParseLocator(text);
+                if (list is null)
+                {
+                    if (o is not null)
+                    {
+                        Fail(o, EditStatus.Invalid, "the scope locator is not a valid selector: " + Shorten(text));
+                    }
+
+                    return false;
+                }
+
+                List<Node> hosts = root.QuerySelectorAll(list);
+                if (hosts.Count != 1)
+                {
+                    if (o is not null)
+                    {
+                        Fail(o, hosts.Count == 0 ? EditStatus.Stale : EditStatus.Ambiguous, "the shadow host locator matches " + hosts.Count + " elements: " + Shorten(text));
+                    }
+
+                    return false;
+                }
+
+                Node next = hosts[0].ShadowRoot;
+                if (next.IsNull)
+                {
+                    if (o is not null)
+                    {
+                        Fail(o, EditStatus.Stale, "the element the shadow host locator finds has no shadow root: " + Shorten(text));
+                    }
+
+                    return false;
+                }
+
+                root = next;
+            }
+
             return true;
         }
 

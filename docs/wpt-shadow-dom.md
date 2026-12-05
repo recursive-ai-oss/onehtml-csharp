@@ -35,12 +35,12 @@ Each later unit translates the testharness files listed for its area (full per-f
 
 | Area | Tests | Class counts | Owner |
 |---|---:|---|---|
-| DOM model and slots | 49 | translate 49 | model and slots unit |
+| DOM model and slots | 33 | translate 33 | model and slots unit |
 | Live mutation (attachShadow, assign, insert/remove, slotchange) | 30 | runnable 2, translate 28 | mutable layer unit |
-| Events: dispatch, composed path, retargeting, slotchange | 18 | translate 18 | events unit |
+| Events: dispatch, composed path, retargeting, slotchange | 22 | translate 22 | events unit |
 | MutationObserver across shadow trees | 1 | translate 1 | mutable layer / events unit |
 | Custom elements (registry, upgrade, reactions, :defined, ElementInternals) | 30 | translate 30 | custom elements unit |
-| Focus, delegatesFocus and sequential focus navigation | 63 | translate 63 | events and focus unit |
+| Focus, delegatesFocus and sequential focus navigation | 75 | translate 75 | events and focus unit |
 | Selectors and cascade (:host, ::slotted, ::part, scoping, adopted sheets) | 209 | runnable 39, translate 170 | scoped cascade unit |
 | Accessibility tree and ID references | 27 | translate 27 | accessibility unit |
 | Serialization and cloning (getHTML, innerHTML, cloneNode) | 13 | translate 13 | model unit (serialization) |
@@ -61,15 +61,13 @@ Each later unit translates the testharness files listed for its area (full per-f
 
 The files each feature unit translates, in path order. Files of class `runnable` are run by the runner and need no translation; they are marked (run).
 
-### DOM model and slots (49)
+### DOM model and slots (33)
 
 - `shadow-dom/Document-prototype-currentScript.html`
 - `shadow-dom/Element-interface-shadowRoot-attribute.html`
 - `shadow-dom/HTMLSlotElement-interface.html`
 - `shadow-dom/ShadowRoot-interface.html`
 - `shadow-dom/Slottable-mixin.html`
-- `shadow-dom/accesskey.tentative.html`
-- `shadow-dom/crashtests/css-focus-recalc.html`
 - `shadow-dom/crashtests/slot-dir-auto-unbound.html`
 - `shadow-dom/form-control-form-attribute.html`
 - `shadow-dom/historical.html`
@@ -84,8 +82,6 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/slots.html`
 - `shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/attributes/test-006.html`
 - `shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-001.html`
-- `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html`
-- `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html`
 - `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-009.html`
 - `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-010.html`
 - `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-011.html`
@@ -93,24 +89,12 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-013.html`
 - `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-001.html`
 - `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-010.html`
-- `shadow-dom/untriaged/events/event-dispatch/test-002.html`
-- `shadow-dom/untriaged/events/event-retargeting/test-001.html`
-- `shadow-dom/untriaged/events/event-retargeting/test-003.html`
-- `shadow-dom/untriaged/events/retargeting-focus-events/test-001.html`
-- `shadow-dom/untriaged/events/retargeting-focus-events/test-002.html`
-- `shadow-dom/untriaged/events/retargeting-focus-events/test-003.html`
-- `shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html`
-- `shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html`
-- `shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html`
-- `shadow-dom/untriaged/events/test-001.html`
 - `shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html`
 - `shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-001.html`
 - `shadow-dom/untriaged/html-elements-in-shadow-trees/inert-html-elements/test-002.html`
 - `shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/ownerdocument-001.html`
 - `shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/ownerdocument-002.html`
 - `shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/shadow-root-001.html`
-- `shadow-dom/untriaged/user-interaction/active-element/test-001.html`
-- `shadow-dom/untriaged/user-interaction/active-element/test-002.html`
 - `shadow-dom/untriaged/user-interaction/editing/inheritance-of-content-editable-001.html`
 
 ### Live mutation (attachShadow, assign, insert/remove, slotchange) (30)
@@ -146,7 +130,7 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/slot-dir-attach-child-textarea-crash.html`
 - `shadow-dom/user-agent-shadow-root-crash.html` (run)
 
-### Events: dispatch, composed path, retargeting, slotchange (18)
+### Events: dispatch, composed path, retargeting, slotchange (22)
 
 - `shadow-dom/Extensions-to-Event-Interface.html`
 - `shadow-dom/capturing-and-bubbling-event-listeners-across-shadow-trees.html`
@@ -165,7 +149,11 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/imperative-slot-api-slotchange.html`
 - `shadow-dom/slotchange.html`
 - `shadow-dom/touch-event-retargeting-leak.html`
+- `shadow-dom/untriaged/events/event-dispatch/test-002.html`
 - `shadow-dom/untriaged/events/event-dispatch/test-003.html`
+- `shadow-dom/untriaged/events/event-retargeting/test-001.html`
+- `shadow-dom/untriaged/events/event-retargeting/test-003.html`
+- `shadow-dom/untriaged/events/test-001.html`
 
 ### MutationObserver across shadow trees (1)
 
@@ -204,8 +192,10 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/reference-target/tentative/gethtml-serialization.html`
 - `shadow-dom/slotchange-customelements.html`
 
-### Focus, delegatesFocus and sequential focus navigation (63)
+### Focus, delegatesFocus and sequential focus navigation (75)
 
+- `shadow-dom/accesskey.tentative.html`
+- `shadow-dom/crashtests/css-focus-recalc.html`
 - `shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html`
 - `shadow-dom/focus-navigation/focus-navigation-slot-fallback-default-tabindex.html`
 - `shadow-dom/focus-navigation/focus-navigation-slot-fallback.html`
@@ -269,6 +259,16 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/focus/text-selection-with-delegatesFocus-on-slotted-content.html`
 - `shadow-dom/focus/text-selection-with-delegatesFocus-text-control.html`
 - `shadow-dom/focus/text-selection-with-delegatesFocus.html`
+- `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html`
+- `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html`
+- `shadow-dom/untriaged/events/retargeting-focus-events/test-001.html`
+- `shadow-dom/untriaged/events/retargeting-focus-events/test-002.html`
+- `shadow-dom/untriaged/events/retargeting-focus-events/test-003.html`
+- `shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html`
+- `shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html`
+- `shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html`
+- `shadow-dom/untriaged/user-interaction/active-element/test-001.html`
+- `shadow-dom/untriaged/user-interaction/active-element/test-002.html`
 
 ### Selectors and cascade (:host, ::slotted, ::part, scoping, adopted sheets) (209)
 
@@ -921,7 +921,7 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 | `shadow-dom/Range-prototype-insertNode.html` | testharness | mutation | translate |
 | `shadow-dom/ShadowRoot-interface.html` | testharness | dom-model | translate |
 | `shadow-dom/Slottable-mixin.html` | testharness | dom-model | translate |
-| `shadow-dom/accesskey.tentative.html` | testharness | dom-model | translate |
+| `shadow-dom/accesskey.tentative.html` | testharness | focus | translate |
 | `shadow-dom/assign-slottables-after-removing-shadow-tree-from-document.html` | testharness | mutation | translate |
 | `shadow-dom/attach-shadow-non-html-namespace.html` | testharness | mutation | translate |
 | `shadow-dom/attachShadow-with-ShadowRoot.html` | testharness | mutation | translate |
@@ -936,7 +936,7 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 | `shadow-dom/crashtests/add-host-child-text-crash.html` | crashtest | rendering | translate |
 | `shadow-dom/crashtests/character-data-set-data-crash.html` | crashtest | rendering | translate |
 | `shadow-dom/crashtests/cross-shadow-slot-assign.html` | crashtest | mutation | translate |
-| `shadow-dom/crashtests/css-focus-recalc.html` | crashtest | dom-model | translate |
+| `shadow-dom/crashtests/css-focus-recalc.html` | crashtest | focus | translate |
 | `shadow-dom/crashtests/cyclic-detach-crash.html` | crashtest | rendering | translate |
 | `shadow-dom/crashtests/cyclic-detach-crash2.html` | crashtest | rendering | translate |
 | `shadow-dom/crashtests/detach-node-call-recalc-assignment-crash.html` | crashtest | rendering | translate |
@@ -1293,8 +1293,8 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 | `shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/attributes/test-006.html` | testharness | dom-model | translate |
 | `shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-001.html` | testharness | dom-model | translate |
 | `shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-002.html` | testharness | rendering | translate |
-| `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html` | testharness | dom-model | translate |
+| `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html` | testharness | focus | translate |
+| `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html` | testharness | focus | translate |
 | `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-009.html` | testharness | dom-model | translate |
 | `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-010.html` | testharness | dom-model | translate |
 | `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-011.html` | testharness | dom-model | translate |
@@ -1305,17 +1305,17 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 | `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-006.html` | testharness | rendering | translate |
 | `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-007.html` | testharness | rendering | translate |
 | `shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-010.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/events/event-dispatch/test-002.html` | testharness | dom-model | translate |
+| `shadow-dom/untriaged/events/event-dispatch/test-002.html` | testharness | events | translate |
 | `shadow-dom/untriaged/events/event-dispatch/test-003.html` | testharness | events | translate |
-| `shadow-dom/untriaged/events/event-retargeting/test-001.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/events/event-retargeting/test-003.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/events/retargeting-focus-events/test-001.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/events/retargeting-focus-events/test-002.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/events/retargeting-focus-events/test-003.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/events/test-001.html` | testharness | dom-model | translate |
+| `shadow-dom/untriaged/events/event-retargeting/test-001.html` | testharness | events | translate |
+| `shadow-dom/untriaged/events/event-retargeting/test-003.html` | testharness | events | translate |
+| `shadow-dom/untriaged/events/retargeting-focus-events/test-001.html` | testharness | focus | translate |
+| `shadow-dom/untriaged/events/retargeting-focus-events/test-002.html` | testharness | focus | translate |
+| `shadow-dom/untriaged/events/retargeting-focus-events/test-003.html` | testharness | focus | translate |
+| `shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html` | testharness | focus | translate |
+| `shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html` | testharness | focus | translate |
+| `shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html` | testharness | focus | translate |
+| `shadow-dom/untriaged/events/test-001.html` | testharness | events | translate |
 | `shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-001.html` | testharness | a11y | translate |
 | `shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-002.html` | testharness | a11y | translate |
 | `shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html` | testharness | dom-model | translate |
@@ -1344,8 +1344,8 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 | `shadow-dom/untriaged/styles/test-003.html` | testharness | a11y | translate |
 | `shadow-dom/untriaged/styles/test-005.html` | testharness | rendering | translate |
 | `shadow-dom/untriaged/styles/test-008.html` | testharness | rendering | translate |
-| `shadow-dom/untriaged/user-interaction/active-element/test-001.html` | testharness | dom-model | translate |
-| `shadow-dom/untriaged/user-interaction/active-element/test-002.html` | testharness | dom-model | translate |
+| `shadow-dom/untriaged/user-interaction/active-element/test-001.html` | testharness | focus | translate |
+| `shadow-dom/untriaged/user-interaction/active-element/test-002.html` | testharness | focus | translate |
 | `shadow-dom/untriaged/user-interaction/editing/inheritance-of-content-editable-001.html` | testharness | dom-model | translate |
 | `shadow-dom/untriaged/user-interaction/ranges-and-selections/test-001.html` | testharness | rendering | translate |
 | `shadow-dom/untriaged/user-interaction/ranges-and-selections/test-002.html` | testharness | rendering | translate |

@@ -227,12 +227,27 @@ public static class EditJson
                 case NodeKind.Element:
                     {
                         ElementFingerprint fp = ElementFingerprint.Create(node);
-                        _locators!.TryGenerate(node, out string? locator);
+                        string? locator = null;
+                        IReadOnlyList<string> scope = [];
+                        if (node.IsInShadowTree)
+                        {
+                            // A selector for a node in a shadow tree is relative to that tree, so it travels in the scope path, never as a plain locator.
+                            if (_locators!.TryGenerateScoped(node, out IReadOnlyList<string>? path))
+                            {
+                                scope = path!;
+                            }
+                        }
+                        else
+                        {
+                            _locators!.TryGenerate(node, out locator);
+                        }
+
                         Anchor a = AnchorOf(doc, node.Index);
                         return new SavedTarget
                         {
                             Kind = SavedTargetKind.Element,
                             Locator = locator,
+                            Scope = scope,
                             HasFingerprint = true,
                             Tag = fp.Tag,
                             Attributes = fp.Attributes,

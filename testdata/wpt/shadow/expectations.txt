@@ -1,3 +1,4 @@
 # Known failures of the Shadow DOM and CSS Shadow runnable reftests (tests/OneHtml.Tests/WptShadowFlatTreeProbe.cs).
 # Fields, separated by a tab: the WPT-relative path of the test, the reason. A failure with no line fails the run, and a
-# line whose test now passes fails it too. The file is empty until the Shadow DOM members exist and the probe is switched on.
+# line whose test now passes fails it too.
+css/css-shadow/part/exportparts-layered.html	::part() and exportparts styles are not applied until the scoped cascade lands; the page shows unstyled text

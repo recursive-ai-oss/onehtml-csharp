@@ -538,7 +538,7 @@ internal sealed class NameComputer
     private void DoAriaLabel(Frame f)
     {
         Node n = f.Node;
-        string? label = n.GetAttribute("aria-label");
+        string? label = StateBuilder.AriaAttr(n, "aria-label");
         bool embedded = IsEmbedded(f, RoleOf(n));
         if (label is not null && TreeText.Trim(label).Length > 0 && !embedded)
         {

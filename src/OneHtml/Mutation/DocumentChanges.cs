@@ -142,7 +142,15 @@ public sealed class DocumentChanges
             SlotsChanged = SlotsChanged,
             ShadowRootsAttached = ShadowRootsAttached,
             AdoptedStyleSheetsChanged = holders,
+            CustomElementsChanged = CustomElementsChanged,
         };
+
+    /// <summary>
+    /// Elements whose custom element state or custom state set changed during the commit (an upgrade finished or failed, a state was added to or
+    /// removed from <see cref="ElementInternals.States"/>), so <c>:defined</c> and <c>:state()</c> may match differently. A restyle treats each as an
+    /// element whose attributes may have changed.
+    /// </summary>
+    public IReadOnlyList<MutableNode> CustomElementsChanged { get; internal init; } = [];
 
     internal static DocumentChanges Empty(long version) => new(version, version, [], [], [], [], [], [], [], [], StyleImpact.None, false);
 
@@ -153,6 +161,17 @@ public sealed class DocumentChanges
             SlotsChanged = slots,
             ShadowRootsAttached = roots,
             AdoptedStyleSheetsChanged = AdoptedStyleSheetsChanged,
+            CustomElementsChanged = CustomElementsChanged,
+        };
+
+    internal DocumentChanges WithCustomElements(IReadOnlyList<MutableNode> custom) =>
+        new(FromVersion, ToVersion, Inserted, Removed, Moved, Attributes, Classes, InlineStyles, Text, ChildListChanged, Impact, IsApproximate)
+        {
+            FlatChildrenChanged = FlatChildrenChanged,
+            SlotsChanged = SlotsChanged,
+            ShadowRootsAttached = ShadowRootsAttached,
+            CustomElementsChanged = custom,
+            AdoptedStyleSheetsChanged = AdoptedStyleSheetsChanged,
         };
 
     /// <summary>The version the changes start from.</summary>
@@ -162,7 +181,7 @@ public sealed class DocumentChanges
     public long ToVersion { get; }
 
     /// <summary>True when nothing is listed and <see cref="IsApproximate"/> is false.</summary>
-    public bool IsEmpty => !IsApproximate && Inserted.Count == 0 && Removed.Count == 0 && Moved.Count == 0 && Attributes.Count == 0 && Text.Count == 0 && ChildListChanged.Count == 0 && FlatChildrenChanged.Count == 0 && SlotsChanged.Count == 0 && ShadowRootsAttached.Count == 0 && AdoptedStyleSheetsChanged.Count == 0;
+    public bool IsEmpty => !IsApproximate && Inserted.Count == 0 && Removed.Count == 0 && Moved.Count == 0 && Attributes.Count == 0 && Text.Count == 0 && ChildListChanged.Count == 0 && FlatChildrenChanged.Count == 0 && SlotsChanged.Count == 0 && ShadowRootsAttached.Count == 0 && AdoptedStyleSheetsChanged.Count == 0 && CustomElementsChanged.Count == 0;
 
     /// <summary>What the changes mean for style.</summary>
     public StyleImpact Impact { get; }
@@ -253,6 +272,11 @@ public sealed class DocumentChanges
         foreach (AttributeChange a in Attributes)
         {
             Add(a.Element, NodeChanges.Attributes);
+        }
+
+        foreach (MutableNode c in CustomElementsChanged)
+        {
+            Add(c, NodeChanges.Attributes);
         }
 
         foreach (TextChange t in Text)

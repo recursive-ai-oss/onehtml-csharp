@@ -105,14 +105,14 @@ css/css-shadow/keyframes-003.html	testharness	cascade	translate
 css/css-shadow/keyframes-004.html	testharness	cascade	translate		
 css/css-shadow/keyframes-005.html	testharness	cascade	translate		
 css/css-shadow/keyframes-006.html	testharness	cascade	translate		
-css/css-shadow/part/all-hosts.html	testharness	custom-elements	translate		
+css/css-shadow/part/all-hosts.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
 css/css-shadow/part/animation-part.html	reftest	cascade	translate	animation-part-ref.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
 css/css-shadow/part/both-part-and-exportparts.html	testharness	cascade	translate		
-css/css-shadow/part/chaining-invalid-selector.html	testharness	custom-elements	translate		
-css/css-shadow/part/complex-matching.html	testharness	custom-elements	translate		
-css/css-shadow/part/complex-non-matching.html	testharness	custom-elements	translate		
-css/css-shadow/part/different-host.html	testharness	custom-elements	translate		
-css/css-shadow/part/double-forward.html	testharness	custom-elements	translate		
+css/css-shadow/part/chaining-invalid-selector.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/complex-matching.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/complex-non-matching.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/different-host.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/double-forward.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
 css/css-shadow/part/exportparts-different-scope.html	reftest	cascade	translate	exportparts-different-scope-ref.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
 css/css-shadow/part/exportparts-layered.html	reftest	cascade	runnable	exportparts-layered.ref.html	script-free reftest: compare flat-tree styles of the page and its reference
 css/css-shadow/part/exportparts-multiple.html	testharness	cascade	translate		
@@ -122,36 +122,36 @@ css/css-shadow/part/host-part-001.html	testharness	cascade	translate
 css/css-shadow/part/host-part-002.html	testharness	cascade	translate		
 css/css-shadow/part/host-part-003.html	testharness	cascade	translate		
 css/css-shadow/part/host-part-nesting.html	testharness	cascade	translate		
-css/css-shadow/part/host-stylesheet.html	testharness	custom-elements	translate		
-css/css-shadow/part/inner-host.html	testharness	custom-elements	translate		
+css/css-shadow/part/host-stylesheet.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/inner-host.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
 css/css-shadow/part/interaction-with-nested-pseudo-class.html	reftest	cascade	translate	interaction-with-nested-pseudo-class-ref.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
 css/css-shadow/part/interaction-with-placeholder.html	reftest	cascade	translate	interaction-with-placeholder-ref.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
-css/css-shadow/part/interaction-with-pseudo-elements.html	testharness	custom-elements	translate		
-css/css-shadow/part/invalidation-change-exportparts-forward.html	testharness	custom-elements	translate		
-css/css-shadow/part/invalidation-change-part-name-forward.html	testharness	custom-elements	translate		
-css/css-shadow/part/invalidation-change-part-name-idl-domtokenlist.html	testharness	custom-elements	translate		
-css/css-shadow/part/invalidation-change-part-name-idl-setter.html	testharness	custom-elements	translate		
-css/css-shadow/part/invalidation-change-part-name.html	testharness	custom-elements	translate		
-css/css-shadow/part/invalidation-complex-selector-forward.html	testharness	custom-elements	translate		
-css/css-shadow/part/invalidation-complex-selector.html	testharness	custom-elements	translate		
+css/css-shadow/part/interaction-with-pseudo-elements.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/invalidation-change-exportparts-forward.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/invalidation-change-part-name-forward.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/invalidation-change-part-name-idl-domtokenlist.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/invalidation-change-part-name-idl-setter.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/invalidation-change-part-name.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/invalidation-complex-selector-forward.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/invalidation-complex-selector.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
 css/css-shadow/part/invalidation-part-pseudo.html	testharness	cascade	translate		
-css/css-shadow/part/multiple-parts.html	testharness	custom-elements	translate		
+css/css-shadow/part/multiple-parts.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
 css/css-shadow/part/multiple-scopes.html	testharness	cascade	translate		
 css/css-shadow/part/part-after-combinator-invalidation.html	reftest	cascade	translate	part-after-combinator-invalidation-ref.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
-css/css-shadow/part/part-mutation-pseudo.html	testharness	custom-elements	translate		
+css/css-shadow/part/part-mutation-pseudo.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
 css/css-shadow/part/part-name-idl.html	testharness	cascade	translate		
 css/css-shadow/part/part-nested-pseudo.html	reftest	cascade	translate	part-nested-pseudo-ref.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
-css/css-shadow/part/precedence-part-vs-part.html	testharness	custom-elements	translate		
-css/css-shadow/part/pseudo-classes-after-part.html	testharness	custom-elements	translate		
+css/css-shadow/part/precedence-part-vs-part.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/pseudo-classes-after-part.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Selectors/WptSelectorTests.cs runs the selector lists of the page
 css/css-shadow/part/pseudo-elements-after-part.html	testharness	rendering	translate		
 css/css-shadow/part/serialization.html	testharness	cascade	translate		
-css/css-shadow/part/simple-forward-shorthand.html	testharness	custom-elements	translate		
-css/css-shadow/part/simple-forward.html	testharness	custom-elements	translate		
-css/css-shadow/part/simple-important-important.html	testharness	custom-elements	translate		
-css/css-shadow/part/simple-important-inline.html	testharness	custom-elements	translate		
-css/css-shadow/part/simple-important.html	testharness	custom-elements	translate		
-css/css-shadow/part/simple-inline.html	testharness	custom-elements	translate		
-css/css-shadow/part/simple.html	testharness	custom-elements	translate		
+css/css-shadow/part/simple-forward-shorthand.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/simple-forward.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/simple-important-important.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/simple-important-inline.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/simple-important.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/simple-inline.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
+css/css-shadow/part/simple.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
 css/css-shadow/part/style-sharing.html	testharness	cascade	translate		
 css/css-shadow/reslot-text-inheritance.html	reftest	cascade	translate	reference/green-text.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
 css/css-shadow/same-rules-bug-2044746-crash.html	crashtest	cascade	runnable		script-free crash test: parse, style and serialize without failing
@@ -211,7 +211,7 @@ shadow-dom/Document-prototype-adoptNode.html	testharness	serialization	translate
 shadow-dom/Document-prototype-currentScript.html	testharness	dom-model	translate		
 shadow-dom/Document-prototype-importNode.html	testharness	serialization	translate		
 shadow-dom/DocumentOrShadowRoot-prototype-elementFromPoint.html	testharness	rendering	translate		
-shadow-dom/Element-interface-attachShadow-custom-element.html	testharness	custom-elements	translate		
+shadow-dom/Element-interface-attachShadow-custom-element.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
 shadow-dom/Element-interface-attachShadow.html	testharness	mutation	translate		
 shadow-dom/Element-interface-shadowRoot-attribute.html	testharness	dom-model	translate		
 shadow-dom/Extensions-to-Event-Interface.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page)
@@ -486,7 +486,7 @@ shadow-dom/reference-target/tentative/commandfor.html	testharness	a11y	translate
 shadow-dom/reference-target/tentative/dom-mutation.html	testharness	a11y	translate		
 shadow-dom/reference-target/tentative/event-path.html	testharness	a11y	translate		
 shadow-dom/reference-target/tentative/form.html	testharness	a11y	translate		
-shadow-dom/reference-target/tentative/gethtml-serialization.html	testharness	custom-elements	translate		
+shadow-dom/reference-target/tentative/gethtml-serialization.html	testharness	custom-elements	translate		waits for the reference-target work: the tentative shadowrootreferencetarget attribute does not exist yet
 shadow-dom/reference-target/tentative/interestfor.tentative.html	testharness	a11y	translate		
 shadow-dom/reference-target/tentative/label-descendant.html	testharness	a11y	translate		
 shadow-dom/reference-target/tentative/label-for.html	testharness	a11y	translate		
@@ -518,7 +518,7 @@ shadow-dom/slot-fallback-content-007.html	reftest	rendering	translate	slot-fallb
 shadow-dom/slot-fallback-content-008.html	reftest	rendering	translate	slot-fallback-content-008-ref.html	reftest that builds its tree in script; the build is translated, the picture is onerender's
 shadow-dom/slot-reconciliation-at-node-removal.html	testharness	dom-model	translate		
 shadow-dom/slot-with-slottable-slot-in-display-none-subtree-crash.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
-shadow-dom/slotchange-customelements.html	testharness	custom-elements	translate		
+shadow-dom/slotchange-customelements.html	testharness	custom-elements	translate		translated: tests/OneHtml.Tests/Shadow/Wpt/WptShadowPartPageTests.cs (run from the page)
 shadow-dom/slotchange-event.html	testharness	mutation-observer	translate		
 shadow-dom/slotchange.html	testharness	events	translate		translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page), SlotChangeTests (BehaviourTests.cs)
 shadow-dom/slots-fallback-in-document.html	testharness	dom-model	translate		

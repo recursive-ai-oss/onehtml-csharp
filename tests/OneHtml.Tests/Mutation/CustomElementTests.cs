@@ -175,7 +175,7 @@ public class CustomElementTests
         Assert.Null(r.GetName(new object()));
     }
 
-    private sealed class IdDef(string name, object identity) : CustomElementDefinition(name)
+    private sealed class IdDef(string name, object identity, string? extends = null) : CustomElementDefinition(name, extends)
     {
         public override object ConstructorIdentity => identity;
         public override MutableNode Construct(MutableDocument document) => document.CustomElements.ConstructHtmlElement(this);
@@ -1051,6 +1051,95 @@ public class CustomElementTests
         Assert.Equal(DomExceptionKind.NotSupportedError, ((DomException)reported.Single()).Kind);
     }
 
+
+    // ---- shadow-descendant-lifecycle-order.html (both tests; the adoption half of the first needs adoptNode between documents) ----
+
+    private sealed class TraversalDef(string name, List<string> calls, string? failId = null) : CustomElementDefinition(name)
+    {
+        public override CustomElementCallbacks Callbacks => CustomElementCallbacks.Connected | CustomElementCallbacks.Disconnected;
+
+        public override MutableNode Construct(MutableDocument document)
+        {
+            MutableNode e = document.CustomElements.ConstructHtmlElement(this);
+            calls.Add("upgrade:" + e.GetAttribute("id"));
+            if (e.GetAttribute("id") == failId)
+            {
+                throw new InvalidOperationException("Expected constructor failure");
+            }
+
+            return e;
+        }
+
+        public override void Connected(MutableNode element) => calls.Add("connect:" + element.GetAttribute("id"));
+
+        public override void Disconnected(MutableNode element) => calls.Add("disconnect:" + element.GetAttribute("id"));
+    }
+
+    private static readonly string[] s_traversalOrder = ["root", "shadow", "nested", "light", "leaf"];
+
+    [Fact]
+    public void Wpt_shadow_descendant_lifecycle_order_visits_closed_and_nested_shadow_trees_before_light_children()
+    {
+        MutableDocument d = Doc("");
+        MutableNode root = d.CreateElement("x-traversal-order");
+        root.SetAttribute("id", "root");
+        root.SetInnerHtml("<x-traversal-order id=\"light\"><x-traversal-order id=\"leaf\"></x-traversal-order></x-traversal-order>");
+        MutableNode shadow = root.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed));
+        shadow.SetInnerHtml("<x-traversal-order id=\"shadow\"></x-traversal-order>");
+        shadow.FirstChild.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<x-traversal-order id=\"nested\"></x-traversal-order>");
+        var calls = new List<string>();
+        d.CustomElements.Define(new TraversalDef("x-traversal-order", calls));
+        d.CustomElements.Upgrade(root);
+        Assert.Equal(s_traversalOrder.Select(i => "upgrade:" + i), calls);
+        calls.Clear();
+        Body(d).AppendChild(root);
+        Assert.Equal(s_traversalOrder.Select(i => "connect:" + i), calls);
+        calls.Clear();
+        root.Remove();
+        Assert.Equal(s_traversalOrder.Select(i => "disconnect:" + i), calls);
+    }
+
+    [Fact]
+    public void Wpt_shadow_descendant_lifecycle_order_a_failed_upgrade_does_not_skip_shadow_descendants_or_siblings()
+    {
+        MutableDocument d = Doc("");
+        MutableNode root = d.CreateElement("div");
+        root.SetInnerHtml("<x-traversal-failure id=\"failed\"></x-traversal-failure><x-traversal-failure id=\"sibling\"></x-traversal-failure>");
+        MutableNode shadow = root.FirstChild.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed));
+        shadow.SetInnerHtml("<x-traversal-failure id=\"shadow\"></x-traversal-failure>");
+        var errors = new List<Exception>();
+        d.CustomElements.ExceptionReporter = errors.Add;
+        var calls = new List<string>();
+        d.CustomElements.Define(new TraversalDef("x-traversal-failure", calls, "failed"));
+        d.CustomElements.Upgrade(root);
+        Assert.Single(errors);
+        Assert.Equal(["upgrade:failed", "upgrade:shadow", "upgrade:sibling"], calls);
+        calls.Clear();
+        Body(d).AppendChild(root);
+        Assert.Equal(["connect:shadow", "connect:sibling"], calls);
+    }
+
+    // ---- CustomElementRegistry-getName.html (the argument-type checks are JavaScript conversions) ----
+
+    [Fact]
+    public void Wpt_getName_returns_the_name_of_the_definition_with_that_constructor()
+    {
+        MutableDocument d = Doc("");
+        object other = new();
+        object second = new();
+        Assert.Null(d.CustomElements.GetName(new object()));
+        d.CustomElements.Define(new IdDef("other-existing-custom-element", other));
+        d.CustomElements.Define(new IdDef("second-existing-custom-element", second));
+        Assert.Equal("other-existing-custom-element", d.CustomElements.GetName(other));
+        Assert.Equal("second-existing-custom-element", d.CustomElements.GetName(second));
+        object button = new();
+        object input = new();
+        d.CustomElements.Define(new IdDef("button-custom-built-in-element", button, "button"));
+        d.CustomElements.Define(new IdDef("input-custom-built-in-element", input, "input"));
+        Assert.Equal("button-custom-built-in-element", d.CustomElements.GetName(button));
+        Assert.Equal("input-custom-built-in-element", d.CustomElements.GetName(input));
+        Assert.Throws<ArgumentNullException>(() => d.CustomElements.GetName(null!));
+    }
 
     // ---- shadow-dom/Element-interface-attachShadow-custom-element.html ----
 

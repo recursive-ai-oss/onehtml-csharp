@@ -532,6 +532,11 @@ public sealed partial class MutableDocument
             changes = changes.WithShadow(flat, slots, roots);
         }
 
+        if (_ceTxnChanged is { Count: > 0 })
+        {
+            changes = changes.WithCustomElements(CeTakeChanged());
+        }
+
         WorkingSnapshot? previous = _latest;
         _version++;
         List<MutableNode> adopted = TakeAdoptedTxn(_version);
@@ -654,6 +659,7 @@ public sealed partial class MutableDocument
         var flatUnion = new List<MutableNode>();
         var slotUnion = new List<MutableNode>();
         var rootUnion = new List<MutableNode>();
+        var customUnion = new List<MutableNode>();
         var unionSeen = new HashSet<(int, ulong)>();
         var adoptedUnion = new List<MutableNode>();
         long expected = earlier.Version + 1;
@@ -694,6 +700,14 @@ public sealed partial class MutableDocument
                 }
             }
 
+            foreach (MutableNode n in changesOfCommit.CustomElementsChanged)
+            {
+                if (unionSeen.Add((4, n.Key)) && Alive(n.Key))
+                {
+                    customUnion.Add(n);
+                }
+            }
+
             foreach (MutableNode n in changesOfCommit.ShadowRootsAttached)
             {
                 if (unionSeen.Add((2, n.Key)) && Alive(n.Key))
@@ -712,11 +726,12 @@ public sealed partial class MutableDocument
         }
 
         DocumentChanges classified = Classify(new SnapshotBaseline(earlier), candidates, earlier.Version, _version);
-        if (flatUnion.Count + slotUnion.Count + rootUnion.Count > 0)
+        DocumentChanges result = flatUnion.Count + slotUnion.Count + rootUnion.Count == 0 ? classified : classified.WithShadow(flatUnion, slotUnion, rootUnion);
+        if (customUnion.Count > 0)
         {
-            classified = classified.WithShadow(flatUnion, slotUnion, rootUnion);
+            result = result.WithCustomElements(customUnion);
         }
 
-        return adoptedUnion.Count == 0 ? classified : classified.WithAdopted(adoptedUnion);
+        return adoptedUnion.Count == 0 ? result : result.WithAdopted(adoptedUnion);
     }
 }

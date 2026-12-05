@@ -138,6 +138,9 @@ public enum SelectorDependencies
     /// <summary>A pseudo-class that reads form state a user or script can change (<c>:checked</c>, <c>:disabled</c>, <c>:enabled</c>, <c>:indeterminate</c>, <c>:read-only</c>, <c>:read-write</c>), so its result can change with <see cref="FormStateOverrides"/>.</summary>
     ScriptFormState = 8192,
 
+    /// <summary><c>:defined</c> or <c>:state()</c>: the result follows an element's custom element state, which a restyle is told about through the commit's list of custom element changes rather than through attributes.</summary>
+    CustomState = 16384,
+
     /// <summary>A selector that can never match an element in this library (pseudo-elements, <c>:visited</c>, <c>:autofill</c>, …).</summary>
     NeverMatches = 4096,
 }

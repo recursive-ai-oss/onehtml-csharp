@@ -290,6 +290,13 @@ public static class RoleComputer
                 }
             }
 
+            // A role set through ElementInternals is the default; a role attribute of the page wins (HTML 4.13.7).
+            if (!hasRole && n.Document!.GetElementInternalsAriaDefault(n, "role") is { } internalsRole)
+            {
+                roleAttr = internalsRole;
+                hasRole = true;
+            }
+
             // ---- explicit role (WAI-ARIA 1.2 section 8.1) ----
             AriaRole? explicitRole = null;
             bool truncatedTokens = false;

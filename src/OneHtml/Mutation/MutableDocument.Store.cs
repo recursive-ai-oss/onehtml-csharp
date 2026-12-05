@@ -886,7 +886,7 @@ public sealed partial class MutableDocument
     /// <param name="deep">Whether to copy the descendants.</param>
     /// <param name="registry">The registry for elements with a null registry, or null for the document's.</param>
     /// <exception cref="DomException"><see cref="DomExceptionKind.NotSupportedError"/> for a shadow root, or a registry of another document; <see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>, <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
-    public MutableNode ImportNode(MutableNode node, bool deep = true, CustomElementRegistry? registry = null)
+    public MutableNode ImportNode(MutableNode node, bool deep = false, CustomElementRegistry? registry = null)
     {
         if (registry is not null && !ReferenceEquals(registry.Document, this))
         {
@@ -927,7 +927,7 @@ public sealed partial class MutableDocument
             (int s, int d, bool children, RegSel fb) = stack.Pop();
             if (_aux[s] >= 0 && _aux[d] >= 0 && _kind[_aux[s]] == (byte)NodeKind.DocumentFragment)
             {
-                stack.Push((_aux[s], _aux[d], children, fb));
+                stack.Push((_aux[s], _aux[d], children, RegSel.Null));
             }
 
             // DOM 4.5: a shadow host whose root is clonable gets a clonable root with the same properties, and the root's children are cloned

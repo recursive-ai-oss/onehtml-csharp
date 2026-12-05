@@ -575,4 +575,241 @@ public class ScopedRegistryTests
         MutableNode innerAb = Q(scopedCd.Internals.ShadowRoot, "a-b");
         Same(d.CustomElements, innerAb);
     }
+
+    // ---- Document-importNode.html (the single-document tests) ----
+
+    private sealed class GlobalSome(MutableDocument doc, CustomElementRegistry scoped, string name = "some-element") : CustomElementDefinition(name)
+    {
+        public override MutableNode Construct(MutableDocument document)
+        {
+            MutableNode e = document.CustomElements.ConstructHtmlElement(this);
+            ElementInternals i = document.CustomElements.AttachInternals(e);
+            if (!i.ShadowRoot.IsNull)
+            {
+                scoped.Initialize(i.ShadowRoot);
+            }
+
+            _ = doc;
+            return e;
+        }
+    }
+
+    private const string ImportMarkup =
+        "<div id=host><template shadowrootmode=open shadowrootclonable=true shadowrootcustomelementregistry>" +
+        "<div><some-element></some-element><other-element></other-element></div></template></div>" +
+        "<template id=template><some-element><template shadowrootmode=closed shadowrootclonable=true shadowrootcustomelementregistry>" +
+        "<div><some-element></some-element><other-element></other-element></div></template></some-element></template>" +
+        "<div id=root><span></span></div>";
+
+    private sealed class ImportFixture
+    {
+        public MutableDocument D { get; } = Page(ImportMarkup);
+        public CustomElementRegistry Scoped { get; }
+        public CustomElementRegistry Empty { get; }
+        public GlobalSome GlobalSomeDef { get; }
+        public Plain GlobalOtherDef { get; } = new("other-element");
+        public Plain ScopedSomeDef { get; } = new("some-element");
+
+        public ImportFixture()
+        {
+            Scoped = D.CreateScopedCustomElementRegistry();
+            Empty = D.CreateScopedCustomElementRegistry();
+            GlobalSomeDef = new GlobalSome(D, Scoped);
+            D.CustomElements.Define(GlobalSomeDef);
+            D.CustomElements.Define(GlobalOtherDef);
+            Scoped.Define(ScopedSomeDef);
+        }
+    }
+
+    [Fact]
+    public void ImportNode_clones_with_the_global_registry_by_default_and_the_targets_registry_if_it_has_one()
+    {
+        var f = new ImportFixture();
+        MutableDocument d = f.D;
+        Assert.True(IsInstance(d, d.ImportNode(d.CreateElement("some-element")), f.GlobalSomeDef)); // by default
+        Assert.True(IsInstance(d, d.ImportNode(d.CreateElement("some-element"), false, f.Scoped), f.GlobalSomeDef)); // target's registry if non-null
+        MutableNode nullRegistry = d.CreateElement("some-element", ElementNamespace.Html, null, null);
+        Assert.True(IsInstance(d, d.ImportNode(nullRegistry, false, f.Scoped), f.ScopedSomeDef)); // the specified registry if the target's is null
+    }
+
+    [Fact]
+    public void ImportNode_preserves_a_null_registry_that_is_kept_null()
+    {
+        var f = new ImportFixture();
+        MutableDocument d = f.D;
+        MutableNode clone = d.ImportNode(Id(d, "host"), true, f.Scoped);
+        MutableNode some = Q(clone.ShadowRoot, "some-element");
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(some)); // plain HTMLElement
+        Assert.Null(some.CustomElementRegistry);
+        Assert.Null(clone.ShadowRoot.CustomElementRegistry);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(Q(clone.ShadowRoot, "other-element")));
+    }
+
+    [Fact]
+    public void ImportNode_of_a_shadow_host_with_a_declarative_root_uses_the_documents_or_the_given_registry()
+    {
+        var f = new ImportFixture();
+        MutableDocument d = f.D;
+        MutableNode div = Q(Id(d, "host").ShadowRoot, "div");
+        MutableNode clone = d.ImportNode(div, true);
+        Same(d.CustomElements, clone);
+        Assert.True(IsInstance(d, Q(clone, "some-element"), f.GlobalSomeDef));
+        Assert.True(IsInstance(d, Q(clone, "other-element"), f.GlobalOtherDef));
+        MutableNode scopedClone = d.ImportNode(div, true, f.Scoped);
+        Same(f.Scoped, scopedClone);
+        Assert.True(IsInstance(d, Q(scopedClone, "some-element"), f.ScopedSomeDef));
+        Assert.NotEqual(CustomElementState.Custom, d.CustomElements.GetState(Q(scopedClone, "other-element")));
+    }
+
+    [Fact]
+    public void ImportNode_keeps_the_registry_an_element_has_even_when_it_is_not_the_global_one()
+    {
+        var f = new ImportFixture();
+        MutableDocument d = f.D;
+        MutableNode element = d.CreateElement("div", ElementNamespace.Html, null, f.Empty);
+        element.SetInnerHtml("<some-element></some-element><other-element></other-element>");
+        MutableNode clone = d.ImportNode(element, true, f.Scoped);
+        Same(f.Empty, clone);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(Q(clone, "some-element")));
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(Q(clone, "other-element")));
+    }
+
+    [Fact]
+    public void ImportNode_of_template_content_uses_the_global_or_the_given_registry()
+    {
+        var f = new ImportFixture();
+        MutableDocument d = f.D;
+        MutableNode template = d.CreateElement("template");
+        template.SetInnerHtml("<div><some-element>hello</some-element><other-element>world</other-element></div>");
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(Q(template.TemplateContent, "some-element")));
+        MutableNode clone = d.ImportNode(template.TemplateContent, true);
+        Same(d.CustomElements, Q(clone, "some-element"));
+        Assert.True(IsInstance(d, Q(clone, "some-element"), f.GlobalSomeDef));
+        Assert.True(IsInstance(d, Q(clone, "other-element"), f.GlobalOtherDef));
+        MutableNode scoped = d.ImportNode(template.TemplateContent, true, f.Scoped);
+        Same(f.Scoped, Q(scoped, "some-element"));
+        Assert.True(IsInstance(d, Q(scoped, "some-element"), f.ScopedSomeDef));
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(Q(scoped, "other-element")));
+    }
+
+    [Fact]
+    public void ImportNode_of_template_content_leaves_nested_template_content_inert()
+    {
+        var f = new ImportFixture();
+        MutableDocument d = f.D;
+        MutableNode template = d.CreateElement("template");
+        template.SetInnerHtml("<div><some-element><template><other-element>hello</other-element></template></some-element><other-element>world</other-element></div>");
+        MutableNode clone = d.ImportNode(template.TemplateContent, true);
+        Same(d.CustomElements, Q(clone, "some-element"));
+        Assert.True(IsInstance(d, Q(clone, "some-element"), f.GlobalSomeDef));
+        MutableNode inner = Q(Q(clone, "template").TemplateContent, "other-element");
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(inner));
+        Assert.Null(inner.CustomElementRegistry);
+        Assert.True(IsInstance(d, Q(clone, "other-element"), f.GlobalOtherDef) || Q(clone, "other-element").LocalName == "other-element");
+    }
+
+    [Fact]
+    public void ImportNode_depth_follows_the_deep_flag()
+    {
+        var f = new ImportFixture();
+        MutableDocument d = f.D;
+        Assert.False(d.ImportNode(Id(d, "root")).FirstChild is { IsNull: false });
+        Assert.False(d.ImportNode(Id(d, "root"), false).FirstChild is { IsNull: false });
+        Assert.True(d.ImportNode(Id(d, "root"), true).FirstChild is { IsNull: false });
+        Assert.True(d.ImportNode(Id(d, "root"), true, f.Scoped).FirstChild is { IsNull: false });
+    }
+
+    [Fact]
+    public void ImportNode_fallback_reaches_null_registry_descendants_under_a_non_null_ancestor()
+    {
+        var f = new ImportFixture();
+        MutableDocument d = f.D;
+        var fallbackDef = new Plain("some-element");
+        CustomElementRegistry fallback = d.CreateScopedCustomElementRegistry();
+        fallback.Define(fallbackDef);
+        MutableNode container = d.CreateElement("div", ElementNamespace.Html, null, null);
+        MutableNode child = d.CreateElement("some-element", ElementNamespace.Html, null, f.Scoped);
+        container.AppendChild(child);
+        MutableNode grandchild = d.CreateElement("some-element", ElementNamespace.Html, null, null);
+        child.AppendChild(grandchild);
+        Assert.Null(container.CustomElementRegistry);
+        Same(f.Scoped, child);
+        Assert.Null(grandchild.CustomElementRegistry);
+        MutableNode imported = d.ImportNode(container, true, fallback);
+        Same(fallback, imported); // the container with a null registry uses the fallback
+        Same(f.Scoped, imported.FirstChild); // a child with a registry keeps it
+        Same(fallback, imported.FirstChild.FirstChild); // the fallback, not the ancestor's registry
+        Assert.True(IsInstance(d, imported.FirstChild.FirstChild, fallbackDef));
+    }
+
+    // ---- element-mutation.html, element-mutation-null-registry-removal.html ----
+
+    private static readonly Action<MutableNode, MutableNode>[] s_mutations =
+    [
+        (parent, child) => parent.AppendChild(child),
+        (parent, child) => parent.PrependChild(child),
+        (parent, child) => parent.InsertBefore(child, default),
+    ];
+
+    public static TheoryData<int> Mutations() => [0, 1, 2];
+
+    private const string MutationMarkup =
+        "<div id=host><div id=shadow-host-1><template shadowrootmode=open shadowrootclonable=true shadowrootcustomelementregistry><div id=shadow-host-1-child></div></template></div>" +
+        "<div id=shadow-host-2><template shadowrootmode=open shadowrootclonable=true shadowrootcustomelementregistry><div id=shadow-host-2-child></div></template></div></div>";
+
+    [Theory]
+    [MemberData(nameof(Mutations))]
+    public void Mutations_do_not_change_the_registry_of_an_element(int which)
+    {
+        Action<MutableNode, MutableNode> mutation = s_mutations[which];
+        MutableDocument d = Page(MutationMarkup);
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        MutableNode element = d.CreateElement("new-element");
+        Same(d.CustomElements, element);
+        mutation(Body(d), element);
+        MutableNode shadow = d.CreateElement("div").AttachShadow(Open(registry));
+        mutation(shadow, element);
+        Assert.NotSame(registry, element.CustomElementRegistry); // a global registry element stays global in a scoped tree
+        mutation(Body(d), element);
+        Same(d.CustomElements, element);
+
+        // A scoped element does not change registry when moved out of its tree, or into another tree with another registry.
+        MutableNode clone = d.CloneNode(Id(d, "host"), true);
+        MutableNode root1 = Q(clone, "div").ShadowRoot;
+        MutableNode root2 = clone.LastChild.ShadowRoot;
+        MutableNode child1 = Q(root1, "div");
+        CustomElementRegistry r1 = d.CreateScopedCustomElementRegistry();
+        CustomElementRegistry r2 = d.CreateScopedCustomElementRegistry();
+        r1.Initialize(root1);
+        r2.Initialize(root2);
+        Same(r1, child1);
+        mutation(Id(d, "host"), child1);
+        Same(r1, child1);
+        mutation(root2, child1);
+        Same(r1, child1);
+
+        // A freshly created element keeps the global registry into and out of a scoped root, and between scoped roots.
+        MutableNode hostA = d.CreateElement("div");
+        MutableNode rootA = hostA.AttachShadow(Open(r1));
+        MutableNode hostB = d.CreateElement("div");
+        MutableNode rootB = hostB.AttachShadow(Open(r2));
+        MutableNode fresh = d.CreateElement("div");
+        Same(d.CustomElements, fresh);
+        mutation(rootA, fresh);
+        Same(d.CustomElements, fresh);
+        mutation(rootB, fresh);
+        Same(d.CustomElements, fresh);
+        fresh.Remove();
+        Same(d.CustomElements, fresh);
+    }
+
+    [Fact]
+    public void A_null_registry_element_keeps_it_after_removal_from_a_null_registry_root()
+    {
+        MutableDocument d = Page("<div id=host><template shadowrootmode=open shadowrootcustomelementregistry><x-el></x-el></template></div>");
+        MutableNode el = Q(Id(d, "host").ShadowRoot, "x-el");
+        Assert.Null(el.CustomElementRegistry);
+        el.Remove();
+        Assert.Null(el.CustomElementRegistry);
+    }
 }

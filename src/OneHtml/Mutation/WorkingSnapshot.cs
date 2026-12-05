@@ -449,6 +449,7 @@ public sealed partial class MutableDocument
                 // The host is in the arena unless the root itself is the top of it (serializing a root).
                 a.Aux[i] = s != root && _owner[s] >= 0 ? Map(idx, dict, _owner[s]) : -1;
                 a.DataOff[i] = _dataOff[s];
+                a.SetRefTarget(i, RefTargetOf(s));
             }
             else if (kind is NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction)
             {

@@ -304,7 +304,7 @@ internal static class HtmlRoleMapper
             int pos = 0;
             while (AsciiText.NextToken(ids, ref pos, out ReadOnlySpan<char> id))
             {
-                if (!n.GetElementById(id.ToString()).IsNull)
+                if (!n.GetReferencedElement(id.ToString()).IsNull)
                 {
                     return true;
                 }
@@ -360,7 +360,7 @@ internal static class HtmlRoleMapper
             return false;
         }
 
-        Node target = n.GetElementById(id.ToString());
+        Node target = n.GetReferencedElement(id.ToString());
         return !target.IsNull && HtmlSemantics.IsHtml(target, "datalist");
     }
 

@@ -314,6 +314,11 @@ internal sealed partial class EditModel
         Array.Copy(s.AValLen, d.AValLen, a);
         d.AttrTotal = a;
         d.AppendSide(s.Side.AsSpan(0, s.SideLen));
+        if (s.RefTargets is not null)
+        {
+            d.RefTargets = new Dictionary<int, string>(s.RefTargets);
+        }
+
         return d;
     }
 
@@ -347,6 +352,7 @@ internal sealed partial class EditModel
                 if (isRoot)
                 {
                     A.DataOff[content] = fa.DataOff[fa.Aux[src]];
+                    A.SetRefTarget(content, fa.RefTargetOf(fa.Aux[src]));
                     A.Aux[content] = copy;
                 }
 

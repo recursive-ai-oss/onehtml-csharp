@@ -169,6 +169,23 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     /// <summary>For a shadow root, its slot assignment mode.</summary>
     public SlotAssignmentMode SlotAssignment => D.RootFlag(S, Dom.ShadowBits.Manual) ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named;
 
+    /// <summary>
+    /// For a shadow root, its reference target (<c>ShadowRoot.referenceTarget</c>): the id of the element of the root that a reference to the
+    /// host by id stands for (see <see cref="RecursiveAI.OneHtml.Node.ResolveReferenceTarget"/>). <see langword="null"/> means none and the empty string
+    /// makes the reference unresolved. Setting it on a node that is not a shadow root throws.
+    /// </summary>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.HierarchyRequest"/> when the node is not a shadow root.</exception>
+    public string? ReferenceTarget
+    {
+        get => D.RefTargetOf(S);
+        set => D.ChangeRefTarget(S, value);
+    }
+
+    /// <summary>Sets <see cref="ReferenceTarget"/>; for call chains such as <c>host.ShadowRoot.SetReferenceTarget("id")</c>, where the property setter cannot be used on a returned value.</summary>
+    /// <param name="value">The id, the empty string, or <see langword="null"/> for none.</param>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.HierarchyRequest"/> when the node is not a shadow root.</exception>
+    public void SetReferenceTarget(string? value) => D.ChangeRefTarget(S, value);
+
     /// <summary>For a shadow root, its clonable flag.</summary>
     public bool Clonable => D.RootFlag(S, Dom.ShadowBits.Clonable);
 

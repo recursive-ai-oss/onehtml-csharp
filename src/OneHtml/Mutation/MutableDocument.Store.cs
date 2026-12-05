@@ -149,6 +149,7 @@ public sealed partial class MutableDocument
             if (a.Kind[i] == (byte)NodeKind.ShadowRoot)
             {
                 d._dataOff[i] = a.DataOff[i];
+                d.SetRefTarget(i, a.RefTargetOf(i));
             }
 
             if (a.Kind[i] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction)
@@ -323,6 +324,7 @@ public sealed partial class MutableDocument
         _aux[s] = -1;
         _owner[s] = -1;
         _height[s] = 0;
+        _refTargets?.Remove(s);
         _live++;
         if (kind == NodeKind.DocumentType || (kind == NodeKind.Element && (name == _atomStyle || name == _atomLink || name == _atomBase)))
         {
@@ -730,6 +732,7 @@ public sealed partial class MutableDocument
     {
         int r = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
         _dataOff[r] = ShadowBitsOf(root);
+        SetRefTarget(r, root.ReferenceTarget);
         _owner[r] = host;
         _aux[host] = r;
         _rootCount++;
@@ -843,6 +846,7 @@ public sealed partial class MutableDocument
             {
                 int rd = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
                 _dataOff[rd] = _dataOff[sr] | ShadowBits.Clonable;
+                SetRefTarget(rd, RefTargetOf(sr));
                 _owner[rd] = d;
                 _aux[d] = rd;
                 _rootCount++;

@@ -243,12 +243,12 @@ internal static class ElementState
     /// <summary>The form owner (HTML 4.10.18.3) as an arena index, or -1.</summary>
     public static int FormOwner(Node n)
     {
-        Document doc = n.Document!;
         int f = Find(n, "form");
         if (f >= 0)
         {
-            Node target = doc.GetElementById(n.AttrValue(f).ToString());
-            return IsHtml(target, "form") && target.GetRootNode() == n.GetRootNode() ? target.Index : -1;
+            // The id is looked up in the control's own tree scope; a host found there stands for the form its root's reference target names.
+            Node target = n.GetReferencedElement(n.AttrValue(f).ToString());
+            return IsHtml(target, "form") ? target.Index : -1;
         }
 
         for (Node p = Parent(n); !p.IsNull; p = Parent(p))

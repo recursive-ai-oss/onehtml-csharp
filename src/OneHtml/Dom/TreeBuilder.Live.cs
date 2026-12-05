@@ -31,6 +31,18 @@ internal sealed partial class TreeBuilder
     /// <summary>Called when a <c>&lt;meta&gt;</c> declares an encoding while the encoding is still tentative.</summary>
     internal Action<Encodings.WhatwgEncoding>? OnMetaEncoding { get; set; }
 
+    /// <summary>HTML "abort a parser": pops every open element; the document keeps what was built.</summary>
+    internal void AbortLive()
+    {
+        while (_sp > 0)
+        {
+            Pop();
+        }
+
+        _scriptReady = -1;
+        _stop = true;
+    }
+
     /// <summary>Stops the parse after the token being processed (the host must restart with another encoding).</summary>
     internal void StopLive() => _stop = true;
 

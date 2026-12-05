@@ -22,10 +22,12 @@ internal sealed class ScriptFailureException(string message) : Exception(message
 /// <c>test(function () { ... })</c> wrappers, over string, number and node expressions. It stands in for a script engine, whose language is not the
 /// subject here; anything else is reported as <see cref="UnsupportedScriptException"/>.
 /// </summary>
-internal sealed class MiniScript(IncrementalParser parser, Func<string, ParserResult> write)
+internal sealed class MiniScript(IncrementalParser parser, Func<string, ParserResult> write, Func<MutableDocument>? open = null, Action? close = null)
 {
     private readonly IncrementalParser _parser = parser;
     private readonly Func<string, ParserResult> _write = write;
+    private readonly Func<MutableDocument>? _open = open;
+    private readonly Action? _close = close;
 
     private readonly Dictionary<string, object?> _vars = [];
 
@@ -169,7 +171,13 @@ internal sealed class MiniScript(IncrementalParser parser, Func<string, ParserRe
             return;
         }
 
-        if (st.StartsWith("var t = async_test(", StringComparison.Ordinal) || st is "t.done()" or "document.close()" or "var t = async_test()")
+        if (st == "document.close()" && _close is not null)
+        {
+            _close();
+            return;
+        }
+
+        if (st.StartsWith("var t = async_test(", StringComparison.Ordinal) || st is "t.done()" or "var t = async_test()")
         {
             return;
         }
@@ -344,7 +352,7 @@ internal sealed class MiniScript(IncrementalParser parser, Func<string, ParserRe
                         }
 
                         Expect(')');
-                        v = MiniScript.Call(v, name, args);
+                        v = host.Call(v, name, args);
                     }
                     else
                     {
@@ -539,8 +547,13 @@ internal sealed class MiniScript(IncrementalParser parser, Func<string, ParserRe
         return default;
     }
 
-    private static object? Call(object? target, string name, List<object?> args)
+    private object? Call(object? target, string name, List<object?> args)
     {
+        if (target is MutableDocument && name == "open" && _open is not null)
+        {
+            return _open();
+        }
+
         if (target is string text && name == "slice")
         {
             int from = (int)(double)args[0]!;

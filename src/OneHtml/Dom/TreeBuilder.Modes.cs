@@ -304,6 +304,7 @@ internal sealed partial class TreeBuilder
                 return false;
             default:
                 _quirks = QuirksMode.Quirks;
+                _doc?.ParserSetDoctype(QuirksMode.Quirks, string.Empty, string.Empty);
                 _mode = Mode.BeforeHtml;
                 return true;
         }

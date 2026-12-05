@@ -24,6 +24,9 @@ public sealed partial class MutableDocument
         return Create(empty, options);
     }
 
+    /// <summary>The document's compatibility mode (what <c>document.compatMode</c> reports): set by the parser from the doctype (or its absence), and by <c>DocumentInput.Open</c> to no-quirks. A document made from a parsed <see cref="Document"/> starts with that document's mode.</summary>
+    public QuirksMode Mode => _mode;
+
     internal NameTable ParserNames => _names;
 
     internal NodeKind ParserKind(int s) => (NodeKind)_kind[s];
@@ -183,6 +186,23 @@ public sealed partial class MutableDocument
             FireChildrenChanged(parent);
             FirePostConnection(post);
         }
+    }
+
+    // DOM "replace all with null" within the document node, as document.open() does (HTML 8.4.2 step 11): every child leaves through the
+    // ordinary removal steps, so hooks, mutation records and (later) live range adjustments run.
+    internal void ParserReplaceAllWithNull()
+    {
+        if (MoOn || _hooks is not null)
+        {
+            MoPrecheck();
+            ReplaceAllObserved(0, ReadOnlySpan<int>.Empty);
+        }
+        else
+        {
+            RemoveAllChildren(0);
+        }
+
+        _dirty = true;
     }
 
     internal void ParserRemove(int node)

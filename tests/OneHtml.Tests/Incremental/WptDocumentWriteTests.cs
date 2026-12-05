@@ -20,6 +20,8 @@ public class WptDocumentWriteTests
     private static readonly string[] s_dirs =
     [
         Path.Combine("html", "webappapis", "dynamic-markup-insertion", "document-write"),
+        Path.Combine("html", "webappapis", "dynamic-markup-insertion", "opening-the-input-stream"),
+        Path.Combine("html", "webappapis", "dynamic-markup-insertion", "closing-the-input-stream"),
         Path.Combine("html", "syntax", "parsing"),
     ];
 
@@ -103,18 +105,27 @@ public class WptDocumentWriteTests
         string html = File.ReadAllText(Path.Combine(s_root, page));
         var parser = new IncrementalParser(new IncrementalParserOptions { ScriptingEnabled = true });
         MiniScript? script = null;
+        var input = new DocumentInput(parser);
         try
         {
-            script = new MiniScript(parser, text => WriteText(parser, script!, text));
+            script = new MiniScript(
+                parser,
+                text => WriteText(input, script!, text),
+                () =>
+                {
+                    input.Open();
+                    return parser.Document;
+                },
+                () => Drive(input, script!, input.Close()));
             int pos = 0;
             foreach (int n in Chunking.Sizes(chunking, html.Length, 11))
             {
-                Drive(parser, script, parser.Feed(html.AsSpan(pos, n)));
+                Drive(input, script, parser.Feed(html.AsSpan(pos, n)));
                 pos += n;
             }
 
-            Drive(parser, script, parser.End());
-            return ("pass", script.Assertions + " assertions");
+            Drive(input, script, parser.End());
+            return script.Assertions == 0 ? ("unsupported", "no assertion ran: the checks are in a frame, a timer or an event handler") : ("pass", script.Assertions + " assertions");
         }
         catch (UnsupportedScriptException e)
         {
@@ -126,13 +137,9 @@ public class WptDocumentWriteTests
         }
     }
 
-    private static ParserResult WriteText(IncrementalParser parser, MiniScript script, string text)
-    {
-        ParserResult r = parser.Write(text.AsSpan());
-        return Drive(parser, script, r, nested: true);
-    }
+    private static ParserResult WriteText(DocumentInput input, MiniScript script, string text) => Drive(input, script, input.Write(text.AsSpan()));
 
-    private static ParserResult Drive(IncrementalParser parser, MiniScript script, ParserResult r, bool nested = false)
+    private static ParserResult Drive(DocumentInput input, MiniScript script, ParserResult r)
     {
         while (r.Status is ParserStatus.ScriptReady or ParserStatus.Yielded)
         {
@@ -141,10 +148,9 @@ public class WptDocumentWriteTests
                 RunScript(script, r.Script);
             }
 
-            r = parser.Resume();
+            r = input.ActiveParser!.Resume();
         }
 
-        _ = nested;
         return r;
     }
 

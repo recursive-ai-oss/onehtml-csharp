@@ -124,14 +124,23 @@ public sealed class IncrementalParser
     private int _level;
     private long _written;
     private WhatwgEncoding? _encodingChange;
+    private readonly bool _scriptCreated;
+    private bool _aborted;
 
     /// <summary>Starts a parse into a new, empty working document.</summary>
     /// <param name="options">Options; <see langword="null"/> for the defaults.</param>
     public IncrementalParser(IncrementalParserOptions? options = null)
+        : this(options ?? new IncrementalParserOptions(), null, false)
     {
-        _options = options ?? new IncrementalParserOptions();
+    }
+
+    /// <summary>A parser for a document that exists already (the one <see cref="DocumentInput.Open"/> makes): it builds into the document's empty root.</summary>
+    internal IncrementalParser(IncrementalParserOptions options, MutableDocument? document, bool scriptCreated)
+    {
+        _options = options;
         _limits = _options.Limits ?? ParseLimits.Default;
-        _doc = MutableDocument.CreateForParser(_options.DocumentOptions ?? new MutableDocumentOptions { MaxValueLength = _limits.MaxInputLength, FragmentLimits = _limits }, _options.ScriptingEnabled);
+        _scriptCreated = scriptCreated;
+        _doc = document ?? MutableDocument.CreateForParser(_options.DocumentOptions ?? new MutableDocumentOptions { MaxValueLength = _limits.MaxInputLength, FragmentLimits = _limits }, _options.ScriptingEnabled);
         _tz = new HtmlTokenizer(_limits);
         var parse = new ParseOptions { ScriptingEnabled = _options.ScriptingEnabled, DeclarativeShadowRoots = _options.DeclarativeShadowRoots, Limits = _limits };
         _tb = new TreeBuilder(_doc, _tz, parse, _limits)
@@ -146,8 +155,17 @@ public sealed class IncrementalParser
     /// <summary>How many scripts are waiting for <see cref="Resume"/>: the script nesting level of HTML 13.2.6.4.8.</summary>
     public int ScriptNestingLevel => _level;
 
-    /// <summary>True once <see cref="ParserStatus.EndOfDocument"/> was returned.</summary>
+    /// <summary>True once <see cref="ParserStatus.EndOfDocument"/> was returned, or the parser was aborted.</summary>
     public bool IsFinished => _finished;
+
+    /// <summary>True for the parser <see cref="DocumentInput.Open"/> creates (HTML 8.4.2 "script-created parser"): it waits for <see cref="End"/> (document.close()) and always has an insertion point at the end of its input.</summary>
+    public bool IsScriptCreated => _scriptCreated;
+
+    /// <summary>True after <see cref="Abort"/>.</summary>
+    public bool IsAborted => _aborted;
+
+    /// <summary>True once <see cref="End"/> was called: the input has an explicit end.</summary>
+    public bool IsEnded => _ended;
 
     /// <summary>
     /// Set by the host while a script it has prepared is the document's "pending parsing-blocking script": text written meanwhile is
@@ -273,9 +291,48 @@ public sealed class IncrementalParser
     /// <exception cref="HtmlLimitExceededException">The write limits were exceeded; the parser cannot be used afterwards.</exception>
     public ParserResult Writeln(ReadOnlySpan<char> text, CancellationToken cancellationToken = default) => WriteCore(text, newline: true, cancellationToken);
 
+    /// <summary>
+    /// HTML 13.2.8 "abort a parser": throws away the input that is waiting, discards what would have been added, pops every open element,
+    /// and finishes the parser. Later calls do nothing and report <see cref="ParserStatus.EndOfDocument"/>. The "active parser was aborted"
+    /// flag, readiness changes and the rest of "abort a document" belong to the host (see <see cref="DocumentInput"/>).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The parser failed earlier.</exception>
+    public void Abort()
+    {
+        if (_faulted)
+        {
+            throw new InvalidOperationException("The parser failed earlier and cannot be used.");
+        }
+
+        if (_aborted)
+        {
+            return;
+        }
+
+        _aborted = true;
+        _finished = true;
+        _level = 0;
+        _yielded = false;
+        PendingParsingBlockingScript = false;
+        _tz.Discard();
+        _tb.AbortLive();
+    }
+
+    /// <summary>The explicit end of the input without running (document.close() with a pending parsing-blocking script).</summary>
+    internal ParserResult MarkEnded()
+    {
+        _ended = true;
+        return Result(ParserStatus.NeedMoreInput);
+    }
+
     private ParserResult WriteCore(ReadOnlySpan<char> text, bool newline, CancellationToken cancellationToken)
     {
         Check(allowAfterEnd: true);
+        if (_aborted)
+        {
+            return Result(ParserStatus.EndOfDocument);
+        }
+
         if (_finished)
         {
             throw new InvalidOperationException("The document has ended; writing now would need document.open.");
@@ -287,9 +344,9 @@ public sealed class IncrementalParser
             throw new DomException(DomExceptionKind.InvalidStateError, "document.write is not allowed while the parser constructs a custom element.");
         }
 
-        if (_level == 0)
+        if (_level == 0 && !(_scriptCreated && !_ended))
         {
-            throw new InvalidOperationException("The insertion point is undefined: no script is waiting, so document.write would call document.open, which the parser does not do.");
+            throw new InvalidOperationException("The insertion point is undefined: no script is waiting and the parser has no open input, so document.write must go through DocumentInput.Write, which opens the document first.");
         }
 
         long total = _written + text.Length + (newline ? 1 : 0);
@@ -300,6 +357,20 @@ public sealed class IncrementalParser
         }
 
         _written = total;
+        if (_level == 0)
+        {
+            // A script-created parser: the insertion point is the end of its input (HTML 8.4.2, document open step 17).
+            try
+            {
+                AppendNormalized(newline ? string.Concat(text, "\n").AsSpan() : text);
+                return PendingParsingBlockingScript ? Result(ParserStatus.NeedMoreInput) : Run(cancellationToken);
+            }
+            catch (Exception e) when (Fault(e, cancellationToken))
+            {
+                throw;
+            }
+        }
+
         char[] copy = ArrayPool<char>.Shared.Rent(text.Length + 1);
         try
         {
@@ -461,6 +532,11 @@ public sealed class IncrementalParser
 
     private ParserResult Run(CancellationToken cancellationToken)
     {
+        if (_aborted)
+        {
+            return Result(ParserStatus.EndOfDocument);
+        }
+
         if (_encodingChange is not null)
         {
             return Result(ParserStatus.EncodingChange);

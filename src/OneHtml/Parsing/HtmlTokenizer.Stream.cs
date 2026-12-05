@@ -39,6 +39,16 @@ public sealed partial class HtmlTokenizer
     /// <summary>The total characters taken in so far, fed and written.</summary>
     internal long StreamTotal => _streamTotal;
 
+    /// <summary>Throws away everything buffered and every insertion point (HTML "abort a parser"); the tokenizer then reads nothing more.</summary>
+    internal void Discard()
+    {
+        _pos = _slen = _sphys = 0;
+        _insertionCount = 0;
+        _backoffUntil = 0;
+        _final = true;
+        _state = State.Eof;
+    }
+
     /// <summary>Adds input after everything already buffered.</summary>
     internal void AppendInput(ReadOnlySpan<char> text)
     {

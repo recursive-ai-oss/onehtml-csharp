@@ -29,7 +29,7 @@ public sealed partial class MutableDocument
     private long _structVersion;
     private InteractionState? _liveState;
     private SelectorMatchOptions? _liveOptions;
-    private CustomProbe? _probe;
+    private ICustomElementProbe? _probe;
     private ICustomElementStates? _customStates;
     private readonly Dictionary<string, SelectorList> _selectorCache = new(StringComparer.Ordinal);
     private Dictionary<int, Dictionary<string, List<int>>>? _idIndexes;
@@ -83,8 +83,8 @@ public sealed partial class MutableDocument
     }
 
     /// <summary>
-    /// The registry that answers <c>:defined</c> and <c>:state()</c> in queries on the live tree. With none (the default) every element is
-    /// defined and no custom state matches, as on a snapshot.
+    /// The host's answer to <c>:defined</c> and <c>:state()</c> in queries on the live tree. With none (the default) the document's own custom
+    /// element registry state answers, so a live query agrees with the same query on a snapshot of the document.
     /// </summary>
     public ICustomElementStates? CustomElementStates
     {
@@ -92,7 +92,7 @@ public sealed partial class MutableDocument
         set
         {
             _customStates = value;
-            _probe = value is null ? null : new CustomProbe(this, value);
+            _probe = value is null ? new DocumentProbe(this) : new CustomProbe(this, value);
         }
     }
 
@@ -319,7 +319,7 @@ public sealed partial class MutableDocument
         _liveState.SetForm(form);
         SelectorMatchOptions o = _liveOptions ??= new SelectorMatchOptions { State = _liveState };
         o.ScopeOverride = scope;
-        o.Custom = _probe;
+        o.Custom = _probe ??= new DocumentProbe(this);
         return o;
     }
 
@@ -353,6 +353,14 @@ public sealed partial class MutableDocument
         }
 
         return FormStateOverrides.Empty.With(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(changes));
+    }
+
+    // The default: the document's own element states (HTML 4.13.5 custom element state, ElementInternals states), as a snapshot's facts carry them.
+    private sealed class DocumentProbe(MutableDocument doc) : ICustomElementProbe
+    {
+        public bool IsDefined(Node element) => doc.CeIsDefined(doc.Make(element.Index));
+
+        public bool HasCustomState(Node element, string state) => doc.CeHasStateSlot(element.Index, state);
     }
 
     private sealed class CustomProbe(MutableDocument doc, ICustomElementStates states) : ICustomElementProbe

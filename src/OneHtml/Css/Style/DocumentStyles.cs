@@ -33,6 +33,12 @@ public enum PseudoElementKind : byte
 
     /// <summary><c>::slider-fill</c> (Firefox: <c>::-moz-range-progress</c>), the part of the track before the thumb of an <c>input type=range</c>.</summary>
     SliderFill = 7,
+
+    /// <summary><c>::first-line</c>, the first formatted line of a block container (CSS Pseudo-Elements 4 section 2.1). Only the properties that apply to the line are kept (fonts, color, backgrounds, text spacing and decoration); the extent of the line is layout's.</summary>
+    FirstLine = 8,
+
+    /// <summary><c>::first-letter</c>, the first letter of a block container's first line (CSS Pseudo-Elements 4 section 2.2). The properties of <see cref="FirstLine"/> plus margins, padding, borders, <c>float</c> and <c>initial-letter</c>; the letter itself is layout's.</summary>
+    FirstLetter = 9,
 }
 
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>

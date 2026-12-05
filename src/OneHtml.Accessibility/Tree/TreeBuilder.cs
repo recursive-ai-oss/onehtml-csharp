@@ -1450,7 +1450,7 @@ internal sealed class TreeBuilder
         int count = 0;
         while (OwnsMap.NextToken(value, ref pos, out string id) && count++ < _opt.MaxIdReferences)
         {
-            Node t = n.DomNode.GetElementById(id);
+            Node t = n.DomNode.GetReferencedElement(id);
             if (t.IsNull)
             {
                 if (!broken.Contains(id))
@@ -1709,7 +1709,7 @@ internal sealed class TreeBuilder
         string? form = el.GetAttribute("form");
         if (form is not null)
         {
-            Node f = el.GetElementById(form);
+            Node f = el.GetReferencedElement(form);
             return f.IsNull ? -1 : f.Index;
         }
 

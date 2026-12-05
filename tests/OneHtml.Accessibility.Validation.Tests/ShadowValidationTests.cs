@@ -102,6 +102,67 @@ public sealed class ShadowValidationTests
         Assert.True(r.Tree.GetHidden(r.Document.Root.QuerySelector("button")).IsNotRendered);
     }
 
+    [Fact]
+    public void A_label_for_a_host_satisfies_the_label_rule_for_the_input_its_target_names()
+    {
+        CheckReport ok = Check("<body><label for=h>Name</label><x-a id=h><template shadowrootmode=open shadowrootreferencetarget=in><input id=in></template></x-a></body>");
+        Assert.Empty(Of(ok, "label", Outcome.Failed));
+        Assert.Contains(Of(ok, "label", Outcome.Passed), r => r.Target.Id == "in");
+
+        // With no target the label names the host, which is not a control: the input has no label.
+        CheckReport none = Check("<body><label for=h>Name</label><x-a id=h><template shadowrootmode=open><input id=in></template></x-a></body>");
+        Assert.Contains(Of(none, "label", Outcome.Failed), r => r.Target.Id == "in");
+    }
+
+    [Fact]
+    public void An_aria_reference_to_a_host_is_valid_when_its_target_resolves_and_dangling_when_not()
+    {
+        CheckReport ok = Check("<body><x-a id=h><template shadowrootmode=open shadowrootreferencetarget=t><span id=t>name</span></template></x-a><button aria-labelledby=h></button></body>");
+        Assert.DoesNotContain(ok.Results, x => x.RuleId == "aria-valid-attr-value" && x.Outcome is Outcome.Failed or Outcome.NeedsReview);
+        Assert.Empty(Of(ok, "button-name", Outcome.Failed));
+
+        CheckReport bad = Check("<body><x-a id=h><template shadowrootmode=open shadowrootreferencetarget=missing><span id=t>name</span></template></x-a><button aria-labelledby=h></button></body>");
+        Assert.Contains(bad.Results, x => x.RuleId == "aria-valid-attr-value" && x.Outcome is Outcome.Failed or Outcome.NeedsReview);
+        Assert.NotEmpty(Of(bad, "button-name", Outcome.Failed));
+    }
+
+    [Fact]
+    public void Rechecks_equal_fresh_checks_on_a_page_that_uses_targets()
+    {
+        const string html = "<body><label for=h>Name</label><x-a id=h><template shadowrootmode=open shadowrootreferencetarget=a><input id=a><input id=b></template></x-a><button aria-labelledby=h id=bt></button></body>";
+        int steps = 0;
+        for (int seed = 0; seed < 8; seed++)
+        {
+            var rng = new Random(300 + seed);
+            var checker = new Checker();
+            Document doc = Document.Parse(html);
+            DocumentStyles styles = DocumentStyles.Create(doc);
+            AccessibilityTree tree = AccessibilityTree.Build(doc, styles);
+            CheckReport report = checker.Check(tree);
+            for (int step = 0; step < 6; step++)
+            {
+                List<Edit> edits = RandomEdits.Next(doc, rng, 1 + rng.Next(3));
+                EditResult result = doc.Apply(edits);
+                if (!result.Succeeded)
+                {
+                    continue;
+                }
+
+                RestyleResult rr = styles.Restyle(result);
+                AccessibilityTree updated = tree.Update(result, rr);
+                CheckReport re = checker.Recheck(report, result, rr, updated);
+                Assert.Equal(RecheckEquivalenceTests.Describe(checker.Check(updated)), RecheckEquivalenceTests.Describe(re));
+                steps++;
+                doc = result.Document!;
+                styles = rr.Styles;
+                tree = updated;
+                report = re;
+            }
+        }
+
+        Assert.True(steps > 10);
+    }
+
     [Theory]
     [InlineData("shadow-ax/basic.html")]
     [InlineData("shadow-ax/refs.html")]

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 
 namespace RecursiveAI.OneHtml.Dom;
@@ -54,6 +55,25 @@ internal sealed class Arena
     // Text the source does not hold verbatim: decoded character references, replaced characters, merged runs.
     public char[] Side = [];
     public int SideLen;
+
+    // Shadow roots: the reference target (the shadowrootreferencetarget attribute, ShadowRoot.referenceTarget) of each root that has one,
+    // by root index. A present but empty value is the empty string; a root without one is not in the table.
+    public Dictionary<int, string>? RefTargets;
+
+    /// <summary>The reference target of a shadow root, or null.</summary>
+    public string? RefTargetOf(int root) => RefTargets is not null && RefTargets.TryGetValue(root, out string? v) ? v : null;
+
+    /// <summary>Sets or (with null) clears the reference target of a root. Only used while the arena is being built.</summary>
+    public void SetRefTarget(int root, string? value)
+    {
+        if (value is null)
+        {
+            RefTargets?.Remove(root);
+            return;
+        }
+
+        (RefTargets ??= [])[root] = value;
+    }
 
     private readonly int _maxNodes;
     private readonly int _maxAttributes;

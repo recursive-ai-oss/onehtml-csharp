@@ -28,6 +28,7 @@ public sealed class ShadowRootInit
             SlotAssignment = root.SlotAssignment,
             Clonable = root.Clonable,
             Serializable = root.Serializable,
+            ReferenceTarget = root.ReferenceTarget,
         };
     }
 
@@ -40,8 +41,23 @@ public sealed class ShadowRootInit
     /// <summary>The root's slot assignment mode. Default <see cref="SlotAssignmentMode.Named"/>.</summary>
     public SlotAssignmentMode SlotAssignment { get; init; }
 
+    /// <summary>
+    /// The root's reference target (<c>ShadowRootInit.referenceTarget</c>): the id of the element in the root that a reference to the host
+    /// stands for. <see langword="null"/> (the default) means none; the empty string makes references to the host unresolved.
+    /// </summary>
+    public string? ReferenceTarget { get; init; }
+
     /// <summary>The root's clonable flag. Default <see langword="false"/>.</summary>
     public bool Clonable { get; init; }
+
+    /// <summary>
+    /// The <c>customElementRegistry</c> member of <c>ShadowRootInit</c> (HTML 4.13.4, DOM 4.9): the registry the new root gives to the elements that
+    /// have none. Used only when <see cref="CustomElementRegistryIsSet"/> is true; null then means a null registry.
+    /// </summary>
+    public CustomElementRegistry? CustomElementRegistry { get; init; }
+
+    /// <summary>True when the dictionary member <c>customElementRegistry</c> was given (even as null). When false the root uses the document's global registry.</summary>
+    public bool CustomElementRegistryIsSet { get; init; }
 
     /// <summary>The root's serializable flag. Default <see langword="false"/>.</summary>
     public bool Serializable { get; init; }
@@ -145,6 +161,38 @@ public sealed partial class MutableDocument
     }
 
     internal int HostOfRoot(int s) => _kind[s] == (byte)NodeKind.ShadowRoot ? _owner[s] : -1;
+
+    private Dictionary<int, string>? _refTargets;
+
+    internal string? RefTargetOf(int s) => _refTargets is not null && _refTargets.TryGetValue(s, out string? v) ? v : null;
+
+    internal void SetRefTarget(int s, string? value)
+    {
+        if (value is null)
+        {
+            _refTargets?.Remove(s);
+            return;
+        }
+
+        (_refTargets ??= [])[s] = value;
+    }
+
+    /// <summary>Sets the reference target of a root; the commit that follows reports the change through a new snapshot.</summary>
+    internal void ChangeRefTarget(int root, string? value)
+    {
+        if (_kind[root] != (byte)NodeKind.ShadowRoot)
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequest, "Only a shadow root has a reference target.");
+        }
+
+        if (string.Equals(RefTargetOf(root), value, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        SetRefTarget(root, value);
+        _dirty = true;
+    }
 
     internal bool RootFlag(int s, int bit) => _kind[s] == (byte)NodeKind.ShadowRoot && (_dataOff[s] & bit) != 0;
 
@@ -531,6 +579,11 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.NotSupportedError, "Only an HTML element can host a shadow root.");
         }
 
+        if (init.CustomElementRegistryIsSet && init.CustomElementRegistry is { } given && !ReferenceEquals(given.Document, this))
+        {
+            throw new DomException(DomExceptionKind.NotSupportedError, "The registry belongs to another document.");
+        }
+
         string name = _names.NameOf(_name[e]);
         if (!IsValidShadowHostName(name))
         {
@@ -554,6 +607,11 @@ public sealed partial class MutableDocument
 
             RemoveAllChildren(existing);
             _dataOff[existing] &= ~ShadowBits.Declarative;
+            if (init.ReferenceTarget is not null)
+            {
+                SetRefTarget(existing, init.ReferenceTarget);
+            }
+
             _dirty = true;
             return Make(existing);
         }
@@ -596,7 +654,18 @@ public sealed partial class MutableDocument
             bits |= ShadowBits.Declarative;
         }
 
+        // DOM 4.9 "attach a shadow root": a precustomized or custom host makes its root available to its element internals.
+        if (CeState(e) is CustomElementState.Precustomized or CustomElementState.Custom)
+        {
+            bits |= ShadowBits.AvailableToInternals;
+        }
+
         _dataOff[root] = bits;
+        if (init.CustomElementRegistryIsSet)
+        {
+            CeSetSel(root, RegSel.Of(init.CustomElementRegistry));
+        }
+        SetRefTarget(root, init.ReferenceTarget);
 
         // The root did not exist when the transaction began, so nodes put into it are not "attached" in the baseline.
         Rec(root);

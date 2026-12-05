@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using RecursiveAI.OneHtml.Dom;
 
 namespace RecursiveAI.OneHtml.Selectors;
@@ -35,15 +36,37 @@ internal static class LabelControl
             return default;
         }
 
-        var labelNode = new Node(doc, label);
-        if (labelNode.TryGetAttributeValue("for", out ReadOnlySpan<char> forId))
+        return ControlOf(new Node(doc, label));
+    }
+
+    /// <summary>The labeled control of a label element (see <see cref="Node.Control"/>).</summary>
+    public static Node ControlOf(Node label)
+    {
+        if (label.IsNull || !IsLabel(label))
         {
-            int target = doc.Index.FirstWithId(Node.RootIndex(doc.Arena, label), forId);
-            return target >= 0 && IsLabelable(new Node(doc, target)) ? new Node(doc, target) : default;
+            return default;
         }
 
-        foreach (Node d in labelNode.DescendantElements)
+        if (label.TryGetAttributeValue("for", out ReadOnlySpan<char> forId))
         {
+            Node t = label.ReferencedElementOf(forId);
+            return IsLabelable(t) ? t : default;
+        }
+
+        foreach (Node d in label.DescendantElements)
+        {
+            if (!d.ShadowRoot.IsNull && d.ShadowRoot.ReferenceTarget is not null)
+            {
+                // A host with a reference target stands for the element it resolves to, which counts only when it is labelable.
+                Node t = d.ResolveReferenceTarget();
+                if (IsLabelable(t))
+                {
+                    return t;
+                }
+
+                continue;
+            }
+
             if (IsLabelable(d))
             {
                 return d;
@@ -51,6 +74,60 @@ internal static class LabelControl
         }
 
         return default;
+    }
+
+    /// <summary>The labels of a control (see <see cref="Node.Labels"/>).</summary>
+    public static IReadOnlyList<Node> LabelsOf(Node control)
+    {
+        if (control.IsNull || !IsLabelable(control))
+        {
+            return [];
+        }
+
+        // The scopes a label can be in: the control's own and those of the hosts above it. The outermost one bounds the walk.
+        var scopes = new HashSet<int>();
+        Node scope = control.GetRootNode();
+        Node outermost = scope;
+        while (true)
+        {
+            scopes.Add(scope.Index);
+            outermost = scope;
+            if (!scope.IsShadowRoot)
+            {
+                break;
+            }
+
+            scope = scope.Host.GetRootNode();
+        }
+
+        var result = new List<Node>();
+        var stack = new Stack<Node>();
+        stack.Push(outermost);
+        while (stack.Count > 0)
+        {
+            Node n = stack.Pop();
+            if (n.IsElement && IsLabel(n) && scopes.Contains(n.GetRootNode().Index) && ControlOf(n) == control)
+            {
+                result.Add(n);
+            }
+
+            // Shadow-including preorder: a host's root comes before its light children.
+            for (Node c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            {
+                stack.Push(c);
+            }
+
+            Node root = n.IsElement ? n.ShadowRoot : default;
+            if (!root.IsNull)
+            {
+                for (Node c = root.LastChild; !c.IsNull; c = c.PreviousSibling)
+                {
+                    stack.Push(c);
+                }
+            }
+        }
+
+        return result;
     }
 
     private static bool IsLabel(Node n) => n.Namespace == ElementNamespace.Html && n.LocalName == "label";

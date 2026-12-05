@@ -18,6 +18,8 @@ internal static class PseudoNames
         PseudoElementKind.SliderThumb => "slider-thumb",
         PseudoElementKind.SliderTrack => "slider-track",
         PseudoElementKind.SliderFill => "slider-fill",
+        PseudoElementKind.FirstLine => "first-line",
+        PseudoElementKind.FirstLetter => "first-letter",
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
@@ -28,7 +30,7 @@ internal static class PseudoNames
     /// </summary>
     public static string? Canonical(string? selectorName) => selectorName switch
     {
-        "before" or "after" or "marker" or "selection" or "placeholder" or "slider-thumb" or "slider-track" or "slider-fill" => selectorName,
+        "before" or "after" or "marker" or "selection" or "placeholder" or "slider-thumb" or "slider-track" or "slider-fill" or "first-line" or "first-letter" => selectorName,
         "-webkit-input-placeholder" => "placeholder",
         "-webkit-slider-thumb" or "-moz-range-thumb" => "slider-thumb",
         "-webkit-slider-runnable-track" or "-moz-range-track" => "slider-track",
@@ -91,6 +93,61 @@ internal static class HighlightProperties
         foreach (int id in Ids)
         {
             flags[id] = true;
+        }
+
+        return flags;
+    }
+}
+
+/// <summary>
+/// The properties that apply to <c>::first-line</c> and <c>::first-letter</c> (CSS Pseudo-Elements 4 sections 2.1 and 2.2): the inline-level text
+/// properties (fonts, color, opacity, backgrounds, spacing, text decoration, transform, shadow, emphasis, <c>line-height</c>, <c>vertical-align</c>),
+/// and for <c>::first-letter</c> also the box properties of a floated initial letter (margins, padding, borders, <c>float</c>, <c>initial-letter</c>,
+/// <c>box-decoration-break</c>). A declaration of any other property in a rule for these pseudo-elements has no effect. Custom properties always apply.
+/// </summary>
+internal static class FormattedPartProperties
+{
+    private static readonly string[] Prefixes =
+    [
+        "font", "background", "text-decoration", "text-underline", "text-emphasis", "text-shadow", "text-transform", "-webkit-text-fill", "-webkit-text-stroke", "-webkit-text-",
+    ];
+
+    private static readonly string[] Exact = ["color", "opacity", "word-spacing", "letter-spacing", "line-height", "vertical-align", "text-box-trim", "text-box-edge"];
+
+    private static readonly string[] LetterPrefixes = ["margin", "padding", "border", "float", "initial-letter", "box-decoration-break"];
+
+    private static readonly bool[] Line = Build(false);
+
+    private static readonly bool[] Letter = Build(true);
+
+    /// <summary>Whether a declared value applies to the pseudo-element (<paramref name="letter"/> true for <c>::first-letter</c>).</summary>
+    public static bool Applies(StyleValue v, bool letter)
+    {
+        bool[] flags = letter ? Letter : Line;
+        return v.CustomName is not null || ((uint)v.PropertyId < (uint)flags.Length && flags[v.PropertyId]);
+    }
+
+    private static bool[] Build(bool letter)
+    {
+        var flags = new bool[PropertyIds.Count];
+        for (int i = 0; i < flags.Length; i++)
+        {
+            string n = PropertyIds.Info[i].Name;
+            bool ok = Array.IndexOf(Exact, n) >= 0;
+            foreach (string p in Prefixes)
+            {
+                ok |= n.StartsWith(p, StringComparison.Ordinal);
+            }
+
+            if (letter)
+            {
+                foreach (string p in LetterPrefixes)
+                {
+                    ok |= n.StartsWith(p, StringComparison.Ordinal) && n is not ("border-collapse" or "border-spacing");
+                }
+            }
+
+            flags[i] = ok;
         }
 
         return flags;

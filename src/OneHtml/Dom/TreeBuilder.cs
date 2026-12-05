@@ -855,7 +855,16 @@ internal sealed partial class TreeBuilder
         {
             // HTML 13.2.6.1 "insert an element at the adjusted insertion location": the element is made first (a custom element is
             // constructed there), then the insertion runs inside its own custom element reactions queue.
-            _ = RealOf(e);
+            _registryParent = parent >= 0 ? RealOf(parent) : -1;
+            try
+            {
+                _ = RealOf(e);
+            }
+            finally
+            {
+                _registryParent = -1;
+            }
+
             _doc.ParserPushQueue();
             try
             {

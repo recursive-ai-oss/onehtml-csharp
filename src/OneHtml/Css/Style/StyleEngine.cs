@@ -981,6 +981,9 @@ internal sealed class StyleEngine
 
         // A highlight style also exists when only an ancestor's does (highlight inheritance), with no rule of its own.
         bool inherits = highlight && highlightParent is not null;
+
+        // ::first-line and ::first-letter take a limited set of properties.
+        int formatted = pseudo == "first-line" ? 1 : pseudo == "first-letter" ? 2 : 0;
         CascadeScratch s = GetScratch();
         s.Candidates.Clear();
         s.Matched.Clear();
@@ -1058,7 +1061,7 @@ internal sealed class StyleEngine
             {
                 foreach (StyleValue v in d.Values)
                 {
-                    if (!highlight || HighlightProperties.Applies(v))
+                    if ((!highlight || HighlightProperties.Applies(v)) && (formatted == 0 || FormattedPartProperties.Applies(v, formatted == 2)))
                     {
                         Offer(s, MakeCand(s, rule, spec, d, v));
                     }

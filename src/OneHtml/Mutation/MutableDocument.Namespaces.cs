@@ -392,12 +392,12 @@ public sealed partial class MutableDocument
         (string? uri, string? prefix, string local) = XmlNames.ValidateAndExtract(namespaceUri, qualifiedName, XmlNames.Context.Element);
         ElementNamespace en = XmlNames.ElementNamespaceOf(uri);
         int s;
-        if (en == ElementNamespace.Html && (_ceRegistry is { Count: > 0 } || isValue is not null))
+        if (en == ElementNamespace.Html && (CeActive || isValue is not null))
         {
             bool own = CeBegin(false);
             try
             {
-                s = CeCreate(local, en, isValue, true);
+                s = CeCreate(local, en, isValue, true, RegSel.Global);
             }
             finally
             {

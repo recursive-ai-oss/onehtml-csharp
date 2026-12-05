@@ -373,6 +373,11 @@ internal sealed class MarkupWriter
             Attribute("shadowrootclonable", string.Empty);
         }
 
+        if (_a.RefTargetOf(root) is { } referenceTarget)
+        {
+            Attribute("shadowrootreferencetarget", EscapeAttributeValue(referenceTarget, _style.Quote));
+        }
+
         sb.Append('>');
     }
 

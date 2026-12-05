@@ -355,6 +355,20 @@ public sealed class AccessibilityTree
         return Next(newDocument, changes, restyle.Styles, seeds, reason, facts, ct);
     }
 
+    internal static bool UsesReferenceTargets(Document doc)
+    {
+        for (int i = 1; i < doc.NodeCount; i++)
+        {
+            Node n = doc.GetNode(i);
+            if (n.IsShadowRoot && n.ReferenceTarget is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private AccessibilityTree Next(Document newDocument, ChangeSet? changes, DocumentStyles styles, IReadOnlyList<int> seeds, string? fullReason, RenderedFacts? facts, CancellationToken ct)
     {
         // Facts describe one snapshot under one context, so none carry over; a tree whose names were computed with facts is not a
@@ -372,6 +386,9 @@ public sealed class AccessibilityTree
             fullReason ??= "the previous tree used rendered facts, which do not describe the new snapshot";
         }
 
+        // An ID reference that stands for the element inside a host depends on that element, which the dependency index does not follow
+        // (the reader names the host's id, the target is another node), so a document that uses reference targets is rebuilt.
+        fullReason ??= UsesReferenceTargets(Document) || UsesReferenceTargets(newDocument) ? "the document uses shadow root reference targets" : null;
         fullReason ??= LimitReached ? "the previous tree reached a limit" : UsedCounters ? "CSS counters took part in a name" : null;
         if (fullReason is not null)
         {

@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Meter regions and parts.** `:optimum`, `:suboptimum` and `:even-less-good` match an HTML `meter` by the region its value falls in, from `value`, `min`, `max`, `low`, `high` and `optimum` with the HTML defaults and clamping, and never match another element; attribute edits restyle them. `meter::slider-track` and `meter::slider-fill` (and the browsers' aliases) now have a style through `GetPseudoStyle`, with the CSS Forms base-appearance defaults. Range inputs are unchanged.
+
 ## [1.9.0-preview.2] - 2026-12-05
 
 ### Added

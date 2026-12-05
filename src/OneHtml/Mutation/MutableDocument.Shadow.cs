@@ -11,6 +11,25 @@ public sealed class ShadowRootInit
     /// <param name="mode">The root's mode; it is required, as in the DOM.</param>
     public ShadowRootInit(ShadowRootMode mode) => Mode = mode;
 
+    /// <summary>A shadow root as an initializer (WebIDL lets <c>attachShadow</c> take a <c>ShadowRoot</c>, which has the same members): its mode, delegates focus, slot assignment, clonable and serializable.</summary>
+    /// <param name="root">A shadow root.</param>
+    /// <exception cref="ArgumentException">The node is not a shadow root.</exception>
+    public static ShadowRootInit Of(MutableNode root)
+    {
+        if (!root.IsShadowRoot)
+        {
+            throw new ArgumentException("The node is not a shadow root.", nameof(root));
+        }
+
+        return new ShadowRootInit(root.ShadowRootMode)
+        {
+            DelegatesFocus = root.DelegatesFocus,
+            SlotAssignment = root.SlotAssignment,
+            Clonable = root.Clonable,
+            Serializable = root.Serializable,
+        };
+    }
+
     /// <summary>The mode of the root.</summary>
     public ShadowRootMode Mode { get; }
 
@@ -96,6 +115,32 @@ public sealed partial class MutableDocument
 
         int r = _aux[s];
         return r >= 0 && _kind[r] == (byte)NodeKind.ShadowRoot ? r : -1;
+    }
+
+    internal int ShadowIncludingDepth(int s)
+    {
+        int d = 0;
+        int x = s;
+        while (d <= _opt.MaxDepth + 1)
+        {
+            int p = _parent[x];
+            if (p < 0)
+            {
+                if (_kind[x] == (byte)NodeKind.ShadowRoot && _owner[x] >= 0)
+                {
+                    p = _owner[x];
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            x = p;
+            d++;
+        }
+
+        return d;
     }
 
     internal int HostOfRoot(int s) => _kind[s] == (byte)NodeKind.ShadowRoot ? _owner[s] : -1;
@@ -355,8 +400,10 @@ public sealed partial class MutableDocument
     // After node was linked under parent: the insert steps of DOM 4.2.3 that concern slots.
     private void OnLinked(int parent, int node)
     {
+        // DOM 4.2.3 says "named" here; browsers (and the WPT imperative slot tests) also give a node back to the slot that still holds it
+        // by manual assignment when it is put under the host again, so both modes assign on insertion.
         int r = RootOfHost(parent);
-        if (r >= 0 && (_dataOff[r] & ShadowBits.Manual) == 0 && IsSlottable((NodeKind)_kind[node]))
+        if (r >= 0 && IsSlottable((NodeKind)_kind[node]))
         {
             AssignSlot(node);
         }
@@ -503,6 +550,12 @@ public sealed partial class MutableDocument
             return Make(existing);
         }
 
+        // Nesting through shadow roots counts toward MaxDepth like any other nesting.
+        if (ShadowIncludingDepth(e) + 1 > _opt.MaxDepth)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "MaxDepth (" + _opt.MaxDepth + ") would be exceeded.");
+        }
+
         int root = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
         int bits = 0;
         if (init.Mode == ShadowRootMode.Closed)
@@ -558,6 +611,14 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.HierarchyRequest, "Only a slot element can take manually assigned nodes.");
         }
 
+        foreach (int n in nodes)
+        {
+            if (!IsSlottable((NodeKind)_kind[n]))
+            {
+                throw new ArgumentException("Only an element or a text node can be assigned to a slot.", nameof(nodes));
+            }
+        }
+
         _manualOf ??= [];
         _manualLists ??= [];
         if (_manualLists.TryGetValue(slot, out List<int>? old))
@@ -574,7 +635,12 @@ public sealed partial class MutableDocument
         var set = new List<int>();
         foreach (int n in nodes)
         {
-            if (IsSlottable((NodeKind)_kind[n]) && !set.Contains(n))
+            if (!IsSlottable((NodeKind)_kind[n]))
+            {
+                throw new ArgumentException("Only an element or a text node can be assigned to a slot.", nameof(nodes));
+            }
+
+            if (!set.Contains(n))
             {
                 set.Add(n);
             }

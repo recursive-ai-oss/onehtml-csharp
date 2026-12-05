@@ -131,9 +131,18 @@ public sealed partial class MutableDocument
 
     private int Depth(int slot)
     {
+        // Counts shadow-including ancestors: a shadow root is one level below its host.
         int d = 0;
-        for (int p = _parent[slot]; p >= 0; p = _parent[p])
+        int x = slot;
+        while (true)
         {
+            int p = _parent[x] >= 0 ? _parent[x] : (_kind[x] == (byte)NodeKind.ShadowRoot ? _owner[x] : -1);
+            if (p < 0)
+            {
+                break;
+            }
+
+            x = p;
             if (++d > _opt.MaxDepth)
             {
                 break;

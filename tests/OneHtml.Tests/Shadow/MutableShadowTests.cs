@@ -231,7 +231,7 @@ public class MutableShadowTests
         MutableNode p1 = Q(d, "p1");
         MutableNode p2 = Q(d, "p2");
         Assert.Empty(s1.GetAssignedNodes());
-        s1.Assign(p2, p1, d.CreateComment("ignored"), Q(d, "out"));
+        s1.Assign(p2, p1, Q(d, "out"));
         Assert.Equal("p2 p1", Ids(s1.GetAssignedNodes()));
         Assert.Equal(s1, p1.AssignedSlot);
         Assert.True(Q(d, "out").AssignedSlot.IsNull);
@@ -242,13 +242,10 @@ public class MutableShadowTests
         Assert.Equal("p2", Ids(s2.GetAssignedNodes()));
         Assert.Equal(s2, p2.AssignedSlot);
 
-        // Moving the node out of the host drops it. Putting it back changes nothing by itself (DOM inserts reassign only named roots), but
-        // the next assign() of the slot sees the node under its host again.
+        // Moving the node out of the host drops it; putting it back under the host gives it back to the slot that still holds it.
         p1.Remove();
         Assert.Empty(s1.GetAssignedNodes());
         h.AppendChild(p1);
-        Assert.Empty(s1.GetAssignedNodes());
-        s1.Assign(p1);
         Assert.Equal("p1", Ids(s1.GetAssignedNodes()));
         s1.Assign();
         Assert.Empty(s1.GetAssignedNodes());

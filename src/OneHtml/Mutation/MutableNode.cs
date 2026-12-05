@@ -104,6 +104,44 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     /// <summary>The DOM <c>textContent</c>: the data of character data, otherwise the data of all descendant text nodes concatenated (not into <c>template</c> content).</summary>
     public string TextContent => D.TextContentOf(S);
 
+    /// <summary><c>getElementById</c> of a tree scope: the first element in tree order below this node (a document, fragment, shadow root or element) whose id is exactly <paramref name="id"/>, or the null node. Never looks into a shadow root or template content.</summary>
+    /// <param name="id">An id; the empty string never matches.</param>
+    public MutableNode GetElementById(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (id.Length == 0)
+        {
+            return default;
+        }
+
+        for (MutableNode n = FirstChild; !n.IsNull;)
+        {
+            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == id)
+            {
+                return n;
+            }
+
+            if (!n.FirstChild.IsNull)
+            {
+                n = n.FirstChild;
+                continue;
+            }
+
+            while (!n.IsNull && n.NextSibling.IsNull)
+            {
+                n = n.Parent;
+                if (n.IsNull || n == this)
+                {
+                    return default;
+                }
+            }
+
+            n = n.NextSibling;
+        }
+
+        return default;
+    }
+
     // ---- shadow DOM ----
 
     /// <summary>On a shadow host, its shadow root in either mode; otherwise the null node.</summary>
@@ -178,6 +216,14 @@ public readonly struct MutableNode : IEquatable<MutableNode>
 
     /// <summary>For an element or text node that is a child of a shadow host, the slot it is assigned to (live); the null node otherwise.</summary>
     public MutableNode AssignedSlot => D.Make(D.AssignedSlotOf(S));
+
+    /// <summary>The <c>assignedSlot</c> getter of script: <see cref="AssignedSlot"/>, but the null node for a slot in a closed shadow root.</summary>
+    /// <param name="openOnly">True for the script view.</param>
+    public MutableNode GetAssignedSlot(bool openOnly)
+    {
+        MutableNode slot = AssignedSlot;
+        return openOnly && !slot.IsNull && slot.ContainingShadowRoot.ShadowRootMode == ShadowRootMode.Closed ? default : slot;
+    }
 
     /// <summary><c>HTMLSlotElement.assignedNodes</c>: the nodes assigned to this slot; with <paramref name="flatten"/>, nested slots are replaced by what they hold and an empty slot yields its fallback content.</summary>
     /// <param name="flatten">Whether to flatten.</param>

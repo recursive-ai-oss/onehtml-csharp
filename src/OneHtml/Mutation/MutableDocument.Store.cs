@@ -657,11 +657,19 @@ public sealed partial class MutableDocument
     /// <param name="deep">Whether to copy the descendants.</param>
     /// <exception cref="ArgumentException"><paramref name="source"/> is the null node or a document.</exception>
     /// <exception cref="DomException"><see cref="DomExceptionKind.LimitExceeded"/>.</exception>
-    public MutableNode Import(Node source, bool deep = true)
+    public MutableNode Import(Node source, bool deep = true) => ImportCore(source, deep, allRoots: false);
+
+    // DOM importNode copies the roots of clonable hosts; the fragment parser's results keep every root the parser attached.
+    private MutableNode ImportCore(Node source, bool deep, bool allRoots)
     {
         if (source.IsNull || source.Kind == NodeKind.Document)
         {
             throw new ArgumentException("The node must be a node of a document and not a document.", nameof(source));
+        }
+
+        if (source.Kind == NodeKind.ShadowRoot)
+        {
+            throw new DomException(DomExceptionKind.NotSupported, "A shadow root cannot be imported.");
         }
 
         int root = ImportShallow(source);
@@ -676,7 +684,7 @@ public sealed partial class MutableDocument
                 {
                     stack.Push((s.TemplateContent, _aux[d]));
                 }
-                else if (s.Kind == NodeKind.Element && !s.ShadowRoot.IsNull)
+                else if (s.Kind == NodeKind.Element && !s.ShadowRoot.IsNull && (allRoots || s.ShadowRoot.Clonable) && _aux[d] < 0)
                 {
                     int rd = ImportRoot(s.ShadowRoot, d);
                     stack.Push((s.ShadowRoot, rd));
@@ -789,6 +797,11 @@ public sealed partial class MutableDocument
     public MutableNode CloneNode(MutableNode node, bool deep = false)
     {
         int src = Check(node);
+        if (_kind[src] == (byte)NodeKind.ShadowRoot)
+        {
+            throw new DomException(DomExceptionKind.NotSupported, "A shadow root cannot be cloned.");
+        }
+
         int root = CloneShallow(src);
         var stack = new Stack<(int Src, int Dst, bool Children)>();
         stack.Push((src, root, deep));
@@ -925,11 +938,11 @@ public sealed partial class MutableDocument
         }
 
         var fc = new FragmentContext((ElementNamespace)_ns[c], _names.NameOf(_name[c]), inForm, (_flags[c] & FIntegration) != 0, _mode);
-        Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = declarativeShadowRoots });
+        Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = declarativeShadowRoots, CustomElementDisablesShadow = CustomElementDisablesShadow });
         MutableNode frag = CreateDocumentFragment();
         for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
         {
-            MutableNode imported = Import(n, true);
+            MutableNode imported = ImportCore(n, true, allRoots: true);
             AppendRaw(frag.Slot, imported.Slot);
         }
 

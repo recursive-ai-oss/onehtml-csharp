@@ -469,6 +469,8 @@ Before this, `:popover-open`, `:modal`, `:user-valid` and `:user-invalid` parsed
 
 `Focus.UpdateWithSource` and `Focus.FocusElementWithSource` record how focus arrived in `MutableDocument.FocusSource` (`Keyboard`, the default, or `PointingDevice`), and `FocusVisible` follows (keyboard: yes; pointer: only text-entry controls and editing hosts, as `LiveDocumentStyles` does). `GetElementStateChange(snapshot)` returns hover, active, target and focus with that source for the snapshot, and `LiveDocumentStyles.ApplyState` restyles `:focus`, `:focus-within`, `:focus-visible`, `:hover`, `:active` and `:target`. `FocusElement` and `Update` without a source leave `FocusSource` as it was.
 
+`:target` and `:target-within` are host-fed the same way: the host sets `MutableDocument.TargetElement` (from the URL fragment) and applies `GetElementStateChange(snapshot)` with `LiveDocumentStyles.ApplyState`, which restyles the element, its ancestors and dependents only. Live queries read `TargetElement` directly.
+
 ### Decisions the specs leave open
 
 - Dirty flag and override are stored together: a stored checkedness exists exactly when it can differ from the attribute. A radio unchecked by its group while clean keeps a stored `false` until its own attribute changes.

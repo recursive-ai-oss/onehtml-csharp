@@ -323,4 +323,26 @@ public class FormStateTests
         Assert.False(b.Matches(":focus-visible"));
         Assert.True(b.Matches(":focus"));
     }
+
+    [Fact] // :target is host-fed like :popover-open: the host names the element, a narrow restyle follows
+    public void Target_is_host_fed_and_restyles_narrowly()
+    {
+        MutableDocument d = EV.Doc("<style>:target{color:red} div:target-within{background-color:blue}</style><div id=w><p id=t>x</p></div><p id=o>y</p>");
+        WorkingSnapshot s = d.Snapshot();
+        LiveDocumentStyles live = LiveDocumentStyles.Create(DocumentStyles.Create(s.Document));
+        MutableNode t = EV.In(d, "t");
+        Assert.False(t.Matches(":target"));
+        d.TargetElement = t;
+        Assert.True(t.Matches(":target"));
+        Assert.True(EV.In(d, "w").Matches(":target-within"));
+        live.ApplyState(d.GetElementStateChange(s));
+        Assert.Equal("red", live.GetStyle(s.ToNode(t)).GetPropertyValue("color"));
+        Assert.Equal("blue", live.GetStyle(s.ToNode(EV.In(d, "w"))).GetPropertyValue("background-color"));
+        Assert.NotEqual("red", live.GetStyle(s.ToNode(EV.In(d, "o"))).GetPropertyValue("color"));
+
+        d.TargetElement = default;
+        live.ApplyState(d.GetElementStateChange(s));
+        Assert.NotEqual("red", live.GetStyle(s.ToNode(t)).GetPropertyValue("color"));
+        Assert.False(t.Matches(":target"));
+    }
 }

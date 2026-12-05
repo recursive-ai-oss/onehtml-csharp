@@ -81,6 +81,13 @@ public enum PseudoElementKind : byte
 
     /// <summary><c>::scroll-button(next)</c>.</summary>
     ScrollButtonNext = 23,
+
+    /// <summary>
+    /// <c>::details-content</c> (CSS Pseudo-Elements 4 section 4.3), the box that holds a <c>details</c> element's content after its first <c>summary</c>. Served for
+    /// <c>details</c> elements; the content's text inherits from it. A rule written <c>::slotted(*)::details-content</c> or
+    /// <c>::part(x)::details-content</c> styles it for slotted or exported elements.
+    /// </summary>
+    DetailsContent = 24,
 }
 
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>

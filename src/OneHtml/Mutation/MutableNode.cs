@@ -246,6 +246,12 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
     }
 
     /// <summary>
+    /// For a shadow root, the raw <c>shadowrootadoptedstylesheets</c> value it was made with (see <see cref="Node.AdoptedStyleSheetSpecifiers"/>), or
+    /// <see langword="null"/>. It is what serialization writes; changing <see cref="AdoptedStyleSheets"/> does not change it.
+    /// </summary>
+    public string? AdoptedStyleSheetSpecifiers => Kind == NodeKind.ShadowRoot ? D.AdoptedSpecsOf(S) : null;
+
+    /// <summary>
     /// The constructed style sheets this document node or shadow root has adopted (<c>adoptedStyleSheets</c>), applied after its own sheets in this order.
     /// Empty by default. They are not part of a commit's change set: make styles from <see cref="MutableDocument.CreateStyleSourceOptions"/> after changing them.
     /// </summary>

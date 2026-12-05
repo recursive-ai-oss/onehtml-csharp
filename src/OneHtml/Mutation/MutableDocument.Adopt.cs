@@ -151,6 +151,8 @@ public sealed partial class MutableDocument
                 {
                     int rd = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
                     _dataOff[rd] = src._dataOff[sr];
+                    SetRefTarget(rd, src.RefTargetOf(sr));
+                    SetAdoptedSpecs(rd, src.AdoptedSpecsOf(sr));
                     _owner[rd] = dn;
                     _aux[dn] = rd;
                     _rootCount++;

@@ -150,6 +150,7 @@ public sealed partial class MutableDocument
     private MutableDocument(MutableDocumentOptions options, NameTable names, QuirksMode mode, bool scripting, int capacity)
     {
         _opt = options;
+        AdoptedSheetSpecifierResolver = options.AdoptedSheetSpecifierResolver;
         _names = names;
         _mode = mode;
         _scripting = scripting;
@@ -221,6 +222,7 @@ public sealed partial class MutableDocument
             {
                 d._dataOff[i] = a.DataOff[i];
                 d.SetRefTarget(i, a.RefTargetOf(i));
+                d.SetAdoptedSpecs(i, a.AdoptedSpecsOf(i));
             }
 
             if (a.Kind[i] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction)
@@ -415,6 +417,7 @@ public sealed partial class MutableDocument
 
         _doctypeIds?.Remove(s);
         _refTargets?.Remove(s);
+        _adoptedSpecs?.Remove(s);
         _live++;
         if (kind == NodeKind.Element && ns == ElementNamespace.Html && name == N.Selectedcontent)
         {
@@ -919,6 +922,7 @@ public sealed partial class MutableDocument
         }
 
         SetRefTarget(r, root.ReferenceTarget);
+        SetAdoptedSpecs(r, root.AdoptedStyleSheetSpecifiers);
         _owner[r] = host;
         _aux[host] = r;
         _aux[r] = host;
@@ -1089,6 +1093,7 @@ public sealed partial class MutableDocument
                 int rd = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
                 _dataOff[rd] = _dataOff[sr] | ShadowBits.Clonable;
                 SetRefTarget(rd, RefTargetOf(sr));
+                SetAdoptedSpecs(rd, AdoptedSpecsOf(sr));
                 _owner[rd] = d;
                 _aux[d] = rd;
                 _aux[rd] = d;

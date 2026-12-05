@@ -137,11 +137,51 @@ internal sealed class Simple
 
     public Specificity Specificity;
     public SelectorDependencies Deps;
+
+    /// <summary>Which shadow-scoping selector this is (CSS Scoping 1 §3.2, §3.3; CSS Shadow Parts 1 §4), or <see cref="ScopeKind.None"/>.</summary>
+    public ScopeKind Scope;
+}
+
+/// <summary>The shadow-scoping selectors. The parser accepts them; matching them across shadow boundaries is the cascade's job.</summary>
+internal enum ScopeKind : byte
+{
+    None = 0,
+
+    /// <summary><c>:host</c>: a pseudo-class with no argument.</summary>
+    Host,
+
+    /// <summary><c>:host(&lt;compound-selector&gt;)</c>: <see cref="Simple.Sub"/> holds the one compound.</summary>
+    HostFunction,
+
+    /// <summary><c>:host-context(&lt;compound-selector&gt;)</c>: <see cref="Simple.Sub"/> holds the one compound.</summary>
+    HostContext,
+
+    /// <summary><c>::slotted(&lt;compound-selector&gt;)</c>: <see cref="Simple.Sub"/> holds the one compound.</summary>
+    Slotted,
+
+    /// <summary><c>::part(&lt;ident&gt;+)</c>: <see cref="Simple.Strings"/> holds the part names in written order.</summary>
+    Part,
 }
 
 internal sealed class Compound
 {
     public Simple[] Parts = [];
+
+    /// <summary>True when the compound has a <c>:host</c>, <c>:host()</c> or <c>:host-context()</c> directly among its parts.</summary>
+    public bool HasHostForm;
+
+    /// <summary>
+    /// True when the compound has a host form and nothing else but host forms. The shadow host is featureless (CSS Scoping 1 §3.2.2): any other
+    /// type, class, id, attribute or pseudo-class in the compound keeps it from matching the host. An <c>:is(:host)</c> part is not counted here;
+    /// the cascade follows such nesting through the <see cref="Simple.Sub"/> lists.
+    /// </summary>
+    public bool IsFeaturelessHost;
+
+    /// <summary>The <c>::slotted()</c> part of the compound, or null.</summary>
+    public Simple? Slotted;
+
+    /// <summary>The <c>::part()</c> part of the compound, or null.</summary>
+    public Simple? Part;
 
     /// <summary>True when the compound holds a pseudo-element: nothing in an element tree matches it.</summary>
     public bool HasPseudoElement;
@@ -159,6 +199,9 @@ internal sealed class ComplexSelector
 
     public bool IsRelative;
     public bool HasPseudoElement;
+
+    /// <summary>True when any compound of the selector has a host form (see <see cref="Compound.HasHostForm"/>).</summary>
+    public bool HasHostForm;
 
     /// <summary>An item of a forgiving list (<c>:is()</c>, <c>:where()</c>) that did not parse: kept as text, never matches.</summary>
     public bool Invalid;
@@ -239,6 +282,40 @@ public sealed class SelectorList
         }
 
         return Items[index].Key;
+    }
+
+    /// <summary>
+    /// What one complex selector says about shadow scoping (CSS Scoping 1 §3.2, §3.3; CSS Shadow Parts 1 §4), for a cascade that
+    /// matches across shadow boundaries. The selector parses and serializes in every context, but this library's matching never
+    /// matches <c>:host</c> forms outside a shadow tree and never matches <c>::slotted()</c> or <c>::part()</c> at all.
+    /// </summary>
+    /// <param name="index">From 0 to <see cref="Count"/> - 1.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is out of range.</exception>
+    public SelectorScope GetScope(int index)
+    {
+        if ((uint)index >= (uint)Items.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+
+        ComplexSelector c = Items[index];
+        if (c.Invalid)
+        {
+            return default;
+        }
+
+        bool featureless = false;
+        Simple? slotted = null;
+        Simple? part = null;
+        for (int i = 0; i < c.Compounds.Length; i++)
+        {
+            Compound k = c.Compounds[i];
+            featureless |= k.IsFeaturelessHost;
+            slotted ??= k.Slotted;
+            part ??= k.Part;
+        }
+
+        return new SelectorScope(c.HasHostForm, featureless, slotted is not null, part?.Strings is { } names ? names : []);
     }
 
     /// <summary>True when the complex selector ends in a pseudo-element, which never matches an element (the cascade styles the pseudo-element instead).</summary>
@@ -381,4 +458,33 @@ public sealed class SelectorList
 
     /// <summary>The CSSOM serialization of the list (Selectors 4 / CSSOM "serialize a group of selectors").</summary>
     public override string ToString() => SelectorSerializer.Serialize(this);
+}
+
+/// <summary>The shadow-scoping facts of one complex selector; see <see cref="SelectorList.GetScope(int)"/>.</summary>
+public readonly struct SelectorScope
+{
+    internal SelectorScope(bool hasHostForm, bool isFeaturelessHost, bool hasSlotted, string[] partNames)
+    {
+        HasHostForm = hasHostForm;
+        IsFeaturelessHost = isFeaturelessHost;
+        HasSlotted = hasSlotted;
+        _partNames = partNames;
+    }
+
+    private readonly string[]? _partNames;
+
+    /// <summary>True when a compound of the selector has <c>:host</c>, <c>:host()</c> or <c>:host-context()</c> among its simple selectors.</summary>
+    public bool HasHostForm { get; }
+
+    /// <summary>
+    /// True when a compound of the selector holds host forms and nothing else. The shadow host is featureless, so a compound that
+    /// adds a type, class, id, attribute or other pseudo-class to <c>:host</c> can never match it.
+    /// </summary>
+    public bool IsFeaturelessHost { get; }
+
+    /// <summary>True when the selector has a <c>::slotted()</c> pseudo-element.</summary>
+    public bool HasSlotted { get; }
+
+    /// <summary>The names of the selector's <c>::part()</c>, in written order, or empty when it has none.</summary>
+    public System.Collections.Generic.IReadOnlyList<string> PartNames => _partNames ?? [];
 }

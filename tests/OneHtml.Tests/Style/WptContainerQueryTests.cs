@@ -18,11 +18,8 @@ public partial class WptContainerQueryTests(ITestOutputHelper output)
 {
     private static string Dir { get; } = Path.Combine(TestPaths.TestData, "wpt", "container", "css", "css-conditional", "container-queries");
 
-    // Cases that differ from the pages' expectations, with the reason. A documented case that passes anyway (an unknown answer that is false as the page expects) counts as a pass.
-    private static string? Documented(string file, string name) =>
-        file == "query-evaluation-style.html" && Regex.IsMatch(name, @"^style\(.*[<>=]")
-            ? "style range queries (CSS Conditional 5 style-range, comparing custom properties and values by type) are not evaluated: they are unknown"
-            : null;
+    // Cases that differ from the pages' expectations, with the reason. None are documented now: every case of the pages this class reads passes.
+    private static string? Documented(string file, string name) => null;
 
     private static (string, Func<bool>) Case(string name, Func<bool> check) => (name, check);
 
@@ -162,12 +159,15 @@ public partial class WptContainerQueryTests(ITestOutputHelper output)
 
     // ---- query-evaluation.html and query-evaluation-style.html: test_query('<query>', expected) ----
 
+    [GeneratedRegex(@"test_query_with_custom_properties\(\s*'((?:[^'\\]|\\.)*)'\s*,\s*\[(.*?)\]\s*,\s*(true|false)\s*\)", RegexOptions.Singleline)]
+    private static partial Regex CustomPropertyCall();
+
     [GeneratedRegex(@"test_query\(\s*(?:'((?:[^'\\]|\\.)*)'|""((?:[^""\\]|\\.)*)"")\s*,\s*(true|false)\s*\)")]
     private static partial Regex TestQueryCall();
 
     [Theory]
     [InlineData("query-evaluation.html", 38)]
-    [InlineData("query-evaluation-style.html", 30)]
+    [InlineData("query-evaluation-style.html", 90)]
     public void Higher_level_query_evaluation(string file, int minimum)
     {
         string html = Page(file);
@@ -178,6 +178,21 @@ public partial class WptContainerQueryTests(ITestOutputHelper output)
             string query = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
             string expected = m.Groups[3].Value;
             cases.Add(Case(query, () => ValueIn(markup, "<style>@container " + query + " { #inner { --applied:true; } }</style>", "inner", "--applied") == expected));
+        }
+
+        // test_query_with_custom_properties(query, [[name, value], ...], expected): the pairs are set on #container before the query is tested.
+        foreach (Match m in CustomPropertyCall().Matches(html))
+        {
+            string query = m.Groups[1].Value;
+            string expected = m.Groups[3].Value;
+            var style = new System.Text.StringBuilder();
+            foreach (Match pair in Regex.Matches(m.Groups[2].Value, @"\[\s*'([^']*)'\s*,\s*'([^']*)'\s*\]"))
+            {
+                style.Append(pair.Groups[1].Value).Append(':').Append(pair.Groups[2].Value).Append(';');
+            }
+
+            string withProps = markup.Replace("<div id=container ", "<div id=container style=\"" + style + "\" ", StringComparison.Ordinal);
+            cases.Add(Case(query + " with " + style, () => ValueIn(withProps, "<style>@container " + query + " { #inner { --applied:true; } }</style>", "inner", "--applied") == expected));
         }
 
         Run(file, cases, minimum);

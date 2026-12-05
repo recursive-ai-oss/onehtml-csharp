@@ -221,7 +221,7 @@ pseudo-elements-013.html	not run	changes the document from script between reads:
 query-container-name-dynamic.html	not run	changes the document from script between reads: needs a script host and a layout pass per step
 query-container-name.html	not run	script test that is not a plain computed-style comparison
 query-content-box.html	not run	reads layout results (sizes, boxes) that the library does not compute
-query-evaluation-style.html	run	run: test_query cases; style range queries are unknown (documented in the test)
+query-evaluation-style.html	run	run: test_query and test_query_with_custom_properties cases, style range queries included, all pass
 query-evaluation.html	run	run: test_query cases, all pass
 query-style-color-powerless.html	not run	script test that is not a plain computed-style comparison
 query-style-color-ref.html	not run	not a script test

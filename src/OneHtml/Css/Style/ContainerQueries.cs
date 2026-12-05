@@ -45,6 +45,11 @@ internal sealed class ContainerLeaf
     public string? StyleName;
     public string? StyleValue;
     public bool StyleBoolean;
+
+    /// <summary>For a style range query: the text of each side and the comparison operators between them (<c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c>, <c>=</c>).</summary>
+    public string[]? RangeSides;
+
+    public string[]? RangeOps;
 }
 
 /// <summary>One <c>&lt;container-condition&gt;</c>: an optional container name and an optional query.</summary>
@@ -352,6 +357,98 @@ internal static class ContainerQueryParser
         return false;
     }
 
+    // True when the tokens hold a comparison operator outside any block and no colon before it (a colon makes it a <style-feature> whose value happens to hold a delimiter).
+    private static bool HasTopLevelComparison(TokenRange inner)
+    {
+        for (int i = inner.From; i < inner.To; i = inner.Next(i))
+        {
+            CssTokenKind k = inner.Kind(i);
+            if (k == CssTokenKind.Colon)
+            {
+                return false;
+            }
+
+            if (k == CssTokenKind.Delim && (inner.IsDelim(i, '<') || inner.IsDelim(i, '>') || inner.IsDelim(i, '=')))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // <style-range> = <style-range-value> <mf-comparison> <style-range-value> [<mf-comparison> <style-range-value>]. With two comparisons both point the same way and
+    // neither is "=" (Media Queries 4 <mf-range>). A malformed range is a <general-enclosed>: unknown.
+    private static MqNode StyleRange(TokenRange inner, string raw)
+    {
+        var sides = new List<string>();
+        var ops = new List<string>();
+        int start = inner.From;
+        int pos = inner.From;
+        while (pos < inner.To)
+        {
+            string? op = null;
+            int next = inner.Next(pos);
+            if (inner.IsDelim(pos, '<') || inner.IsDelim(pos, '>'))
+            {
+                op = inner.IsDelim(pos, '<') ? "<" : ">";
+                if (next < inner.To && inner.IsDelim(next, '=') && inner.Tree.Tokens[pos].End == inner.Tree.Tokens[next].Start)
+                {
+                    op += "=";
+                    next = inner.Next(next);
+                }
+            }
+            else if (inner.IsDelim(pos, '='))
+            {
+                op = "=";
+            }
+
+            if (op is null)
+            {
+                pos = next;
+                continue;
+            }
+
+            TokenRange side = inner.Sub(start, pos).Trim();
+            if (side.IsEmpty || ops.Count >= 2)
+            {
+                return new MqNode { Kind = MqKind.General, Text = raw };
+            }
+
+            sides.Add(side.RawText());
+            ops.Add(op);
+            start = next;
+            pos = next;
+        }
+
+        TokenRange last = inner.Sub(start, inner.To).Trim();
+        if (last.IsEmpty || ops.Count == 0)
+        {
+            return new MqNode { Kind = MqKind.General, Text = raw };
+        }
+
+        sides.Add(last.RawText());
+        if (ops.Count == 2 && (ops[0] == "=" || ops[1] == "=" || ops[0][0] != ops[1][0]))
+        {
+            return new MqNode { Kind = MqKind.General, Text = raw };
+        }
+
+        var leaf = new ContainerLeaf { Need = ContainerNeed.Style, RangeSides = [.. sides], RangeOps = [.. ops] };
+        return new MqNode { Kind = MqKind.Feature, Text = "(" + string.Join(' ', Interleave(sides, ops)) + ")", Tag = leaf };
+    }
+
+    private static IEnumerable<string> Interleave(List<string> sides, List<string> ops)
+    {
+        for (int i = 0; i < sides.Count; i++)
+        {
+            yield return sides[i];
+            if (i < ops.Count)
+            {
+                yield return ops[i];
+            }
+        }
+    }
+
     private static MqNode? StyleOrScrollFunction(TokenRange r, int i, string raw)
     {
         if (r.IsFunction(i, "style"))
@@ -364,7 +461,7 @@ internal static class ContainerQueryParser
 
             int first = inner.From;
             MqNode? node;
-            if (inner.Kind(first) == CssTokenKind.LeftParen || inner.Kind(first) == CssTokenKind.Function || inner.IsIdent(first, "not"))
+            if (inner.Kind(first) == CssTokenKind.LeftParen || (inner.Kind(first) == CssTokenKind.Function && !HasTopLevelComparison(inner)) || inner.IsIdent(first, "not"))
             {
                 node = MediaQueryParser.ParseCondition(inner, allowOr: true, StyleLeaf, null);
             }
@@ -385,10 +482,15 @@ internal static class ContainerQueryParser
         return null;
     }
 
-    // <style-feature>: a custom property name, alone or with ":" and a value. Standard properties and ranges are not evaluated.
+    // <style-feature>: a custom property name, alone or with ":" and a value, or a range (CSS Conditional 5 <style-range>). Standard properties are not evaluated.
     private static MqNode StyleLeaf(TokenRange inner, string raw)
     {
         inner = inner.Trim();
+        if (HasTopLevelComparison(inner))
+        {
+            return StyleRange(inner, raw);
+        }
+
         if (inner.IsEmpty || inner.Kind(inner.From) != CssTokenKind.Ident)
         {
             return new MqNode { Kind = MqKind.General, Text = raw };
@@ -574,6 +676,11 @@ internal static class ContainerEvaluator
             return Tri.Unknown;
         }
 
+        if (leaf.RangeSides is not null)
+        {
+            return EvaluateStyleRange(leaf, container, style, env);
+        }
+
         if (leaf.StyleName is not null)
         {
             return EvaluateStyleFeature(leaf, style);
@@ -642,6 +749,198 @@ internal static class ContainerEvaluator
         MqNode n = MediaQueryParser.ParseFeature(r, "(" + text + ")", ContainerQueryParser.Table, in lc);
         return n.Kind == MqKind.Feature ? n.Feature : null;
     }
+
+    private const QuantityKinds AnyQuantity = QuantityKinds.Number | QuantityKinds.Percentage | QuantityKinds.Length | QuantityKinds.Angle | QuantityKinds.Time
+        | QuantityKinds.Frequency | QuantityKinds.Resolution | QuantityKinds.Flex;
+
+    // A style range (CSS Conditional 5 <style-range>): each side is a custom property name, which stands for its computed value, or a value whose var(), env() and
+    // attr() are substituted against the container. A side must come out as one number, percentage or dimension (a math function is evaluated against the
+    // container's font); sides of different types do not compare, except that the number 0 stands for a zero length beside a length. Anything that does not
+    // resolve makes the range false, not unknown, as a failed comparison does.
+    private static Tri EvaluateStyleRange(ContainerLeaf leaf, int container, ComputedStyle style, ContainerEnv env)
+    {
+        string[] sides = leaf.RangeSides!;
+        var values = new (CssDimension Dim, double Value, bool ZeroNumber)[sides.Length];
+        for (int i = 0; i < sides.Length; i++)
+        {
+            if (!TryRangeSide(sides[i], container, style, env, out values[i]))
+            {
+                return Tri.False;
+            }
+        }
+
+        for (int i = 0; i < leaf.RangeOps!.Length; i++)
+        {
+            (CssDimension ld, double lv, bool lz) = values[i];
+            (CssDimension rd, double rv, bool rz) = values[i + 1];
+            if (ld != rd)
+            {
+                bool zeroLength = (lz && rd == CssDimension.Length) || (rz && ld == CssDimension.Length);
+                if (!zeroLength)
+                {
+                    return Tri.False;
+                }
+            }
+
+            bool ok = leaf.RangeOps[i] switch
+            {
+                "<" => lv < rv,
+                "<=" => lv <= rv,
+                ">" => lv > rv,
+                ">=" => lv >= rv,
+                _ => lv == rv,
+            };
+            if (!ok)
+            {
+                return Tri.False;
+            }
+        }
+
+        return Tri.True;
+    }
+
+    private static bool TryRangeSide(string text, int container, ComputedStyle style, ContainerEnv env, out (CssDimension Dim, double Value, bool ZeroNumber) side)
+    {
+        side = default;
+        ComponentValueList list = CssTree.ParseComponentValueList(text).Values;
+        TokenRange r = TokenRange.Of(list).Trim();
+        if (r.IsEmpty)
+        {
+            return false;
+        }
+
+        string? resolved;
+        if (r.Next(r.From) == r.To && r.Kind(r.From) == CssTokenKind.Ident && r.IdentString(r.From).StartsWith("--", StringComparison.Ordinal))
+        {
+            if (!style.TryGetCustomProperty(r.IdentString(r.From), out resolved))
+            {
+                return false;
+            }
+        }
+        else if (r.Next(r.From) == r.To && r.IsFunction(r.From, "attr"))
+        {
+            resolved = ResolveAttr(r.Inner(r.From), container, env);
+        }
+        else
+        {
+            resolved = text;
+        }
+
+        if (resolved is null)
+        {
+            return false;
+        }
+
+        list = CssTree.ParseComponentValueList(resolved).Values;
+        if (VarSubstitution.ContainsVar(list))
+        {
+            SubstitutionResult sub = VarSubstitution.Substitute(list, style.CustomProperties);
+            if (!sub.IsValid)
+            {
+                return false;
+            }
+
+            list = CssTree.ParseComponentValueList(sub.Text).Values;
+        }
+
+        if (!CssQuantity.TryParse(list, AnyQuantity, out CssQuantity q))
+        {
+            return false;
+        }
+
+        LengthContext lc = style.LengthContextFor(style.FontSizePx);
+        bool percent = q.Calc is null && q.Unit == CssUnit.Percent;
+        if (q.Calc is not null && q.IsPercentage)
+        {
+            return false;
+        }
+
+        double value = q.Resolve(in lc, 1);
+        if (percent)
+        {
+            value = q.Value;
+        }
+
+        if (double.IsNaN(value))
+        {
+            return false;
+        }
+
+        side = (percent ? CssDimension.Percent : q.Dimension, value, q.Calc is null && q.Unit == CssUnit.None && q.Value == 0);
+        return true;
+    }
+
+    // attr( <attr-name> <attr-type>? [, <declaration-value>]? ) on the container (CSS Values 5 attr()). With type(<syntax>) or a unit the attribute is a typed value;
+    // without either it is a string, which is no quantity. A missing attribute takes the fallback, and without one the function is invalid.
+    private static string? ResolveAttr(TokenRange args, int container, ContainerEnv env)
+    {
+        int j = args.SkipWs(args.From);
+        if (j >= args.To || args.Kind(j) != CssTokenKind.Ident)
+        {
+            return null;
+        }
+
+        string name = args.IdentString(j);
+        j = args.SkipWs(args.Next(j));
+        int typeAt = -1;
+        if (j < args.To && args.Kind(j) != CssTokenKind.Comma)
+        {
+            typeAt = j;
+            j = args.SkipWs(args.Next(j));
+        }
+
+        string? fallback = null;
+        if (j < args.To)
+        {
+            if (args.Kind(j) != CssTokenKind.Comma)
+            {
+                return null;
+            }
+
+            fallback = args.Sub(args.SkipWs(args.Next(j)), args.To).Trim().RawText();
+        }
+
+        string? value = new Node(env.Document, container).GetAttribute(name);
+        if (value is not null && typeAt >= 0)
+        {
+            if (args.IsFunction(typeAt, "type"))
+            {
+                TokenRange syntax = args.Inner(typeAt).Trim();
+                if (syntax.Next(syntax.From) == syntax.To || syntax.Kind(syntax.From) == CssTokenKind.Delim)
+                {
+                    QuantityKinds kinds = SyntaxKinds(syntax.RawText());
+                    if (kinds != QuantityKinds.None && CssQuantity.TryParse(CssTree.ParseComponentValueList(value).Values, kinds, out _))
+                    {
+                        return value;
+                    }
+                }
+            }
+            else if (args.Kind(typeAt) == CssTokenKind.Ident && !args.IsIdent(typeAt, "raw-string"))
+            {
+                // A unit keyword: the attribute holds a number in that unit.
+                string joined = value.Trim() + args.IdentString(typeAt);
+                if (CssQuantity.TryParse(CssTree.ParseComponentValueList(joined).Values, AnyQuantity, out _))
+                {
+                    return joined;
+                }
+            }
+        }
+
+        return fallback;
+    }
+
+    private static QuantityKinds SyntaxKinds(string syntax) => syntax.Trim() switch
+    {
+        "<number>" => QuantityKinds.Number,
+        "<percentage>" => QuantityKinds.Percentage,
+        "<length>" => QuantityKinds.Length,
+        "<length-percentage>" => QuantityKinds.LengthPercentage,
+        "<angle>" => QuantityKinds.Angle,
+        "<time>" => QuantityKinds.Time,
+        "<frequency>" => QuantityKinds.Frequency,
+        "<resolution>" => QuantityKinds.Resolution,
+        _ => QuantityKinds.None,
+    };
 
     private static Tri EvaluateStyleFeature(ContainerLeaf leaf, ComputedStyle style)
     {

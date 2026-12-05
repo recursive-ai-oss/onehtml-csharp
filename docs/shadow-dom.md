@@ -52,6 +52,7 @@ Nesting depth: the template stays on the stack of open elements while its conten
 - `slot.AssignedNodes(flatten)` and `AssignedElements(flatten)` follow DOM "find flattened slottables": with flatten, a slot with no assigned nodes uses its children that are slottables, and an assigned node that is itself a slot in a shadow tree is replaced by its own flattened slottables. The walk is iterative and allocates nothing. A non-slot, or a slot not in a shadow tree, gives an empty list.
 
 - **Manual assignment across documents.** `slot.assign()` assignments follow adoption: moving a slot or a listed node to another document and back keeps the link, restored at its old position in the slot's list (`docs/dom-node-model.md` section 6). While the two are in different documents the node is not slotted. A live query (`matches`, `querySelectorAll`) always reads the current manual lists.
+- **`slot.assign()` signals the slot when its manual list changes.** After `assign()` the slot gets a slot-change signal whenever the list of manually assigned nodes differs from before, even if none of the nodes is a child of the host and the slot therefore holds nothing. DOM and HTML signal only when the assigned nodes change; Chrome 156 and WPT `shadow-dom/imperative-slot-api-cross-shadow-root.html` expect the earlier signal. A slot that lost a node to another slot's `assign()` is signalled too, and assigning an identical list signals nothing.
 
 ## 4. The flat tree (CSS Scoping 2.2)
 

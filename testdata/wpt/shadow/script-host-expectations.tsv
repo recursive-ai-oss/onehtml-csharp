@@ -386,7 +386,7 @@ shadow-dom/getElementById-dynamic-001.html	th	pass	1	1
 shadow-dom/getElementById-dynamic-002.html	th	pass	1	1		
 shadow-dom/historical.html	th	pass	5	5		
 shadow-dom/host-with-namespace.xhtml	th	pass	2	2		
-shadow-dom/imperative-slot-api-cross-shadow-root.html	th	fail	2	1	wpt-bug	expects slotchange on a slot that gains no assigned node: the node is not a child of the slot host, so DOM 4.2.2.3 "assign slottables" finds the same (empty) list and signals nothing
+shadow-dom/imperative-slot-api-cross-shadow-root.html	th	fail	2	1	script-bindings	not a WPT bug: Chrome 156.0.8078.47 passes both subtests. DOM and HTML assign() only signal when the assigned nodes change, but browsers also signal a slot whose manually assigned nodes changed; OneHtml now does (Mutation: AssignManually), so the first subtest passes once the host runs slotchange on the new signal; rerun in the script host to confirm
 shadow-dom/imperative-slot-api-disconnected.html	th	pass	1	1		
 shadow-dom/imperative-slot-api-slotchange.html	th	pass	13	13		
 shadow-dom/imperative-slot-api.html	th	fail	16	15	script-bindings	the binding keeps the pre-adoption handle after a node is inserted into another document; the library returns the new handle (unit-tested)

@@ -1,0 +1,72 @@
+# Events and focus
+
+How OneHtml dispatches DOM events and moves focus over live documents (`MutableDocument`) and over host objects that are not nodes. Behaviour here is normative for ports. Spec references: DOM Standard 2.2 "Interface Event", 2.4 "Interface EventTarget" and 2.7 "Interface EventTarget" (listeners), 2.9 "Dispatching events", 4.2.2 "Slots", 4.3.1 (notify mutation observers), 4.8 "Interface ShadowRoot" (retarget); HTML Standard 4.10 (forms, activation), 4.11.1 (details), 6.6 "Focus", 8.1.8.1 "Event handlers".
+
+Not here: hit testing, the UI Events input state machine and default actions (the renderer's), custom element reactions, and `MutationObserver` itself (`mutation-observer.md`).
+
+## 1. Targets and events
+
+- An `EventTargetRef` is a node of a `MutableDocument` or a `HostEventTarget` (a window, an abort signal, a message port). One dispatcher serves both. A host target's parent comes from its `GetTheParent(event)` override (default none), which may return another host target.
+- The document node's parent is `MutableDocument.EventWindow`, a host target, unless the event type is `load` (DOM 2.9, a document's get the parent) or no window is set.
+- `DomEvent` is an ordinary object the caller owns. `Reset(type, bubbles, cancelable, composed)` re-initializes it (DOM "initialize": clears stop and canceled flags, target, related target, `IsTrusted`, `TimeStamp` and a subclass payload) and allocates nothing. `HostData` carries the host's wrapper. Subclasses carry typed UI Events payloads: `UiEvent`, `MouseEvent` (an activation event when its type is `click`), `PointerEvent`, `WheelEvent`, `KeyboardEvent`, `FocusEvent`, `CompositionEvent`, `InputEvent`, `TouchEvent`, `DragEvent`, `CustomEvent`, `SubmitEvent`.
+- The library reads no clock and decides no trust: the host sets `IsTrusted` and `TimeStamp` before dispatch. `Reset` clears both.
+- `Dispatch` throws `DomException` (`InvalidStateError`) when the event is already being dispatched or was never initialized. `InitEvent` does nothing while dispatching.
+
+## 2. Listeners
+
+- Listeners are kept per document, indexed by node slot; a node with none costs nothing, and a reused slot starts empty. A listener is (type, callback, capture, once, passive, key). The duplicate check and removal use the key (the callback unless the caller passes one: a script runtime passes its callback object).
+- `ListenerOptions.Passive` null means the DOM default: true for `touchstart`, `touchmove`, `wheel` and `mousewheel` on a global host target, a document, a document element or the first `body`.
+- `ListenerOptions.Signal` is a `CancellationToken`: canceled before add means not added, canceled later removes the listener. `ListenerToken.Remove()` removes one listener.
+- Event handlers (`SetEventHandler`) follow HTML 8.1.8.1: the first non-null value registers one listener at the end of the list, later values replace its callback where it stands, null removes it (a later set goes to the end).
+- Dispatch walks the entries present when it started and skips those removed since (the DOM clone and removed flag, without the copy). A `once` listener is removed before it is called.
+- A listener exception goes to `EventHostHooks.ReportException` (default: ignored) and dispatch continues. A trusted event whose type is `animationend`, `animationiteration`, `animationstart` or `transitionend` and found no listener is tried again under the `webkit` name (DOM 2.9 invoke).
+
+## 3. Dispatch and paths
+
+`EventDispatcher.Dispatch` follows DOM 2.9 as written, with these notes:
+
+- The path is built before any listener runs and lives in the event; listeners may mutate the tree, commit and dispatch other events. The nodes part is built by one generic routine shared with the snapshot helpers (`ShadowDom.ComposedPath`), so a renderer and a runtime agree on paths.
+- Get the parent (DOM 2.5): a slottable assigned to a slot has that slot as its parent (named or manual assignment, `MutableDocument` slot columns); a shadow root's parent is its host, or none when the event is not composed and the root is the root of the event's target.
+- Retargeting (DOM 4.8) is used for the related target and for every touch target, once per path item. Retargeting a node against a host target climbs out of every shadow tree.
+- The dispatch is skipped (nothing is called) when the retargeted related target is the target and the original related target is not.
+- `ComposedPath` follows the DOM steps with hidden subtree levels, so a closed root's contents are hidden from outside listeners. It is empty outside dispatch. The span form returns the path length and writes at most `into.Length` entries.
+- After dispatch, `Target` and `RelatedTarget` keep the values the last listener saw, and are cleared when that last visible item was in a shadow tree (DOM 2.9 clearTargets). When nothing was called because the dispatch was skipped, `RelatedTarget` is cleared if it is inside a shadow tree. Touch targets of a `TouchEvent` are mutated in place during dispatch and left as the last listener saw them (cleared on clearTargets).
+- `NonPassiveListenerInvoked` reports that a non-passive listener ran; `HasNonPassiveListeners(target, event)` answers before dispatch for wheel and touch events.
+- **No-listener fast path:** `EventDispatcher.HasListeners(target, type)` is a dictionary lookup per document plus the window chain, allocates nothing, and is conservative (true when any node of the document has a listener of the type). A caller that gets false need not build an event. A dispatch with a reused event and listeners allocates nothing in steady state (measured, `EventAllocationTests`).
+
+## 4. Activation
+
+DOM 2.9 activation: for a `click` `MouseEvent` the activation target is the target if it has activation behaviour, else the first item of the path with it that sees the event (an item with a null shadow-adjusted target only when the event bubbles). Legacy-pre-activation runs before the path is walked, canceled-activation after a canceled dispatch, activation behaviour after an uncanceled one.
+
+OneHtml owns the parts that only change DOM state (form state is the attribute, `checked`, as everywhere in this library, so toggling is an attribute edit and shows in change sets):
+
+| Element | Behaviour |
+|---|---|
+| `input` checkbox | pre-activation toggles `checked`; canceled restores it; activation fires `input` (bubbles, composed) and `change` (bubbles) when connected |
+| `input` radio | pre-activation checks it and unchecks its group (same form owner, tree and non-empty name); canceled restores the previously checked radio or unchecks this one; activation as for checkbox |
+| `label` | forwards a synthetic untrusted `click` to its control (`for`, else first labelable descendant) unless the click came from the control or interactive content inside the label |
+| `summary` | the first summary of a `details` toggles its `open` attribute (the `toggle` event is the host's task) |
+| submit and reset buttons (`input`, `button`) | resolve the form owner (`form` attribute, else nearest ancestor), fire a cancelable `submit` (`SubmitEvent`) or `reset` event, then call the host |
+
+Host callbacks (`EventHostHooks`): `FollowHyperlink` (`a`, `area` with `href`), `SubmitForm`, `ResetForm`. Anything else (select popups, caret placement, custom controls) is a host-registered `ActivationBehavior` per element (`SetActivationBehavior`), run after the built-in behaviour. A disabled form control ignores submit, reset and button activation; `node.Click()` does nothing on a disabled control, while `dispatchEvent` of a click reaches it (HTML 4.10.18.5 limits real clicks and `click()` only).
+
+## 5. slotchange
+
+`MutableDocument.NotifyMutationObservers` takes the signalled slots, notifies observers, then fires `slotchange` (bubbles, not composed, not cancelable) at each slot still alive that has a listener, then calls `MutationHooks.SlotChangeSteps` (DOM 4.3.1 steps 3, 4, 6). Slot signalling itself is in the mutable shadow layer (`shadow-dom.md`).
+
+## 6. Focus
+
+- **Focusable area** (HTML 6.6.2): `Focus.IsFocusableByMarkup` and the snapshot twin. An element with a valid tabindex, `a`/`area` with `href`, `button`, `select`, `textarea`, `iframe`, a non-hidden `input`, the first `summary` of a `details`, or an editing host; not disabled; not a shadow host whose root delegates focus. Rendering is the host's: override `EventHostHooks.IsFocusable` (and `IsInert`) or pass a predicate to the snapshot functions.
+- **Focus delegate** (6.6.4): `Focus.FocusDelegate` and `ShadowDom.FocusDelegate`. For a host whose root delegates focus: the first descendant of the root with an `autofocus` attribute that is a focusable area (or delegates), else the first focusable descendant in tree order, through nested delegating hosts. A nested delegation is bounded to 128 levels, never by recursion on input depth. For `FocusTrigger.Click` an autofocus candidate must be focusable itself.
+- **Sequential order** (6.6.5): `Focus.SequentialOrder` and `ShadowDom.SequentialFocusOrder` build the flattened tabindex-ordered scope of a document. Scope owners are the document, shadow hosts and slots; each element belongs to the scope of its focus navigation owner (a light child of a host: its assigned slot, unassigned: none; a child of a shadow root: the host). Positive tabindex ascending first, then tabindex 0 or none in tree order; negative tabindex leaves the element (and a scope owner's contents) out. A scope owner that is not itself focusable is replaced by its scope, a focusable one is followed by it. Slot fallback content belongs to the scope that contains the slot.
+- **Focus update steps**: `Focus.FocusElement` (resolves a delegating host, keeps a focused descendant of the host), `Unfocus`, `Update`. The sequence is `blur`, `focusout` at the old element, the focused element changes, then `focus`, `focusin` at the new one: `FocusEvent`, trusted, composed, not cancelable, `blur`/`focus` not bubbling. The related target is the other element; the dispatcher retargets it per path item. No event is made when nobody listens. `Focus.ActiveElement(scope)` retargets the focused element against a document or shadow root.
+
+## 7. Measured
+
+Indicative, Debug build, one core: wrapping a parsed 6,000-node document in a `MutableDocument` copies the node columns, about 1 ms; `WorkingSnapshot.ToMutable` allocates nothing and is O(1).
+
+## 8. Deviations and limits
+
+- Form state is attributes (above); the `indeterminate` state and the `toggle` event are not modelled.
+- `Event.Target` for a host target that is its own shadow-adjusted target is itself; a host chain is limited to 1,024 targets and a node path to 1,048,576 items (`DomException` `LimitExceeded`).
+- A WPT note: `shadow-dom/relatedTarget.window.js` expects, for a host target and a related target that retargets to it, results that differ between its two tests; this implementation follows DOM 2.9 (skip) and clears a shadow-tree related target.

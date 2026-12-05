@@ -345,6 +345,7 @@ public sealed partial class MutableDocument
 
     private void FireSlotChange(int slot)
     {
+        FireSlotChangeEvent(Make(slot));
         HookReg[]? regs = _hooks;
         if (regs is null)
         {

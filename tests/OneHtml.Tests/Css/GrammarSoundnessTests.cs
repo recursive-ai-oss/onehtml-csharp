@@ -66,6 +66,8 @@ public class GrammarSoundnessTests
         }
 
         var rejected = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        s_looser.Clear();
+        s_looserTotal = 0;
         long files = 0, declarations = 0, kept = 0;
         foreach (string root in roots)
         {
@@ -136,6 +138,15 @@ public class GrammarSoundnessTests
         }
 
         string summary = $"{files} files, {declarations} declarations, {kept} kept by the cascade check, {rejected.Count} distinct rejected by IsSupported";
+
+        // The other direction: what the grammar accepts and the cascade's parse-time check drops. A grammar that replaced the check would keep these.
+        string looser = $"{s_looserTotal} declarations ({s_looser.Count} distinct) are dropped by the cascade check and accepted by IsSupported" + Environment.NewLine +
+            string.Join(Environment.NewLine, s_looser.OrderByDescending(kv => kv.Value).Take(40).Select(kv => $"{kv.Value}x {kv.Key}"));
+        if (Environment.GetEnvironmentVariable("ONEHTML_SOUNDNESS_SUMMARY") is { Length: > 0 } outFile)
+        {
+            File.WriteAllText(outFile, summary + Environment.NewLine + looser + Environment.NewLine + "rejected by IsSupported, kept by the cascade check:" + Environment.NewLine + string.Join(Environment.NewLine, rejected.Select(kv => $"{kv.Value}x {kv.Key}")) + Environment.NewLine);
+        }
+
         var unexplained = rejected.Where(kv => !Invalid.ContainsKey(kv.Key)).ToList();
         if (unexplained.Count > 0)
         {
@@ -144,6 +155,9 @@ public class GrammarSoundnessTests
 
         Assert.True(kept > 1000, summary);
     }
+
+    private static readonly SortedDictionary<string, int> s_looser = new(StringComparer.Ordinal);
+    private static long s_looserTotal;
 
     private static void Walk(string text, bool declarationList, ref long declarations, ref long kept, SortedDictionary<string, int> rejected)
     {
@@ -191,6 +205,21 @@ public class GrammarSoundnessTests
                 ComponentValueList value = n.Value;
                 if (!DeclarationSupport.IsSupportedForCascade(name, value))
                 {
+                    if (DeclarationSupport.IsSupported(name, value))
+                    {
+                        string lk = name + ": " + value.Raw.ToString().Trim();
+                        if (lk.Length > 120)
+                        {
+                            lk = lk[..120];
+                        }
+
+                        s_looserTotal++;
+                        if (s_looser.Count < 5000 || s_looser.ContainsKey(lk))
+                        {
+                            s_looser[lk] = s_looser.GetValueOrDefault(lk) + 1;
+                        }
+                    }
+
                     return;
                 }
 

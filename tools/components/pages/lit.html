@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lit samples</title>
+<style>body { font: 16px/1.5 sans-serif; margin: 16px; } .dark { background: #eee; padding: 4px; } x-card h2 { margin: 0; }</style>
+<script type="module" src="/lit.js"></script>
+</head>
+<body>
+<h1>Lit samples</h1>
+<p><x-counter></x-counter> <x-counter disabled></x-counter></p>
+<x-card elevated><h2 slot="title">Card title</h2><p>Body text with <a href="#a">a link</a>.</p><p class="note">A note.</p><span slot="footer">Custom footer</span></x-card>
+<div class="dark"><x-card><h2 slot="title">Dark card</h2></x-card></div>
+<x-list></x-list>
+<x-field label="Your name" hint="As on your passport" value="Ada"></x-field>
+<p><x-toggle on>Notifications</x-toggle> <x-toggle>Sync</x-toggle></p>
+<x-tabs><span slot="tab" aria-selected="true" role="tab">One</span><span slot="tab" role="tab" aria-selected="false">Two</span><p>Panel one</p></x-tabs>
+<p>Badge: <x-badge>new</x-badge> <x-badge tone="warn">careful</x-badge></p>
+</body>
+</html>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Material controls</title>
+<style>body { font-family: Roboto, sans-serif; margin: 16px; } .row { margin: 12px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; } md-slider { width: 240px; }</style>
+<script type="module" src="/material.js"></script>
+</head>
+<body>
+<h1 class="md-typescale-headline-medium">Material controls</h1>
+<div class="row"><md-elevated-button>Elevated</md-elevated-button> <md-filled-button>Filled</md-filled-button> <md-filled-tonal-button>Tonal</md-filled-tonal-button> <md-outlined-button>Outlined</md-outlined-button> <md-text-button>Text</md-text-button> <md-filled-button disabled>Disabled</md-filled-button></div>
+<div class="row"><md-icon-button aria-label="Settings"><md-icon>settings</md-icon></md-icon-button> <md-filled-icon-button aria-label="Add"><md-icon>add</md-icon></md-filled-icon-button> <md-fab aria-label="Edit"><md-icon slot="icon">edit</md-icon></md-fab> <md-fab label="Compose" variant="primary"><md-icon slot="icon">create</md-icon></md-fab></div>
+<div class="row"><label><md-checkbox touch-target="wrapper" checked></md-checkbox> Checked</label> <label><md-checkbox></md-checkbox> Plain</label> <label><md-checkbox indeterminate></md-checkbox> Mixed</label> <md-checkbox disabled aria-label="Off"></md-checkbox></div>
+<div class="row"><label><md-radio name="g" value="1" checked></md-radio> One</label> <label><md-radio name="g" value="2"></md-radio> Two</label> <label><md-switch selected></md-switch> On</label> <md-switch aria-label="Off switch"></md-switch> <md-switch icons show-only-selected-icon selected aria-label="Icons"></md-switch></div>
+<div class="row"><md-filled-text-field label="Filled" value="Text" supporting-text="Helper"></md-filled-text-field> <md-outlined-text-field label="Outlined" type="email" required error-text="Needed"></md-outlined-text-field> <md-outlined-text-field label="Area" type="textarea" rows="2" value="Multi"></md-outlined-text-field></div>
+<div class="row"><md-filled-select label="Fruit"><md-select-option value="a" selected><div slot="headline">Apple</div></md-select-option><md-select-option value="b"><div slot="headline">Banana</div></md-select-option></md-filled-select> <md-outlined-select label="Colour" required><md-select-option value="r"><div slot="headline">Red</div></md-select-option><md-select-option value="g" disabled><div slot="headline">Green</div></md-select-option></md-outlined-select></div>
+<div class="row"><md-slider min="0" max="100" value="30" labeled></md-slider> <md-slider range value-start="20" value-end="60"></md-slider></div>
+<div class="row"><md-chip-set><md-filter-chip label="Filter" selected></md-filter-chip><md-assist-chip label="Assist"></md-assist-chip><md-input-chip label="Input"></md-input-chip></md-chip-set></div>
+<div class="row"><md-linear-progress value="0.4" style="width:200px"></md-linear-progress> <md-circular-progress value="0.6"></md-circular-progress> <md-linear-progress indeterminate style="width:200px"></md-linear-progress></div>
+</body>
+</html>

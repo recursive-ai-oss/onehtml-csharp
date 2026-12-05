@@ -776,6 +776,13 @@ The entries below belong to the accessibility tree (`docs/accessibility-tree.md`
 - **Matches:** Chrome output on the shadow probe pages: no node for a slot, its assigned nodes under the slot's parent.
 - **Evidence:** **observed in Chrome output**
 
+## `slot-with-box`
+
+- **Topic:** a slot that an author style gave a box
+- **Choice:** With rendered facts, a slot that has a box of its own (its computed `display` is not `contents`; component libraries often set `block` or `inline-block` on the slot that holds a label) is the generic container it then is, and the same rules as for any generic container decide it (entry layout-generic-pruning): it is exposed when it is a block with inline content (its assigned nodes, or its fallback, are text or inline boxes), an inline-level box, positioned or scrolling, and otherwise ignored. An ignored one has no node at all, and neither has one with nothing in its flat tree (no assigned nodes and no fallback). A slot with no box stays as in slot-transparent.
+- **Matches:** Chrome 156 on a probe page and on the Lit, Shoelace and Material Web sample pages: a `display: block` slot holding assigned text is a generic node; an empty block slot and an empty inline-block slot (nothing assigned, no fallback) have no node. Without this entry the sample pages differ from Chrome at every such slot (`docs/shadow-dom.md`, Chrome parity).
+- **Evidence:** **observed in Chrome output**
+
 ## `unslotted-not-rendered`
 
 - **Topic:** light children of a host that no slot takes

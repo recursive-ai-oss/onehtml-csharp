@@ -38,6 +38,10 @@ For every page, saves a `setAttribute` edit (`EditJson.Create`, written and read
 
 Writes `replay.md` (applied, stale, ambiguous, invalid, wrong, twin, lookalike and unexpected counts per mutation) and `replay-findings.txt` to `--out`; `--seed` fixes the sampling.
 
+## `components`: computed styles of component pages against Chrome
+
+For captures made by `tools/components` (see its README): pairs Chrome's elements with ours through the DOMSnapshot adapter, then compares `getComputedStyle` text for every element of the flat tree property by property. Values that say the same in different words are normalized first (zero lengths, colour spelling, `currentcolor`, line height, flex-item `display`, shadow lists, `font-family` quoting, `user-select: auto`, border width under style none); what is left is counted per property, and a difference that also appears on the light-DOM control page is reported as shared with it, not as a shadow finding. Writes `summary.md`. The accessibility comparison of the same captures is `ax`.
+
 ## `locators`, `styles`, `editfuzz`: corpus gates for locators, restyle and editing
 
 The three share the conventions of `roundtrip` and `replay`: items in sha256 order, `--skip n` then `--limit n` (so a long run can be split and resumed), a timeout per item (a page that exceeds it is a `timeout` failure; the `styles` run needs `--timeout 120` on the largest pages), every exception classified by type (`exception:<Type>`, `limit`, `hang`), `--seed` fixing every random choice, and exit status 1 on any failure. Output is hashes, tag and property names and counts only. `--out` gets `summary.json`, `summary.md` (failure classes with up to five examples, counters, distributions) and `failures/<class>.txt` (one sha256 per line; `editfuzz` adds the seed of the transaction, which, with the same `--seed` and `--per-page` and `ONEHTML_GATE_SHA`, reproduces it). Setting `ONEHTML_GATE_SHA=<sha256 prefix>` restricts a run to one item, and `ONEHTML_GATE_TRACE=1` additionally prints what the run did, including page text, to stderr: for debugging one finding locally, never for output that is kept.

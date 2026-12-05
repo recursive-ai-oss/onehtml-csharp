@@ -281,7 +281,11 @@ internal sealed class TreeBuilder
     /// children belong to its nearest ancestor that has a node.
     /// </summary>
     private bool OmittedByLayout(Node el) =>
-        _layout is not null && el.Namespace == ElementNamespace.Html && _roles[el].Role is { Name: "generic" } && _layout.IsUninterestingGeneric(el) && _layout.IsInlineBox(el) && !_layout.HasPseudoBox(el);
+        _layout is not null && el.Namespace == ElementNamespace.Html && _roles[el].Role is { Name: "generic" } && _layout.IsUninterestingGeneric(el) && _layout.IsInlineBox(el) && !_layout.HasPseudoBox(el)
+        || _layout is not null && IsSlotWithBox(el) && (el.FlatFirstChild.IsNull || _layout.IsUninterestingGeneric(el));
+
+    /// <summary>An HTML <c>slot</c> that rendered facts say has a box of its own (an author style gave it a display other than <c>contents</c>).</summary>
+    private bool IsSlotWithBox(Node el) => el.Namespace == ElementNamespace.Html && el.LocalName == "slot" && _layout is not null && _layout.HasBox(el);
 
     /// <summary>HTML section 4.11.1: the summary element that is the first summary child of a details element.</summary>
     private static bool IsFirstSummary(Node el)
@@ -1016,6 +1020,14 @@ internal sealed class TreeBuilder
             // keeps its own role (profile entry children-presentational).
             role = nr.ExplicitRole ?? nr.ImplicitRole;
             origin = nr.ExplicitRole is not null ? RoleOrigin.Explicit : role is null ? RoleOrigin.None : RoleOrigin.Implicit;
+        }
+
+        if (role is null && _layout is not null && IsSlotWithBox(el))
+        {
+            // A slot is display: contents by default, so it has no role and no node (profile entry slot-transparent). An author style that gives
+            // it a box makes it the generic container it then is, and the layout rules decide whether it is exposed (profile entry slot-with-box).
+            role = AriaTaxonomy.FindRole("generic");
+            origin = RoleOrigin.Implicit;
         }
 
         if (origin == RoleOrigin.Explicit && role is { Name: "option" } && !HasListboxContext(el))

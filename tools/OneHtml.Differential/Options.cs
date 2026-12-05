@@ -133,6 +133,7 @@ internal sealed class Options
           locators, styles, editfuzz: --per-page is the contexts and edit steps (styles) or transactions (editfuzz) per page; --corpus supplies stylesheets for styles (default: the corpus itself)
           axe: the positional argument is the capture directory; --corpus, --facts as for ax; --max-seconds <n> stops starting captures after n seconds (resume by running again),
             --fresh redoes every capture
+          components: the positional argument is a capture directory made by tools/components (Chrome with scripts running); compares computed styles per property, --pages <name prefix,...> as for ax
           ax: the positional argument is the capture directory; --corpus <dir> supplies stylesheets (a corpus version or a directory of
           pages), --facts on|off|both (default both), --pages <sha256 prefix,...>, --dump (also write dump/<sha>-<viewport>.txt)
         """;

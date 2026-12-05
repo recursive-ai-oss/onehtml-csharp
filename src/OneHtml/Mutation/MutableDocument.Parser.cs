@@ -66,15 +66,20 @@ public sealed partial class MutableDocument
     /// <summary>True when the document has custom element definitions, so parser-made elements go through "create an element for a token" of the registry.</summary>
     internal bool ParserCeActive => CeActive;
 
+    /// <summary>True once the document has a custom element registry (a script asked for it): parser-made elements then take their registry from where they go.</summary>
+    internal bool ParserHasRegistry => _ceRegistry is not null;
+
     internal bool ParserDynamicMarkupBlocked => _ceRegistry is { ThrowOnDynamicMarkupInsertionCounter: > 0 };
 
     internal void ParserPushQueue() => CePush();
 
     internal void ParserPopQueue() => CePopAndInvoke();
 
-    internal int ParserCreateForToken(string localName, ElementNamespace ns, IReadOnlyList<MutableAttr> attributes, bool integrationPoint)
+    internal int ParserCreateForToken(string localName, ElementNamespace ns, IReadOnlyList<MutableAttr> attributes, bool integrationPoint, int registryParent)
     {
-        int s = CeCreateForToken(localName, ns, attributes, forFragment: false).Slot;
+        int s = (registryParent >= 0
+            ? CeCreateForToken(localName, ns, attributes, forFragment: false, Make(registryParent), parentGiven: true)
+            : CeCreateForToken(localName, ns, attributes, forFragment: false)).Slot;
         if (integrationPoint)
         {
             _flags[s] |= FIntegration;
@@ -228,7 +233,7 @@ public sealed partial class MutableDocument
     }
 
     // DOM 4.2.14 "attach a shadow root", for a declarative shadow root (HTML 13.2.6.4.4): the same steps as attachShadow, with the declarative flag.
-    internal int ParserAttachShadow(int host, int bits)
+    internal int ParserAttachShadow(int host, int bits, string? referenceTarget)
     {
         var init = new ShadowRootInit((bits & ShadowBits.Closed) != 0 ? ShadowRootMode.Closed : ShadowRootMode.Open)
         {
@@ -237,6 +242,23 @@ public sealed partial class MutableDocument
             Serializable = (bits & ShadowBits.Serializable) != 0,
             SlotAssignment = (bits & ShadowBits.Manual) != 0 ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
         };
-        return AttachShadowRoot(host, init, declarative: true).Slot;
+        int root = AttachShadowRoot(host, init, declarative: true).Slot;
+        // HTML 13.2.6.4.4: the root is available to the host's element internals, and shadowrootcustomelementregistry gives it a null registry that stays null.
+        _dataOff[root] |= ShadowBits.AvailableToInternals | (bits & ShadowBits.NullRegistry);
+        if (_ceRegistry is not null)
+        {
+            if ((bits & ShadowBits.NullRegistry) != 0)
+            {
+                CeSetSel(root, RegSel.Null);
+                CeEnsure(root).KeepNull = true;
+            }
+            else if (CeInTemplateContent(host))
+            {
+                CeSetSel(root, RegSel.Null);
+            }
+        }
+
+        SetRefTarget(root, referenceTarget);
+        return root;
     }
 }

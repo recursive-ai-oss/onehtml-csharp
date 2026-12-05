@@ -105,6 +105,12 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
     /// <summary>The DOM <c>textContent</c>: the data of character data, otherwise the data of all descendant text nodes concatenated (not into <c>template</c> content).</summary>
     public string TextContent => D.TextContentOf(S);
 
+    /// <summary>
+    /// The node's custom element registry (<c>Element.customElementRegistry</c>, <c>ShadowRoot.customElementRegistry</c>, <c>Document.customElementRegistry</c>):
+    /// the document's global registry unless one was given or the registry is null. Null for a node that has none (text, comments, fragments).
+    /// </summary>
+    public CustomElementRegistry? CustomElementRegistry => D.GetCustomElementRegistry(this);
+
     /// <summary><c>getElementById</c> of a tree scope: the first element in tree order below this node (a document, fragment, shadow root or element) whose id is exactly <paramref name="id"/>, or the null node. Never looks into a shadow root or template content. For a document, fragment or shadow root the answer comes from a table kept current as nodes are inserted, removed and re-identified (built on the first call for that tree), so it costs the same however large the tree is; for an element it walks the subtree.</summary>
     /// <param name="id">An id; the empty string never matches.</param>
     public MutableNode GetElementById(string id)

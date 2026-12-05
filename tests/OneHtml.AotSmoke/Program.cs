@@ -359,7 +359,17 @@ ceDoc.Commit();
 bool ceOk = ceDef.Log.SequenceEqual(["constructed", "attr:t", "connected", "attr:u", "disconnected"])
     && ceDoc.CustomElements.GetState(ceA) == RecursiveAI.OneHtml.Mutation.CustomElementState.Custom
     && ceDoc.CustomElements.HasCustomState(ceA, "on");
-Console.WriteLine($"customElements={ceOk}");
+var scoped = ceDoc.CreateScopedCustomElementRegistry();
+scoped.Define(new SmokeDefinition());
+var ceShadow = ceDoc.CreateElement("div").AttachShadow(new RecursiveAI.OneHtml.Mutation.ShadowRootInit(RecursiveAI.OneHtml.ShadowRootMode.Open) { CustomElementRegistry = scoped, CustomElementRegistryIsSet = true });
+ceShadow.SetInnerHtml("<x-smoke></x-smoke>");
+bool ceScopedOk = ReferenceEquals(ceShadow.CustomElementRegistry, scoped) && ReferenceEquals(ceShadow.FirstChild.CustomElementRegistry, scoped)
+    && ceDoc.CustomElements.GetState(ceShadow.FirstChild) == RecursiveAI.OneHtml.Mutation.CustomElementState.Custom
+    && ceDoc.CustomElements.ResolveConstructor(scoped.Get("x-smoke")!.ConstructorIdentity) is null;
+var ceStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(RecursiveAI.OneHtml.Document.Parse("<p id=p>x</p><style>p::first-line{color:red}</style>"));
+bool partOk = ceStyles.GetPseudoStyle(ceStyles.Document.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.FirstLine)?.GetPropertyValue("color") == "red";
+Console.WriteLine($"customElements={ceOk} scoped={ceScopedOk} firstLine={partOk}");
+ceOk = ceOk && ceScopedOk && partOk;
 mutationOk = mutationOk && ceOk;
 
 Console.WriteLine($"mutation={mutationOk} version={mdoc.Version}");

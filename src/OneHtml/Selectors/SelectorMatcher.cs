@@ -1260,9 +1260,6 @@ internal static class SelectorMatcher
                 return ElementState.IsOpen(n);
             case PseudoKind.HeadingAny:
                 return ElementState.HeadingLevel(n) > 0;
-            case PseudoKind.Never:
-                // :state() parses as a never-matching class for the cascade; a live tree whose elements have custom states answers it.
-                return c.Custom is { } states && s.Name == "state" && s.ArgText is { } stateName && states.HasCustomState(n, stateName);
             default:
                 return false;
         }

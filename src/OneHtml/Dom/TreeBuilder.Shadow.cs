@@ -68,7 +68,7 @@ internal sealed partial class TreeBuilder
         _a.Aux[template] = -1;
         _a.Aux[root] = host;
         _a.Aux[host] = root;
-        int bits = ShadowBits.Declarative;
+        int bits = ShadowBits.Declarative | ShadowBits.AvailableToInternals;
         if (closed)
         {
             bits |= ShadowBits.Closed;
@@ -89,21 +89,28 @@ internal sealed partial class TreeBuilder
             bits |= ShadowBits.Clonable;
         }
 
+        if (attrs.TryGet("shadowrootcustomelementregistry", out _))
+        {
+            bits |= ShadowBits.NullRegistry;
+        }
+
         if (attrs.TryGet("shadowrootslotassignment", out AttributeView slotMode) && Quirks.AsciiEquals(slotMode.Value, "manual"))
         {
             bits |= ShadowBits.Manual;
         }
 
         _a.DataOff[root] = bits;
-        if (_doc is not null)
-        {
-            AttachShadowLive(host, root, bits);
-        }
 
         // HTML 13.2.6.4.4 (shadowrootreferencetarget): kept as given, empty included; an absent attribute is null.
-        if (attrs.TryGet("shadowrootreferencetarget", out AttributeView referenceTarget))
+        string? refTarget = attrs.TryGet("shadowrootreferencetarget", out AttributeView referenceTarget) ? referenceTarget.Value.ToString() : null;
+        if (refTarget is not null)
         {
-            _a.SetRefTarget(root, referenceTarget.Value.ToString());
+            _a.SetRefTarget(root, refTarget);
+        }
+
+        if (_doc is not null)
+        {
+            AttachShadowLive(host, root, bits, refTarget);
         }
 
         // The root takes the template's tags as its source: its children are the bytes between them.

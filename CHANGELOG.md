@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Scoped custom element registries** (HTML 4.13.4 and 4.13.6, DOM 4.5 and 4.9): `MutableDocument.CreateScopedCustomElementRegistry()`, `CustomElementRegistry.IsScoped`, `Initialize(root)` and `ResolveConstructor(identity)`, `MutableNode.CustomElementRegistry`, `MutableDocument.GetCustomElementRegistry`, `CreateElement(name, ns, isValue, registry)`, `MutableDocument.ImportNode(node, deep, registry)`, `ShadowRootInit.CustomElementRegistry` and `CustomElementRegistryIsSet`, `CreateElementForToken(..., registryParent, forFragment)`. The parser's `customelementregistry` attribute and the `shadowrootcustomelementregistry` template attribute make null registries; elements and shadow roots have their own registry through creation, cloning, parsing, `attachShadow`, template content and adoption out of it; serialization writes `is`, `customelementregistry` and `shadowrootcustomelementregistry`. See `docs/custom-elements.md` section 11.
+- `ElementInternals.ShadowRoot` (HTML 4.13.7).
+- `PseudoElementKind.FirstLine` and `FirstLetter`: `GetPseudoStyle` on `DocumentStyles` and `LiveDocumentStyles` serves `::first-line` and `::first-letter` with the properties that apply to them. See `docs/cascade.md`.
+- A live query on the mutable tree answers `:defined` and `:state()` from the document's own custom element state when the host has set no `CustomElementStates`, so it agrees with the same query on a snapshot. The streaming parser gives the elements it creates the same custom element registries as a whole-page parse, and reads `shadowrootreferencetarget` into the live tree.
+
 ## [1.8.0-preview.2] - 2026-12-05
 
 ### Changed

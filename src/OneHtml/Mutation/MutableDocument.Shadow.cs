@@ -50,6 +50,15 @@ public sealed class ShadowRootInit
     /// <summary>The root's clonable flag. Default <see langword="false"/>.</summary>
     public bool Clonable { get; init; }
 
+    /// <summary>
+    /// The <c>customElementRegistry</c> member of <c>ShadowRootInit</c> (HTML 4.13.4, DOM 4.9): the registry the new root gives to the elements that
+    /// have none. Used only when <see cref="CustomElementRegistryIsSet"/> is true; null then means a null registry.
+    /// </summary>
+    public CustomElementRegistry? CustomElementRegistry { get; init; }
+
+    /// <summary>True when the dictionary member <c>customElementRegistry</c> was given (even as null). When false the root uses the document's global registry.</summary>
+    public bool CustomElementRegistryIsSet { get; init; }
+
     /// <summary>The root's serializable flag. Default <see langword="false"/>.</summary>
     public bool Serializable { get; init; }
 }
@@ -570,6 +579,11 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.NotSupportedError, "Only an HTML element can host a shadow root.");
         }
 
+        if (init.CustomElementRegistryIsSet && init.CustomElementRegistry is { } given && !ReferenceEquals(given.Document, this))
+        {
+            throw new DomException(DomExceptionKind.NotSupportedError, "The registry belongs to another document.");
+        }
+
         string name = _names.NameOf(_name[e]);
         if (!IsValidShadowHostName(name))
         {
@@ -640,7 +654,17 @@ public sealed partial class MutableDocument
             bits |= ShadowBits.Declarative;
         }
 
+        // DOM 4.9 "attach a shadow root": a precustomized or custom host makes its root available to its element internals.
+        if (CeState(e) is CustomElementState.Precustomized or CustomElementState.Custom)
+        {
+            bits |= ShadowBits.AvailableToInternals;
+        }
+
         _dataOff[root] = bits;
+        if (init.CustomElementRegistryIsSet)
+        {
+            CeSetSel(root, RegSel.Of(init.CustomElementRegistry));
+        }
         SetRefTarget(root, init.ReferenceTarget);
 
         // The root did not exist when the transaction began, so nodes put into it are not "attached" in the baseline.

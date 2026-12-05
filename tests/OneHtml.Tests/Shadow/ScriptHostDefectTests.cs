@@ -205,6 +205,16 @@ public class ScriptHostDefectTests
         Assert.Equal("rgb(4,5,6)", s.GetPropertyValue("color"));
     }
 
+    [Fact]
+    public void Backdrop_follows_part_rules()
+    {
+        Document doc = Document.Parse("<!doctype html><style>x-h::part(d)::backdrop{background-color:rgb(1,2,3)}</style>"
+            + "<x-h id=h><template shadowrootmode=open><dialog id=in part=d open>x</dialog></template></x-h>");
+        Node inner = doc.GetElementById("h").ShadowRoot.GetElementById("in");
+        DocumentStyles styles = DocumentStyles.Create(doc, new StyleContext { FormState = FormStateOverrides.Empty.WithModal(inner, true) });
+        Assert.Equal("rgb(1,2,3)", styles.GetPseudoStyle(inner, PseudoElementKind.Backdrop)?.GetPropertyValue("background-color"));
+    }
+
     // ---- HTML 6.6.2: a showing popover follows its invoker in sequential focus order ----
 
     private const string PopoverPage = "<!doctype html><button id=inv popovertarget=p>open</button><button id=next>next</button><div popover id=p><button id=inside>inside</button></div>";

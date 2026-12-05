@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.0-preview.5] - 2026-12-05
+
 ### Changed
 
 - **Images are checked against their Images 4 grammars**: gradients (linear, radial, conic and the repeating forms, with direction, shape, size, position, colour-interpolation method, colour stops and hints), `image(<color>)`, `image-set()`, `cross-fade()` and `light-dark(<image>, <image>)`. `IsSupported`, the typed `background-image` and the shorthands that read an image (`background`, `mask`, `list-style`, `border-image`) now reject a gradient or image function with bad arguments, and accept `light-dark()` of two images. `cursor` accepts `light-dark()` of two images or image sets.

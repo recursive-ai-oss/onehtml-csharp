@@ -141,7 +141,7 @@ public static class Focus
             return;
         }
 
-        if (target == current || (FocusAlgoDelegates(target) && TreeAlgo<MutableNode, MutableNav>.IsShadowIncludingInclusiveAncestor(target, current)))
+        if (target == current || (FocusAlgoDelegates(target) && TreeAlgo<MutableNode, MutableNav>.IsShadowIncludingInclusiveAncestor(target.ShadowRoot, current)))
         {
             Update(doc, current, default, timeStamp, hooks);
         }

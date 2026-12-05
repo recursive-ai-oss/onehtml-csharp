@@ -23,6 +23,7 @@ public class WptStyleTests
     [
         "css-cascade", "css-variables", "css-nesting", "selectors",
         "css-fonts/parsing", "css-display/parsing", "css-position/parsing", "css-overflow/parsing", "css-ui/parsing",
+        "css-align/parsing", "css-anchor-position/parsing", "css-page/parsing", "css-text/parsing",
     ];
 
     private sealed record Expectation(Regex File, Regex Test, string Reason)

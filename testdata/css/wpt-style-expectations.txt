@@ -12,3 +12,10 @@ scope-	.*	@scope is not evaluated; its rules are skipped
 font-style-computed	calc	calc() angles are not typed for font-style (no clamping to 90deg, no container units)
 font-weight-computed	cqw	container query units need a container; layout is out of scope
 outline-offset-computed	inset	outline-offset: inset is not in the property syntax this library validates
+# CSS Box Alignment 3 and Anchor Positioning 1 computed forms (u93): the values are accepted and cascade; only the computed serialization differs.
+(align|justify)-(items|self)-computed	flex-(start|end)	the flow-start/flow-end rename of flex-start/flex-end is not applied to computed values
+justify-items-computed	legacy$	legacy is kept as written; the test expects normal
+place-(items|self)-computed	.*	the place-* shorthands keep their specified text; the computed value is not collapsed to the single-value form or reordered
+position-try-computed	.*	position-try keeps its specified text; the default order is not dropped
+position-try-fallbacks-computed	.*	position-try-fallbacks keeps its specified text; no reordering or de-duplication
+position-visibility-computed	.*	position-visibility keeps its specified text; the keywords are not sorted into the canonical order

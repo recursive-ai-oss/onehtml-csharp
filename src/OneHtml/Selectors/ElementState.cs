@@ -566,6 +566,9 @@ internal static class ElementState
         return ((t != InputType.NotInput && PlaceholderApplies(t)) || IsHtml(n, "textarea")) && AttrSpan(n, "placeholder").Length > 0;
     }
 
+    /// <summary>Whether the element is an HTML <c>details</c> element, which has a <c>::details-content</c> box.</summary>
+    public static bool IsDetails(Node n) => IsHtml(n, "details");
+
     public static bool IsPlaceholderShown(Node n) => IsPlaceholderShown(n, null);
 
     /// <summary>

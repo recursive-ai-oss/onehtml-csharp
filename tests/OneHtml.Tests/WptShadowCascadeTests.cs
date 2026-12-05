@@ -471,7 +471,9 @@ public class WptShadowCascadeTests
 
                 if (HasOwnText(n))
                 {
-                    Tally(s.GetPropertyValue("color"), ref red, ref green, textOnly: true);
+                    // The content of a details element sits in its ::details-content box, which the text inherits from.
+                    ComputedStyle text = styles.GetPseudoStyle(n, PseudoElementKind.DetailsContent) ?? s;
+                    Tally(text.GetPropertyValue("color"), ref red, ref green, textOnly: true);
                 }
             }
 

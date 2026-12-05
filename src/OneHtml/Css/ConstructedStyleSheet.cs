@@ -15,12 +15,23 @@ public sealed class ConstructedStyleSheet
     private readonly object _lock = new();
     private Stylesheet? _parsed;
 
-    private ConstructedStyleSheet(string text, string? media, bool disabled)
+    private ConstructedStyleSheet(string text, string? media, bool disabled, string? pendingKey = null)
     {
         Text = text;
         Media = media;
         Disabled = disabled;
+        PendingKey = pendingKey;
     }
+
+    /// <summary>
+    /// For the empty stand-in a declarative shadow root adopts while a sheet it names is still being fetched, the key the host gave when it
+    /// reported the sheet pending (<see cref="Mutation.AdoptedSheetResolution.Pending"/>); null for every other sheet. A sheet derived from a
+    /// stand-in (<see cref="ReplaceSync"/>, <see cref="WithMedia"/>, <see cref="WithDisabled"/>) keeps the key, so the fetched sheet replaces it wherever it is
+    /// adopted, whatever script did to it meanwhile (<see cref="Mutation.MutableDocument.CompleteAdoptedSheet"/>).
+    /// </summary>
+    public string? PendingKey { get; }
+
+    internal static ConstructedStyleSheet CreatePending(string key) => new(string.Empty, null, false, key);
 
     /// <summary>The text last given to <see cref="Create"/> or <see cref="ReplaceSync"/>.</summary>
     public string Text { get; }
@@ -42,15 +53,15 @@ public sealed class ConstructedStyleSheet
 
     /// <summary>A sheet with the same media and disabled flag and new rules (CSSOM <c>replaceSync()</c>; <c>replace()</c> with no network is the same). <c>@import</c> rules are refused.</summary>
     /// <param name="cssText">The new text; null is empty.</param>
-    public ConstructedStyleSheet ReplaceSync(string? cssText) => new(cssText ?? string.Empty, Media, Disabled);
+    public ConstructedStyleSheet ReplaceSync(string? cssText) => new(cssText ?? string.Empty, Media, Disabled, PendingKey);
 
     /// <summary>The same sheet with another media query list.</summary>
     /// <param name="media">A media query list, or null for none.</param>
-    public ConstructedStyleSheet WithMedia(string? media) => new(Text, media, Disabled);
+    public ConstructedStyleSheet WithMedia(string? media) => new(Text, media, Disabled, PendingKey);
 
     /// <summary>The same sheet, enabled or disabled.</summary>
     /// <param name="disabled">The new <see cref="Disabled"/> flag.</param>
-    public ConstructedStyleSheet WithDisabled(bool disabled) => new(Text, Media, disabled);
+    public ConstructedStyleSheet WithDisabled(bool disabled) => new(Text, Media, disabled, PendingKey);
 
     internal Stylesheet Parsed(CssParseOptions options, CancellationToken cancellationToken)
     {

@@ -321,6 +321,11 @@ internal sealed partial class EditModel
             d.RefTargets = new Dictionary<int, string>(s.RefTargets);
         }
 
+        if (s.AdoptedSpecs is not null)
+        {
+            d.AdoptedSpecs = new Dictionary<int, string>(s.AdoptedSpecs);
+        }
+
         return d;
     }
 
@@ -355,6 +360,7 @@ internal sealed partial class EditModel
                 {
                     A.DataOff[content] = fa.DataOff[fa.Aux[src]];
                     A.SetRefTarget(content, fa.RefTargetOf(fa.Aux[src]));
+                    A.SetAdoptedSpecs(content, fa.AdoptedSpecsOf(fa.Aux[src]));
                     A.Aux[content] = copy;
                 }
 

@@ -108,9 +108,16 @@ internal sealed partial class TreeBuilder
             _a.SetRefTarget(root, refTarget);
         }
 
+        // HTML (declarative shadow root adopted style sheets): the raw value, empty included; the host resolves the specifiers.
+        string? adoptedSpecs = attrs.TryGet("shadowrootadoptedstylesheets", out AttributeView adopted) ? adopted.Value.ToString() : null;
+        if (adoptedSpecs is not null)
+        {
+            _a.SetAdoptedSpecs(root, adoptedSpecs);
+        }
+
         if (_doc is not null)
         {
-            AttachShadowLive(host, root, bits, refTarget);
+            AttachShadowLive(host, root, bits, refTarget, adoptedSpecs);
         }
 
         // The root takes the template's tags as its source: its children are the bytes between them.

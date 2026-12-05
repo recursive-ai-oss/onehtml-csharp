@@ -188,4 +188,7 @@ public sealed class MutableDocumentOptions
 
     /// <summary>The parse limits for <see cref="MutableDocument.ParseFragment(string, MutableNode)"/> and <see cref="MutableNode.SetInnerHtml"/>; <see langword="null"/> means <see cref="ParseLimits.Default"/>.</summary>
     public ParseLimits? FragmentLimits { get; init; }
+
+    /// <summary>The initial value of <see cref="MutableDocument.AdoptedSheetSpecifierResolver"/>, so that roots a document is made with (parsed, or copied from a snapshot) resolve their <c>shadowrootadoptedstylesheets</c> specifiers. Default null: none resolve.</summary>
+    public MutableDocument.AdoptedSheetResolver? AdoptedSheetSpecifierResolver { get; init; }
 }

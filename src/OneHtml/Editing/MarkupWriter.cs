@@ -378,6 +378,11 @@ internal sealed class MarkupWriter
             Attribute("shadowrootreferencetarget", EscapeAttributeValue(referenceTarget, _style.Quote));
         }
 
+        if (_a.AdoptedSpecsOf(root) is { } adoptedSpecs)
+        {
+            Attribute("shadowrootadoptedstylesheets", EscapeAttributeValue(adoptedSpecs, _style.Quote));
+        }
+
         sb.Append('>');
     }
 

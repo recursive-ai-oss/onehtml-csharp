@@ -15,5 +15,4 @@ css/css-shadow/shadow-fallback-dynamic-004.html	createElement; covered by Shadow
 css/css-shadow/shadow-host-with-before-after.html	reads getComputedStyle in script; covered by ShadowCascadeWptTests.Host_and_slotted_generated_boxes_and_a_class_added_later
 css/css-shadow/shadow-reassign-dynamic-004.html	onload script reassigns slots; covered by the live restyle tests in ShadowCascadeTests
 css/css-shadow/shadow-root-insert-into-document.html	createElement; covered by ShadowCascadeWptTests.Dynamic_slot_insertion_and_a_host_built_detached_then_inserted
-css/css-shadow/slotted-details-content.html	::details-content is an anonymous box of details that onerender styles; no computed style here
 css/css-shadow/slotted-with-pseudo-element.html	script helper function; covered by ShadowCascadeWptTests.Host_and_slotted_generated_boxes_and_a_class_added_later

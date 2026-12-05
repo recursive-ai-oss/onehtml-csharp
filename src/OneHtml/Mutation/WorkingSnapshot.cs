@@ -477,6 +477,7 @@ public sealed partial class MutableDocument
                 a.Aux[i] = s != root && _owner[s] >= 0 ? Map(idx, dict, _owner[s]) : -1;
                 a.DataOff[i] = _dataOff[s];
                 a.SetRefTarget(i, RefTargetOf(s));
+                a.SetAdoptedSpecs(i, AdoptedSpecsOf(s));
             }
             else if (kind is NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction)
             {

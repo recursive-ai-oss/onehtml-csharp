@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.9.0-preview.1] - 2026-12-05
+
 ### Fixed
 
 - **`color-mix()` mixes `currentcolor` with the element's color** (CSS Color 5): `ColorParseOptions.CurrentColor` is the new input, `ComputedStyle` supplies the element's color, and with none a `currentcolor` operand stays transparent black. A math function that computes to a percentage is a mix percentage (`calc(25% + 25%)`), clamped to 0..100%. Dark-scheme system colours inside a mix are covered by tests.

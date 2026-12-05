@@ -1004,7 +1004,7 @@ public sealed partial class MutableDocument
         MutableNode frag = CreateDocumentFragment();
         // Elements in template contents belong to an inert document with no registry, so nothing there is upgraded (HTML 4.12.3).
         bool savedSuppress = _ceSuppressImport;
-        _ceSuppressImport = _ceRegistry is not null && CeInTemplateContent(c);
+        _ceSuppressImport = _ceRegistry is not null && (CeIsHtml(c, "template") || CeInTemplateContent(c));
         try
         {
             for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)

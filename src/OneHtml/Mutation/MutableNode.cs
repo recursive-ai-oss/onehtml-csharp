@@ -371,7 +371,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         int p = D.ParentOf(s);
         if (p >= 0)
         {
-            D.RemoveNode(p, s);
+            bool ceOwn = D.CeBegin(false);
+            try
+            {
+                D.RemoveNode(p, s);
+            }
+            finally
+            {
+                D.CeEnd(ceOwn);
+            }
         }
     }
 
@@ -549,13 +557,21 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         int s = S;
         bool has = D.FindAttrByName(s, name) >= 0;
         bool want = force ?? !has;
-        if (want && !has)
+        bool ceOwn = D.CeBegin(false);
+        try
         {
-            D.SetAttrValue(s, AttributeNamespace.None, name, string.Empty);
+            if (want && !has)
+            {
+                D.SetAttrValue(s, AttributeNamespace.None, name, string.Empty);
+            }
+            else if (!want && has)
+            {
+                D.RemoveAttrByName(s, name);
+            }
         }
-        else if (!want && has)
+        finally
         {
-            D.RemoveAttrByName(s, name);
+            D.CeEnd(ceOwn);
         }
 
         return want;
@@ -568,12 +584,34 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     /// <param name="value">The value.</param>
     /// <param name="important">Whether the declaration is <c>!important</c>.</param>
     /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacter"/> when the declaration cannot be written.</exception>
-    public void SetStyleProperty(string property, string value, bool important = false) => D.SetStyleProp(S, property, value, important);
+    public void SetStyleProperty(string property, string value, bool important = false)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.SetStyleProp(S, property, value, important);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 
     /// <summary>Removes one declaration from the <c>style</c> attribute; does nothing when it is not declared.</summary>
     /// <param name="property">The property name.</param>
     /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacter"/> for a malformed property name.</exception>
-    public void RemoveStyleProperty(string property) => D.RemoveStyleProp(S, property);
+    public void RemoveStyleProperty(string property)
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.RemoveStyleProp(S, property);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 
     // ---- class list ----
 
@@ -683,7 +721,18 @@ public readonly struct MutableNode : IEquatable<MutableNode>
 
     /// <summary>DOM <c>normalize</c>: removes empty text nodes below this node and merges runs of adjacent text nodes into the first of each run (not inside <c>template</c> content).</summary>
     /// <exception cref="DomException">A limit would be exceeded.</exception>
-    public void Normalize() => D.Normalize(S);
+    public void Normalize()
+    {
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.Normalize(S);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 
     /// <inheritdoc/>
     public bool Equals(MutableNode other) => ReferenceEquals(_doc, other._doc) && _slot == other._slot && _gen == other._gen;

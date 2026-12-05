@@ -100,7 +100,9 @@ public sealed partial class MutableDocument
             string? v = AttrValueOf(s, "is");
             if (v is not null)
             {
-                CeEnsure(s).IsValue = v;
+                CeData d = CeEnsure(s);
+                d.IsValue = v;
+                d.State = CustomElementState.Undefined;
             }
         }
     }
@@ -138,12 +140,6 @@ public sealed partial class MutableDocument
         if (!_ceData.TryGetValue(s, out CeData? d))
         {
             d = new CeData { State = CeDefaultState(s) };
-            if (d.State == CustomElementState.Uncustomized && _kind[s] == (byte)NodeKind.Element && _ns[s] == (byte)ElementNamespace.Html)
-            {
-                // An is value makes an element a candidate whatever its name.
-                d.State = CustomElementState.Uncustomized;
-            }
-
             _ceData[s] = d;
         }
 
@@ -471,6 +467,11 @@ public sealed partial class MutableDocument
             CeData d = CeEnsure(s);
             d.State = CustomElementState.Custom;
             d.Def = definition;
+            if (definition.CapturedFormAssociated)
+            {
+                (_ceFaces ??= []).Add(s);
+            }
+
             return Make(s);
         }
 

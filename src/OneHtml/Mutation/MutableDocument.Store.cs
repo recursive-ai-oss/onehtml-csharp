@@ -33,10 +33,10 @@ public sealed partial class MutableDocument
 
     private readonly MutableDocumentOptions _opt;
     private readonly NameTable _names;
-    private readonly QuirksMode _mode;
+    private QuirksMode _mode;
     private readonly bool _scripting;
-    private readonly string _publicId;
-    private readonly string _systemId;
+    private string _publicId;
+    private string _systemId;
     private readonly int _atomStyle;
     private readonly int _atomLink;
     private readonly int _atomBase;

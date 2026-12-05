@@ -1,0 +1,537 @@
+using System;
+using System.Buffers;
+using System.Diagnostics;
+using System.Threading;
+using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Encodings;
+using RecursiveAI.OneHtml.Mutation;
+
+namespace RecursiveAI.OneHtml.Parsing;
+
+/// <summary>What <see cref="IncrementalParser"/> stopped for.</summary>
+public enum ParserStatus
+{
+    /// <summary>All the input given so far is used up (or, inside a script, everything the script wrote). Feed more, or call <see cref="IncrementalParser.End"/>.</summary>
+    NeedMoreInput,
+
+    /// <summary>The parser used the token or time budget it was given. Call <see cref="IncrementalParser.Resume"/> to go on.</summary>
+    Yielded,
+
+    /// <summary>
+    /// A script element's end tag was read and the element was popped (HTML 13.2.6.4.8), just before "prepare the script
+    /// element". <see cref="ParserResult.Script"/> is the element. The host prepares and runs it, then calls
+    /// <see cref="IncrementalParser.Resume"/>.
+    /// </summary>
+    ScriptReady,
+
+    /// <summary>The end of the document was reached and the stack of open elements is empty. The host runs "the end" steps.</summary>
+    EndOfDocument,
+
+    /// <summary>
+    /// A <c>&lt;meta&gt;</c> declared an encoding that the bytes read so far cannot be switched to (HTML 13.2.3.5 "change the
+    /// encoding"). The parser has stopped; the host starts a new parse of the same bytes with <see cref="ParserResult.Encoding"/>
+    /// as <see cref="IncrementalParserOptions.OverrideEncoding"/>.
+    /// </summary>
+    EncodingChange,
+}
+
+/// <summary>The outcome of one call to <see cref="IncrementalParser"/>.</summary>
+public readonly struct ParserResult
+{
+    internal ParserResult(ParserStatus status, MutableNode script, WhatwgEncoding? encoding)
+    {
+        Status = status;
+        Script = script;
+        Encoding = encoding;
+    }
+
+    /// <summary>Why the parser stopped.</summary>
+    public ParserStatus Status { get; }
+
+    /// <summary>The script element, for <see cref="ParserStatus.ScriptReady"/>; the null node otherwise.</summary>
+    public MutableNode Script { get; }
+
+    /// <summary>The declared encoding, for <see cref="ParserStatus.EncodingChange"/>; <see langword="null"/> otherwise.</summary>
+    public WhatwgEncoding? Encoding { get; }
+}
+
+/// <summary>What a host needs to build an element for the parser (HTML 13.2.6.1 "create an element for a token").</summary>
+public readonly struct ElementConstructionRequest
+{
+    internal ElementConstructionRequest(MutableDocument document, string localName, string? isValue)
+    {
+        Document = document;
+        LocalName = localName;
+        IsValue = isValue;
+        WillExecuteScript = true;
+    }
+
+    /// <summary>The document being built; the element it returns must belong to it.</summary>
+    public MutableDocument Document { get; }
+
+    /// <summary>The element's local name, in the HTML namespace.</summary>
+    public string LocalName { get; }
+
+    /// <summary>The value of the token's <c>is</c> attribute, or <see langword="null"/>.</summary>
+    public string? IsValue { get; }
+
+    /// <summary>Always true: the parser creates elements with "will execute script" set (a fragment parse never does, and this parser never parses fragments).</summary>
+    public bool WillExecuteScript { get; }
+}
+
+/// <summary>
+/// Called when the parser makes an HTML element for a start tag, just before the element is linked into the tree, so that a host
+/// can construct a custom element synchronously (HTML 13.2.6.1, steps for "will execute script"). Return a new, empty,
+/// parentless element of <see cref="ElementConstructionRequest.Document"/> with the same local name, or the null node to let
+/// the parser make an ordinary element. The parser appends the token's attributes to what is returned. An element that does not
+/// fit is dropped and reported to <see cref="IncrementalParserOptions.OnConstructionFailure"/>, and an ordinary element is made instead. The host
+/// runs the microtask checkpoint the spec asks for inside this call.
+/// </summary>
+/// <param name="request">The element to make.</param>
+public delegate MutableNode ElementConstructor(in ElementConstructionRequest request);
+
+/// <summary>Options for <see cref="IncrementalParser"/>.</summary>
+public sealed class IncrementalParserOptions
+{
+    /// <summary>The parser's scripting flag: whether <c>noscript</c> is raw text. Default <see langword="true"/>, since this parser exists to run scripts.</summary>
+    public bool ScriptingEnabled { get; init; } = true;
+
+    /// <summary>Whether <c>&lt;template shadowrootmode&gt;</c> attaches a shadow root. Default <see langword="true"/>, as for a navigated document.</summary>
+    public bool DeclarativeShadowRoots { get; init; } = true;
+
+    /// <summary>Input and tree bounds. Default <see cref="ParseLimits.Default"/>. <see cref="ParseLimits.MaxInputLength"/> counts every character fed or written.</summary>
+    public ParseLimits? Limits { get; init; }
+
+    /// <summary>The limits of the working document. Default: its defaults.</summary>
+    public MutableDocumentOptions? DocumentOptions { get; init; }
+
+    /// <summary>The transport <c>Content-Type</c>, for <see cref="IncrementalParser.Feed(ReadOnlySpan{byte}, CancellationToken)"/>.</summary>
+    public string? ContentType { get; init; }
+
+    /// <summary>The encoding when nothing else decides. Default windows-1252.</summary>
+    public WhatwgEncoding? DefaultEncoding { get; init; }
+
+    /// <summary>An encoding the host insists on; a byte order mark still wins. It makes the encoding certain.</summary>
+    public WhatwgEncoding? OverrideEncoding { get; init; }
+
+    /// <summary>How many bytes the parser waits for, and the <c>&lt;meta&gt;</c> prescan reads, before it chooses an encoding. Default 1024.</summary>
+    public int PrescanLimit { get; init; } = EncodingSniffer.DefaultPrescanLimit;
+
+    /// <summary>The most tokens one call processes before it returns <see cref="ParserStatus.Yielded"/>. Zero (the default) means no limit.</summary>
+    public int YieldAfterTokens { get; init; }
+
+    /// <summary>The longest one call runs before it returns <see cref="ParserStatus.Yielded"/>, checked every 64 tokens. Zero (the default) means no limit.</summary>
+    public TimeSpan YieldAfterTime { get; init; }
+
+    /// <summary>How many scripts may be waiting at once, nested through <see cref="IncrementalParser.Write(ReadOnlySpan{char}, CancellationToken)"/>. Default 64.</summary>
+    public int MaxScriptNesting { get; init; } = 64;
+
+    /// <summary>The most characters scripts may write in all. Default 16,777,216.</summary>
+    public long MaxWrittenCharacters { get; init; } = 16L * 1024 * 1024;
+
+    /// <summary>Makes custom elements; see <see cref="ElementConstructor"/>. Default <see langword="null"/>.</summary>
+    public ElementConstructor? ElementConstructor { get; init; }
+
+    /// <summary>Told when <see cref="ElementConstructor"/> returned an element that does not fit. Default <see langword="null"/>.</summary>
+    public Action<Exception>? OnConstructionFailure { get; init; }
+}
+
+/// <summary>
+/// An HTML parser that reads its input as it arrives, builds into a <see cref="MutableDocument"/>, stops at each script
+/// and accepts <c>document.write</c> (HTML 13.2 with scripting, 8.4.3 "document.write()").
+/// </summary>
+/// <remarks>
+/// <para>The parser makes the document's nodes the way the standard says a parser does, so the document's mutation hooks run for them and its
+/// mutation observers get records, as for any other change. It never commits: the host commits the document when it chooses.
+/// What a script did to the tree between two calls is what the next token is built into, which is the point of having the parser stop.</para>
+/// <para>Calls are for one thread at a time, like the document. Typical use: <c>Feed</c> bytes as they arrive; on
+/// <see cref="ParserStatus.ScriptReady"/> prepare and run the script (it may call <see cref="Write(ReadOnlySpan{char}, CancellationToken)"/>, which can
+/// return another <c>ScriptReady</c> that is run first), then <see cref="Resume"/>; call <see cref="End"/> when the input ends.</para>
+/// </remarks>
+public sealed class IncrementalParser
+{
+    private readonly IncrementalParserOptions _options;
+    private readonly ParseLimits _limits;
+    private readonly MutableDocument _doc;
+    private readonly HtmlTokenizer _tz;
+    private readonly TreeBuilder _tb;
+    private StreamDecoder? _decoder;
+    private char[] _decoded = new char[1024];
+    private bool _ended;
+    private bool _finished;
+    private bool _faulted;
+    private bool _yielded;
+    private bool _afterCarriageReturn;
+    private int _level;
+    private long _written;
+    private WhatwgEncoding? _encodingChange;
+
+    /// <summary>Starts a parse into a new, empty working document.</summary>
+    /// <param name="options">Options; <see langword="null"/> for the defaults.</param>
+    public IncrementalParser(IncrementalParserOptions? options = null)
+    {
+        _options = options ?? new IncrementalParserOptions();
+        _limits = _options.Limits ?? ParseLimits.Default;
+        _doc = MutableDocument.CreateForParser(_options.DocumentOptions ?? new MutableDocumentOptions(), _options.ScriptingEnabled);
+        _tz = new HtmlTokenizer(_limits);
+        var parse = new ParseOptions { ScriptingEnabled = _options.ScriptingEnabled, DeclarativeShadowRoots = _options.DeclarativeShadowRoots, Limits = _limits };
+        _tb = new TreeBuilder(_doc, _tz, parse, _limits)
+        {
+            OnMetaEncoding = OnMetaEncoding,
+            Constructor = _options.ElementConstructor,
+            OnConstructionFailure = _options.OnConstructionFailure,
+        };
+    }
+
+    /// <summary>The document being built. It is the same object for the whole parse and is usable (and editable) between calls.</summary>
+    public MutableDocument Document => _doc;
+
+    /// <summary>How many scripts are waiting for <see cref="Resume"/>: the script nesting level of HTML 13.2.6.4.8.</summary>
+    public int ScriptNestingLevel => _level;
+
+    /// <summary>True once <see cref="ParserStatus.EndOfDocument"/> was returned.</summary>
+    public bool IsFinished => _finished;
+
+    /// <summary>
+    /// Set by the host while a script it has prepared is the document's "pending parsing-blocking script": text written meanwhile is
+    /// inserted but not parsed until <see cref="Resume"/> (HTML 8.4.3, document.write step 8). <see cref="Resume"/> clears it. Default false.
+    /// </summary>
+    public bool PendingParsingBlockingScript { get; set; }
+
+    /// <summary>Gives the parser bytes. The encoding is chosen after <see cref="IncrementalParserOptions.PrescanLimit"/> bytes or at <see cref="End"/>.</summary>
+    /// <param name="bytes">The next bytes of the document.</param>
+    /// <param name="cancellationToken">Checked once per token.</param>
+    /// <exception cref="InvalidOperationException">The parser failed earlier, the input was ended, or characters were already fed.</exception>
+    /// <exception cref="HtmlLimitExceededException">A limit was exceeded; the parser cannot be used afterwards.</exception>
+    public ParserResult Feed(ReadOnlySpan<byte> bytes, CancellationToken cancellationToken = default)
+    {
+        Check(allowAfterEnd: false);
+        try
+        {
+            return FeedBytes(bytes, final: false, cancellationToken);
+        }
+        catch (Exception e) when (Fault(e, cancellationToken))
+        {
+            throw;
+        }
+    }
+
+    /// <summary>Gives the parser text (already decoded). Newlines are normalized as the standard says.</summary>
+    /// <param name="text">The next characters of the document.</param>
+    /// <param name="cancellationToken">Checked once per token.</param>
+    /// <exception cref="InvalidOperationException">The parser failed earlier, the input was ended, or bytes were already fed.</exception>
+    /// <exception cref="HtmlLimitExceededException">A limit was exceeded; the parser cannot be used afterwards.</exception>
+    public ParserResult Feed(ReadOnlySpan<char> text, CancellationToken cancellationToken = default)
+    {
+        Check(allowAfterEnd: false);
+        if (_decoder is not null)
+        {
+            throw new InvalidOperationException("Bytes were fed; feed bytes or characters, not both.");
+        }
+
+        try
+        {
+            AppendNormalized(text);
+            return Run(cancellationToken);
+        }
+        catch (Exception e) when (Fault(e, cancellationToken))
+        {
+            throw;
+        }
+    }
+
+    /// <summary>Says that no more input will come. The parser reads what is left as the standard says for the end of the input.</summary>
+    /// <param name="cancellationToken">Checked once per token.</param>
+    /// <exception cref="InvalidOperationException">The parser failed earlier.</exception>
+    public ParserResult End(CancellationToken cancellationToken = default)
+    {
+        Check(allowAfterEnd: true);
+        try
+        {
+            if (!_ended)
+            {
+                _ended = true;
+                if (_decoder is not null)
+                {
+                    FeedBytes(default, final: true, cancellationToken);
+                    if (_encodingChange is not null)
+                    {
+                        return Result(ParserStatus.EncodingChange);
+                    }
+                }
+            }
+
+            return Run(cancellationToken);
+        }
+        catch (Exception e) when (Fault(e, cancellationToken))
+        {
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Goes on after <see cref="ParserStatus.Yielded"/>, or after the script of the last <see cref="ParserStatus.ScriptReady"/> has run
+    /// (HTML 13.2.6.4.8: the script nesting level goes down by one and the insertion point goes back to where it was).
+    /// </summary>
+    /// <param name="cancellationToken">Checked once per token.</param>
+    /// <exception cref="InvalidOperationException">The parser failed earlier.</exception>
+    public ParserResult Resume(CancellationToken cancellationToken = default)
+    {
+        Check(allowAfterEnd: true);
+        try
+        {
+            if (_yielded)
+            {
+                _yielded = false;
+            }
+            else if (_level > 0)
+            {
+                _level--;
+                _tz.PopInsertionPoint();
+                PendingParsingBlockingScript = false;
+            }
+
+            return Run(cancellationToken);
+        }
+        catch (Exception e) when (Fault(e, cancellationToken))
+        {
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// <c>document.write</c> for a script the parser is waiting on: inserts the text at the insertion point and parses it right away
+    /// (HTML 8.4.3), stopping where the written text ends. A nested script ends the call with <see cref="ParserStatus.ScriptReady"/>.
+    /// </summary>
+    /// <param name="text">The markup.</param>
+    /// <param name="cancellationToken">Checked once per token.</param>
+    /// <exception cref="InvalidOperationException">No script is waiting (the insertion point is undefined, which makes <c>document.write</c> call <c>document.open</c>, which this parser does not do), or the parser failed.</exception>
+    /// <exception cref="HtmlLimitExceededException">The write limits were exceeded; the parser cannot be used afterwards.</exception>
+    public ParserResult Write(ReadOnlySpan<char> text, CancellationToken cancellationToken = default) => WriteCore(text, newline: false, cancellationToken);
+
+    /// <summary>The same as <see cref="Write(ReadOnlySpan{char}, CancellationToken)"/> followed by a line feed (<c>document.writeln</c>).</summary>
+    /// <param name="text">The markup.</param>
+    /// <param name="cancellationToken">Checked once per token.</param>
+    /// <exception cref="InvalidOperationException">No script is waiting, or the parser failed.</exception>
+    /// <exception cref="HtmlLimitExceededException">The write limits were exceeded; the parser cannot be used afterwards.</exception>
+    public ParserResult Writeln(ReadOnlySpan<char> text, CancellationToken cancellationToken = default) => WriteCore(text, newline: true, cancellationToken);
+
+    private ParserResult WriteCore(ReadOnlySpan<char> text, bool newline, CancellationToken cancellationToken)
+    {
+        Check(allowAfterEnd: true);
+        if (_finished)
+        {
+            throw new InvalidOperationException("The document has ended; writing now would need document.open.");
+        }
+
+        if (_level == 0)
+        {
+            throw new InvalidOperationException("The insertion point is undefined: no script is waiting, so document.write would call document.open, which the parser does not do.");
+        }
+
+        long total = _written + text.Length + (newline ? 1 : 0);
+        if (total > _options.MaxWrittenCharacters)
+        {
+            _faulted = true;
+            throw new HtmlLimitExceededException(nameof(IncrementalParserOptions.MaxWrittenCharacters), _options.MaxWrittenCharacters, total);
+        }
+
+        _written = total;
+        char[] copy = ArrayPool<char>.Shared.Rent(text.Length + 1);
+        try
+        {
+            int n = Normalize(text, copy, carriage: false, out _);
+            if (newline)
+            {
+                copy[n++] = '\n';
+            }
+
+            try
+            {
+                _tz.InsertAtInsertionPoint(copy.AsSpan(0, n));
+            }
+            catch
+            {
+                _faulted = true;
+                throw;
+            }
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(copy);
+        }
+
+        if (PendingParsingBlockingScript)
+        {
+            return Result(ParserStatus.NeedMoreInput);
+        }
+
+        try
+        {
+            return Run(cancellationToken);
+        }
+        catch (Exception e) when (Fault(e, cancellationToken))
+        {
+            throw;
+        }
+    }
+
+    private void Check(bool allowAfterEnd)
+    {
+        if (_faulted)
+        {
+            throw new InvalidOperationException("The parser failed earlier and cannot be used.");
+        }
+
+        if (_ended && !allowAfterEnd)
+        {
+            throw new InvalidOperationException("The input was ended.");
+        }
+    }
+
+    // An exception filter: marks the parser failed (a cancelled call leaves it usable) and lets the exception go on.
+    private bool Fault(Exception e, CancellationToken cancellationToken)
+    {
+        if (!(e is OperationCanceledException && cancellationToken.IsCancellationRequested))
+        {
+            _faulted = true;
+        }
+
+        return false;
+    }
+
+    private ParserResult FeedBytes(ReadOnlySpan<byte> bytes, bool final, CancellationToken cancellationToken)
+    {
+        _decoder ??= new StreamDecoder(_options, _limits);
+        _decoder.Push(bytes, final, ref _decoded, out int n, cancellationToken);
+        _tb.MetaEncodingTentative = !_decoder.Sniffed || _decoder.Confidence == EncodingConfidence.Tentative;
+        if (n > 0)
+        {
+            _tz.AppendInput(_decoded.AsSpan(0, n));
+        }
+
+        return final ? Result(ParserStatus.NeedMoreInput) : Run(cancellationToken);
+    }
+
+    private void AppendNormalized(ReadOnlySpan<char> text)
+    {
+        char[] copy = ArrayPool<char>.Shared.Rent(text.Length + 1);
+        try
+        {
+            bool skipLf = _afterCarriageReturn;
+            if (skipLf && text.Length > 0 && text[0] == '\n')
+            {
+                text = text[1..];
+            }
+
+            int n = Normalize(text, copy, carriage: false, out bool endsWithCr);
+            _afterCarriageReturn = text.Length > 0 ? endsWithCr : _afterCarriageReturn;
+
+            try
+            {
+                _tz.AppendInput(copy.AsSpan(0, n));
+            }
+            catch
+            {
+                _faulted = true;
+                throw;
+            }
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(copy);
+        }
+    }
+
+    // HTML 13.2.3.5 "preprocessing the input stream": CR LF and a lone CR become LF.
+    private static int Normalize(ReadOnlySpan<char> text, char[] destination, bool carriage, out bool endsWithCr)
+    {
+        _ = carriage;
+        int n = 0;
+        endsWithCr = false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\r')
+            {
+                destination[n++] = '\n';
+                if (i + 1 < text.Length && text[i + 1] == '\n')
+                {
+                    i++;
+                }
+                else if (i + 1 == text.Length)
+                {
+                    endsWithCr = true;
+                }
+            }
+            else
+            {
+                destination[n++] = c;
+            }
+        }
+
+        return n;
+    }
+
+    private void OnMetaEncoding(WhatwgEncoding declared)
+    {
+        if (_decoder is null)
+        {
+            return;
+        }
+
+        if (!_decoder.TrySwitch(declared))
+        {
+            _encodingChange = declared.IsUtf16 ? WhatwgEncoding.Utf8 : declared == WhatwgEncoding.XUserDefined ? WhatwgEncoding.Windows1252 : declared;
+            _tb.StopLive();
+        }
+
+        _tb.MetaEncodingTentative = _decoder.Confidence == EncodingConfidence.Tentative;
+    }
+
+    private ParserResult Result(ParserStatus status) => new(status, default, status == ParserStatus.EncodingChange ? _encodingChange : null);
+
+    private ParserResult Run(CancellationToken cancellationToken)
+    {
+        if (_encodingChange is not null)
+        {
+            return Result(ParserStatus.EncodingChange);
+        }
+
+        if (_finished)
+        {
+            return Result(ParserStatus.EndOfDocument);
+        }
+
+        _tz.Final = _ended && !_tz.HasInsertionPoint;
+        int budget = _options.YieldAfterTokens > 0 ? _options.YieldAfterTokens : int.MaxValue;
+        long deadline = _options.YieldAfterTime > TimeSpan.Zero ? Stopwatch.GetTimestamp() + (long)(_options.YieldAfterTime.TotalSeconds * Stopwatch.Frequency) : 0;
+        LiveStatus status = _tb.Pump(budget, deadline, out MutableNode script, cancellationToken);
+        if (_encodingChange is not null)
+        {
+            return Result(ParserStatus.EncodingChange);
+        }
+
+        switch (status)
+        {
+            case LiveStatus.ScriptReady:
+                if (_level + 1 > _options.MaxScriptNesting)
+                {
+                    _faulted = true;
+                    throw new HtmlLimitExceededException(nameof(IncrementalParserOptions.MaxScriptNesting), _options.MaxScriptNesting, (long)_level + 1);
+                }
+
+                _level++;
+                _tz.PushInsertionPoint();
+                return new ParserResult(ParserStatus.ScriptReady, script, null);
+            case LiveStatus.Yielded:
+                _yielded = true;
+                return Result(ParserStatus.Yielded);
+            case LiveStatus.EndOfDocument:
+                _finished = true;
+                return Result(ParserStatus.EndOfDocument);
+            default:
+                return Result(ParserStatus.NeedMoreInput);
+        }
+    }
+}

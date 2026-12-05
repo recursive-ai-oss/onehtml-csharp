@@ -232,7 +232,7 @@ public sealed partial class MutableDocument
         bool own = CeBegin(false);
         try
         {
-            return Make(CeCreate(ns == ElementNamespace.Html ? AsciiLower(localName) : localName, ns, isValue, true));
+            return Make(CeCreate(ns == ElementNamespace.Html && !_xml ? AsciiLower(localName) : localName, ns, isValue, true));
         }
         finally
         {
@@ -983,21 +983,12 @@ public sealed partial class MutableDocument
             }
         }
 
-        public override void AdoptingSteps(MutableNode node, MutableDocument oldDocument)
-        {
-            int s = node.Slot;
-            if (d._kind[s] == (byte)NodeKind.Element && d.CeState(s) == CustomElementState.Custom)
-            {
-                d.CeEnqueueCallback(s, CeKind.Adopted, null, from: oldDocument);
-            }
-        }
-
         public override void CloningSteps(MutableNode copy, MutableNode source, bool subtree)
         {
             int c = copy.Slot;
             if (d._kind[c] == (byte)NodeKind.Element && d._ns[c] == (byte)ElementNamespace.Html)
             {
-                d.CeFinishCreatedFromMarkup(c, d.CeGet(source.Slot)?.IsValue);
+                d.CeFinishCreatedFromMarkup(c, source.Document!.CeGet(source.Slot)?.IsValue);
             }
         }
 

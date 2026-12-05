@@ -156,20 +156,39 @@ public readonly partial struct Node
                 return string.Empty;
             }
 
-            string local = LocalName;
-            return Namespace == ElementNamespace.Html ? AsciiUpper(local) : local;
+            string q = QualifiedName;
+            return Namespace == ElementNamespace.Html ? AsciiUpper(q) : q;
         }
     }
 
-    /// <summary>The element's namespace URI, or <see langword="null"/> for other nodes.</summary>
+    /// <summary>The element's namespace URI (<see langword="null"/> for an element in no namespace), or <see langword="null"/> for other nodes.</summary>
     public string? NamespaceURI => IsElement
         ? Namespace switch
         {
             ElementNamespace.Html => "http://www.w3.org/1999/xhtml",
             ElementNamespace.MathMl => "http://www.w3.org/1998/Math/MathML",
+            ElementNamespace.Other => A.Uris![A.NodeUri![Index]],
             _ => "http://www.w3.org/2000/svg",
         }
         : null;
+
+    /// <summary>The element's namespace prefix, or <see langword="null"/>. Only elements a script made with a prefix have one; the parser never sets it.</summary>
+    public string? Prefix
+    {
+        get
+        {
+            if (!IsElement || A.NodePrefix is null)
+            {
+                return null;
+            }
+
+            int p = A.NodePrefix[Index];
+            return p == 0 ? null : Document!.Names.NameOf(p - 1);
+        }
+    }
+
+    /// <summary>The element's qualified name, <c>prefix:localName</c> or the local name. Empty for non-elements.</summary>
+    public string QualifiedName => Prefix is { } p ? p + ":" + LocalName : LocalName;
 
     /// <summary>The value of the <c>id</c> attribute, or the empty string (<c>Element.id</c>). Allocates a string.</summary>
     public string Id => IsElement ? FindAttr(N.Id) is int i && i >= 0 ? AttrValue(i).ToString() : string.Empty : string.Empty;
@@ -503,7 +522,7 @@ public readonly partial struct Node
         bool all = qualifiedName == "*";
         foreach (Node e in DescendantElements)
         {
-            if (all || (e.Namespace == ElementNamespace.Html ? e.LocalName == lower : e.LocalName == qualifiedName))
+            if (all || (e.Namespace == ElementNamespace.Html ? e.LocalName == lower : e.QualifiedName == qualifiedName))
             {
                 result.Add(e);
             }
@@ -581,7 +600,7 @@ public readonly partial struct Node
         int end = start + a.AttrCount[Index];
         for (int i = start; i < end; i++)
         {
-            if (a.AName[i] == nameId && (a.AFlags[i] & AF.NsMask) == 0)
+            if (a.AName[i] == nameId && (a.AFlags[i] & (AF.NsMask | AF.Ext)) == 0)
             {
                 return i;
             }

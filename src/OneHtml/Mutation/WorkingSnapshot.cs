@@ -192,8 +192,7 @@ public sealed partial class MutableDocument
             throw new ArgumentOutOfRangeException(nameof(index));
         }
 
-        AttrRec r = _attrs[_attrStart[s] + index];
-        return new MutableAttr(r.Ns, _names.NameOf(r.Name), new string(_pool, r.Off, r.Len));
+        return AttrRecAt(s, index);
     }
 
     // ---- markup in, markup out ----
@@ -432,15 +431,40 @@ public sealed partial class MutableDocument
 
             if (kind == NodeKind.Element)
             {
+                if (_uriOf is not null && (_ns[s] == (byte)ElementNamespace.Other || _pfxOf![s] != 0))
+                {
+                    a.Uris ??= _uris.ToArray();
+                    if (_ns[s] == (byte)ElementNamespace.Other)
+                    {
+                        a.NodeUri ??= new int[a.Kind.Length];
+                        a.NodeUri[i] = _uriOf[s];
+                    }
+
+                    if (_pfxOf![s] != 0)
+                    {
+                        a.NodePrefix ??= new int[a.Kind.Length];
+                        a.NodePrefix[i] = _pfxOf[s];
+                    }
+                }
+
                 a.Aux[i] = _aux[s] >= 0 ? Map(idx, dict, _aux[s]) : -1;
                 a.AttrStart[i] = a.AttrTotal;
                 a.AttrCount[i] = _attrCount[s];
                 for (int k = 0; k < _attrCount[s]; k++)
                 {
                     AttrRec r = _attrs[_attrStart[s] + k];
-                    int ai = a.AddAttribute(r.Name, (byte)(AF.ValueSide | ((byte)r.Ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted), 0, 0);
+                    bool other = r.Ns == AttributeNamespace.Other;
+                    int ai = a.AddAttribute(r.Name, (byte)(AF.ValueSide | (other ? AF.Ext : (byte)r.Ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted), 0, 0);
                     a.AValOff[ai] = r.Off;
                     a.AValLen[ai] = r.Len;
+                    if (other)
+                    {
+                        a.Uris ??= _uris.ToArray();
+                        a.AttrUri ??= new int[Math.Max(attrTotal, 1)];
+                        a.AttrPrefix ??= new int[Math.Max(attrTotal, 1)];
+                        a.AttrUri[ai] = _aext[r.Ext].Uri;
+                        a.AttrPrefix[ai] = _aext[r.Ext].Prefix;
+                    }
                 }
             }
             else if (kind == NodeKind.ShadowRoot)
@@ -475,7 +499,8 @@ public sealed partial class MutableDocument
         a.Side = _pool;
         a.SideLen = _poolLen;
         bool isFragment = _kind[root] == (byte)NodeKind.DocumentFragment;
-        var doc = new Document(a, NamesForSnapshot(), s_emptySource, _mode, isFragment, documentElement, doctype, _publicId, _systemId, [])
+        (string publicId, string systemId) = doctype >= 0 ? DoctypeIdsOf(order[doctype]) : _kind[root] == (byte)NodeKind.DocumentType ? DoctypeIdsOf(root) : (string.Empty, string.Empty);
+        var doc = new Document(a, NamesForSnapshot(), s_emptySource, _mode, isFragment, documentElement, doctype, publicId, systemId, [])
         {
             ScriptingEnabled = _scripting,
             ManualSlotAssignments = ManualAssignmentsFor(idx, dict),

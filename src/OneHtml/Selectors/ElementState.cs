@@ -37,7 +37,7 @@ internal static class ElementState
         int end = start + a.AttrCount[n.Index];
         for (int i = start; i < end; i++)
         {
-            if ((a.AFlags[i] & AF.NsMask) == 0 && string.Equals(names.NameOf(a.AName[i]), name, StringComparison.Ordinal))
+            if ((a.AFlags[i] & (AF.NsMask | AF.Ext)) == 0 && string.Equals(names.NameOf(a.AName[i]), name, StringComparison.Ordinal))
             {
                 return i;
             }

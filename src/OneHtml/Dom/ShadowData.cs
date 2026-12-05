@@ -155,7 +155,7 @@ internal sealed class ShadowData
         int end = start + a.AttrCount[element];
         for (int i = start; i < end; i++)
         {
-            if (a.AName[i] == atom && (a.AFlags[i] & AF.NsMask) == 0)
+            if (a.AName[i] == atom && (a.AFlags[i] & (AF.NsMask | AF.Ext)) == 0)
             {
                 return new Attr(doc, i).Value.ToString();
             }

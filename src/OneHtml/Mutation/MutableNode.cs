@@ -10,7 +10,7 @@ namespace RecursiveAI.OneHtml.Mutation;
 /// until the node is released. Reads are live (they see pending edits) and belong to the writer thread; <see cref="Key"/>, equality
 /// and <see cref="IsNull"/> need no synchronization.
 /// </summary>
-public readonly struct MutableNode : IEquatable<MutableNode>
+public readonly partial struct MutableNode : IEquatable<MutableNode>
 {
     private readonly MutableDocument? _doc;
     // The index is declared after the other int on purpose: with the index in the low half of a struct passed by value, a
@@ -297,13 +297,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         bool ceOwn = D.CeBegin(false);
         try
         {
-            D.InsertNode(p, D.Check(child), -1);
+            int c = D.ChildForInsert(child, p, -1, -1, out Action? commit);
+            commit?.Invoke();
+            D.InsertNode(p, c, -1);
+            return D.FinishForeignInsert(child, c, commit is not null);
         }
         finally
         {
             D.CeEnd(ceOwn);
         }
-        return child;
     }
 
     /// <summary>Inserts <paramref name="child"/> as the first child.</summary>
@@ -316,13 +318,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         bool ceOwn = D.CeBegin(false);
         try
         {
-            D.InsertNode(p, D.Check(child), D.FirstOf(p));
+            int c = D.ChildForInsert(child, p, D.FirstOf(p), -1, out Action? commit);
+            commit?.Invoke();
+            D.InsertNode(p, c, D.FirstOf(p));
+            return D.FinishForeignInsert(child, c, commit is not null);
         }
         finally
         {
             D.CeEnd(ceOwn);
         }
-        return child;
     }
 
     /// <summary>Inserts <paramref name="child"/> before <paramref name="reference"/> (DOM <c>insertBefore</c>).</summary>
@@ -336,13 +340,16 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         bool ceOwn = D.CeBegin(false);
         try
         {
-            D.InsertNode(p, D.Check(child), reference.IsNull ? -1 : D.CheckChild(reference));
+            int r = reference.IsNull ? -1 : D.CheckChild(reference);
+            int c = D.ChildForInsert(child, p, r, -1, out Action? commit);
+            commit?.Invoke();
+            D.InsertNode(p, c, r);
+            return D.FinishForeignInsert(child, c, commit is not null);
         }
         finally
         {
             D.CeEnd(ceOwn);
         }
-        return child;
     }
 
     /// <summary>Replaces a child with a node (DOM <c>replaceChild</c>).</summary>
@@ -356,7 +363,11 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         bool ceOwn = D.CeBegin(false);
         try
         {
-            D.ReplaceNode(p, D.Check(newChild), D.CheckChild(oldChild));
+            int oc = D.CheckChild(oldChild);
+            int nc = D.ChildForInsert(newChild, p, D.NextOf(oc), oc, out Action? commit);
+            commit?.Invoke();
+            D.ReplaceNode(p, nc, oc);
+            D.FinishForeignInsert(newChild, nc, commit is not null);
         }
         finally
         {
@@ -411,14 +422,25 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     {
         int p = S;
         var slots = new int[nodes.Length];
+        bool foreign = false;
         for (int i = 0; i < nodes.Length; i++)
         {
-            slots[i] = D.Check(nodes[i]);
+            foreign |= !nodes[i].IsNull && !ReferenceEquals(nodes[i].Document, _doc);
+            if (!foreign)
+            {
+                slots[i] = D.Check(nodes[i]);
+            }
         }
 
         bool ceOwn = D.CeBegin(false);
         try
         {
+            if (foreign)
+            {
+                D.ReplaceChildrenAdopting(p, nodes);
+                return;
+            }
+
             D.ReplaceAllChildren(p, slots);
         }
         finally
@@ -576,26 +598,15 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     {
         ArgumentNullException.ThrowIfNull(name);
         int s = S;
-        bool has = D.FindAttrByName(s, name) >= 0;
-        bool want = force ?? !has;
         bool ceOwn = D.CeBegin(false);
         try
         {
-            if (want && !has)
-            {
-                D.SetAttrValue(s, AttributeNamespace.None, name, string.Empty);
-            }
-            else if (!want && has)
-            {
-                D.RemoveAttrByName(s, name);
-            }
+            return D.ToggleAttribute(s, name, force);
         }
         finally
         {
             D.CeEnd(ceOwn);
         }
-
-        return want;
     }
 
     // ---- inline style ----
@@ -829,7 +840,14 @@ public readonly struct MutableNode : IEquatable<MutableNode>
 /// <param name="Namespace">The attribute namespace.</param>
 /// <param name="LocalName">The local name.</param>
 /// <param name="Value">The value.</param>
-public readonly record struct MutableAttr(AttributeNamespace Namespace, string LocalName, string Value);
+public readonly record struct MutableAttr(AttributeNamespace Namespace, string LocalName, string Value)
+{
+    /// <summary>The namespace URI, or <see langword="null"/> for an attribute in no namespace.</summary>
+    public string? NamespaceUri { get; init; }
+
+    /// <summary>The namespace prefix, or <see langword="null"/>.</summary>
+    public string? Prefix { get; init; }
+}
 
 /// <summary>The attributes of an element, in order.</summary>
 public readonly struct MutableAttributes : IEnumerable<MutableAttr>

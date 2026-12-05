@@ -42,7 +42,7 @@ public enum DomExceptionKind
     /// <summary>The DOM name of <see cref="InvalidCharacter"/>.</summary>
     InvalidCharacterError = InvalidCharacter,
 
-    /// <summary>A node belongs to another <see cref="MutableDocument"/> (the library cannot adopt between documents yet; <see cref="MutableDocument.Import"/> copies). <c>WrongDocumentError</c>.</summary>
+    /// <summary>A node belongs to another <see cref="MutableDocument"/> where the operation does not adopt it (<see cref="MutableNode.GetAttributeNode"/> and the like). Inserting a node of another document adopts it instead. <c>WrongDocumentError</c>.</summary>
     WrongDocument = 3,
 
     /// <summary>The DOM name of <see cref="WrongDocument"/>.</summary>
@@ -60,7 +60,7 @@ public enum DomExceptionKind
     /// <summary>An offset is past the end of the data. <c>IndexSizeError</c>.</summary>
     IndexSizeError = 7,
 
-    /// <summary>A qualified name and namespace do not go together. <c>NamespaceError</c>. No operation throws it yet; it is reserved for the namespace-aware factories.</summary>
+    /// <summary>A qualified name and namespace do not go together. <c>NamespaceError</c>. Thrown by <see cref="MutableDocument.CreateElementNS"/>, <see cref="MutableDocument.CreateAttributeNS"/> and <see cref="MutableNode.SetAttributeNS"/>.</summary>
     NamespaceError = 8,
 
     /// <summary>The object is in a state that does not allow the operation. <c>InvalidStateError</c>. Reserved: no operation throws it yet.</summary>
@@ -72,7 +72,7 @@ public enum DomExceptionKind
     /// <summary>A string does not parse (an empty class token; later selectors). <c>SyntaxError</c>.</summary>
     SyntaxError = 11,
 
-    /// <summary>An attribute node is already in use by another element. <c>InUseAttributeError</c>. Reserved until attribute nodes exist.</summary>
+    /// <summary>An attribute node is already in use by another element. <c>InUseAttributeError</c>. Thrown by <see cref="MutableNode.SetAttributeNode"/>.</summary>
     InUseAttributeError = 12,
 
     /// <summary>The node is of a type the operation cannot use. <c>InvalidNodeTypeError</c>. Reserved: no operation throws it yet.</summary>
@@ -85,7 +85,10 @@ public enum DomExceptionKind
 /// <summary>A DOM-level failure. The document is unchanged when one is thrown, except for <see cref="DomExceptionKind.LimitExceeded"/> from observer nesting, where the commit is complete.</summary>
 public sealed class DomException : InvalidOperationException
 {
-    internal DomException(DomExceptionKind kind, string message)
+    /// <summary>Makes the exception a script runtime throws for <c>new DOMException(message, name)</c> or reports from its own DOM-shaped operations.</summary>
+    /// <param name="kind">What went wrong; <see cref="Name"/> is derived from it.</param>
+    /// <param name="message">The message.</param>
+    public DomException(DomExceptionKind kind, string message)
         : base(message)
     {
         Kind = kind;

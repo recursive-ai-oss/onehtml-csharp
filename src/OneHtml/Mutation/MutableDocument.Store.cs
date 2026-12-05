@@ -26,17 +26,19 @@ public sealed partial class MutableDocument
         public AttributeNamespace Ns;
         public int Off;
         public int Len;
+
+        // Zero, or an index into the attribute-extension table: the row has a namespace URI and prefix beyond the parser's three, or an Attr handle was given out for it.
+        public int Ext;
     }
 
     private const byte FLive = 1;
     private const byte FIntegration = 2;
+    private const byte FCData = 4;
 
     private readonly MutableDocumentOptions _opt;
     private readonly NameTable _names;
     private readonly QuirksMode _mode;
     private readonly bool _scripting;
-    private readonly string _publicId;
-    private readonly string _systemId;
     private readonly int _atomStyle;
     private readonly int _atomLink;
     private readonly int _atomBase;
@@ -79,14 +81,12 @@ public sealed partial class MutableDocument
 
     private static readonly SourceText s_emptySource = SourceText.FromString(string.Empty);
 
-    private MutableDocument(MutableDocumentOptions options, NameTable names, QuirksMode mode, bool scripting, string publicId, string systemId, int capacity)
+    private MutableDocument(MutableDocumentOptions options, NameTable names, QuirksMode mode, bool scripting, int capacity)
     {
         _opt = options;
         _names = names;
         _mode = mode;
         _scripting = scripting;
-        _publicId = publicId;
-        _systemId = systemId;
         capacity = Math.Max(capacity, 16);
         _kind = new byte[capacity];
         _ns = new byte[capacity];
@@ -129,7 +129,7 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.LimitExceeded, "The document is larger than MaxNodes or MaxTotalAttributes.");
         }
 
-        var d = new MutableDocument(options, source.Names.Clone(), source.Mode, source.ScriptingEnabled, source.DoctypePublicId, source.DoctypeSystemId, a.Count + 16);
+        var d = new MutableDocument(options, source.Names.Clone(), source.Mode, source.ScriptingEnabled, a.Count + 16);
         d._count = a.Count;
         d._live = a.Count;
         for (int i = 0; i < a.Count; i++)
@@ -146,6 +146,10 @@ public sealed partial class MutableDocument
             d._aux[i] = a.Kind[i] == (byte)NodeKind.Element ? a.Aux[i] : -1;
             d._owner[i] = -1;
             d._gen[i] = 1;
+            if (a.Kind[i] == (byte)NodeKind.DocumentType)
+            {
+                (d._doctypeIds ??= [])[i] = (source.DoctypePublicId, source.DoctypeSystemId);
+            }
             if (a.Kind[i] == (byte)NodeKind.ShadowRoot)
             {
                 d._dataOff[i] = a.DataOff[i];
@@ -185,6 +189,7 @@ public sealed partial class MutableDocument
             }
         }
 
+        d.LoadNamespacesFrom(source);
         d.ComputeHeights();
         d.InitializeShadowState();
         d._latest = WorkingSnapshot.Initial(d, source);
@@ -323,6 +328,13 @@ public sealed partial class MutableDocument
         _aux[s] = -1;
         _owner[s] = -1;
         _height[s] = 0;
+        if (_uriOf is not null)
+        {
+            _uriOf[s] = 0;
+            _pfxOf![s] = 0;
+        }
+
+        _doctypeIds?.Remove(s);
         _live++;
         if (kind == NodeKind.DocumentType || (kind == NodeKind.Element && (name == _atomStyle || name == _atomLink || name == _atomBase)))
         {
@@ -353,6 +365,11 @@ public sealed partial class MutableDocument
         Array.Resize(ref _owner, cap);
         Array.Resize(ref _gen, cap);
         Array.Resize(ref _height, cap);
+        if (_uriOf is not null)
+        {
+            Array.Resize(ref _uriOf, cap);
+            Array.Resize(ref _pfxOf, cap);
+        }
     }
 
     private void ComputeHeights()
@@ -546,7 +563,7 @@ public sealed partial class MutableDocument
     {
         ArgumentNullException.ThrowIfNull(localName);
         CheckElementName(localName);
-        string n = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
+        string n = ns == ElementNamespace.Html && !_xml ? AsciiLower(localName) : localName;
         if (_ceRegistry is { Count: > 0 })
         {
             return CreateElement(n, ns, null);
@@ -651,7 +668,7 @@ public sealed partial class MutableDocument
 
         foreach (char c in name)
         {
-            if (c is '\t' or '\n' or '\f' or '\r' or ' ' or '\0' or '/' or '>' or '=' or '<')
+            if (c is '\t' or '\n' or '\f' or '\r' or ' ' or '\0' or '/' or '>' or '=')
             {
                 throw new DomException(DomExceptionKind.InvalidCharacter, "The name contains a character a name cannot hold.");
             }
@@ -790,9 +807,21 @@ public sealed partial class MutableDocument
         {
             case NodeKind.Element:
                 s = Make(CreateElementAtom(n.Namespace, InternName(n.LocalName.AsSpan()))).Slot;
+                if (n.Namespace == ElementNamespace.Other || n.Prefix is not null)
+                {
+                    SetElementNamespace(s, n.NamespaceURI, n.Prefix);
+                }
+
                 foreach (Attr a in n.Attributes)
                 {
-                    AddAttrCore(s, a.Namespace, InternName(a.LocalName.AsSpan()), a.Value);
+                    if (a.Namespace == AttributeNamespace.Other)
+                    {
+                        AddAttrCore(s, a.Namespace, InternName(a.LocalName.AsSpan()), a.Value, UriIndex(a.NamespaceUri), a.Prefix is null ? 0 : InternName(a.Prefix.AsSpan()) + 1);
+                    }
+                    else
+                    {
+                        AddAttrCore(s, a.Namespace, InternName(a.LocalName.AsSpan()), a.Value);
+                    }
                 }
 
                 if (_ceRegistry is not null && n.Namespace == ElementNamespace.Html)
@@ -812,6 +841,7 @@ public sealed partial class MutableDocument
                 break;
             case NodeKind.DocumentType:
                 s = NewSlot(NodeKind.DocumentType, ElementNamespace.Html, InternName(n.LocalName.AsSpan()));
+                (_doctypeIds ??= [])[s] = (n.PublicId, n.SystemId);
                 break;
             default:
                 s = NewSlot(NodeKind.DocumentFragment, ElementNamespace.Html, 0);
@@ -912,10 +942,23 @@ public sealed partial class MutableDocument
             case NodeKind.Element:
                 d = CreateElementAtom((ElementNamespace)_ns[s], _name[s]);
                 _flags[d] |= (byte)(_flags[s] & FIntegration);
+                if (_uriOf is not null)
+                {
+                    _uriOf[d] = _uriOf[s];
+                    _pfxOf![d] = _pfxOf[s];
+                }
+
                 for (int k = 0; k < _attrCount[s]; k++)
                 {
                     AttrRec r = _attrs[_attrStart[s] + k];
-                    AddAttrCore(d, r.Ns, r.Name, _pool.AsSpan(r.Off, r.Len));
+                    if (r.Ext != 0 && r.Ns == AttributeNamespace.Other)
+                    {
+                        AddAttrCore(d, r.Ns, r.Name, _pool.AsSpan(r.Off, r.Len), _aext[r.Ext].Uri, _aext[r.Ext].Prefix);
+                    }
+                    else
+                    {
+                        AddAttrCore(d, r.Ns, r.Name, _pool.AsSpan(r.Off, r.Len));
+                    }
                 }
 
                 break;
@@ -925,9 +968,11 @@ public sealed partial class MutableDocument
                 d = NewSlot((NodeKind)_kind[s], ElementNamespace.Html, _name[s]);
                 _dataOff[d] = PoolAdd(_pool.AsSpan(_dataOff[s], _dataLen[s]));
                 _dataLen[d] = _dataLen[s];
+                _flags[d] |= (byte)(_flags[s] & FCData);
                 break;
             case NodeKind.DocumentType:
                 d = NewSlot(NodeKind.DocumentType, ElementNamespace.Html, _name[s]);
+                (_doctypeIds ??= [])[d] = _doctypeIds.TryGetValue(s, out (string, string) ids) ? ids : (string.Empty, string.Empty);
                 break;
             default:
                 d = NewSlot(NodeKind.DocumentFragment, ElementNamespace.Html, 0);

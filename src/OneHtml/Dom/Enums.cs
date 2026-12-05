@@ -64,6 +64,12 @@ public enum ElementNamespace : byte
 
     /// <summary>The SVG namespace, <c>http://www.w3.org/2000/svg</c>.</summary>
     Svg = 2,
+
+    /// <summary>
+    /// Any other namespace, or no namespace at all: an element a script made with <c>createElementNS</c>. Parsed documents never contain
+    /// it. <see cref="Node.NamespaceURI"/> gives the URI (<see langword="null"/> for an element in no namespace).
+    /// </summary>
+    Other = 3,
 }
 
 /// <summary>The namespace of an attribute. Only attributes the parser adjusts in foreign content have one.</summary>
@@ -80,6 +86,9 @@ public enum AttributeNamespace : byte
 
     /// <summary>XMLNS, <c>http://www.w3.org/2000/xmlns/</c>: <c>xmlns</c> and <c>xmlns:xlink</c>.</summary>
     Xmlns = 3,
+
+    /// <summary>Any other namespace URI; see <see cref="Attr.NamespaceUri"/>. Parsed documents never contain it.</summary>
+    Other = 4,
 }
 
 /// <summary>The rendering mode the DOCTYPE selects (HTML 13.2.6.4.1).</summary>

@@ -452,7 +452,7 @@ internal sealed class StyleEngine
     {
         s.Candidates.Clear();
         s.Matched.Clear();
-        bool scoped = Db.HasScopedRules && Doc.Shadow.HasRoots;
+        bool scoped = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         if (staticMatches is not null)
         {
             MatchRulesSplit(el, options, s, staticMatches);
@@ -510,7 +510,8 @@ internal sealed class StyleEngine
     /// </summary>
     private void ScopedPasses(Node el, SelectorMatchOptions? options, CascadeScratch s, string? pseudo)
     {
-        Arena a = Doc.Arena;
+        Document doc = el.Document!;
+        Arena a = doc.Arena;
         int e = el.Index;
         if (pseudo is null && a.Aux[e] >= 0 && a.Kind[a.Aux[e]] == (byte)NodeKind.ShadowRoot && Db.HostRules.TryGetValue(a.Aux[e], out List<RuleSel>? hostRules))
         {
@@ -530,7 +531,7 @@ internal sealed class StyleEngine
             }
         }
 
-        for (int slot = Doc.Shadow.AssignedSlot(e), guard = 0; slot >= 0 && guard < 4096; slot = Doc.Shadow.AssignedSlot(slot), guard++)
+        for (int slot = doc.Shadow.AssignedSlot(e), guard = 0; slot >= 0 && guard < 4096; slot = doc.Shadow.AssignedSlot(slot), guard++)
         {
             int root = Node.RootIndex(a, slot);
             List<RuleSel>? list = null;
@@ -562,9 +563,45 @@ internal sealed class StyleEngine
                 }
             }
 
-            names = ForwardNames(names, new Node(Doc, host));
+            names = ForwardNames(names, new Node(doc, host));
             cur = host;
         }
+    }
+
+    /// <summary>The scoped rules (<c>:host</c>, <c>::slotted()</c>, <c>::part()</c>) that match an element, in a fixed order; used to find what a change or a state change restyles.</summary>
+    public void ScopedMatches(Node el, SelectorMatchOptions? options, List<RuleSel> into, bool dynamicOnly)
+    {
+        into.Clear();
+        if (!Db.HasScopedRules || !el.Document!.Shadow.HasRoots)
+        {
+            return;
+        }
+
+        CascadeScratch s = GetScratch();
+        s.Matched.Clear();
+        s.Candidates.Clear();
+        SelectorBulkCache? bulk = options?.BulkCache;
+        if (bulk is not null)
+        {
+            lock (bulk)
+            {
+                ScopedPasses(el, options, s, null);
+            }
+        }
+        else
+        {
+            ScopedPasses(el, options, s, null);
+        }
+
+        foreach (RuleSel m in s.Matched)
+        {
+            if (!dynamicOnly || m.Rule.Dynamic)
+            {
+                into.Add(m);
+            }
+        }
+
+        s.Matched.Clear();
     }
 
     private static readonly string[] NoNames = [];
@@ -615,8 +652,9 @@ internal sealed class StyleEngine
             return 0;
         }
 
-        int r = Node.RootIndex(Doc.Arena, el.Index);
-        return Doc.Arena.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(r, out int rank) ? rank : 0;
+        Arena a = el.Document!.Arena;
+        int r = Node.RootIndex(a, el.Index);
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(r, out int rank) ? rank : 0;
     }
 
     private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s)
@@ -946,7 +984,7 @@ internal sealed class StyleEngine
         s.Candidates.Clear();
         s.Matched.Clear();
         index.Collect(el, s.Candidates);
-        bool scopedPseudo = Db.HasScopedRules && Doc.Shadow.HasRoots;
+        bool scopedPseudo = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         if (s.Candidates.Count == 0 && !inherits && !scopedPseudo)
         {
             return null;

@@ -300,7 +300,7 @@ public sealed class DocumentStyles
     public int ComputeAll(CancellationToken cancellationToken = default)
     {
         int n = 0;
-        foreach (Node e in _doc.Root.DescendantElements)
+        foreach (Node e in AllElements(_doc))
         {
             if ((++n & 255) == 0)
             {
@@ -404,24 +404,18 @@ public sealed class DocumentStyles
             return Create(_doc, context, _options, cancellationToken);
         }
 
-        if (_doc.Shadow.HasRoots)
-        {
-            // A rule of one tree can read state that moved in another (a host's :focus, ::part() with :hover), and the focus anchors follow plain
-            // parents, so a document with shadow roots recomputes (lazily, per element, sharing the rule database).
-            return new DocumentStyles(_doc, context, _options, _engine, null);
-        }
-
         var view = new DocumentStyles(_doc, context, _options, _engine, this);
         var affected = new HashSet<int>();
-        if (_engine.Db.DynamicIndex.Count > 0 && !SameInteraction(_context, context))
+        bool roots = _doc.Shadow.HasRoots;
+        if ((_engine.Db.DynamicIndex.Count > 0 || _engine.Db.HasDynamicScoped) && !SameInteraction(_context, context))
         {
-            if (!TryFocusAffected(_context, context, view._match, affected, cancellationToken))
+            if (roots || !TryFocusAffected(_context, context, view._match, affected, cancellationToken))
             {
                 var cand = new List<RuleSel>();
                 var oldM = new List<RuleSel>();
                 var newM = new List<RuleSel>();
                 int n = 0;
-                foreach (Node e in _doc.Root.DescendantElements)
+                foreach (Node e in AllElements(_doc))
                 {
                     if ((++n & 255) == 0)
                     {
@@ -436,6 +430,11 @@ public sealed class DocumentStyles
                     }
                 }
             }
+        }
+
+        if (roots && _engine.Db.HasDynamicScoped)
+        {
+            AddScopedDifferences(view, null, affected, dynamicOnly: true, cancellationToken);
         }
 
         view.RunWorklist(affected, false, cancellationToken);
@@ -713,12 +712,6 @@ public sealed class DocumentStyles
         }
 
         StyleContext newContext = Rebind(_context, newDocument, oldToNew);
-        if (_doc.Shadow.HasRoots || newDocument.Shadow.HasRoots)
-        {
-            // Shadow roots: a rule of one tree styles elements of others (:host, ::slotted(), ::part()), so the dependents are found by recomputing.
-            return new RestyleResult(Create(newDocument, newContext, options, cancellationToken), [], true);
-        }
-
         bool sameShape = SameShape(_doc, newDocument);
         if (!sameShape && oldToNew is null)
         {
@@ -734,7 +727,12 @@ public sealed class DocumentStyles
 
         StyleEngine engine = _engine;
         RuleDatabase? newDb = null;
-        if (change.SheetsChanged)
+        bool roots = _doc.Shadow.HasRoots || newDocument.Shadow.HasRoots;
+
+        // The rules of a document with shadow roots name their trees by node index and the engine reads the document it was made for, so
+        // they are gathered again when the index space changed.
+        bool reindexed = roots && (oldToNew is not null || !sameShape);
+        if (change.SheetsChanged || reindexed)
         {
             newDb = new RuleGatherer(newDocument, newContext, options, cancellationToken).Build();
             if (newDb.Quirks != _engine.Db.Quirks || newDb.LayerSignature != _engine.Db.LayerSignature)
@@ -824,6 +822,16 @@ public sealed class DocumentStyles
         if (newDb is not null)
         {
             AddRuleReach(view, newDb, newToOld, affected, cancellationToken);
+        }
+
+        if (roots)
+        {
+            if (change.FlatSeeds is { Count: > 0 } flatSeeds)
+            {
+                AddFlatSeeds(newDocument, flatSeeds, affected);
+            }
+
+            AddScopedDifferences(view, newToOld, affected, dynamicOnly: false, cancellationToken);
         }
 
         view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken);
@@ -1224,7 +1232,7 @@ public sealed class DocumentStyles
         var oldM = new List<RuleSel>();
         var newM = new List<RuleSel>();
         int count = 0;
-        IEnumerable<Node> elements = candidates is null ? view._doc.Root.DescendantElements : ElementsOf(view._doc, candidates);
+        IEnumerable<Node> elements = candidates is null ? AllElements(view._doc) : ElementsOf(view._doc, candidates);
         foreach (Node e in elements)
         {
             if ((++count & 255) == 0)
@@ -1331,7 +1339,7 @@ public sealed class DocumentStyles
         var cand = new List<RuleSel>();
         var m = new List<RuleSel>();
         int count = 0;
-        foreach (Node e in view._doc.Root.DescendantElements)
+        foreach (Node e in AllElements(view._doc))
         {
             if ((++count & 255) == 0)
             {
@@ -1384,11 +1392,12 @@ public sealed class DocumentStyles
         }
 
         Arena a = _doc.Arena;
+        bool flat = _doc.Shadow.HasRoots;
         var queue = new PriorityQueue<int, int>();
         var queued = new HashSet<int>(affected);
         foreach (int e in affected)
         {
-            queue.Enqueue(e, Depth(a, e));
+            queue.Enqueue(e, flat ? FlatDepth(e) : Depth(a, e));
         }
 
         int n = 0;
@@ -1399,7 +1408,7 @@ public sealed class DocumentStyles
                 ct.ThrowIfCancellationRequested();
             }
 
-            int p = a.Parent[idx];
+            int p = flat ? _doc.Shadow.FlatParent(a, idx) : a.Parent[idx];
             ComputedStyle? parent = p >= 0 && a.Kind[p] == (byte)NodeKind.Element ? StyleOf(p) : null;
             ComputedStyle fresh = _engine.Compute(new Node(_doc, idx), parent, _match);
             ComputedStyle old = _fallback!.StyleOf(idx);
@@ -1412,6 +1421,19 @@ public sealed class DocumentStyles
             }
 
             _overlay![idx] = fresh;
+            if (flat)
+            {
+                for (int c = _doc.Shadow.FlatFirstChild(a, idx); c >= 0; c = _doc.Shadow.FlatNextSibling(a, c))
+                {
+                    if (a.Kind[c] == (byte)NodeKind.Element && queued.Add(c))
+                    {
+                        queue.Enqueue(c, depth + 1);
+                    }
+                }
+
+                continue;
+            }
+
             for (int c = a.First[idx]; c >= 0; c = a.Next[c])
             {
                 if (a.Kind[c] == (byte)NodeKind.Element && queued.Add(c))
@@ -1421,6 +1443,142 @@ public sealed class DocumentStyles
             }
         }
     }
+
+    // The number of flat-tree ancestors: what orders a worklist so that every parent style is computed before its children's.
+    private int FlatDepth(int index)
+    {
+        int d = 0;
+        for (int p = _doc.Shadow.FlatParent(_doc.Arena, index); p >= 0 && d < 1 << 20; p = _doc.Shadow.FlatParent(_doc.Arena, p))
+        {
+            d++;
+        }
+
+        return d;
+    }
+
+    /// <summary>Every element of every tree of the document (shadow trees included), in index order; the document tree's elements in document order when there are no roots.</summary>
+    internal static IEnumerable<Node> AllElements(Document doc)
+    {
+        if (!doc.Shadow.HasRoots)
+        {
+            foreach (Node e in doc.Root.DescendantElements)
+            {
+                yield return e;
+            }
+
+            yield break;
+        }
+
+        Arena a = doc.Arena;
+        for (int i = 0; i < doc.NodeCount; i++)
+        {
+            if (a.Kind[i] == (byte)NodeKind.Element)
+            {
+                yield return new Node(doc, i);
+            }
+        }
+    }
+
+    // Elements whose scoped rules (:host, ::slotted(), ::part()) match differently here and in the old document, which the rule index does not see.
+    private void AddScopedDifferences(DocumentStyles view, int[]? newToOld, HashSet<int> affected, bool dynamicOnly, CancellationToken ct)
+    {
+        if (!_engine.Db.HasScopedRules && !view._engine.Db.HasScopedRules)
+        {
+            return;
+        }
+
+        var oldM = new List<RuleSel>();
+        var newM = new List<RuleSel>();
+        string[] oldSigs = _engine.Db.Signatures;
+        string[] newSigs = view._engine.Db.Signatures;
+        int count = 0;
+        foreach (Node e in AllElements(view._doc))
+        {
+            if ((++count & 255) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            if (affected.Contains(e.Index))
+            {
+                continue;
+            }
+
+            int oi = OldIndex(newToOld, e.Index);
+            if (oi < 0)
+            {
+                continue;
+            }
+
+            _engine.ScopedMatches(_doc.GetNode(oi), _match, oldM, dynamicOnly);
+            view._engine.ScopedMatches(e, view._match, newM, dynamicOnly);
+            bool same = oldM.Count == newM.Count;
+            for (int i = 0; same && i < oldM.Count; i++)
+            {
+                same = oldM[i].Sel == newM[i].Sel && (ReferenceEquals(oldM[i].Rule, newM[i].Rule) || (oldSigs[oldM[i].Rule.Id] == newSigs[newM[i].Rule.Id] && oldM[i].Rule.SelectorText == newM[i].Rule.SelectorText));
+            }
+
+            if (!same)
+            {
+                affected.Add(e.Index);
+            }
+        }
+    }
+
+    // A change of the tree's flat structure (a root attached, a slot's assignment) restyles what the flat tree rearranged: the host and its
+    // light children, whose slot (if any) decides their parent and their ::slotted() rules, and the elements of the root.
+    private static void AddFlatSeeds(Document newDoc, IReadOnlyList<int> seeds, HashSet<int> affected)
+    {
+        Arena a = newDoc.Arena;
+        foreach (int s in seeds)
+        {
+            if (s < 0 || s >= newDoc.NodeCount)
+            {
+                continue;
+            }
+
+            int host = a.Kind[s] == (byte)NodeKind.ShadowRoot ? a.Aux[s] : s;
+            if (host < 0 || a.Kind[host] != (byte)NodeKind.Element)
+            {
+                continue;
+            }
+
+            affected.Add(host);
+            int root = a.Aux[host];
+            if (root < 0 || a.Kind[root] != (byte)NodeKind.ShadowRoot)
+            {
+                // A slot: its host is the host of its tree.
+                int r = Node.RootIndex(a, s);
+                if (a.Kind[r] != (byte)NodeKind.ShadowRoot || a.Aux[r] < 0)
+                {
+                    continue;
+                }
+
+                host = a.Aux[r];
+                root = r;
+                affected.Add(s);
+            }
+
+            for (int c = a.First[host]; c >= 0; c = a.Next[c])
+            {
+                if (a.Kind[c] == (byte)NodeKind.Element)
+                {
+                    affected.Add(c);
+                }
+            }
+
+            for (int i = Node.NextPreorder(a, root, root); i >= 0; i = Node.NextPreorder(a, i, root))
+            {
+                if (a.Kind[i] == (byte)NodeKind.Element && a.Name[i] == a.Name[s] && s == i)
+                {
+                    affected.Add(i);
+                }
+            }
+        }
+    }
+
+    // The elements whose style this view computed itself, because they differ from the view it was made from.
+    internal HashSet<int> OverlayKeys() => _overlay is null ? [] : [.. _overlay.Keys];
 
     private static int Depth(Arena a, int index)
     {

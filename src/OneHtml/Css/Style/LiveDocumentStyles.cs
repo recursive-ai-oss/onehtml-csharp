@@ -970,19 +970,20 @@ public sealed class LiveDocumentStyles
         return true;
     }
 
-    // A document with shadow roots recomputes every element on a state change: a rule in one tree can read a state that moved in another (a host's
-    // :focus, ::slotted() and ::part() with :hover, :focus-within along the flat tree), and the anchors that narrow the work follow plain parents.
-    // The styles are shared objects, so an element whose style did not change keeps its object and is not reported.
+    // In a document with shadow roots the elements a state change reaches are found by comparing, element by element, the matches of the rules
+    // that read state under the starting context and under the current one (a rule of one tree can read state that moved in another: a host's
+    // :focus, ::slotted() and ::part() with :hover, :focus-within along the flat tree). Only those elements and what they pass to the flat tree
+    // below are cascaded again; the styles are shared objects, so an element that comes out the same keeps its object and is not reported.
+    private HashSet<int> _overlaid = [];
+
     private void RestyleWholeDocument()
     {
         DocumentStyles view = ToSnapshot();
-        for (int i = 0; i < _styles.Length; i++)
+        HashSet<int> now = view.OverlayKeys();
+        var touched = new HashSet<int>(_overlaid);
+        touched.UnionWith(now);
+        foreach (int i in touched)
         {
-            if (_a.Kind[i] != (byte)NodeKind.Element)
-            {
-                continue;
-            }
-
             ComputedStyle fresh = view.StyleOf(i);
             if (ReferenceEquals(fresh, _styles[i]))
             {
@@ -997,6 +998,9 @@ public sealed class LiveDocumentStyles
 
             _changed[_changedCount++] = i;
         }
+
+        _overlaid = now;
+        _changed.AsSpan(0, _changedCount).Sort();
     }
 
     // ---- recomputing the affected elements, parents first, and what inheritance carries below ----

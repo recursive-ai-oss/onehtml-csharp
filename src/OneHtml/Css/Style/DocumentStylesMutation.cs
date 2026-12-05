@@ -53,7 +53,7 @@ public static class DocumentStylesMutation
             throw new ArgumentException("The changes do not lead from the first snapshot to the second.", nameof(changes));
         }
 
-        return styles.Restyle(to.Document, ToStyleChange(changes, from, to), cancellationToken);
+        return styles.RestyleWith(to.Document, ToStyleChange(changes, from, to), to.Source.CreateStyleSourceOptions(to, styles.SourceOptions), cancellationToken);
     }
 
     internal static StyleChange ToStyleChange(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to)
@@ -159,11 +159,26 @@ public static class DocumentStylesMutation
             Parent(n.NewParent);
         }
 
+        // The flat tree rearranged by attaching a root or assigning slots; adopted sheets count as changed sheets.
+        var flat = new List<int>();
+        foreach (IReadOnlyList<MutableNode> list in new[] { changes.FlatChildrenChanged, changes.SlotsChanged, changes.ShadowRootsAttached })
+        {
+            foreach (MutableNode n in list)
+            {
+                int i = Idx(n);
+                if (i >= 0)
+                {
+                    flat.Add(i);
+                }
+            }
+        }
+
         return new StyleChange
         {
             Elements = elements,
             OldToNew = oldToNew,
-            SheetsChanged = sheets,
+            SheetsChanged = sheets || changes.AdoptedStyleSheetsChanged.Count > 0,
+            FlatSeeds = flat.Count > 0 ? flat : null,
             Seed = new ShapeSeed { Inserted = [.. inserted], Moved = [.. moved], Parents = [.. parents] },
         };
     }

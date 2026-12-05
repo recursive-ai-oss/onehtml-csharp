@@ -324,6 +324,9 @@ internal sealed class RuleDatabase
 
     public bool HasScopedRules;
 
+    /// <summary>True when a scoped rule reads interaction state, so a state change can restyle across trees.</summary>
+    public bool HasDynamicScoped;
+
     public readonly List<StyleSheetInfo> Sheets = [];
     public readonly List<StyleDiagnostic> Diagnostics = [];
     public readonly LayerTree Layers = new();
@@ -1700,6 +1703,11 @@ internal sealed class RuleGatherer
     // style is not the one their rightmost compound matches (::slotted() and ::part()), or because the element is the featureless host.
     private void AddScoped(StyleRule r, int i, SelectorList list, ComplexSelector cs)
     {
+        if (r.Dynamic && (cs.SubjectMentionsHost || cs.Compounds[^1].Slotted is not null || cs.Compounds[^1].Part is not null))
+        {
+            _db.HasDynamicScoped = true;
+        }
+
         Compound last = cs.Compounds[^1];
         var rs = new RuleSel(r, i, list.GetSpecificity(i));
         Simple? target = last.Slotted ?? last.Part;

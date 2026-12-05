@@ -31,6 +31,14 @@ public sealed class SavedTarget
     /// <summary>Element: a selector that matched exactly this element in the document the edit was made on.</summary>
     public string? Locator { get; init; }
 
+    /// <summary>
+    /// Element in a shadow tree: the locators that lead to it, outermost host first. Each entry is run on one tree: the first on the document, the next on
+    /// the shadow root of the element the previous one named, and the last, which names the target, on the innermost root. Empty for a target in the document
+    /// tree, which has <see cref="Locator"/> instead; a target has one or the other, so a reader that does not know this field finds no locator and reports
+    /// the target stale rather than running a root-relative selector on the document.
+    /// </summary>
+    public IReadOnlyList<string> Scope { get; init; } = [];
+
     /// <summary>Element: the fingerprint's tag name.</summary>
     public string? Tag { get; init; }
 

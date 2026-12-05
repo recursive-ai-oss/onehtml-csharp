@@ -144,6 +144,7 @@ public sealed class LocatorGenerator
     private readonly Document _document;
     private readonly bool _foldIds;
     private Dictionary<string, int>? _counts;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, Dictionary<string, int>> _rootCounts = new();
 
     /// <summary>Creates a generator for one document.</summary>
     /// <param name="document">The snapshot whose elements get locators.</param>
@@ -178,12 +179,72 @@ public sealed class LocatorGenerator
         locator = null;
         if (!element.IsElement || !ReferenceEquals(element.Document, _document) || _document.Arena.Kind[Node.RootIndex(_document.Arena, element.Index)] != (byte)NodeKind.Document)
         {
-            // A node in a shadow tree (or in template content) is not reachable by a selector run from the document: no locator,
-            // so a saved edit for it is found by its source bytes or reported stale, never matched to another element.
+            // A node in a shadow tree (or in template content) is not reachable by a selector run from the document: no locator here.
+            // TryGenerateScoped names a node in a shadow tree through its hosts.
             return false;
         }
 
-        Dictionary<string, int> counts = Counts;
+        return TryGenerateIn(element, Counts, out locator);
+    }
+
+    /// <summary>
+    /// Generates the path of an element that may sit in shadow trees: the locator of the outermost shadow host in the document tree,
+    /// then the locator of the next host inside that host's shadow root, and so on, ending with the locator of the element inside the
+    /// innermost root. Each locator is unique in the tree it is run in (the document, or one shadow root) and is meant to be run with
+    /// <c>QuerySelectorAll</c> on that tree's root. For an element of the document tree the path has one entry, the same locator
+    /// <see cref="TryGenerate"/> gives.
+    /// </summary>
+    /// <param name="element">An element of the generator's document in the document tree or in a shadow tree (not template content).</param>
+    /// <param name="path">The locators, outermost host first, the element's own last; null when there is none.</param>
+    /// <returns>Whether every level had a locator.</returns>
+    public bool TryGenerateScoped(Node element, out IReadOnlyList<string>? path)
+    {
+        path = null;
+        if (!element.IsElement || !ReferenceEquals(element.Document, _document))
+        {
+            return false;
+        }
+
+        Arena a = _document.Arena;
+        var levels = new List<string>();
+        Node current = element;
+        for (int guard = 0; guard < 64; guard++)
+        {
+            int root = Node.RootIndex(a, current.Index);
+            byte rootKind = a.Kind[root];
+            if (rootKind != (byte)NodeKind.Document && rootKind != (byte)NodeKind.ShadowRoot)
+            {
+                return false;
+            }
+
+            Dictionary<string, int> counts = rootKind == (byte)NodeKind.Document ? Counts : CountsOfRoot(root);
+            if (!TryGenerateIn(current, counts, out string? locator))
+            {
+                return false;
+            }
+
+            levels.Add(locator!);
+            if (rootKind == (byte)NodeKind.Document)
+            {
+                levels.Reverse();
+                path = levels;
+                return true;
+            }
+
+            current = new Node(_document, a.Aux[root]);
+            if (!current.IsElement)
+            {
+                return false;
+            }
+        }
+
+        // More than 64 nested shadow roots: no path rather than an unbounded one.
+        return false;
+    }
+
+    private bool TryGenerateIn(Node element, Dictionary<string, int> counts, out string? locator)
+    {
+        locator = null;
         Arena a = _document.Arena;
         var steps = new List<string>();
         string? anchor = null;
@@ -204,15 +265,34 @@ public sealed class LocatorGenerator
             steps.Add(Step(x));
         }
 
+        bool rootChain = false;
         if (anchor is null)
         {
-            return false;
+            // In a shadow tree nothing above the first element is an anchor (the document's html element always is one). The chain then starts at a
+            // child of the root, which no element contains (:not(* *)), and is checked for uniqueness in the tree below.
+            if (steps.Count == 0 || steps.Count >= MaxSteps || a.Kind[Node.RootIndex(a, element.Index)] != (byte)NodeKind.ShadowRoot)
+            {
+                return false;
+            }
+
+            rootChain = true;
+            steps[^1] += ":not(* *)";
         }
 
-        var sb = new StringBuilder(anchor);
+        var sb = new StringBuilder();
+        if (!rootChain)
+        {
+            sb.Append(anchor);
+        }
+
         for (int i = steps.Count - 1; i >= 0; i--)
         {
-            sb.Append(" > ").Append(steps[i]);
+            if (sb.Length > 0)
+            {
+                sb.Append(" > ");
+            }
+
+            sb.Append(steps[i]);
         }
 
         string text = sb.ToString();
@@ -222,6 +302,15 @@ public sealed class LocatorGenerator
         if (!SelectorList.TryParse(text, out SelectorList? list) || !element.Matches(list!))
         {
             return false;
+        }
+
+        if (rootChain)
+        {
+            List<Node> found = new Node(_document, Node.RootIndex(a, element.Index)).QuerySelectorAll(list!);
+            if (found.Count != 1 || found[0] != element)
+            {
+                return false;
+            }
         }
 
         locator = text;
@@ -253,7 +342,7 @@ public sealed class LocatorGenerator
         Arena a = _document.Arena;
         string tag = CssText.Ident(_document.Names.NameOf(a.Name[x]));
         int parent = a.Parent[x];
-        bool plain = a.Ns[x] == (byte)ElementNamespace.Html && (parent < 0 || a.Kind[parent] == (byte)NodeKind.Document || a.Ns[parent] == (byte)ElementNamespace.Html);
+        bool plain = a.Ns[x] == (byte)ElementNamespace.Html && (parent < 0 || a.Kind[parent] == (byte)NodeKind.Document || a.Kind[parent] == (byte)NodeKind.ShadowRoot || a.Ns[parent] == (byte)ElementNamespace.Html);
         DocumentIndex.SiblingTable types = _document.Index.Types;
         if (plain)
         {
@@ -366,6 +455,25 @@ public sealed class LocatorGenerator
     }
 
     private Dictionary<string, int> Counts => System.Threading.Volatile.Read(ref _counts) ?? BuildCounts();
+
+    private Dictionary<string, int> CountsOfRoot(int root) => _rootCounts.GetOrAdd(root, r =>
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        Arena a = _document.Arena;
+        for (int i = Node.NextPreorder(a, r, r); i >= 0; i = Node.NextPreorder(a, i, r))
+        {
+            if (a.Kind[i] == (byte)NodeKind.Element)
+            {
+                VisitCandidates(new Node(_document, i), (key, _) =>
+                {
+                    counts[key] = counts.TryGetValue(key, out int n) ? n + 1 : 1;
+                    return false;
+                });
+            }
+        }
+
+        return counts;
+    });
 
     private Dictionary<string, int> BuildCounts()
     {

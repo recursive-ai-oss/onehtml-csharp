@@ -15,6 +15,9 @@ namespace RecursiveAI.OneHtml.Editing;
 /// </summary>
 internal static class EditJsonIo
 {
+    // Shadow roots nested deeper than this are not reachable by a saved target (the locator generator stops at the same depth).
+    private const int MaxScopeLevels = 64;
+
     private static readonly JavaScriptEncoder s_encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
 
     // ---- reading ----
@@ -265,6 +268,7 @@ internal static class EditJsonIo
         long start = -1, end = -1, index = -1;
         SavedTarget? parent = null;
         List<string>? atRules = null;
+        List<string>? scope = null;
         while (r.Read() && r.TokenType == JsonTokenType.PropertyName)
         {
             if (r.ValueTextEquals("kind"u8))
@@ -281,6 +285,25 @@ internal static class EditJsonIo
                 };
             }
             else if (r.ValueTextEquals("locator"u8)) { r.Read(); locator = StrOrNull(ref r, lim); }
+            else if (r.ValueTextEquals("scope"u8))
+            {
+                r.Read();
+                if (r.TokenType != JsonTokenType.StartArray)
+                {
+                    throw Bad(ref r, "scope must be an array");
+                }
+
+                scope = [];
+                while (r.Read() && r.TokenType != JsonTokenType.EndArray)
+                {
+                    if (scope.Count >= MaxScopeLevels)
+                    {
+                        throw Bad(ref r, "a target's scope has more than " + MaxScopeLevels + " levels");
+                    }
+
+                    scope.Add(Str(ref r, lim));
+                }
+            }
             else if (r.ValueTextEquals("sheet"u8)) { r.Read(); sheet = StrOrNull(ref r, lim); }
             else if (r.ValueTextEquals("selector"u8)) { r.Read(); selector = StrOrNull(ref r, lim); }
             else if (r.ValueTextEquals("index"u8))
@@ -406,6 +429,7 @@ internal static class EditJsonIo
         {
             Kind = kind,
             Locator = locator,
+            Scope = scope ?? [],
             Tag = tag,
             Attributes = attrs ?? [],
             TextHash = textHash,
@@ -603,6 +627,17 @@ internal static class EditJsonIo
         }
 
         WriteIf(w, "locator", t.Locator);
+        if (t.Scope.Count > 0)
+        {
+            w.WriteStartArray("scope");
+            foreach (string l in t.Scope)
+            {
+                w.WriteStringValue(l);
+            }
+
+            w.WriteEndArray();
+        }
+
         WriteIf(w, "sheet", t.Sheet);
         WriteIf(w, "selector", t.Selector);
         if (t.Kind == SavedTargetKind.Rule)

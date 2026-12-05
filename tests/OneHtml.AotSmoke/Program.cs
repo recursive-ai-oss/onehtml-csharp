@@ -396,7 +396,33 @@ RecursiveAI.OneHtml.Events.Focus.SequentialOrder(evDoc.Root, evOrder);
 bool eventsOk = string.Join(",", evLog) == "7,host,handler,window";
 Console.WriteLine($"events={eventsOk} focus={evFocus} order={evOrder.Count} log={string.Join(",", evLog)}");
 
-return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk ? 0 : 1;
+// Shadow DOM in the mutable layer: attachShadow, named and manual slotting, assign, the slot signal list, serialization with roots, a scoped saved edit.
+RecursiveAI.OneHtml.Mutation.MutableDocument msdoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><body><div id=host><b slot=x>one</b><i>two</i></div><div id=m><u>a</u><u>b</u></div>");
+RecursiveAI.OneHtml.Mutation.MutableNode sbody = msdoc.DocumentElement.LastChild;
+RecursiveAI.OneHtml.Mutation.MutableNode sHost = sbody.FirstChild;
+RecursiveAI.OneHtml.Mutation.MutableNode sRoot = sHost.AttachShadow(new RecursiveAI.OneHtml.Mutation.ShadowRootInit(RecursiveAI.OneHtml.ShadowRootMode.Open) { Serializable = true });
+RecursiveAI.OneHtml.Mutation.MutableNode sNamed = sRoot.AppendChild(msdoc.CreateElement("slot"));
+sNamed.SetAttribute("name", "x");
+RecursiveAI.OneHtml.Mutation.MutableNode sDefault = sRoot.AppendChild(msdoc.CreateElement("slot"));
+RecursiveAI.OneHtml.Mutation.MutableNode sManualHost = sHost.NextSibling;
+RecursiveAI.OneHtml.Mutation.MutableNode sManualRoot = sManualHost.AttachShadow(new RecursiveAI.OneHtml.Mutation.ShadowRootInit(RecursiveAI.OneHtml.ShadowRootMode.Closed) { SlotAssignment = RecursiveAI.OneHtml.SlotAssignmentMode.Manual });
+RecursiveAI.OneHtml.Mutation.MutableNode sManualSlot = sManualRoot.AppendChild(msdoc.CreateElement("slot"));
+sManualSlot.Assign(sManualHost.LastChild);
+msdoc.TakeSlotChanges();
+sNamed.SetAttribute("name", "y");
+bool mutableShadowOk = sNamed.GetAssignedNodes().Count == 0 && sDefault.GetAssignedNodes().Count == 1 && msdoc.TakeSlotChanges().Count == 1
+    && sManualSlot.GetAssignedNodes().Count == 1 && !sManualHost.LastChild.AssignedSlot.IsNull && sManualHost.LastChild.GetAssignedSlot(openOnly: true).IsNull
+    && sHost.GetHtml(serializableShadowRoots: true).StartsWith("<template shadowrootmode=\"open\" shadowrootserializable=\"\"><slot name=\"y\">", StringComparison.Ordinal);
+Console.WriteLine($"mutableShadow={mutableShadowOk}");
+
+RecursiveAI.OneHtml.Document scopedEditDoc = RecursiveAI.OneHtml.Document.Parse("<body><div id=h><template shadowrootmode=open><p>one</p><p>two</p></template></div></body>");
+RecursiveAI.OneHtml.Node scopedEditTarget = scopedEditDoc.GetElementById("h").ShadowRoot.LastChild;
+string scopedEditJson = RecursiveAI.OneHtml.Editing.EditJson.Create(scopedEditDoc, [RecursiveAI.OneHtml.Editing.Edit.SetAttribute(scopedEditTarget, "title", "T")]).ToJson();
+RecursiveAI.OneHtml.Editing.ReplayResult scopedEditReplay = RecursiveAI.OneHtml.Editing.EditJson.Parse(scopedEditJson).Replay(RecursiveAI.OneHtml.Document.Parse("<!-- m --><body><div id=h><template shadowrootmode=open><p>one</p><p>two</p></template></div></body>"));
+bool scopedEditOk = scopedEditJson.Contains("\"scope\"", StringComparison.Ordinal) && scopedEditReplay.Succeeded;
+Console.WriteLine($"scopedEdit={scopedEditOk}");
+
+return mutableShadowOk && scopedEditOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

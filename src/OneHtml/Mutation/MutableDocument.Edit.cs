@@ -180,7 +180,7 @@ public sealed partial class MutableDocument
     private void CheckDepth(int parent, int node)
     {
         int d = Depth(parent);
-        bool frag = _kind[node] == (byte)NodeKind.DocumentFragment;
+        bool frag = IsFragmentLike(node);
         int h = frag ? Math.Max(_height[node] - 1, 0) : _height[node];
         if (d + 1 + h <= _opt.MaxDepth)
         {
@@ -206,6 +206,9 @@ public sealed partial class MutableDocument
 
         throw new DomException(DomExceptionKind.LimitExceeded, "MaxDepth (" + _opt.MaxDepth + ") would be exceeded.");
     }
+
+    // A shadow root is a DocumentFragment (DOM 4.8): inserting one inserts its children and leaves it empty.
+    private bool IsFragmentLike(int s) => _kind[s] is (byte)NodeKind.DocumentFragment or (byte)NodeKind.ShadowRoot;
 
     private bool IsDoctype(int s) => s >= 0 && _kind[s] == (byte)NodeKind.DocumentType;
 
@@ -233,11 +236,6 @@ public sealed partial class MutableDocument
     {
         CheckParentAndAncestor(parent, node);
         NodeKind pk = (NodeKind)_kind[parent];
-        if (_kind[node] == (byte)NodeKind.ShadowRoot)
-        {
-            throw new DomException(DomExceptionKind.HierarchyRequestError, "A shadow root cannot be inserted.");
-        }
-
         if (reference >= 0 && _parent[reference] != parent)
         {
             throw new DomException(DomExceptionKind.NotFound, "The reference child is not a child of the parent.");
@@ -302,7 +300,7 @@ public sealed partial class MutableDocument
             }
 
             bool refIsDoctype = IsDoctype(reference);
-            if (nk == NodeKind.DocumentFragment)
+            if (nk == NodeKind.DocumentFragment || nk == NodeKind.ShadowRoot)
             {
                 int elements = 0;
                 for (int c = _first[node]; c >= 0; c = _next[c])
@@ -472,7 +470,7 @@ public sealed partial class MutableDocument
         // DOM 4.2.3 "insert": previousSibling is read before the node leaves its old place.
         int previous = observed ? (reference >= 0 ? _prev[reference] : _last[parent]) : -1;
         List<int>? post = _hooks is not null ? [] : null;
-        if (_kind[node] == (byte)NodeKind.DocumentFragment)
+        if (IsFragmentLike(node))
         {
             var kids = new List<int>();
             for (int c = _first[node]; c >= 0; c = _next[c])
@@ -566,7 +564,7 @@ public sealed partial class MutableDocument
         if (observed)
         {
             added = [];
-            if (_kind[node] == (byte)NodeKind.DocumentFragment)
+            if (IsFragmentLike(node))
             {
                 for (int c = _first[node]; c >= 0; c = _next[c])
                 {

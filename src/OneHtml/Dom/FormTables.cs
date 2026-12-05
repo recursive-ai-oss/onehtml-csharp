@@ -42,7 +42,31 @@ internal sealed class FormTables
         var groupOf = new Dictionary<int, int>();
         var members = new List<List<int>>();
         var baseChecked = new List<int>();
-        for (int i = Node.NextPreorder(a, 0, 0); i >= 0; i = Node.NextPreorder(a, i, 0))
+        // The document tree and then each shadow root: a form owner and a radio group never reach across a root's boundary (HTML 4.10.18.3).
+        for (int root = 0; root < a.Count; root++)
+        {
+            if (root != 0 && a.Kind[root] != (byte)NodeKind.ShadowRoot)
+            {
+                continue;
+            }
+
+            Collect(doc, a, root, defaults, formsDone, radios, groupIds, groupOf, members, baseChecked);
+        }
+
+        var memberArrays = new int[members.Count][];
+        for (int g = 0; g < memberArrays.Length; g++)
+        {
+            memberArrays[g] = [.. members[g]];
+        }
+
+        return new FormTables(defaults, radios, groupOf, memberArrays, [.. baseChecked]);
+    }
+
+    private static void Collect(Document doc, Arena a, int root, HashSet<int> defaults, HashSet<int> formsDone,
+        Dictionary<(int Owner, int Root, string Name), bool> radios, Dictionary<(int Owner, int Root, string Name), int> groupIds,
+        Dictionary<int, int> groupOf, List<List<int>> members, List<int> baseChecked)
+    {
+        for (int i = Node.NextPreorder(a, root, root); i >= 0; i = Node.NextPreorder(a, i, root))
         {
             if (a.Kind[i] != (byte)NodeKind.Element || a.Ns[i] != (byte)ElementNamespace.Html)
             {
@@ -81,13 +105,6 @@ internal sealed class FormTables
             }
         }
 
-        var memberArrays = new int[members.Count][];
-        for (int g = 0; g < memberArrays.Length; g++)
-        {
-            memberArrays[g] = [.. members[g]];
-        }
-
-        return new FormTables(defaults, radios, groupOf, memberArrays, [.. baseChecked]);
     }
 }
 

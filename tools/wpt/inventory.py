@@ -117,6 +117,29 @@ OVERRIDES = {
     'shadow-dom/slotchange.html': ('events', 'translate', 'translated: tests/OneHtml.Tests/Events/ShadowEventTests.cs, ShadowEventPageTests.cs and WptEventLogPageTests.cs (run from the page), SlotChangeTests (BehaviourTests.cs)'),
     'shadow-dom/untriaged/events/event-dispatch/test-003.html': ('events', 'translate', 'translated: ShadowEventPageTests.Focusin_paths'),
 }
+# Rows the text rules put in dom-model that exercise events or focus; the events and focus translations own them.
+for _p in (
+    "shadow-dom/untriaged/events/event-dispatch/test-002.html",
+    "shadow-dom/untriaged/events/event-retargeting/test-001.html",
+    "shadow-dom/untriaged/events/event-retargeting/test-003.html",
+    "shadow-dom/untriaged/events/test-001.html",
+):
+    OVERRIDES.setdefault(_p, ("events", "translate", ""))
+for _p in (
+    "shadow-dom/accesskey.tentative.html",
+    "shadow-dom/crashtests/css-focus-recalc.html",
+    "shadow-dom/untriaged/events/retargeting-focus-events/test-001.html",
+    "shadow-dom/untriaged/events/retargeting-focus-events/test-002.html",
+    "shadow-dom/untriaged/events/retargeting-focus-events/test-003.html",
+    "shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html",
+    "shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html",
+    "shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html",
+    "shadow-dom/untriaged/user-interaction/active-element/test-001.html",
+    "shadow-dom/untriaged/user-interaction/active-element/test-002.html",
+    "shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html",
+    "shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html",
+):
+    OVERRIDES.setdefault(_p, ("focus", "translate", ""))
 
 AREA_TITLES = OrderedDict([
     ("dom-model", "DOM model and slots"),

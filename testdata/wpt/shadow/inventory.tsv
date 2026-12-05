@@ -222,7 +222,7 @@ shadow-dom/Node-prototype-cloneNode.html	testharness	serialization	translate
 shadow-dom/Range-prototype-insertNode.html	testharness	mutation	translate		
 shadow-dom/ShadowRoot-interface.html	testharness	dom-model	translate		
 shadow-dom/Slottable-mixin.html	testharness	dom-model	translate		
-shadow-dom/accesskey.tentative.html	testharness	dom-model	translate		
+shadow-dom/accesskey.tentative.html	testharness	focus	translate		
 shadow-dom/assign-slottables-after-removing-shadow-tree-from-document.html	testharness	mutation	translate		
 shadow-dom/attach-shadow-non-html-namespace.html	testharness	mutation	translate		
 shadow-dom/attachShadow-with-ShadowRoot.html	testharness	mutation	translate		
@@ -232,7 +232,7 @@ shadow-dom/crashtests/add-host-child-element-crash.html	crashtest	rendering	tran
 shadow-dom/crashtests/add-host-child-text-crash.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
 shadow-dom/crashtests/character-data-set-data-crash.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
 shadow-dom/crashtests/cross-shadow-slot-assign.html	crashtest	mutation	translate		crash test whose trigger is a script step; translated as a no-failure test
-shadow-dom/crashtests/css-focus-recalc.html	crashtest	dom-model	translate		crash test whose trigger is a script step; translated as a no-failure test
+shadow-dom/crashtests/css-focus-recalc.html	crashtest	focus	translate		
 shadow-dom/crashtests/cyclic-detach-crash.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
 shadow-dom/crashtests/cyclic-detach-crash2.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
 shadow-dom/crashtests/detach-node-call-recalc-assignment-crash.html	crashtest	rendering	translate		crash test whose trigger is a script step; translated as a no-failure test
@@ -529,8 +529,8 @@ shadow-dom/touch-event-retargeting-leak.html	testharness	events	translate		trans
 shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/attributes/test-006.html	testharness	dom-model	translate		
 shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-001.html	testharness	dom-model	translate		
 shadow-dom/untriaged/elements-and-dom-objects/extensions-to-element-interface/methods/test-002.html	testharness	rendering	translate		
-shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html	testharness	dom-model	translate		
-shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html	testharness	dom-model	translate		
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/activeElement-confirm-return-null.html	testharness	focus	translate		
+shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-007.html	testharness	focus	translate		
 shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-009.html	testharness	dom-model	translate		
 shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-010.html	testharness	dom-model	translate		
 shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-011.html	testharness	dom-model	translate		
@@ -541,17 +541,17 @@ shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-metho
 shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-006.html	testharness	rendering	translate		
 shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-007.html	testharness	rendering	translate		
 shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-010.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/event-dispatch/test-002.html	testharness	dom-model	translate		
+shadow-dom/untriaged/events/event-dispatch/test-002.html	testharness	events	translate		
 shadow-dom/untriaged/events/event-dispatch/test-003.html	testharness	events	translate		translated: ShadowEventPageTests.Focusin_paths
-shadow-dom/untriaged/events/event-retargeting/test-001.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/event-retargeting/test-003.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/retargeting-focus-events/test-001.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/retargeting-focus-events/test-002.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/retargeting-focus-events/test-003.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html	testharness	dom-model	translate		
-shadow-dom/untriaged/events/test-001.html	testharness	dom-model	translate		
+shadow-dom/untriaged/events/event-retargeting/test-001.html	testharness	events	translate		
+shadow-dom/untriaged/events/event-retargeting/test-003.html	testharness	events	translate		
+shadow-dom/untriaged/events/retargeting-focus-events/test-001.html	testharness	focus	translate		
+shadow-dom/untriaged/events/retargeting-focus-events/test-002.html	testharness	focus	translate		
+shadow-dom/untriaged/events/retargeting-focus-events/test-003.html	testharness	focus	translate		
+shadow-dom/untriaged/events/retargeting-relatedtarget/test-001.html	testharness	focus	translate		
+shadow-dom/untriaged/events/retargeting-relatedtarget/test-002.html	testharness	focus	translate		
+shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html	testharness	focus	translate		
+shadow-dom/untriaged/events/test-001.html	testharness	events	translate		
 shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-001.html	testharness	a11y	translate		
 shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-002.html	testharness	a11y	translate		
 shadow-dom/untriaged/html-elements-in-shadow-trees/html-forms/test-003.html	testharness	dom-model	translate		
@@ -580,8 +580,8 @@ shadow-dom/untriaged/styles/test-001.html	testharness	rendering	translate
 shadow-dom/untriaged/styles/test-003.html	testharness	a11y	translate		
 shadow-dom/untriaged/styles/test-005.html	testharness	rendering	translate		
 shadow-dom/untriaged/styles/test-008.html	testharness	rendering	translate		
-shadow-dom/untriaged/user-interaction/active-element/test-001.html	testharness	dom-model	translate		
-shadow-dom/untriaged/user-interaction/active-element/test-002.html	testharness	dom-model	translate		
+shadow-dom/untriaged/user-interaction/active-element/test-001.html	testharness	focus	translate		
+shadow-dom/untriaged/user-interaction/active-element/test-002.html	testharness	focus	translate		
 shadow-dom/untriaged/user-interaction/editing/inheritance-of-content-editable-001.html	testharness	dom-model	translate		
 shadow-dom/untriaged/user-interaction/ranges-and-selections/test-001.html	testharness	rendering	translate		
 shadow-dom/untriaged/user-interaction/ranges-and-selections/test-002.html	testharness	rendering	translate		

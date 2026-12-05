@@ -8,6 +8,7 @@
          on that thread (it fails 1 run in 40 on the allocation tests alone and never with tiering off), so the test
          process runs every method fully optimized from its first call, which is also the code production steady state runs. -->
     <TieredCompilation>false</TieredCompilation>
+    <DefineConstants>$(DefineConstants);ONEHTML_SHADOW_API</DefineConstants>
     <!-- CA1707: test names use underscores. xUnit1051: the library calls under test are synchronous and finish in
          microseconds, so there is nothing for the test run's cancellation token to cancel. -->
     <NoWarn>$(NoWarn);CA1707;xUnit1051</NoWarn>

@@ -650,7 +650,15 @@ bool pseudoOk = u97Styles.GetPseudoStyle(u97Doc.GetElementById("f"), RecursiveAI
 bool hasSlottedOk = u97Styles.GetStyle(u97Doc.GetElementById("host").ShadowRoot.GetElementById("s")).GetPropertyValue("background-color") == "green"
     && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(":has-slotted(.a)").ToString() == ":has-slotted(.a)";
 Console.WriteLine($"counterStyle={counterOk} newPseudo={pseudoOk} hasSlotted={hasSlottedOk}");
-bool u97Ok = counterOk && pseudoOk && hasSlottedOk;
+// Declarative adopted style sheets: the resolver seam, a pending stand-in and its completion.
+var u100Opts = new RecursiveAI.OneHtml.Mutation.MutableDocumentOptions { AdoptedSheetSpecifierResolver = spec => spec == "a" ? RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Pending("k") : RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Unresolvable };
+var u100Doc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<body><div id=h><template shadowrootmode=open shadowrootadoptedstylesheets='x a'><i></i></template></div></body>", null, u100Opts);
+var u100Root = u100Doc.Root.GetElementById("h").ShadowRoot;
+bool standIn = u100Root.AdoptedStyleSheets.Count == 1 && u100Root.AdoptedStyleSheets[0].PendingKey == "k" && u100Root.AdoptedStyleSheetSpecifiers == "x a";
+u100Doc.CompleteAdoptedSheet("k", RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("i { color: red; }"));
+bool completed = u100Root.AdoptedStyleSheets[0].PendingKey is null && u100Root.AdoptedStyleSheets[0].Text == "i { color: red; }";
+Console.WriteLine($"adoptedSpecifiers={standIn && completed}");
+bool u97Ok = counterOk && pseudoOk && hasSlottedOk && standIn && completed;
 
 // Conformance asks: trusted slotchange, a customized built-in made by its constructor, the namespace URI of attributeChanged, template-content
 // hierarchy checks and :focus on a shadow host.

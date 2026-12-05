@@ -16,6 +16,15 @@ public readonly partial struct Node
     public string? ReferenceTarget => IsShadowRoot ? A.RefTargetOf(Index) : null;
 
     /// <summary>
+    /// For a shadow root made by a declarative <c>template</c>, the raw value of its <c>shadowrootadoptedstylesheets</c> attribute: whitespace-separated
+    /// specifiers of the style sheets the root adopts. <see langword="null"/> when the attribute was absent and for every node that is not such a
+    /// root; the empty string when it was present and empty. The library never fetches: the document holding a mutable copy resolves the specifiers
+    /// (<see cref="Mutation.MutableDocument.AdoptedSheetSpecifierResolver"/>). Serialization writes the value back as given (HTML declarative shadow root
+    /// adopted style sheets proposal; Chrome 156 does not ship it).
+    /// </summary>
+    public string? AdoptedStyleSheetSpecifiers => IsShadowRoot ? A.AdoptedSpecsOf(Index) : null;
+
+    /// <summary>
     /// Follows reference targets from this element to the element a reference to it stands for. An element that is not a shadow host,
     /// or whose root has no reference target, stands for itself. A host whose root has a reference target stands for the element of that
     /// root with that id, and so on through nested hosts. The null node is returned when the target is the empty string, names no element

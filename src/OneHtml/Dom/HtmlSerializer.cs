@@ -118,6 +118,14 @@ internal static class HtmlSerializer
             sb.Append('"');
         }
 
+        // The authored shadowrootadoptedstylesheets value is written back as given; script-adopted sheets have no specifier and are not written.
+        if (a.AdoptedSpecsOf(root) is { } adoptedSpecs)
+        {
+            sb.Append(" shadowrootadoptedstylesheets=\"");
+            Escape(adoptedSpecs, attributeMode: true, sb);
+            sb.Append('"');
+        }
+
         sb.Append('>');
     }
 

@@ -166,6 +166,23 @@ public sealed partial class MutableDocument
 
     internal int HostOfRoot(int s) => _kind[s] == (byte)NodeKind.ShadowRoot ? _owner[s] : -1;
 
+    private Dictionary<int, string>? _adoptedSpecs;
+
+    internal string? AdoptedSpecsOf(int s) => _adoptedSpecs is not null && _adoptedSpecs.TryGetValue(s, out string? v) ? v : null;
+
+    // Records the shadowrootadoptedstylesheets value of a root and, when a resolver is set, adopts the sheets its specifiers name.
+    internal void SetAdoptedSpecs(int s, string? value)
+    {
+        if (value is null)
+        {
+            _adoptedSpecs?.Remove(s);
+            return;
+        }
+
+        (_adoptedSpecs ??= [])[s] = value;
+        ResolveAdoptedSpecs(s, value);
+    }
+
     private Dictionary<int, string>? _refTargets;
 
     internal string? RefTargetOf(int s) => _refTargets is not null && _refTargets.TryGetValue(s, out string? v) ? v : null;

@@ -253,7 +253,7 @@ public sealed partial class MutableDocument
     }
 
     // DOM 4.2.14 "attach a shadow root", for a declarative shadow root (HTML 13.2.6.4.4): the same steps as attachShadow, with the declarative flag.
-    internal int ParserAttachShadow(int host, int bits, string? referenceTarget)
+    internal int ParserAttachShadow(int host, int bits, string? referenceTarget, string? adoptedSpecs)
     {
         var init = new ShadowRootInit((bits & ShadowBits.Closed) != 0 ? ShadowRootMode.Closed : ShadowRootMode.Open)
         {
@@ -279,6 +279,7 @@ public sealed partial class MutableDocument
         }
 
         SetRefTarget(root, referenceTarget);
+        SetAdoptedSpecs(root, adoptedSpecs);
         return root;
     }
 }

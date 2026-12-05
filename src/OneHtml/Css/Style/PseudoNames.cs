@@ -24,6 +24,7 @@ internal static class PseudoNames
         PseudoElementKind.SpellingError => "spelling-error",
         PseudoElementKind.GrammarError => "grammar-error",
         PseudoElementKind.FileSelectorButton => "file-selector-button",
+        PseudoElementKind.DetailsContent => "details-content",
         >= PseudoElementKind.ScrollButtonUp and <= PseudoElementKind.ScrollButtonNext => ScrollButtonNames[kind - PseudoElementKind.ScrollButtonUp],
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
@@ -68,7 +69,7 @@ internal static class PseudoNames
     public static string? Canonical(string? selectorName) => selectorName switch
     {
         "before" or "after" or "marker" or "selection" or "placeholder" or "slider-thumb" or "slider-track" or "slider-fill" or "first-line" or "first-letter"
-            or "scroll-marker-group" or "spelling-error" or "grammar-error" or "file-selector-button" => selectorName,
+            or "scroll-marker-group" or "spelling-error" or "grammar-error" or "file-selector-button" or "details-content" => selectorName,
         "-webkit-input-placeholder" => "placeholder",
         "-webkit-slider-thumb" or "-moz-range-thumb" => "slider-thumb",
         "-webkit-slider-runnable-track" or "-moz-range-track" => "slider-track",
@@ -82,6 +83,7 @@ internal static class PseudoNames
         PseudoElementKind.Placeholder => !ElementState.HasPlaceholderBox(element),
         PseudoElementKind.SliderThumb or PseudoElementKind.SliderTrack or PseudoElementKind.SliderFill => !ElementState.HasRangeBox(element),
         PseudoElementKind.FileSelectorButton => ElementState.GetInputType(element) != InputType.File,
+        PseudoElementKind.DetailsContent => !ElementState.IsDetails(element),
         _ => false,
     };
 

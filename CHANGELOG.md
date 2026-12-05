@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Importing a node into another `MutableDocument` keeps the reference target of a clonable shadow root it brings along.
+
 ### Changed
 
 - **`:has-slotted` rules restyle after a host's light children change.** A live restyle after an insertion, removal or move now compares the rules that mention `:has-slotted` between the old and the new document, so a slot's sibling and descendant rules (`slot:not(:has-slotted) + p`) follow the assignment, as CSS Scoping 1 section 3.4 asks. Before, only the slot itself was marked and its dependents kept the old style until a full recompute.
@@ -14,6 +18,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **Declarative shadow roots can adopt style sheets by specifier** (`shadowrootadoptedstylesheets`, a tentative proposal that Chrome 156 does not ship; `docs/shadow-dom.md` section 12). `Node.AdoptedStyleSheetSpecifiers` and `MutableNode.AdoptedStyleSheetSpecifiers` hold the raw value, which parsing, serialization, edits, clones and imports keep. The host resolves specifiers through `MutableDocument.AdoptedSheetSpecifierResolver` (also `MutableDocumentOptions.AdoptedSheetSpecifierResolver`) returning `AdoptedSheetResolution.Ready`, `Pending` or `Unresolvable`; a pending sheet is an empty stand-in (`ConstructedStyleSheet.PendingKey`) that `MutableDocument.CompleteAdoptedSheet` replaces wherever it is adopted.
+- **`PseudoElementKind.DetailsContent`**: `GetPseudoStyle` serves `::details-content` of a `details` element, including through `::slotted()` and `::part()`.
 - **`CounterStyleFormatter`** (`RecursiveAI.OneHtml.Css`): evaluates counter styles per CSS Counter Styles 3: `Format` for `counter()` text and `FormatMarker` with prefix and suffix. It handles every system (cyclic, numeric, alphabetic, symbolic, additive, fixed, extends), `negative`, `range`, `pad` and `fallback` with loop detection, math functions in integer descriptors, tree-scoped names, and the predefined styles the library formats; create one from `DocumentStyles` or `LiveDocumentStyles`. The accessibility tree's `counter()` and `counters()` use it, so custom `@counter-style` rules show in names. See `docs/cascade.md`.
 - **`@counter-style` rules in the cascade** (CSS Counter Styles 3, `docs/cascade.md`): `DocumentStyles.GetCounterStyleRules(scope)` (also on `LiveDocumentStyles`) lists the effective rules of a document or shadow tree in cascade order, and `FindCounterStyleRule(name, scope)` resolves a tree-scoped name. A `CounterStyleRule` carries its `CounterStyleDescriptor`s (`system`, `negative`, `prefix`, `suffix`, `range`, `pad`, `fallback`, `symbols`, `additive-symbols`, `speak-as`) as component values and a normalized value text. The names `none`, `decimal`, the predefined symbolic styles and CSS-wide keywords are refused, an invalid descriptor is dropped alone, a rule that defines no counter style (too few symbols, symbols with `extends`) does not take part, and `@media`, `@supports`, `@layer` and shadow-tree scoping work as for `@keyframes`. Counter values are evaluated by `CounterStyleFormatter`.
 

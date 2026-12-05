@@ -75,6 +75,25 @@ internal sealed class Arena
         (RefTargets ??= [])[root] = value;
     }
 
+    // Shadow roots: the raw value of the shadowrootadoptedstylesheets attribute of the template that made the root, by root index. A present but empty
+    // value is the empty string; a root made without the attribute is not in the table.
+    public Dictionary<int, string>? AdoptedSpecs;
+
+    /// <summary>The raw shadowrootadoptedstylesheets value of a shadow root, or null.</summary>
+    public string? AdoptedSpecsOf(int root) => AdoptedSpecs is not null && AdoptedSpecs.TryGetValue(root, out string? v) ? v : null;
+
+    /// <summary>Sets or (with null) clears the adopted style sheet specifiers of a root. Only used while the arena is being built.</summary>
+    public void SetAdoptedSpecs(int root, string? value)
+    {
+        if (value is null)
+        {
+            AdoptedSpecs?.Remove(root);
+            return;
+        }
+
+        (AdoptedSpecs ??= [])[root] = value;
+    }
+
     private readonly int _maxNodes;
     private readonly int _maxAttributes;
 

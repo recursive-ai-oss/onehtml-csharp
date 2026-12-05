@@ -275,9 +275,9 @@ internal sealed partial class TreeBuilder
         }
     }
 
-    private void AttachShadowLive(int host, int root, int bits, string? referenceTarget)
+    private void AttachShadowLive(int host, int root, int bits, string? referenceTarget, string? adoptedSpecs)
     {
-        int slot = _doc!.ParserAttachShadow(RealOf(host), bits, referenceTarget);
+        int slot = _doc!.ParserAttachShadow(RealOf(host), bits, referenceTarget, adoptedSpecs);
         SetKey(root, slot);
     }
 

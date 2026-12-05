@@ -440,6 +440,16 @@ public static partial class Shorthands
 
         if (shorthand.StartsWith("margin", StringComparison.Ordinal) || shorthand.StartsWith("inset", StringComparison.Ordinal) || shorthand.StartsWith("scroll-padding", StringComparison.Ordinal))
         {
+            // anchor() and anchor-size() in a component (CSS Anchor Positioning 1 sections 3.2 and 4.1): the insets take both, the margins the size one.
+            if (AnchorFunctions.UseOf(shorthand) is var use && use != AnchorUse.None)
+            {
+                int anchored = AnchorFunctions.Component(r, i, use);
+                if (anchored != AnchorFunctions.NotAnchor)
+                {
+                    return anchored;
+                }
+            }
+
             return ValueKinds.LengthPercentage(r, i, allowAuto: true);
         }
 

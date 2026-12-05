@@ -52,7 +52,7 @@ public class WptCssParsingTests
         var detail = new StringBuilder();
         var unexpected = new List<string>();
         int totalPass = 0, totalFail = 0, totalSerial = 0, totalNa = 0, known = 0;
-        foreach (string dir in Directory.GetDirectories(Root, "*", SearchOption.AllDirectories).Where(d => Path.GetFileName(d) == "parsing").OrderBy(d => d, StringComparer.Ordinal))
+        foreach (string dir in Directory.GetDirectories(Root, "*", SearchOption.AllDirectories).Where(d => Path.GetFileName(d) is "parsing" or "css-anchor-position").OrderBy(d => d, StringComparer.Ordinal))
         {
             string name = Path.GetRelativePath(Root, dir).Replace('\\', '/');
             int pass = 0, fail = 0, serial = 0, na = 0, documented = 0;

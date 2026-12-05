@@ -39,6 +39,10 @@ ebca9d41a2b989a960562e85b7352bb0f5417fbc624fb02631ea1ae6bc581be4  css/css-align/
 d977982afe112f96bd7818075a2117eb1f1c1890bafd5c24fe9c65bdb215330e  css/css-align/parsing/place-self-valid.html
 c27924c349089ab94d57887369ea847b4cbc8b76218b251564521dbb58f63b0e  css/css-align/parsing/row-gap-invalid.html
 9d0032098d7c0fd896cd739d5ee1307224a991573723a53d1f9582640a0ab21c  css/css-align/parsing/row-gap-valid.html
+97427645812ee7508b6b251eaf86af19b6c30dcdbd4c70c4b78c28d31699ea99  css/css-anchor-position/anchor-parse-invalid.html
+e3f03cf9085c2ba16626e970460c0b7c844f75662bbda946dad0eacf85585d7f  css/css-anchor-position/anchor-parse-valid.html
+8c1409c9909021400784e801d55bb60f1c725990ea401ad17c1f91919af0f5a1  css/css-anchor-position/anchor-size-parse-invalid.html
+43759361500d200d2506d290cd8bcf140e87d89ae80d484e34f949f961920f55  css/css-anchor-position/anchor-size-parse-valid.html
 48e415c24e46d4fae998fdaf7750fe43b941c65962d63ac8e2b7ce44dcc749b4  css/css-animations/parsing/animation-delay-invalid.html
 744860f74d23e4d44e69a3eea33ccefe71aa08184525316e82cd2545152417eb  css/css-animations/parsing/animation-delay-valid.html
 997e4e0a7c11cc6c646ed7961a1c2c321a2aa0895a6db0ecea75e15caffa2625  css/css-animations/parsing/animation-direction-invalid.html

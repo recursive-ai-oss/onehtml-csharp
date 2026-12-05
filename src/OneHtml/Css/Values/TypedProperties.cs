@@ -124,8 +124,17 @@ public enum ClipPathKind : byte
 /// <param name="Value">The length or percentage when not auto.</param>
 public readonly record struct LengthPercentageOrAuto(bool IsAuto, CssQuantity Value)
 {
-    /// <summary>The value as CSS text.</summary>
-    public string ToCss() => IsAuto ? "auto" : Value.ToCss();
+    /// <summary>
+    /// The specified text of an offset that uses <c>anchor()</c> or <c>anchor-size()</c>, as written, or null. Such a value cannot be resolved without
+    /// layout, so <see cref="IsAuto"/> is false and <see cref="Value"/> is NaN px: do not read it, resolve the anchors from this text instead.
+    /// </summary>
+    public string? AnchorText { get; init; }
+
+    /// <summary>True when the offset uses <c>anchor()</c> or <c>anchor-size()</c> and the caller, which has the layout, must resolve it (see <see cref="AnchorText"/>).</summary>
+    public bool NeedsAnchorResolution => AnchorText is not null;
+
+    /// <summary>The value as CSS text; for an anchored offset, the text as written.</summary>
+    public string ToCss() => AnchorText ?? (IsAuto ? "auto" : Value.ToCss());
 }
 
 /// <summary>The <c>clip</c> property (CSS Masking 1 §5.2 legacy): <c>auto</c> or <c>rect()</c> with four edges, each a length or <c>auto</c>.</summary>
@@ -472,7 +481,12 @@ public static class TypedProperties
     internal static string PositionToCss(PositionValue p, string? runningName) =>
         p == PositionValue.Running ? "running(" + runningName + ")" : p == PositionValue.Sticky ? "sticky" : p.ToString().AsciiLower();
 
-    /// <summary>Parses an offset (<c>top</c>, <c>right</c>, <c>bottom</c>, <c>left</c>, <c>inset-*</c>): <c>auto</c> or a length-percentage.</summary>
+    /// <summary>
+    /// Parses an offset (<c>top</c>, <c>right</c>, <c>bottom</c>, <c>left</c>, <c>inset-*</c>): <c>auto</c>, a length-percentage, or a value that uses
+    /// <c>anchor()</c> or <c>anchor-size()</c> (CSS Anchor Positioning 1 sections 3.2 and 4.1), alone, inside a math function or as a fallback. The
+    /// library has no layout, so such a value is kept as written: <see cref="LengthPercentageOrAuto.NeedsAnchorResolution"/> is true and
+    /// <see cref="LengthPercentageOrAuto.AnchorText"/> holds the text.
+    /// </summary>
     /// <param name="value">The value.</param>
     /// <param name="result">The offset.</param>
     public static bool TryParseOffset(ComponentValueList value, out LengthPercentageOrAuto result)
@@ -487,6 +501,18 @@ public static class TypedProperties
         if (r.IsIdent(r.From, "auto"))
         {
             result = new LengthPercentageOrAuto(true, default);
+            return true;
+        }
+
+        if (AnchorFunctions.Contains(r))
+        {
+            if (!AnchorFunctions.TrySubstitute(r, AnchorUse.Both, out string substituted) || !AnchorFunctions.IsLengthPercentage(substituted))
+            {
+                return false;
+            }
+
+            // The number is NaN so that a caller who skips the NeedsAnchorResolution check gets no plausible length.
+            result = new LengthPercentageOrAuto(false, new CssQuantity(double.NaN, CssUnit.Px, null, true)) { AnchorText = r.RawText() };
             return true;
         }
 

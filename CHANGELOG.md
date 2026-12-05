@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`anchor()` and `anchor-size()` in the inset properties** (CSS Anchor Positioning 1 sections 3.2 and 4.1): `top`, `right`, `bottom`, `left`, the logical insets and the `inset` shorthands accept them alone, inside `calc()`, `min()`, `max()` and `clamp()`, with a fallback, and through `var()`; `anchor-size()` is also accepted in sizes and margins, and both are invalid in other properties and when malformed. `LengthPercentageOrAuto.NeedsAnchorResolution` and `AnchorText` tell the caller that the value needs anchors resolved (`Value` is NaN px); `GetComputedValue` keeps the text as written. Before, such declarations were dropped at parse time.
+
 ### Fixed
 
 - **`color-mix()` mixes `currentcolor` with the element's color** (CSS Color 5): `ColorParseOptions.CurrentColor` is the new input, `ComputedStyle` supplies the element's color, and with none a `currentcolor` operand stays transparent black. A math function that computes to a percentage is a mix percentage (`calc(25% + 25%)`), clamped to 0..100%. Dark-scheme system colours inside a mix are covered by tests.

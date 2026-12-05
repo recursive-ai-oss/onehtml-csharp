@@ -125,7 +125,6 @@ public static class EventDispatcher
             e.ResetPath();
             e.SetDispatching(false);
             e.ClearFlagsAfterDispatch();
-            RestoreTouches(e);
             if (clearTargets)
             {
                 e.Target = default;

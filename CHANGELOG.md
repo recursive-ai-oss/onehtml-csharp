@@ -20,6 +20,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - **A NativeAOT program that only parses is about 70 KB smaller** (1,970,672 B against 2,041,040 B for `MutableDocument.Parse("<p>x</p>")` on linux-x64): attributes of parser-created elements no longer go through the checkedness hook, which is a no-op for an element that is not yet in a tree, so the radio-group and form-state code is no longer reachable from `Parse`. No behaviour change.
+- **`@container` rules were skipped with a diagnostic; they are now evaluated.** Documents with no `@container` rule and no supplied sizes are unaffected.
+- The `container` shorthand expands to `container-name` and `container-type`.
+- `::before::marker` and `::after::marker` are valid selectors; other chains after `::before` / `::after` stay invalid.
 
 ### Added
 
@@ -27,6 +30,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **`ComputedStyle.Zoom`**, `TypedProperties.TryParseZoom`: `zoom` computes to a number (a percentage converted), is not inherited and starts at 1. Its effect on layout is the renderer's.
 - **`ColorParseOptions.CurrentColor`** (additive) and **`PointerEventsValue.BoundingBox`** (additive).
 - **Computed values of the border shorthands**: `GetComputedValue` writes `border`, `border-top` and the other sides, `border-width|style|color`, `border-block`, `border-inline`, their logical side, width, style and color forms, `border-image` and `border-radius` from the computed longhands (`docs/cascade.md`).
+- **Container queries and container query length units** (CSS Conditional 5 sections 5-7, CSS Containment 3). The library has no layout, so the caller supplies the sizes: `ContainerSize`, `ContainerSizes` and `StyleContext.ContainerSizes` / `WithContainerSizes` give each container's content-box size in CSS pixels. `@container` rules apply when their size features (`width`, `height`, `inline-size`, `block-size`, `aspect-ratio`, `orientation`, range syntax, `and`/`or`/`not`, names) hold and when `style(--custom)` queries hold; `cqw`, `cqh`, `cqi`, `cqb`, `cqmin` and `cqmax` resolve against the nearest eligible container per axis. A container with no supplied size is unknown: its queries do not apply and its units use the small viewport. `DocumentStyles.WithContext` restyles only the descendants of containers whose size changed. See `docs/cascade.md`.
+- `PseudoElementKind.BeforeMarker` and `AfterMarker`: styles for `::before::marker` and `::after::marker` (CSS Pseudo-Elements 4 section 4.2), inheriting from the `::before` / `::after` style.
 
 ## [1.8.0] - 2026-12-05
 

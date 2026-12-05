@@ -325,6 +325,9 @@ public sealed class SelectorMatchOptions
     /// <summary>Marks and counts shared between matches against one document and state (the cascade matches every element, so <c>:has()</c> and <c>:nth-*(of S)</c> are computed in bulk).</summary>
     internal SelectorBulkCache? BulkCache { get; init; }
 
+    /// <summary>What container queries read while the cascade runs: the caller's container sizes and the styles of an element's ancestors.</summary>
+    internal Css.ContainerEnv? Containers { get; init; }
+
     /// <summary>Tables reused by successive matches of one single-threaded owner (the live style state), so a match allocates nothing for its memos.</summary>
     internal MatchScratch? Scratch { get; init; }
 

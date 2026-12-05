@@ -191,6 +191,7 @@ internal sealed class MqNode
     public string Text = string.Empty;       // General: the source; Feature: the canonical text
     public MqFeature? Feature;
     public Func<bool>? Leaf;                 // a leaf evaluated by a callback (@supports)
+    public object? Tag;                      // what a container query keeps on a leaf: what it needs from the container, or text to resolve per container
     public List<MqNode> Children = [];
 }
 
@@ -631,7 +632,10 @@ internal static class MediaQueryParser
 
     // ---- features ---------------------------------------------------------------------------------------------------------------
 
-    private static MqNode ParseFeature(TokenRange inner, string raw)
+    private static MqNode ParseFeature(TokenRange inner, string raw) => ParseFeature(inner, raw, Features, LengthContext.Default);
+
+    // The feature syntax shared by media and container queries: the table says which features exist, the length context resolves relative units.
+    internal static MqNode ParseFeature(TokenRange inner, string raw, FrozenDictionary<string, MqDescriptor> table, in LengthContext lc)
     {
         MqNode General() => new() { Kind = MqKind.General, Text = raw };
         var parts = new List<(bool IsOp, string Op, int From, int To)>();
@@ -716,7 +720,7 @@ internal static class MediaQueryParser
         var f = new MqFeature();
         if (parts.Count == 1)
         {
-            if (!Ident(0, out string n) || !Features.TryGetValue(n, out MqDescriptor? desc))
+            if (!Ident(0, out string n) || !table.TryGetValue(n, out MqDescriptor? desc))
             {
                 return General();
             }
@@ -756,9 +760,9 @@ internal static class MediaQueryParser
                 baseName = n[4..];
             }
 
-            if (!Features.TryGetValue(baseName, out MqDescriptor? desc) || (prefix != 0 && !desc.Range))
+            if (!table.TryGetValue(baseName, out MqDescriptor? desc) || (prefix != 0 && !desc.Range))
             {
-                if (prefix != 0 && Features.TryGetValue(n, out MqDescriptor? whole))
+                if (prefix != 0 && table.TryGetValue(n, out MqDescriptor? whole))
                 {
                     desc = whole;
                     baseName = n;
@@ -770,7 +774,7 @@ internal static class MediaQueryParser
                 }
             }
 
-            if (!ParseValue(inner, parts[2].From, parts[2].To, desc, out double num, out string? word, out string text))
+            if (!ParseValue(inner, parts[2].From, parts[2].To, desc, lc, out double num, out string? word, out string text))
             {
                 return General();
             }
@@ -787,17 +791,17 @@ internal static class MediaQueryParser
 
         if (parts.Count == 3 && parts[1].IsOp && parts[1].Op != ":" && !parts[0].IsOp && !parts[2].IsOp)
         {
-            bool nameLeft = Ident(0, out string left) && Features.TryGetValue(left, out MqDescriptor? dl) && dl.Range;
-            bool nameRight = Ident(2, out string right) && Features.TryGetValue(right, out MqDescriptor? dr) && dr.Range;
+            bool nameLeft = Ident(0, out string left) && table.TryGetValue(left, out MqDescriptor? dl) && dl.Range;
+            bool nameRight = Ident(2, out string right) && table.TryGetValue(right, out MqDescriptor? dr) && dr.Range;
             if (nameLeft == nameRight)
             {
                 return General();
             }
 
             string name = nameLeft ? left : right;
-            MqDescriptor desc = Features[name];
+            MqDescriptor desc = table[name];
             int vp = nameLeft ? 2 : 0;
-            if (!ParseValue(inner, parts[vp].From, parts[vp].To, desc, out double num, out _, out string text))
+            if (!ParseValue(inner, parts[vp].From, parts[vp].To, desc, lc, out double num, out _, out string text))
             {
                 return General();
             }
@@ -813,7 +817,7 @@ internal static class MediaQueryParser
         }
 
         if (parts.Count == 5 && !parts[0].IsOp && parts[1].IsOp && !parts[2].IsOp && parts[3].IsOp && !parts[4].IsOp
-            && Ident(2, out string mid) && Features.TryGetValue(mid, out MqDescriptor? dm) && dm.Range)
+            && Ident(2, out string mid) && table.TryGetValue(mid, out MqDescriptor? dm) && dm.Range)
         {
             string o1 = parts[1].Op;
             string o2 = parts[3].Op;
@@ -824,7 +828,7 @@ internal static class MediaQueryParser
                 return General();
             }
 
-            if (!ParseValue(inner, parts[0].From, parts[0].To, dm, out double a, out _, out string ta) || !ParseValue(inner, parts[4].From, parts[4].To, dm, out double b, out _, out string tb))
+            if (!ParseValue(inner, parts[0].From, parts[0].To, dm, lc, out double a, out _, out string ta) || !ParseValue(inner, parts[4].From, parts[4].To, dm, lc, out double b, out _, out string tb))
             {
                 return General();
             }
@@ -840,7 +844,7 @@ internal static class MediaQueryParser
         return General();
     }
 
-    private static bool ParseValue(TokenRange inner, int from, int to, MqDescriptor d, out double number, out string? word, out string text)
+    private static bool ParseValue(TokenRange inner, int from, int to, MqDescriptor d, in LengthContext lc, out double number, out string? word, out string text)
     {
         number = 0;
         word = null;
@@ -919,7 +923,7 @@ internal static class MediaQueryParser
                     return false;
                 }
 
-                number = q.Resolve(LengthContext.Default);
+                number = q.Resolve(lc);
                 text = q.ToCss();
                 return true;
             }
@@ -937,8 +941,8 @@ internal static class MediaQueryParser
                     return false;
                 }
 
-                // Relative units in media queries use the initial values (16px font, the viewport of the context); here the default context.
-                number = q.Resolve(LengthContext.Default);
+                // Relative units in media queries use the initial values (16px font, the viewport of the context); a container query passes its container's.
+                number = q.Resolve(lc);
                 text = q.ToCss();
                 return number >= d.Min && number <= d.Max;
             }
@@ -995,24 +999,29 @@ internal static class MediaQueryParser
     private static Tri EvalFeature(MqFeature f, MediaFeatures m)
     {
         MqDescriptor d = f.Descriptor;
-        if (d.Kind == MqValueKind.Keyword)
+        return d.Kind == MqValueKind.Keyword ? EvalWord(f, d.Word(m)) : EvalNumber(f, d.Number(m));
+    }
+
+    // A keyword feature against its current value; shared with container queries, whose values come from the query container.
+    internal static Tri EvalWord(MqFeature f, string cur)
+    {
+        if (f.IsBoolean)
         {
-            string cur = d.Word(m);
-            if (f.IsBoolean)
-            {
-                return cur is not ("none" or "no-preference") ? Tri.True : Tri.False;
-            }
-
-            if (f.Name == "color-gamut")
-            {
-                int rank(string s) => s switch { "srgb" => 0, "p3" => 1, _ => 2 };
-                return rank(cur) >= rank(f.PlainWord!) ? Tri.True : Tri.False;
-            }
-
-            return cur == f.PlainWord ? Tri.True : Tri.False;
+            return cur is not ("none" or "no-preference") ? Tri.True : Tri.False;
         }
 
-        double v = d.Number(m);
+        if (f.Name == "color-gamut")
+        {
+            int rank(string s) => s switch { "srgb" => 0, "p3" => 1, _ => 2 };
+            return rank(cur) >= rank(f.PlainWord!) ? Tri.True : Tri.False;
+        }
+
+        return cur == f.PlainWord ? Tri.True : Tri.False;
+    }
+
+    // A numeric feature against its current value.
+    internal static Tri EvalNumber(MqFeature f, double v)
+    {
         if (f.IsBoolean)
         {
             return v != 0 ? Tri.True : Tri.False;

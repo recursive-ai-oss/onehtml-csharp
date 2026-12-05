@@ -43,6 +43,9 @@ methods); this file records what those texts leave open or what this library add
   `:dir()`, `:state()`, `:link`, `:any-link`, `:defined`, and `:is()`/`:where()`/`:not()` whose items are single
   compounds of those. Structural and tree-position pseudo-classes (`:empty`, `:first-child`, `:nth-*`, `:root`), type,
   class, id and attribute selectors, `:has()` and `@page` pseudo-classes are invalid; in a forgiving item they drop the item.
+- **Chained markers.** `::before::marker` and `::after::marker` (CSS Pseudo-Elements 4 section 4.2) are the only pseudo-element
+  chains after `::before`/`::after`. They are served as `PseudoElementKind.BeforeMarker`/`AfterMarker`, only when the
+  element has the `::before`/`::after` style, and inherit from it. Any other chain is invalid.
 - **After `::slotted()`.** Only the tree-abiding pseudo-elements: `::before`, `::after`, `::marker`, `::placeholder`,
   `::file-selector-button`, `::details-content`, `::picker()`, `::picker-icon`, `::checkmark`, `::scroll-marker`,
   `::scroll-marker-group`, `::scroll-button()`. No pseudo-class follows directly (`::slotted(*):hover` is invalid);

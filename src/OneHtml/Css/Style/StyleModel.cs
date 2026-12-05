@@ -266,6 +266,9 @@ internal sealed class StyleRule
     public LayerTree? Layers;
     public bool Dynamic;
 
+    /// <summary>The condition of the innermost <c>@container</c> rule around this rule, or null; the rule applies to an element only when every condition in the chain is true for it.</summary>
+    public ContainerCondition? Container;
+
     /// <summary>For <see cref="ScopeRoot"/>: the rule applies in every tree (user-agent and user sheets).</summary>
     public const int EveryTree = -2;
 

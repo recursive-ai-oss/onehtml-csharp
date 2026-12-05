@@ -324,6 +324,14 @@ internal sealed class RuleDatabase
 
     public bool HasScopedRules;
 
+    /// <summary>True when an <c>@container</c> rule holds style rules, so every element's rules are checked against its query containers.</summary>
+    public bool HasContainerRules;
+
+    private int _containerConditions;
+
+    /// <summary>The next id for a container condition (they key per-element memos).</summary>
+    public int NextConditionId() => _containerConditions++;
+
     /// <summary>True when a scoped rule reads interaction state, so a state change can restyle across trees.</summary>
     public bool HasDynamicScoped;
 
@@ -756,6 +764,9 @@ internal sealed class RuleGatherer
         public CssNode ParentRule;
         public List<CssNode>? Run;
         public bool SawNonImport;
+
+        /// <summary>The condition of the innermost enclosing <c>@container</c> rule.</summary>
+        public ContainerCondition? Container;
     }
 
     public RuleDatabase Build()
@@ -1288,13 +1299,13 @@ internal sealed class RuleGatherer
     {
         if (f.Run is { Count: > 0 } run && f.ParentList is not null)
         {
-            AddRule(f.Sheet, f.ParentRule, f.ParentList, f.ParentText!, f.Layer, run);
+            AddRule(f.Sheet, f.ParentRule, f.ParentList, f.ParentText!, f.Layer, run, f.Container);
         }
 
         f.Run = null;
     }
 
-    private void AddRule(SheetCtx sc, CssNode ruleNode, SelectorList list, string text, int layer, List<CssNode> decls)
+    private void AddRule(SheetCtx sc, CssNode ruleNode, SelectorList list, string text, int layer, List<CssNode> decls, ContainerCondition? container)
     {
         if (_db.Rules.Count >= _opts.MaxRules)
         {
@@ -1323,6 +1334,7 @@ internal sealed class RuleGatherer
             Order = _order++,
             Layers = _db.Layers,
             Dynamic = IsDynamic(list),
+            Container = container,
             Validator = _opts.DeclarationValidator,
             ScopeRoot = sc.Origin == StyleOrigin.Author ? _scopeRoot : StyleRule.EveryTree,
             ContextRank = sc.Origin == StyleOrigin.Author ? _scopeRank : 0,
@@ -1350,6 +1362,7 @@ internal sealed class RuleGatherer
             ParentText = text,
             ParentList = list,
             ParentRule = n,
+            Container = f.Container,
         };
         frames.Push(body);
     }
@@ -1579,7 +1592,7 @@ internal sealed class RuleGatherer
                 break;
             case AtRuleKind.Container:
                 f.SawNonImport = true;
-                Report(StyleDiagnosticKind.UnsupportedRule, "@container rules need layout and are skipped.");
+                ContainerRule(frames, f, n);
                 break;
             default:
                 f.SawNonImport = true;
@@ -1727,7 +1740,7 @@ internal sealed class RuleGatherer
         });
     }
 
-    private void PushGroup(Stack<Frame> frames, Frame f, CssNode n, int layer)
+    private void PushGroup(Stack<Frame> frames, Frame f, CssNode n, int layer, ContainerCondition? container = null)
     {
         Flush(f);
         frames.Push(new Frame
@@ -1739,7 +1752,28 @@ internal sealed class RuleGatherer
             ParentText = f.ParentText,
             ParentList = f.ParentList,
             ParentRule = f.ParentRule,
+            Container = container ?? f.Container,
         });
+    }
+
+    // CSS Conditional 5 §5.4: `@container <container-condition>#`. A rule with an invalid condition is dropped. The rules inside apply to the elements
+    // whose query container satisfies the condition, which only the cascade of an element can say, so the condition is kept on each rule.
+    private void ContainerRule(Stack<Frame> frames, Frame f, CssNode n)
+    {
+        if (!n.HasBlock)
+        {
+            return;
+        }
+
+        ContainerQuery[]? queries = ContainerQueryParser.Parse(TokenRange.Of(n.Prelude));
+        if (queries is null)
+        {
+            return;
+        }
+
+        var cond = new ContainerCondition { Id = _db.NextConditionId(), Outer = f.Container, Queries = queries };
+        _db.HasContainerRules = true;
+        PushGroup(frames, f, n, f.Layer, cond);
     }
 
     private void LayerRule(Stack<Frame> frames, Frame f, CssNode n)
@@ -1906,7 +1940,7 @@ internal sealed class RuleGatherer
                     Simple[] parts = list.Items[i].Compounds[^1].Parts;
                     if (parts.Length > 0 && parts[^1].Kind == SimpleKind.PseudoElement)
                     {
-                        foreach (string pn in PseudoNames.Canonicals(parts[^1]))
+                        foreach (string pn in PseudoNames.Canonicals(parts))
                         {
                             if (!_db.PseudoIndex.TryGetValue(pn, out RuleIndex? pi))
                             {
@@ -2025,13 +2059,14 @@ internal sealed class RuleGatherer
 
         Simple tail = last.Parts[^1];
         bool pseudoAfter = tail.Kind == SimpleKind.PseudoElement && !ReferenceEquals(tail, target);
+        IReadOnlyList<string> tailNames = pseudoAfter ? PseudoNames.Canonicals(last.Parts) : [];
         if (!pseudoAfter)
         {
             AddTo(target.Scope == ScopeKind.Slotted ? _db.SlottedRules : _db.PartRules, r.ScopeRoot, rs);
         }
         else
         {
-            foreach (string pn in PseudoNames.Canonicals(tail))
+            foreach (string pn in tailNames)
             {
                 var key = (target.Scope == ScopeKind.Slotted ? r.ScopeRoot : -1000 - r.ScopeRoot, pn);
                 if (!_db.ScopedPseudoRules.TryGetValue(key, out List<RuleSel>? l))

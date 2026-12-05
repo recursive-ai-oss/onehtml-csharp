@@ -218,12 +218,12 @@ public sealed partial class ComputedStyle
     internal LengthContext LengthContextFor(double fontSizePx)
     {
         ComputedStyle root = Root;
-        return Engine.BaseLength with
+        return WithContainer(Engine.BaseLength with
         {
             FontSize = fontSizePx,
             RootFontSize = ReferenceEquals(root, this) ? 16 : root.FontSizePx,
             VerticalWritingMode = (_mode >> 1) != 0,
-        };
+        });
     }
 
     /// <summary>The computed <c>font-size</c> in px: keywords, <c>em</c>, <c>rem</c>, percentages and <c>calc()</c> resolved along the parent chain, from a 16px medium.</summary>
@@ -260,12 +260,12 @@ public sealed partial class ComputedStyle
                     FontSizeValue? fs;
                     if (TypedProperties.TryParseFontSize(v.Tokens, out fs) && fs is not null)
                     {
-                        LengthContext ctx = Engine.BaseLength with
+                        LengthContext ctx = st.WithContainer(Engine.BaseLength with
                         {
                             FontSize = parentPx,
                             RootFontSize = st.Parent is null ? 16 : st.Root._fontSize is var r && !double.IsNaN(r) ? r : 16,
                             VerticalWritingMode = (st._mode >> 1) != 0,
-                        };
+                        });
                         px = fs.ResolvePx(in ctx);
                     }
                     else

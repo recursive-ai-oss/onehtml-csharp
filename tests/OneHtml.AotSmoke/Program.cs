@@ -377,10 +377,7 @@ bool scopedOk = scopedStyles.GetStyle(scopedRoot.GetElementById("s")).GetPropert
 Console.WriteLine($"scoped={scopedOk}");
 
 // The incremental parser: bytes in pieces, a stop at a script, document.write, a nested script, a custom element hook.
-var incr = new RecursiveAI.OneHtml.Parsing.IncrementalParser(new RecursiveAI.OneHtml.Parsing.IncrementalParserOptions
-{
-    ElementConstructor = static (in RecursiveAI.OneHtml.Parsing.ElementConstructionRequest request) => default,
-});
+var incr = new RecursiveAI.OneHtml.Parsing.IncrementalParser();
 byte[] incrBytes = System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><body><p>h\u00e9llo<script>A</script>tail<div><template shadowrootmode=open><slot></slot></template></div>");
 int incrScripts = 0;
 void IncrRun(RecursiveAI.OneHtml.Parsing.ParserResult r)

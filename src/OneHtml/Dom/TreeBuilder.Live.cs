@@ -31,11 +31,6 @@ internal sealed partial class TreeBuilder
     /// <summary>Called when a <c>&lt;meta&gt;</c> declares an encoding while the encoding is still tentative.</summary>
     internal Action<Encodings.WhatwgEncoding>? OnMetaEncoding { get; set; }
 
-    /// <summary>Makes custom elements (see <see cref="Parsing.ElementConstructor"/>).</summary>
-    internal Parsing.ElementConstructor? Constructor { get; set; }
-
-    internal Action<Exception>? OnConstructionFailure { get; set; }
-
     /// <summary>Stops the parse after the token being processed (the host must restart with another encoding).</summary>
     internal void StopLive() => _stop = true;
 
@@ -98,18 +93,31 @@ internal sealed partial class TreeBuilder
         switch ((NodeKind)_a.Kind[id])
         {
             case NodeKind.Element:
-                slot = ConstructElement(id);
-                if (slot < 0)
+                if (doc.ParserCeActive)
+                {
+                    // HTML 13.2.6.1 "create an element for a token" with "will execute script": the registry constructs a custom element
+                    // synchronously and appends the token's attributes afterwards.
+                    var attrs = new List<MutableAttr>(_a.AttrCount[id]);
+                    int first = _a.AttrStart[id];
+                    for (int i = 0; i < _a.AttrCount[id]; i++)
+                    {
+                        int row = first + i;
+                        attrs.Add(new MutableAttr((AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), _names.NameOf(_a.AName[row]), new string(AttrValue(row))));
+                    }
+
+                    slot = doc.ParserCreateForToken(_names.NameOf(_a.Name[id]), (ElementNamespace)_a.Ns[id], attrs, (_a.Flags[id] & F.IntegrationPoint) != 0);
+                    SetKey(id, slot);
+                }
+                else
                 {
                     slot = doc.ParserCreateElement((ElementNamespace)_a.Ns[id], _a.Name[id], (_a.Flags[id] & F.IntegrationPoint) != 0);
-                }
-
-                SetKey(id, slot);
-                int start = _a.AttrStart[id];
-                for (int i = 0; i < _a.AttrCount[id]; i++)
-                {
-                    int row = start + i;
-                    doc.ParserAddAttribute(slot, (AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), _a.AName[row], AttrValue(row));
+                    SetKey(id, slot);
+                    int start = _a.AttrStart[id];
+                    for (int i = 0; i < _a.AttrCount[id]; i++)
+                    {
+                        int row = start + i;
+                        doc.ParserAddAttribute(slot, (AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), _a.AName[row], AttrValue(row));
+                    }
                 }
 
                 int content = _a.Aux[id];
@@ -126,45 +134,6 @@ internal sealed partial class TreeBuilder
             default:
                 throw new InvalidOperationException("The parser has no working node for a mirror node of kind " + (NodeKind)_a.Kind[id] + ".");
         }
-    }
-
-    // HTML 13.2.6.1 "create an element for a token", will execute script: the host may construct the element. -1: make an ordinary one.
-    private int ConstructElement(int id)
-    {
-        if (Constructor is null || _a.Ns[id] != Html)
-        {
-            return -1;
-        }
-
-        MutableDocument doc = _doc!;
-        string? isValue = null;
-        int isAtom = _names.Intern("is");
-        int start = _a.AttrStart[id];
-        for (int i = 0; i < _a.AttrCount[id]; i++)
-        {
-            if (_a.AName[start + i] == isAtom && (_a.AFlags[start + i] & AF.NsMask) == 0)
-            {
-                isValue = new string(AttrValue(start + i));
-                break;
-            }
-        }
-
-        var request = new Parsing.ElementConstructionRequest(doc, _names.NameOf(_a.Name[id]), isValue);
-        MutableNode made = Constructor(in request);
-        if (made.IsNull)
-        {
-            return -1;
-        }
-
-        int slot = made.Slot;
-        if (!ReferenceEquals(made.Document, doc) || made.IsStale || doc.ParserKind(slot) != NodeKind.Element || doc.ParserNs(slot) != Html
-            || doc.ParserName(slot) != _a.Name[id] || doc.ParserParent(slot) >= 0 || doc.ParserFirst(slot) >= 0 || doc.ParserAttributeCount(slot) != 0)
-        {
-            OnConstructionFailure?.Invoke(new DomException(DomExceptionKind.NotSupportedError, "The constructed element is not a new, empty element with the local name of the token."));
-            return -1;
-        }
-
-        return slot;
     }
 
     /// <summary>The mirror id of a working node, making a mirror for one the parser did not build (a script made it).</summary>

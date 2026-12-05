@@ -55,41 +55,6 @@ public readonly struct ParserResult
     public WhatwgEncoding? Encoding { get; }
 }
 
-/// <summary>What a host needs to build an element for the parser (HTML 13.2.6.1 "create an element for a token").</summary>
-public readonly struct ElementConstructionRequest
-{
-    internal ElementConstructionRequest(MutableDocument document, string localName, string? isValue)
-    {
-        Document = document;
-        LocalName = localName;
-        IsValue = isValue;
-        WillExecuteScript = true;
-    }
-
-    /// <summary>The document being built; the element it returns must belong to it.</summary>
-    public MutableDocument Document { get; }
-
-    /// <summary>The element's local name, in the HTML namespace.</summary>
-    public string LocalName { get; }
-
-    /// <summary>The value of the token's <c>is</c> attribute, or <see langword="null"/>.</summary>
-    public string? IsValue { get; }
-
-    /// <summary>Always true: the parser creates elements with "will execute script" set (a fragment parse never does, and this parser never parses fragments).</summary>
-    public bool WillExecuteScript { get; }
-}
-
-/// <summary>
-/// Called when the parser makes an HTML element for a start tag, just before the element is linked into the tree, so that a host
-/// can construct a custom element synchronously (HTML 13.2.6.1, steps for "will execute script"). Return a new, empty,
-/// parentless element of <see cref="ElementConstructionRequest.Document"/> with the same local name, or the null node to let
-/// the parser make an ordinary element. The parser appends the token's attributes to what is returned. An element that does not
-/// fit is dropped and reported to <see cref="IncrementalParserOptions.OnConstructionFailure"/>, and an ordinary element is made instead. The host
-/// runs the microtask checkpoint the spec asks for inside this call.
-/// </summary>
-/// <param name="request">The element to make.</param>
-public delegate MutableNode ElementConstructor(in ElementConstructionRequest request);
-
 /// <summary>Options for <see cref="IncrementalParser"/>.</summary>
 public sealed class IncrementalParserOptions
 {
@@ -128,12 +93,6 @@ public sealed class IncrementalParserOptions
 
     /// <summary>The most characters scripts may write in all. Default 16,777,216.</summary>
     public long MaxWrittenCharacters { get; init; } = 16L * 1024 * 1024;
-
-    /// <summary>Makes custom elements; see <see cref="ElementConstructor"/>. Default <see langword="null"/>.</summary>
-    public ElementConstructor? ElementConstructor { get; init; }
-
-    /// <summary>Told when <see cref="ElementConstructor"/> returned an element that does not fit. Default <see langword="null"/>.</summary>
-    public Action<Exception>? OnConstructionFailure { get; init; }
 }
 
 /// <summary>
@@ -178,8 +137,6 @@ public sealed class IncrementalParser
         _tb = new TreeBuilder(_doc, _tz, parse, _limits)
         {
             OnMetaEncoding = OnMetaEncoding,
-            Constructor = _options.ElementConstructor,
-            OnConstructionFailure = _options.OnConstructionFailure,
         };
     }
 
@@ -322,6 +279,12 @@ public sealed class IncrementalParser
         if (_finished)
         {
             throw new InvalidOperationException("The document has ended; writing now would need document.open.");
+        }
+
+        if (_doc.ParserDynamicMarkupBlocked)
+        {
+            // HTML 8.4.3 step 2: a custom element constructor the parser is running may not write.
+            throw new DomException(DomExceptionKind.InvalidStateError, "document.write is not allowed while the parser constructs a custom element.");
         }
 
         if (_level == 0)

@@ -63,6 +63,26 @@ public sealed partial class MutableDocument
         return false;
     }
 
+    /// <summary>True when the document has custom element definitions, so parser-made elements go through "create an element for a token" of the registry.</summary>
+    internal bool ParserCeActive => CeActive;
+
+    internal bool ParserDynamicMarkupBlocked => _ceRegistry is { ThrowOnDynamicMarkupInsertionCounter: > 0 };
+
+    internal void ParserPushQueue() => CePush();
+
+    internal void ParserPopQueue() => CePopAndInvoke();
+
+    internal int ParserCreateForToken(string localName, ElementNamespace ns, IReadOnlyList<MutableAttr> attributes, bool integrationPoint)
+    {
+        int s = CeCreateForToken(localName, ns, attributes, forFragment: false).Slot;
+        if (integrationPoint)
+        {
+            _flags[s] |= FIntegration;
+        }
+
+        return s;
+    }
+
     internal int ParserAttributeCount(int s) => _attrCount[s];
 
     internal void ParserSetDoctype(QuirksMode mode, string publicId, string systemId)

@@ -334,52 +334,75 @@ public class IncrementalScriptTests
         Assert.Equal("<p>a<script>s</script><hr>b</p>", Body(p));
     }
 
-    [Fact]
-    public void A_custom_element_is_constructed_by_the_host_when_the_parser_makes_it()
+    private sealed class ParserDef(string name, List<string> log, Func<string>? probe = null) : CustomElementDefinition(name, null)
     {
-        var made = new List<string>();
-        var constructed = new HashSet<ulong>();
-        var p = new IncrementalParser(new IncrementalParserOptions
-        {
-            ElementConstructor = Make,
-        });
-        MutableNode Make(in ElementConstructionRequest request)
-        {
-            made.Add(request.LocalName + "/" + request.IsValue);
-            if (request.LocalName != "my-el")
-            {
-                return default;
-            }
+        public override IReadOnlyCollection<string> ObservedAttributes => ["a"];
 
-            MutableNode e = request.Document.CreateElement("my-el");
-            constructed.Add(e.Key);
+        public override CustomElementCallbacks Callbacks => (CustomElementCallbacks)255;
+
+        public override MutableNode Construct(MutableDocument document)
+        {
+            MutableNode e = document.CustomElements.ConstructHtmlElement(this);
+            log.Add("constructed attrs=" + e.Attributes.Count + (probe is null ? string.Empty : " " + probe()));
             return e;
         }
 
-        p.Feed("<div is=x><my-el a=1></my-el></div>".AsSpan());
-        p.End();
-        Assert.Contains("my-el/", made);
-        Assert.Contains("div/x", made);
-        Assert.Equal("<div is=\"x\"><my-el a=\"1\"></my-el></div>", Body(p));
-        MutableNode el = p.Document.DocumentElement.LastChild.FirstChild.FirstChild;
-        Assert.Equal("my-el", el.LocalName);
-        Assert.Contains(el.Key, constructed);
+        public override void Connected(MutableNode element) => log.Add("connected " + element.Parent.LocalName);
+
+        public override void AttributeChanged(MutableNode element, string localName, string? oldValue, string? newValue, AttributeNamespace ns) =>
+            log.Add("attributeChanged " + localName + "=" + newValue);
     }
 
     [Fact]
-    public void An_element_that_does_not_fit_is_reported_and_replaced()
+    public void A_custom_element_is_constructed_by_the_registry_when_the_parser_makes_it()
     {
-        var failures = new List<Exception>();
-        var p = new IncrementalParser(new IncrementalParserOptions
+        foreach (string chunking in new[] { "whole", "one", "three" })
         {
-            ElementConstructor = Make,
-            OnConstructionFailure = failures.Add,
-        });
-        MutableNode Make(in ElementConstructionRequest request) => request.Document.CreateElement("span");
-        p.Feed("<b>x</b>".AsSpan());
+            var log = new List<string>();
+            var p = new IncrementalParser();
+            int checkpoints = 0;
+            p.Document.CustomElements.PerformMicrotaskCheckpoint = () => checkpoints++;
+            p.Document.CustomElements.Define(new ParserDef("my-el", log, () => "blocked=" + p.Document.CustomElements.ThrowOnDynamicMarkupInsertionCounter));
+            const string Html = "<div><my-el a=1 b=2></my-el><p>x</p></div>";
+            int pos = 0;
+            foreach (int n in Chunking.Sizes(chunking, Html.Length, 3))
+            {
+                p.Feed(Html.AsSpan(pos, n));
+                pos += n;
+            }
+
+            p.End();
+            // The constructor sees no attributes; they are appended afterwards, then the insertion queues the connected reaction.
+            Assert.Equal(["constructed attrs=0 blocked=1", "attributeChanged a=1", "connected div"], log);
+            Assert.Equal(1, checkpoints);
+            Assert.Equal(0, p.Document.CustomElements.ThrowOnDynamicMarkupInsertionCounter);
+            Assert.Equal("<div><my-el a=\"1\" b=\"2\"></my-el><p>x</p></div>", Body(p));
+            Assert.True(p.Document.CustomElements.IsDefined(p.Document.DocumentElement.LastChild.FirstChild.FirstChild));
+        }
+    }
+
+    [Fact]
+    public void Write_from_inside_a_constructor_the_parser_runs_is_refused()
+    {
+        var log = new List<string>();
+        var p = new IncrementalParser();
+        string? failure = null;
+        p.Document.CustomElements.Define(new ParserDef("my-el", log, () =>
+        {
+            try
+            {
+                p.Write("x".AsSpan());
+            }
+            catch (DomException e)
+            {
+                failure = e.Name;
+            }
+
+            return string.Empty;
+        }));
+        p.Feed("<my-el></my-el>".AsSpan());
         p.End();
-        Assert.NotEmpty(failures);
-        Assert.Equal("<b>x</b>", Body(p));
+        Assert.Equal("InvalidStateError", failure);
     }
 
     // ---- encodings ----

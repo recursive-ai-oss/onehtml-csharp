@@ -851,7 +851,26 @@ internal sealed partial class TreeBuilder
     {
         int e = CreateElement(ref t, ns, name, adjust);
         Place(-1, out int parent, out int before, out bool fostered);
-        InsertNode(parent, before, e, fostered);
+        if (_doc is not null && _doc.ParserCeActive)
+        {
+            // HTML 13.2.6.1 "insert an element at the adjusted insertion location": the element is made first (a custom element is
+            // constructed there), then the insertion runs inside its own custom element reactions queue.
+            _ = RealOf(e);
+            _doc.ParserPushQueue();
+            try
+            {
+                InsertNode(parent, before, e, fostered);
+            }
+            finally
+            {
+                _doc.ParserPopQueue();
+            }
+        }
+        else
+        {
+            InsertNode(parent, before, e, fostered);
+        }
+
         Push(e);
         if (ns == Html && _doc is null)
         {

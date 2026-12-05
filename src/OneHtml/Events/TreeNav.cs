@@ -38,6 +38,8 @@ internal interface ITreeNav<T> where T : struct, IEquatable<T>
     static abstract T ShadowRootOf(T n);
 
     static abstract bool IsDelegatingRoot(T root);
+
+    static abstract bool HasAssignedNodes(T slot);
 }
 
 internal readonly struct SnapshotNav : ITreeNav<Node>
@@ -67,6 +69,8 @@ internal readonly struct SnapshotNav : ITreeNav<Node>
     public static Node ShadowRootOf(Node n) => n.ShadowRoot;
 
     public static bool IsDelegatingRoot(Node root) => root.DelegatesFocus;
+
+    public static bool HasAssignedNodes(Node slot) => slot.AssignedNodes().Count > 0;
 }
 
 internal readonly struct MutableNav : ITreeNav<MutableNode>
@@ -82,6 +86,8 @@ internal readonly struct MutableNav : ITreeNav<MutableNode>
     public static bool IsClosed(MutableNode root) => root.ShadowRootMode == ShadowRootMode.Closed;
 
     public static bool IsDelegatingRoot(MutableNode root) => root.DelegatesFocus;
+
+    public static bool HasAssignedNodes(MutableNode slot) => slot.Document!.AssignedNodesOf(slot.Slot, false).Count > 0;
 
     public static MutableNode FirstChild(MutableNode n) => n.FirstChild;
 

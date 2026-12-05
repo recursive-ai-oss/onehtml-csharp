@@ -284,6 +284,7 @@ internal static class FocusAlgo<T, TNav>
     // Walks one tree depth-first, giving each element its focus navigation owner; hosts push their shadow root's tree as a new frame.
     private static void Walk(T treeRoot, T treeOwner, Dictionary<T, List<T>> buckets, Stack<(T Root, T Owner)> trees)
     {
+        bool inShadowTree = TNav.IsShadowRoot(treeRoot);
         T cur = TNav.FirstChild(treeRoot);
         var ownerOf = new Stack<T>();
         ownerOf.Push(treeOwner);
@@ -295,6 +296,11 @@ internal static class FocusAlgo<T, TNav>
             if (!TNav.IsNull(parent) && !TNav.IsNull(TNav.ShadowRootOf(parent)))
             {
                 owner = TNav.AssignedSlot(cur);
+            }
+            else if (inShadowTree && !TNav.IsNull(parent) && TNav.IsHtml(parent, "slot"))
+            {
+                // A slot's fallback content is its own scope while the slot has nothing assigned, and is not rendered otherwise.
+                owner = TNav.HasAssignedNodes(parent) ? default : parent;
             }
             else
             {

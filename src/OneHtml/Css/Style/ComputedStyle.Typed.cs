@@ -420,6 +420,31 @@ public sealed partial class ComputedStyle
             return TryGetCustomProperty(property, out string cv) ? cv : string.Empty;
         }
 
+        // Colors and numbers in a computed value are written as Chrome writes them (the used color forms, six significant digits); a keyframe keeps the
+        // author's text.
+        string text = ComputeValue(property, concreteColors);
+        if (!concreteColors)
+        {
+            return text;
+        }
+
+        int pid = PropertyIds.Get(property);
+        string pname = pid < 0 ? string.Empty : PropertyIds.Info[pid].Name;
+        text = pname switch
+        {
+            "box-shadow" => ShadowText(text, true),
+            "text-shadow" => ShadowText(text, false),
+            "aspect-ratio" => AspectRatioText(text),
+            "text-decoration-line" => DecorationLineText(text),
+            _ when HoldsColors(pname) => NormalizeColors(text),
+            _ => text,
+        };
+        return ComputedNumbers.Round(text);
+    }
+
+    private string ComputeValue(string property, bool concreteColors)
+    {
+
         int id = PropertyIds.Get(property);
         if (id < 0)
         {
@@ -430,7 +455,12 @@ public sealed partial class ComputedStyle
         string name = PropertyIds.Info[id].Name;
         if (concreteColors && ComputedBorderShorthand(name) is { } border)
         {
-            return border;
+            return ComputedNumbers.Round(border);
+        }
+
+        if (concreteColors && ComputedFormShorthand(name) is { } form)
+        {
+            return ComputedNumbers.Round(form);
         }
 
         if (SerializeShorthand(name) is { } serialized)
@@ -496,13 +526,35 @@ public sealed partial class ComputedStyle
             case "border-left-width" when concreteColors:
                 return LineWidthText("border-left-width", "border-left-style");
             case "border-top-color" or "border-right-color" or "border-bottom-color" or "border-left-color" or "column-rule-color" or "text-decoration-color"
-                or "text-emphasis-color" or "-webkit-text-fill-color" or "-webkit-text-stroke-color" when concreteColors:
+                or "text-emphasis-color" or "-webkit-text-fill-color" or "-webkit-text-stroke-color" or "caret-color" or "accent-color" or "fill" or "stroke"
+                or "flood-color" or "stop-color" or "lighting-color" when concreteColors:
                 return ColorText(Get(id), concreteColors);
+            case "scrollbar-color" when concreteColors:
+                return ScrollbarColorText(Get(id), concreteColors);
+            case "column-rule-width" when concreteColors:
+                return LineWidthText("column-rule-width", null);
+            case "line-height" when concreteColors:
+                return LineHeightText(Get(id));
+            case "border-spacing" when concreteColors:
+                return BorderSpacingText(Get(id));
+            case "font-stretch" or "font-width" when concreteColors:
+                return StretchText(Get(id).Text.Trim());
+            case "column-width" when concreteColors:
+                return Get(id).Text.Trim() is { Length: > 0 } cw && cw != "auto" ? LengthOrPercentageText(cw) : "auto";
+            case "column-count" when concreteColors && Get(id).Text.Trim().Length == 0:
+                return "auto";
+            case "background-repeat" or "background-attachment" or "background-origin" or "background-clip" or "background-size" or "background-position-x"
+                or "background-position-y" when concreteColors:
+                return BackgroundLonghandText(name);
 
             case "outline-offset" when Get(id).Text.Trim().Equals("inset", StringComparison.OrdinalIgnoreCase):
                 return "inset";
             case "outline-offset":
-                return CssUnits.FormatNumber(OutlineOffsetPx) + "px";
+            {
+                // Chrome snaps the offset to whole device pixels like a line width: truncated toward zero, at least one pixel either way for a non-zero offset.
+                double offset = OutlineOffsetPx;
+                return CssUnits.FormatNumber(offset == 0 ? 0 : Math.CopySign(Math.Max(1, Math.Floor(Math.Abs(offset))), offset)) + "px";
+            }
             case "shape-image-threshold" when TypedProperties.TryParseOpacity(Get(id).Tokens, out double threshold):
                 // CSS Shapes 1 section 3.3: the computed value is the specified number clamped to [0,1]; a percentage (the opacity-value of the
                 // table) is that fraction as a number.
@@ -534,12 +586,14 @@ public sealed partial class ComputedStyle
                 }
                 else if (name.StartsWith("animation-", StringComparison.Ordinal) || name.StartsWith("transition-", StringComparison.Ordinal))
                 {
-                    // A list of animation or transition values is written with a comma and a space between the items, whatever the author wrote, and a
-                    // duration or delay in the canonical unit of times, seconds (CSS Values 4 section 7.2).
+                    // A list of animation or transition values is written with a comma and a space between the items, whatever the author wrote, a duration
+                    // or delay in the canonical unit of times, seconds (CSS Values 4 section 7.2), and a timing function in its canonical form. An `auto`
+                    // animation duration reads 0s, as in Chrome (CSS Animations 1 section 3.8).
                     bool times = name is "animation-delay" or "animation-duration" or "transition-delay" or "transition-duration";
-                    if (times || text.IndexOf(',', StringComparison.Ordinal) > 0)
+                    bool timing = name.EndsWith("-timing-function", StringComparison.Ordinal);
+                    if (times || timing || text.IndexOf(',', StringComparison.Ordinal) > 0)
                     {
-                        text = string.Join(", ", SplitLayers(text).Select(item => times ? InSeconds(item) : item));
+                        text = string.Join(", ", SplitLayers(text).Select(item => times ? (item == "auto" ? "0s" : InSeconds(item)) : timing ? CanonicalTiming(item) : item));
                     }
                 }
 
@@ -604,20 +658,24 @@ public sealed partial class ComputedStyle
 
     // A color that may be `currentcolor` or a system color: the used color, as Chrome shows it (CSS Color 4 section 4.4: currentcolor computes to itself and is
     // resolved at used-value time, but getComputedStyle reports the resolved color).
-    private string ColorText(StyleValue v, bool concreteColors)
+    private string ColorText(StyleValue v, bool concreteColors) => ColorText(v.Tokens, v.Text, concreteColors);
+
+    private string ColorText(ComponentValueList tokens, string text, bool concreteColors)
     {
-        if (!CssColor.TryParse(v.Tokens, out CssColor c, ColorOptionsFor(v.Tokens, Color)))
+        if (!CssColor.TryParse(tokens, out CssColor c, ColorOptionsFor(tokens, Color)))
         {
-            return v.Text;
+            return text;
         }
 
         if (c.IsCurrentColor)
         {
             // Chrome resolves it only for an element that has a box: on a `display: none` element the value stays as written.
-            return concreteColors && Display.IsRendered ? Concrete(Color).ToCss() : v.Text;
+            return concreteColors && Display.IsRendered ? Concrete(Color).ToCss() : text;
         }
 
-        return c.SystemName is not null && concreteColors ? Concrete(c).ToCss() : v.Text;
+        // Every color computes to the form of its color space (CSS Color 4 section 4.4): `red` is rgb(255, 0, 0), `lab(50% 20 -30)` is lab(50 20 -30), a
+        // color-mix() is its result. A keyframe keeps what was written.
+        return concreteColors ? Concrete(c).ToCss() : text;
     }
 
     // A value that is one math function computes to its simplified form (CSS Values 4 section 10.10): a length without a percentage resolves to px

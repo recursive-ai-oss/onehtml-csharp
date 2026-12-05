@@ -736,7 +736,15 @@ bool containerOk = cqStyles.GetStyle(cqDoc.GetElementById("t")).GetPropertyValue
     && cqStyles.GetPseudoStyle(cqDoc.GetElementById("l"), RecursiveAI.OneHtml.Css.PseudoElementKind.BeforeMarker)?.GetPropertyValue("color") == "blue";
 Console.WriteLine($"container: {containerOk}");
 
-return overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk ? 0 : 1;
+// Computed forms: shorthands built from longhands, six significant digits and computed colors.
+RecursiveAI.OneHtml.Document formsDoc = RecursiveAI.OneHtml.Document.Parse("<div id=a style=\"display:none;margin:1px 2px;outline:2px solid red;animation:x 1s step-end;transition:opacity 1.23456789s;background:#fff;letter-spacing:1.23456789px\"></div>");
+RecursiveAI.OneHtml.Css.ComputedStyle formsStyle = RecursiveAI.OneHtml.Css.DocumentStyles.Create(formsDoc).GetStyle(formsDoc.GetElementById("a"));
+bool computedFormsOk = formsStyle.GetComputedValue("margin") == "1px 2px" && formsStyle.GetComputedValue("outline") == "rgb(255, 0, 0) solid 2px"
+    && formsStyle.GetComputedValue("animation") == "1s steps(1) x" && formsStyle.GetComputedValue("transition") == "opacity 1.23457s"
+    && formsStyle.GetComputedValue("background") == "rgb(255, 255, 255) none repeat scroll 0% 0% / auto padding-box border-box" && formsStyle.GetComputedValue("letter-spacing") == "1.23457px";
+Console.WriteLine($"computedForms: {computedFormsOk}");
+
+return computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

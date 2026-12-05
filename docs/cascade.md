@@ -545,13 +545,56 @@ There is no layout, so the caller measures the containers and hands the sizes in
 - **Border shorthands in computed values** (`GetComputedValue`; built from the computed longhands, as Chrome does): `border`, `border-top|right|bottom|left`,
   `border-width|style|color` (one to four values), `border-block`, `border-inline` and their `-start`/`-end`, `-width`, `-style` and `-color` forms, and `border-image`
   (with a source: `source slice / width / outset repeat`, all written; without one `none`). A shorthand whose sides differ is the empty string, as in CSSOM.
-  Border colors keep a named color as written, as the physical longhands do. `all` has no value of its own (CSS Cascade 5 section 3.1.3) and reads empty.
+  Border colors are written as computed colors (`rgb(255, 0, 0)`), as in Chrome. `all` has no value of its own (CSS Cascade 5 section 3.1.3) and reads empty.
 - **Used direction.** Under `vertical-rl` or `vertical-lr` with `text-orientation: upright` the used `direction` is `ltr` whatever was specified (CSS Writing Modes 4
   section 5.1), so the flow-relative properties map as for `ltr`: `margin-inline-start` is the top margin. The `sideways-*` modes keep the specified direction.
   The computed `direction` is still the specified one. The writing mode, orientation and direction are read from the same cascade (inherited or declared on the element).
 - **`column-span`** keeps the CSS Multicol 2 grammar (`none | <integer [1,∞]> | all | auto`), which the WPT parsing files at the pinned commit test
   (`css-multicol/parsing/column-span-valid.html` and `-invalid.html`). The Typed OM file at the same commit expects `calc(2 + 3)` to be rejected, which follows
   Multicol 1 and Chrome 156; the two files disagree and the current specification is followed.
+
+## Computed forms as Chrome 156 writes them
+
+`GetComputedValue` follows what `getComputedStyle` returns in Chrome for Testing 156.0.8078.47. `testdata/chrome/computed-forms-156.tsv` holds 3,900 recorded
+(declarations, property, value) rows that `ChromeComputedFormsTests` replays; `tools/capture/computed_forms_cases.py` writes the declarations. The probe ran on a
+rendered `div` in an 800x600 viewport, or on a `display:none` one where a box would turn lengths into used values.
+
+- **Numbers.** Every decimal number in a computed value has six significant digits and no trailing zeros, and takes an exponent below `1e-4` or from `1e6`
+  (`1.23457e+06px`, `1.2345e-06px`, `0.666667`). A number written as a plain integer keeps all its digits, and `-0` is `0`. Strings, `url()`, identifiers and hex colors are untouched.
+  Colors are written the same way (CSS Color 4 section 15.1): an `rgb()` with a fractional alpha keeps `rgba()` (`.999` is `rgba(1, 2, 3, 1)`), `lab(50% 20 -30)` is
+  `lab(50 20 -30)`, every color in a gradient, shadow or `filter` is a computed color, and `color-mix()` and relative colors give the color of their space.
+- **Shorthands** are built from the computed longhands, in the shortest form, and are empty when the longhands cannot be written as one value:
+  `margin`, `padding`, `inset`, `scroll-margin`, `scroll-padding` and their `-block` and `-inline` forms (CSS Box Model 4, CSS Logical 1: one to four values, and
+  the pair forms write one value when both are equal), `gap`, `overscroll-behavior`, `contain-intrinsic-size`, `flex` (`1 1 0%`, always three parts), `flex-flow`,
+  `outline` (color, style, width: all three, in that order, as Chrome writes it), `column-rule` (width, then the style unless `none`, then the color), `list-style`,
+  `columns`, `container`, `text-decoration` (initial parts left out, `none` when nothing is left), `font` and `background`.
+- **`animation` and `transition`** write one item per name: `animation` is `duration timing delay count direction fill state name` and `transition` is
+  `property duration timing delay behavior`, each part at its initial value left out, `none` or `all` when nothing is left. The duration of `animation: x 0s` is
+  left out too (the shorthand fills an omitted duration with `0s`, so the two cannot be told apart here; Chrome writes `0s x` for the explicit zero). A non-initial
+  `animation-timeline` or range makes the shorthand empty. Timing functions are canonical: `step-start` is `steps(1, start)`, `step-end` is `steps(1)`, the default
+  `jump-end` is left out, a `cubic-bezier()` has `, ` between its numbers and `linear()` gives every stop its position (`linear(0 0%, 1 100%)`).
+- **`font`** is `[style] [small-caps] [weight if not 400] [stretch keyword] size[ / line-height] family`; it is empty when a longhand it resets is not initial (ligatures,
+  kerning, `font-size-adjust`, feature or variation settings, a caps variant other than `small-caps`) or the stretch has no keyword. `font-stretch` computes to a
+  percentage (`condensed` is `75%`), and a number or percentage `line-height` computes to px of this element's font size (`normal` stays).
+- **`background`** is written in full, `image repeat attachment position / size origin clip` per layer with the color in front of the last layer, as Chrome does.
+  Its longhands (`background-repeat`, `-attachment`, `-origin`, `-clip`, `-size`, `-position-x`, `-position-y`) have one value per image layer; a position keyword is a
+  percentage (`left` is `0%`), an edge offset is `calc(100% - 10px)` from the far edge, `repeat no-repeat` is `repeat-x`, and a lone size term gets `auto`. `box-shadow` and
+  `text-shadow` write the color first and every length (`rgb(0, 0, 0) 1px 2px 0px 0px`, `inset` last); `aspect-ratio` always writes both terms.
+- **Other forms:** an `outline-offset` and a `border-spacing` are whole pixels (truncated toward zero, at least 1px for a non-zero offset), `column-width` and
+  `column-rule-width` are lengths in px, `text-decoration-line` lists its keywords in the order `underline overline line-through blink`, and `caret-color`,
+  `accent-color`, `fill`, `stroke`, `scrollbar-color`, `flood-color`, `stop-color` and `lighting-color` are computed colors.
+
+Deliberate differences from Chrome 156, kept for the specification or because they need layout:
+
+- A percentage `padding` or `inset`, `margin: auto` and a layout-dependent `width` stay as specified; Chrome reports the used px on a rendered element.
+- `font-family` names of several words are not quoted (CSSOM "serialize a family name"; the WPT `font-family-computed` test expects it); Chrome quotes them, so
+  `font` differs there too.
+- `color-mix()` in `lab`, `oklab`, `lch`, `oklch`, `display-p3` and `xyz` and relative colors agree to about the fifth significant digit; Chrome converts with
+  single-precision matrices. Deprecated and accent system colors give the library's palette, not the platform's.
+- Chrome clamps `font-size` to 10000px and to a 6px minimum for relative sizes (`0.1em`), turns `transform` into a `matrix()`, `rotate` and `scale` into degrees and
+  numbers, writes `url()` as an absolute quoted address, drops `to bottom` from a gradient, and gives `none` for `text-shadow` with four lengths; none of that is done.
+- Not yet built from longhands: `grid`, `grid-template`, `offset`, `mask`, `place-*` with `legacy` or `last baseline`, `text-emphasis` (its shorthand is not
+  expanded at all), `scroll-timeline` and `view-transition-name`.
 
 ## Grid lanes (CSS Grid Layout 3)
 
@@ -832,7 +875,7 @@ Chrome 156 implements them (`tests/OneHtml.Tests/Style/ChromeAnimationShorthandT
 - **List longhands are checked item by item** (`transition-property|duration|delay|timing-function|behavior`, `animation-name|duration|delay|timing-function|iteration-count|direction|fill-mode|play-state|timeline|composition`): a bad item drops the declaration at parse time,
   so an earlier declaration stands. `animation-delay` is a shorthand of `animation-delay-start` and `-end` in the property table, but a list of times in every browser; it is
   checked as the list. Not done: the computed serialization Chrome reports (`steps(4, jump-end)` is `steps(4)`, `100ms` is `0.1s`, `calc()` folded); values are the specified text.
-- Known difference: Chrome reports `animation-duration` as `0s` where the computed value is `auto` and the timeline is `auto`; here it is `auto`. The shorthand writes `0s`.
+- `animation-duration` reads `0s` when it is `auto` and the timeline is `auto`, as Chrome does (the specified `auto` is kept internally, so the `animation` shorthand leaves it out).
 
 ## `@keyframes`
 

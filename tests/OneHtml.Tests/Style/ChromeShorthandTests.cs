@@ -9,8 +9,7 @@ namespace RecursiveAI.OneHtml.Tests.Style;
 /// Shorthands written with <c>var()</c> (above all the logical pair shorthands that Tailwind CSS 4 emits for its <c>px-</c>, <c>py-</c> and <c>mx-</c>
 /// utilities), the logical-to-physical mapping under each writing mode, and CSS-wide keywords on shorthands the library keeps whole
 /// (<c>vertical-align</c>, <c>text-align</c>, <c>white-space</c>, ...). Every expectation is what Chrome for Testing 156.0.8078.47 returned
-/// from <c>getComputedStyle</c> for the same markup, with <c>rgb(255, 0, 0)</c> and <c>rgb(0, 0, 255)</c> written as <c>red</c> and <c>blue</c>
-/// because colors stay as written here. The elements that are probed have <c>display:none</c> where a box would turn lengths into used values.
+/// from <c>getComputedStyle</c> for the same markup, as it was. The elements that are probed have <c>display:none</c> where a box would turn lengths into used values.
 /// </summary>
 public class ChromeShorthandTests
 {
@@ -34,11 +33,11 @@ public class ChromeShorthandTests
         ["border-block-width"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-style:solid;border-block-width:var(--s)\"></div></div>", [("x", "border-top-width", "4px"), ("x", "border-bottom-width", "4px")]),
         ["border-inline-style"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-inline-style:var(--st)\"></div></div>", [("x", "border-left-style", "dotted"), ("x", "border-right-style", "dotted")]),
         ["border-block-style"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-block-style:var(--st) solid\"></div></div>", [("x", "border-top-style", "dotted"), ("x", "border-bottom-style", "solid")]),
-        ["border-inline-color"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-style:solid;border-inline-color:var(--c) blue\"></div></div>", [("x", "border-left-color", "red"), ("x", "border-right-color", "blue")]),
-        ["border-block-color"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-style:solid;border-block-color:blue var(--c)\"></div></div>", [("x", "border-top-color", "blue"), ("x", "border-bottom-color", "red")]),
-        ["border-inline-start"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-inline-start:var(--s) solid var(--c)\"></div></div>", [("x", "border-left-width", "4px"), ("x", "border-left-style", "solid"), ("x", "border-left-color", "red")]),
-        ["border-block-end"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-block-end:var(--s) dashed var(--c)\"></div></div>", [("x", "border-bottom-width", "4px"), ("x", "border-bottom-style", "dashed"), ("x", "border-bottom-color", "red")]),
-        ["border-inline-end-keyword-order"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-inline-end:solid var(--c) var(--s)\"></div></div>", [("x", "border-right-width", "4px"), ("x", "border-right-style", "solid"), ("x", "border-right-color", "red")]),
+        ["border-inline-color"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-style:solid;border-inline-color:var(--c) blue\"></div></div>", [("x", "border-left-color", "rgb(255, 0, 0)"), ("x", "border-right-color", "rgb(0, 0, 255)")]),
+        ["border-block-color"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-style:solid;border-block-color:blue var(--c)\"></div></div>", [("x", "border-top-color", "rgb(0, 0, 255)"), ("x", "border-bottom-color", "rgb(255, 0, 0)")]),
+        ["border-inline-start"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-inline-start:var(--s) solid var(--c)\"></div></div>", [("x", "border-left-width", "4px"), ("x", "border-left-style", "solid"), ("x", "border-left-color", "rgb(255, 0, 0)")]),
+        ["border-block-end"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-block-end:var(--s) dashed var(--c)\"></div></div>", [("x", "border-bottom-width", "4px"), ("x", "border-bottom-style", "dashed"), ("x", "border-bottom-color", "rgb(255, 0, 0)")]),
+        ["border-inline-end-keyword-order"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;border-inline-end:solid var(--c) var(--s)\"></div></div>", [("x", "border-right-width", "4px"), ("x", "border-right-style", "solid"), ("x", "border-right-color", "rgb(255, 0, 0)")]),
         ["mix-physical-then-logical"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;padding-left:1px;padding-inline:var(--s)\"></div></div>", [("x", "padding-left", "4px"), ("x", "padding-right", "4px")]),
         ["mix-logical-then-physical"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;padding-inline:var(--s);padding-left:1px\"></div></div>", [("x", "padding-left", "1px"), ("x", "padding-right", "4px")]),
         ["mix-shorthand-then-longhand"] = ("<!doctype html><div style=\"--s:4px;--st:dotted;--c:red;--bad:red;\"><div id=x style=\"display:none;padding-inline:var(--s);padding-inline-start:1px\"></div></div>", [("x", "padding-left", "1px"), ("x", "padding-right", "4px")]),
@@ -114,11 +113,6 @@ public class ChromeShorthandTests
         {
             string actual = styles.GetStyle(styles.Document.GetElementById(id)).GetComputedValue(property).Trim();
             string expected = chrome;
-            if (property == "font-stretch" && expected == "112.5%")
-            {
-                expected = "semi-expanded"; // Chrome serializes the keyword as its percentage
-            }
-
             if (actual == "0")
             {
                 actual = "0px"; // the initial value of a length property is kept as the table writes it

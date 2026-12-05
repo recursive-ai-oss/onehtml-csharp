@@ -20,7 +20,7 @@
     <Version>1.8.0</Version>
     <!-- Packing fails on an unintended breaking change against the last published version. -->
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>1.8.0-preview.5</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>1.8.0</PackageValidationBaselineVersion>
     <PackageProjectUrl>https://github.com/recursive-ai-oss/onehtml-csharp</PackageProjectUrl>
     <RepositoryUrl>https://github.com/recursive-ai-oss/onehtml-csharp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

@@ -452,7 +452,7 @@ internal sealed class StyleEngine
     {
         s.Candidates.Clear();
         s.Matched.Clear();
-        bool scoped = Db.HasScopedRules && Doc.Shadow.HasRoots;
+        bool scoped = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         if (staticMatches is not null)
         {
             MatchRulesSplit(el, options, s, staticMatches);
@@ -510,7 +510,8 @@ internal sealed class StyleEngine
     /// </summary>
     private void ScopedPasses(Node el, SelectorMatchOptions? options, CascadeScratch s, string? pseudo)
     {
-        Arena a = Doc.Arena;
+        Document doc = el.Document!;
+        Arena a = doc.Arena;
         int e = el.Index;
         if (pseudo is null && a.Aux[e] >= 0 && a.Kind[a.Aux[e]] == (byte)NodeKind.ShadowRoot && Db.HostRules.TryGetValue(a.Aux[e], out List<RuleSel>? hostRules))
         {
@@ -530,7 +531,8 @@ internal sealed class StyleEngine
             }
         }
 
-        for (int slot = Doc.Shadow.AssignedSlot(e), guard = 0; slot >= 0 && guard < 4096; slot = Doc.Shadow.AssignedSlot(slot), guard++)
+        // ::slotted() does not match a slot element: the slot's own assigned nodes stand in for it in the flat tree (CSS Scoping 1 §3.3).
+        for (int slot = el.IsSlot ? -1 : doc.Shadow.AssignedSlot(e), guard = 0; slot >= 0 && guard < 4096; slot = doc.Shadow.AssignedSlot(slot), guard++)
         {
             int root = Node.RootIndex(a, slot);
             List<RuleSel>? list = null;
@@ -562,9 +564,45 @@ internal sealed class StyleEngine
                 }
             }
 
-            names = ForwardNames(names, new Node(Doc, host));
+            names = ForwardNames(names, new Node(doc, host));
             cur = host;
         }
+    }
+
+    /// <summary>The scoped rules (<c>:host</c>, <c>::slotted()</c>, <c>::part()</c>) that match an element, in a fixed order; used to find what a change or a state change restyles.</summary>
+    public void ScopedMatches(Node el, SelectorMatchOptions? options, List<RuleSel> into, bool dynamicOnly)
+    {
+        into.Clear();
+        if (!Db.HasScopedRules || !el.Document!.Shadow.HasRoots)
+        {
+            return;
+        }
+
+        CascadeScratch s = GetScratch();
+        s.Matched.Clear();
+        s.Candidates.Clear();
+        SelectorBulkCache? bulk = options?.BulkCache;
+        if (bulk is not null)
+        {
+            lock (bulk)
+            {
+                ScopedPasses(el, options, s, null);
+            }
+        }
+        else
+        {
+            ScopedPasses(el, options, s, null);
+        }
+
+        foreach (RuleSel m in s.Matched)
+        {
+            if (!dynamicOnly || m.Rule.Dynamic)
+            {
+                into.Add(m);
+            }
+        }
+
+        s.Matched.Clear();
     }
 
     private static readonly string[] NoNames = [];
@@ -615,8 +653,9 @@ internal sealed class StyleEngine
             return 0;
         }
 
-        int r = Node.RootIndex(Doc.Arena, el.Index);
-        return Doc.Arena.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(r, out int rank) ? rank : 0;
+        Arena a = el.Document!.Arena;
+        int r = Node.RootIndex(a, el.Index);
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(r, out int rank) ? rank : 0;
     }
 
     private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s)
@@ -946,7 +985,7 @@ internal sealed class StyleEngine
         s.Candidates.Clear();
         s.Matched.Clear();
         index.Collect(el, s.Candidates);
-        bool scopedPseudo = Db.HasScopedRules && Doc.Shadow.HasRoots;
+        bool scopedPseudo = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         if (s.Candidates.Count == 0 && !inherits && !scopedPseudo)
         {
             return null;
@@ -1367,7 +1406,6 @@ internal sealed class StyleEngine
 
     private ComputedStyle Finish(Node el, CascadeScratch s, ComputedStyle? parent, int mode)
     {
-        _ = el;
         // The key: everything the resolved style is a function of (the parent style and the winning declarations). It is built
         // in the scratch buffers; arrays are made only when no shared style has this key.
         int n = s.Touched.Count;
@@ -1396,7 +1434,8 @@ internal sealed class StyleEngine
             }
         }
 
-        int hash = KeyHash(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), s.KeyCNames.AsSpan(0, cn), s.KeyCVals.AsSpan(0, cn));
+        int animScope = AnimationScopeOf(el, s);
+        int hash = KeyHash(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), s.KeyCNames.AsSpan(0, cn), s.KeyCVals.AsSpan(0, cn)) ^ unchecked(animScope * -1640531535);
 
         lock (_cache)
         {
@@ -1404,7 +1443,7 @@ internal sealed class StyleEngine
             {
                 for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
                 {
-                    if (c.KeyMatches(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), s.KeyCNames.AsSpan(0, cn), s.KeyCVals.AsSpan(0, cn)))
+                    if (c.KeyMatches(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), s.KeyCNames.AsSpan(0, cn), s.KeyCVals.AsSpan(0, cn), animScope))
                     {
                         return c;
                     }
@@ -1417,13 +1456,14 @@ internal sealed class StyleEngine
         string[] cNames = cn == 0 ? [] : s.KeyCNames.AsSpan(0, cn).ToArray();
         StyleValue[] cVals = cn == 0 ? [] : s.KeyCVals.AsSpan(0, cn).ToArray();
         ComputedStyle built = Build(parent, keyIds, keyVals, cNames, cVals, mode);
+        built.AnimationScope = animScope;
         lock (_cache)
         {
             if (_cache.TryGetValue(hash, out ComputedStyle? chain))
             {
                 for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
                 {
-                    if (c.KeyMatches(parent, keyIds, keyVals, cNames, cVals))
+                    if (c.KeyMatches(parent, keyIds, keyVals, cNames, cVals, animScope))
                     {
                         return c;
                     }
@@ -1436,6 +1476,33 @@ internal sealed class StyleEngine
         }
 
         return built;
+    }
+
+    private static readonly int AnimationNameId = PropertyIds.Get("animation-name");
+
+    // The tree whose @keyframes the animation-name of this element resolves in: the tree of the rule whose declaration won (CSS Scoping 1 §3.5),
+    // for a style attribute the element's own tree. -1 (the document, and everything that is not scoped) when there is no animation-name.
+    private int AnimationScopeOf(Node el, CascadeScratch s)
+    {
+        if (!Db.HasScopedKeyframes || AnimationNameId < 0 || s.Stamp[AnimationNameId] != s.Epoch)
+        {
+            return -1;
+        }
+
+        StyleRule? rule = s.Best[AnimationNameId].Rule;
+        if (rule is null)
+        {
+            return -1;
+        }
+
+        if (rule.Kind == DeclarationKind.Sheet)
+        {
+            return rule.ScopeRoot >= 0 ? rule.ScopeRoot : -1;
+        }
+
+        Arena a = el.Document!.Arena;
+        int r = Node.RootIndex(a, el.Index);
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? r : -1;
     }
 
     private static int KeyHash(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, ReadOnlySpan<string> cNames, ReadOnlySpan<StyleValue> cVals)
@@ -1468,14 +1535,14 @@ internal sealed class StyleEngine
         }
 
         old.GetKey(out int[] ids, out StyleValue[] vals, out string[] cNames, out StyleValue[] cVals);
-        int hash = KeyHash(parent, ids, vals, cNames, cVals);
+        int hash = KeyHash(parent, ids, vals, cNames, cVals) ^ unchecked(old.AnimationScope * -1640531535);
         lock (_cache)
         {
             if (_cache.TryGetValue(hash, out ComputedStyle? chain))
             {
                 for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
                 {
-                    if (c.KeyMatches(parent, ids, vals, cNames, cVals))
+                    if (c.KeyMatches(parent, ids, vals, cNames, cVals, old.AnimationScope))
                     {
                         return c;
                     }
@@ -1484,13 +1551,14 @@ internal sealed class StyleEngine
         }
 
         ComputedStyle built = Build(parent, ids, vals, cNames, cVals, old.Mode);
+        built.AnimationScope = old.AnimationScope;
         lock (_cache)
         {
             if (_cache.TryGetValue(hash, out ComputedStyle? chain))
             {
                 for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
                 {
-                    if (c.KeyMatches(parent, ids, vals, cNames, cVals))
+                    if (c.KeyMatches(parent, ids, vals, cNames, cVals, old.AnimationScope))
                     {
                         return c;
                     }

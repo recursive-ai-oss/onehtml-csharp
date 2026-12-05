@@ -331,6 +331,9 @@ public sealed class StyleChange
     /// <summary>True when any style sheet changed (a <c>style</c> element's text, a linked sheet's bytes, a <c>link</c> element added, removed or changed): the sheets are gathered again and only elements the changed rules reach are restyled.</summary>
     public bool SheetsChanged { get; init; }
 
+    // Hosts, roots and slots (indexes in the new document) whose flat-tree children changed: the nodes restyled because the flat tree was rearranged.
+    internal IReadOnlyList<int>? FlatSeeds { get; init; }
+
     // What a tree edit touched, when the caller knows exactly: used in place of comparing the two trees.
     internal ShapeSeed? Seed { get; init; }
 }

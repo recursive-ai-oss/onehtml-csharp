@@ -17,7 +17,7 @@ internal readonly record struct RuleSel(StyleRule Rule, int Sel, Specificity Spe
 /// <paramref name="MaxDepth"/> bounds how many levels below the element (or below its later siblings) the rest of the selector can reach:
 /// the number of child combinators when no descendant combinator follows, otherwise unbounded.
 /// </summary>
-internal readonly record struct FocusAnchor(ComplexSelector Selector, Compound Compound, bool ReachesBelow, bool ReachesBeside, bool Within, bool ViaHas = false, bool HasSideways = false, int MaxDepth = int.MaxValue);
+internal readonly record struct FocusAnchor(ComplexSelector Selector, Compound Compound, bool ReachesBelow, bool ReachesBeside, bool Within, bool ViaHas = false, bool HasSideways = false, int MaxDepth = int.MaxValue, int ScopeRoot = -1);
 
 /// <summary>Rules bucketed by the id, class or type of their rightmost compound (the usual right-to-left cascade index).</summary>
 internal sealed class RuleIndex
@@ -324,6 +324,9 @@ internal sealed class RuleDatabase
 
     public bool HasScopedRules;
 
+    /// <summary>True when a scoped rule reads interaction state, so a state change can restyle across trees.</summary>
+    public bool HasDynamicScoped;
+
     public readonly List<StyleSheetInfo> Sheets = [];
     public readonly List<StyleDiagnostic> Diagnostics = [];
     public readonly LayerTree Layers = new();
@@ -360,8 +363,19 @@ internal sealed class RuleDatabase
     public void BuildKeyframeWinners()
     {
         var best = new Dictionary<string, KeyframeEntry>(StringComparer.Ordinal);
+        var scoped = new Dictionary<(int, string), KeyframeEntry>();
         foreach (KeyframeEntry e in KeyframeEntries)
         {
+            if (e.ScopeRoot >= 0)
+            {
+                if (!scoped.TryGetValue((e.ScopeRoot, e.Name), out KeyframeEntry? sc) || Beats(e, sc))
+                {
+                    scoped[(e.ScopeRoot, e.Name)] = e;
+                }
+
+                continue;
+            }
+
             if (!best.TryGetValue(e.Name, out KeyframeEntry? cur) || Beats(e, cur))
             {
                 best[e.Name] = e;
@@ -372,7 +386,41 @@ internal sealed class RuleDatabase
         {
             KeyframeWinners[kv.Key] = new KeyframesRule(this, kv.Value);
         }
+
+        foreach (KeyValuePair<(int, string), KeyframeEntry> kv in scoped)
+        {
+            ScopedKeyframeWinners[kv.Key] = new KeyframesRule(this, kv.Value);
+        }
+
+        HasScopedKeyframes = scoped.Count > 0;
     }
+
+    /// <summary>The <c>@keyframes</c> rules of shadow trees, by the root's arena index and the name. A root's names are visible in its own tree and, for rules from it, nowhere else.</summary>
+    public readonly Dictionary<(int Root, string Name), KeyframesRule> ScopedKeyframeWinners = [];
+
+    public bool HasScopedKeyframes;
+
+    /// <summary>
+    /// The rule an <c>animation-name</c> from the tree of <paramref name="scope"/> names (CSS Scoping 1 §3.5 tree-scoped names): the rule of that
+    /// tree, else of the tree that holds its host, and so on out to the document, which also holds the user-agent and user sheets' rules.
+    /// </summary>
+    public bool FindKeyframes(int scope, string name, out KeyframesRule? rule)
+    {
+        for (int s = scope, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
+        {
+            if (ScopedKeyframeWinners.TryGetValue((s, name), out rule))
+            {
+                return true;
+            }
+        }
+
+        return KeyframeWinners.TryGetValue(name, out rule);
+    }
+
+    /// <summary>For a root, the root of the tree that holds its host, or -1 for the document.</summary>
+    public readonly Dictionary<int, int> OuterScopes = [];
+
+    private int OuterScope(int root) => OuterScopes.TryGetValue(root, out int o) ? o : -1;
 
     private bool Beats(KeyframeEntry a, KeyframeEntry b)
     {
@@ -802,6 +850,8 @@ internal sealed class RuleGatherer
 
         _scopeRoot = root;
         _scopeRank = _db.ContextRanks[root];
+        int hostTree = Node.RootIndex(_doc.Arena, _doc.Arena.Aux[root]);
+        _db.OuterScopes[root] = _doc.Arena.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? hostTree : -1;
         if (!_scopeLayers.TryGetValue(root, out int layer))
         {
             layer = _db.Layers.CreateAnonymous(LayerTree.RootOf(StyleOrigin.Author), _opts.MaxLayers);
@@ -1424,6 +1474,7 @@ internal sealed class RuleGatherer
             Url = f.Sheet.Url,
             Sheet = f.Sheet.Sheet,
             Validator = f.Sheet.Origin != StyleOrigin.UserAgent ? _opts.DeclarationValidator : null,
+            ScopeRoot = f.Sheet.Origin == StyleOrigin.Author ? _scopeRoot : -1,
         });
     }
 
@@ -1670,7 +1721,7 @@ internal sealed class RuleGatherer
                                     children += cs.Combs[k] == Combinator.Child ? 1 : 0;
                                 }
 
-                                focusAnchors!.Add(new FocusAnchor(cs, cs.Compounds[j], below, beside, within, viaHas, sideways, deep ? int.MaxValue : children));
+                                focusAnchors!.Add(new FocusAnchor(cs, cs.Compounds[j], below, beside, within, viaHas, sideways, deep ? int.MaxValue : children, r.ScopeRoot >= 0 ? r.ScopeRoot : -1));
                             }
                         }
                     }
@@ -1700,6 +1751,11 @@ internal sealed class RuleGatherer
     // style is not the one their rightmost compound matches (::slotted() and ::part()), or because the element is the featureless host.
     private void AddScoped(StyleRule r, int i, SelectorList list, ComplexSelector cs)
     {
+        if (r.Dynamic && (cs.SubjectMentionsHost || cs.Compounds[^1].Slotted is not null || cs.Compounds[^1].Part is not null))
+        {
+            _db.HasDynamicScoped = true;
+        }
+
         Compound last = cs.Compounds[^1];
         var rs = new RuleSel(r, i, list.GetSpecificity(i));
         Simple? target = last.Slotted ?? last.Part;

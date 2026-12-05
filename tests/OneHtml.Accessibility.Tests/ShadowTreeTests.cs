@@ -289,6 +289,7 @@ public sealed class ShadowTreeTests
     public void Updated_trees_equal_full_builds_on_pages_with_roots()
     {
         int steps = 0, incremental = 0, restyleGaps = 0;
+        var gapInfo = new List<string>();
         var failures = new List<string>();
         int page = 0;
         foreach ((string name, string html) in ShadowPages())
@@ -315,9 +316,14 @@ public sealed class ShadowTreeTests
                     DocumentStyles fresh = DocumentStyles.Create(result.Document!, restyle.Styles.Context);
                     foreach (Node e in RandomEdits.ShadowIncludingDescendants(result.Document!).Where(n => n.IsElement))
                     {
-                        if (fresh.GetStyle(e).FirstDifference(restyle.Styles.GetStyle(e)) is not null)
+                        if (fresh.GetStyle(e).FirstDifference(restyle.Styles.GetStyle(e)) is { } diff)
                         {
                             restyleGaps++;
+                            if (gapInfo.Count < 6)
+                            {
+                                gapInfo.Add($"{name} seed={seed} step={step} {string.Join(",", edits.Select(x => x.Operation + "@" + x.Target.Index + ":" + x.Target.LocalName))} element <{e.LocalName}> #{e.Index} differs in {diff} full={restyle.FullRecompute}\n{result.Document!.SerializeChildren(result.Document.Root, new SerializeOptions { SerializableShadowRoots = true, ShadowRoots = RandomEdits.ShadowIncludingDescendants(result.Document!).Where(n => n.IsShadowRoot).ToList() }).Replace("\n", "\\n")}");
+                            }
+
                             break;
                         }
                     }
@@ -341,13 +347,11 @@ public sealed class ShadowTreeTests
         }
 
         Assert.True(steps > 100, "steps: " + steps);
-        // Restyle in documents with shadow roots currently recomputes every element, which makes every update a full rebuild; the ratio is
-        // recorded until restyle narrows its reach there again, when it is asserted (more than a third of steps incremental).
-        Console.WriteLine($"incremental {incremental} of {steps}");
+        Assert.True(incremental > steps / 3, $"incremental {incremental} of {steps}");
         Assert.True(failures.Count == 0, string.Join("\n", failures));
-        // Recorded, not asserted: restyles of a stylesheet edit that differ from a fresh cascade belong to the cascade (see the report).
-        Console.WriteLine("restyle gaps: " + restyleGaps + " of " + steps + " steps");
+        Assert.True(restyleGaps == 0, "restyle gaps: " + restyleGaps + " of " + steps + " steps\n" + string.Join("\n", gapInfo));
     }
+
     [Fact]
     public void The_reading_view_reads_the_flat_tree_in_order()
     {

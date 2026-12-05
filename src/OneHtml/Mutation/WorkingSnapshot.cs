@@ -534,6 +534,12 @@ public sealed partial class MutableDocument
 
         WorkingSnapshot? previous = _latest;
         _version++;
+        List<MutableNode> adopted = TakeAdoptedTxn(_version);
+        if (adopted.Count > 0)
+        {
+            changes = changes.WithAdopted(adopted);
+        }
+
         _journal.Enqueue((_version, changes, keys));
         while (_journal.Count > Math.Max(_opt.JournalCommits, 1))
         {
@@ -649,6 +655,7 @@ public sealed partial class MutableDocument
         var slotUnion = new List<MutableNode>();
         var rootUnion = new List<MutableNode>();
         var unionSeen = new HashSet<(int, ulong)>();
+        var adoptedUnion = new List<MutableNode>();
         long expected = earlier.Version + 1;
         foreach ((long v, DocumentChanges changesOfCommit, ulong[] keys) in _journal)
         {
@@ -679,6 +686,14 @@ public sealed partial class MutableDocument
                 }
             }
 
+            foreach (MutableNode n in changesOfCommit.AdoptedStyleSheetsChanged)
+            {
+                if (unionSeen.Add((3, n.Key)) && Alive(n.Key))
+                {
+                    adoptedUnion.Add(n);
+                }
+            }
+
             foreach (MutableNode n in changesOfCommit.ShadowRootsAttached)
             {
                 if (unionSeen.Add((2, n.Key)) && Alive(n.Key))
@@ -697,6 +712,11 @@ public sealed partial class MutableDocument
         }
 
         DocumentChanges classified = Classify(new SnapshotBaseline(earlier), candidates, earlier.Version, _version);
-        return flatUnion.Count + slotUnion.Count + rootUnion.Count == 0 ? classified : classified.WithShadow(flatUnion, slotUnion, rootUnion);
+        if (flatUnion.Count + slotUnion.Count + rootUnion.Count > 0)
+        {
+            classified = classified.WithShadow(flatUnion, slotUnion, rootUnion);
+        }
+
+        return adoptedUnion.Count == 0 ? classified : classified.WithAdopted(adoptedUnion);
     }
 }

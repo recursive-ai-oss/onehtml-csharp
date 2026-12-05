@@ -197,6 +197,9 @@ public sealed partial class ComputedStyle
         Id = engine.NextStyleId();
     }
 
+    /// <summary>The shadow root (arena index) whose tree the winning <c>animation-name</c> declaration came from, or -1: <c>@keyframes</c> names are tree-scoped (CSS Scoping 1 §3.5). Part of the sharing key.</summary>
+    internal int AnimationScope = -1;
+
     private int[] _keyIds = [];
     private StyleValue[] _keyVals = [];
     private string[] _keyCNames = [];
@@ -227,9 +230,9 @@ public sealed partial class ComputedStyle
     }
 
     /// <summary>Whether this style was built from the same parent and the same winning declarations (so it can be shared).</summary>
-    internal bool KeyMatches(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, ReadOnlySpan<string> cNames, ReadOnlySpan<StyleValue> cVals)
+    internal bool KeyMatches(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, ReadOnlySpan<string> cNames, ReadOnlySpan<StyleValue> cVals, int animationScope)
     {
-        if (!ReferenceEquals(Parent, parent) || _keyIds.Length != ids.Length || _keyCNames.Length != cNames.Length)
+        if (AnimationScope != animationScope || !ReferenceEquals(Parent, parent) || _keyIds.Length != ids.Length || _keyCNames.Length != cNames.Length)
         {
             return false;
         }

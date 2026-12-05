@@ -77,6 +77,19 @@ internal static class ElementState
         return true;
     }
 
+    // The parent element, or the host when the parent is a shadow root: what HTML's directionality and language steps climb (HTML 3.2.6.1 "dir").
+    public static Node ParentAcrossRoot(Node n)
+    {
+        Arena a = n.Document!.Arena;
+        int p = a.Parent[n.Index];
+        if (p >= 0 && a.Kind[p] == (byte)NodeKind.ShadowRoot && a.Aux[p] >= 0)
+        {
+            return new Node(n.Document, a.Aux[p]);
+        }
+
+        return p >= 0 && a.Kind[p] == (byte)NodeKind.Element ? new Node(n.Document, p) : default;
+    }
+
     public static Node Parent(Node n)
     {
         Arena a = n.Document!.Arena;
@@ -1385,7 +1398,7 @@ internal static class ElementState
     /// <summary>HTML 3.2.6.1: the directionality of an element: true for rtl.</summary>
     public static bool IsRtl(Node el)
     {
-        for (Node n = el; !n.IsNull; n = Parent(n))
+        for (Node n = el; !n.IsNull; n = ParentAcrossRoot(n))
         {
             if (n.Namespace != ElementNamespace.Html)
             {

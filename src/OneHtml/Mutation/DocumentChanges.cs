@@ -129,6 +129,21 @@ public sealed class DocumentChanges
     /// <summary>The shadow roots attached during the commit (also listed in <see cref="Inserted"/>, with the null node as their parent).</summary>
     public IReadOnlyList<MutableNode> ShadowRootsAttached { get; internal init; } = [];
 
+    /// <summary>
+    /// The document node or shadow roots whose <see cref="MutableNode.AdoptedStyleSheets"/> were set during the commit (once each, in the order first set).
+    /// A restyle treats the rules of the old and new lists as changed rules. A holder that was removed is not listed.
+    /// </summary>
+    public IReadOnlyList<MutableNode> AdoptedStyleSheetsChanged { get; internal init; } = [];
+
+    internal DocumentChanges WithAdopted(IReadOnlyList<MutableNode> holders) =>
+        new(FromVersion, ToVersion, Inserted, Removed, Moved, Attributes, Classes, InlineStyles, Text, ChildListChanged, Impact | StyleImpact.StyleSheets, IsApproximate)
+        {
+            FlatChildrenChanged = FlatChildrenChanged,
+            SlotsChanged = SlotsChanged,
+            ShadowRootsAttached = ShadowRootsAttached,
+            AdoptedStyleSheetsChanged = holders,
+        };
+
     internal static DocumentChanges Empty(long version) => new(version, version, [], [], [], [], [], [], [], [], StyleImpact.None, false);
 
     internal DocumentChanges WithShadow(IReadOnlyList<MutableNode> flat, IReadOnlyList<MutableNode> slots, IReadOnlyList<MutableNode> roots) =>
@@ -137,6 +152,7 @@ public sealed class DocumentChanges
             FlatChildrenChanged = flat,
             SlotsChanged = slots,
             ShadowRootsAttached = roots,
+            AdoptedStyleSheetsChanged = AdoptedStyleSheetsChanged,
         };
 
     /// <summary>The version the changes start from.</summary>
@@ -146,7 +162,7 @@ public sealed class DocumentChanges
     public long ToVersion { get; }
 
     /// <summary>True when nothing is listed and <see cref="IsApproximate"/> is false.</summary>
-    public bool IsEmpty => !IsApproximate && Inserted.Count == 0 && Removed.Count == 0 && Moved.Count == 0 && Attributes.Count == 0 && Text.Count == 0 && ChildListChanged.Count == 0 && FlatChildrenChanged.Count == 0 && SlotsChanged.Count == 0 && ShadowRootsAttached.Count == 0;
+    public bool IsEmpty => !IsApproximate && Inserted.Count == 0 && Removed.Count == 0 && Moved.Count == 0 && Attributes.Count == 0 && Text.Count == 0 && ChildListChanged.Count == 0 && FlatChildrenChanged.Count == 0 && SlotsChanged.Count == 0 && ShadowRootsAttached.Count == 0 && AdoptedStyleSheetsChanged.Count == 0;
 
     /// <summary>What the changes mean for style.</summary>
     public StyleImpact Impact { get; }

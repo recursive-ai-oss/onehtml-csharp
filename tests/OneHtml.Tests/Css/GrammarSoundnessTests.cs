@@ -72,6 +72,13 @@ public class GrammarSoundnessTests
                     continue;
                 }
 
+                // The page's declarations are the @page `size` descriptor (CSS Page 3), which shares its name with the CSS Sizing 4 `size`
+                // shorthand the property table lists; descriptors are not property declarations.
+                if (file.EndsWith("css-page/parsing/size-valid.html", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 var info = new FileInfo(file);
                 if (info.Length > 4_000_000)
                 {

@@ -1429,10 +1429,56 @@ internal sealed class StyleEngine
         int n = s.Touched.Count;
         int[] ids = s.KeyIds;
         StyleValue[] vals = s.KeyVals;
+        bool svgChild = el.Namespace == ElementNamespace.Svg && !IsOutermostSvg(el);
+        bool blockify = false;
+        int displayAt = -1;
         for (int i = 0; i < n; i++)
         {
             ids[i] = s.Touched[i];
             vals[i] = s.Best[ids[i]].V!;
+            if (svgChild && ids[i] == PositionId)
+            {
+                // Only the outermost svg element of a fragment is a CSS box that can be positioned; inside it SVG's own rules place shapes, and Chrome
+                // (black-box, 156) reports `position: static` for every other SVG element, including a nested svg and foreignObject. Its display
+                // is still blockified for the position it was given (CSS Display 3 section 2.7), so that is settled here, before the value is replaced.
+                blockify = vals[i].Text.Trim() is { } t && (t.Equals("absolute", StringComparison.OrdinalIgnoreCase) || t.Equals("fixed", StringComparison.OrdinalIgnoreCase));
+                vals[i] = ComputedStyle.InitialOf(PositionId);
+            }
+            else if (ids[i] == DisplayId)
+            {
+                displayAt = i;
+            }
+        }
+
+        if (blockify)
+        {
+            StyleValue? current = displayAt >= 0 ? vals[displayAt] : null;
+            if (BlockifiedDisplay(current) is { } blocked)
+            {
+                if (displayAt >= 0)
+                {
+                    vals[displayAt] = blocked;
+                }
+                else
+                {
+                    // The key is sorted by property id.
+                    int at = 0;
+                    while (at < n && ids[at] < DisplayId)
+                    {
+                        at++;
+                    }
+
+                    for (int j = n; j > at; j--)
+                    {
+                        ids[j] = ids[j - 1];
+                        vals[j] = vals[j - 1];
+                    }
+
+                    ids[at] = DisplayId;
+                    vals[at] = blocked;
+                    n++;
+                }
+            }
         }
 
         int cn = s.Custom.Count;
@@ -1497,6 +1543,46 @@ internal sealed class StyleEngine
     }
 
     private static readonly int AnimationNameId = PropertyIds.Get("animation-name");
+    private static readonly int PositionId = PropertyIds.Get("position");
+    private static readonly int DisplayId = PropertyIds.Get("display");
+
+    // The display value an absolutely positioned or floated box computes to (CSS Display 3 section 2.7), or null when it already is block-level.
+    private static StyleValue? BlockifiedDisplay(StyleValue? current)
+    {
+        DisplayValue d = default;
+        bool parsed = current is not null && DisplayValue.TryParse(current.Tokens, out d);
+        if (!parsed)
+        {
+            if (current is not null && current.Keyword != CssWideKeyword.None)
+            {
+                return null;
+            }
+
+            if (!DisplayValue.TryParse(CssTree.ParseComponentValueList("inline").Values.Trimmed(), out d))
+            {
+                return null;
+            }
+        }
+
+        if (!(d.Kind == DisplayKind.Box && d.Outside != DisplayOutside.Block || d.Kind == DisplayKind.Internal))
+        {
+            return null;
+        }
+
+        return new StyleValue(DisplayId, null, CssTree.ParseComponentValueList(d.Blockified().ToCss()).Values.Trimmed(), CssWideKeyword.None, null, false, null);
+    }
+
+    // The svg element whose parent is not an SVG element: the root of an SVG fragment inside HTML (or the document element of an SVG document).
+    private static bool IsOutermostSvg(Node el)
+    {
+        if (el.LocalName != "svg")
+        {
+            return false;
+        }
+
+        Node p = el.Parent;
+        return p.IsNull || !p.IsElement || p.Namespace != ElementNamespace.Svg;
+    }
 
     // The tree whose @keyframes the animation-name of this element resolves in: the tree of the rule whose declaration won (CSS Scoping 1 §3.5),
     // for a style attribute the element's own tree. -1 (the document, and everything that is not scoped) when there is no animation-name.

@@ -284,6 +284,46 @@ public sealed class StyleValue
     }
 
     private string? _text;
+    private int _usesContainerUnits;
+
+    /// <summary>True when the text has a container query length unit (<c>cqw</c>, <c>cqh</c>, <c>cqi</c>, <c>cqb</c>, <c>cqmin</c>, <c>cqmax</c>), which means a different length under each query container.</summary>
+    internal bool UsesContainerUnits
+    {
+        get
+        {
+            int u = System.Threading.Volatile.Read(ref _usesContainerUnits);
+            if (u == 0)
+            {
+                u = ScanContainerUnits(Text) ? 1 : 2;
+                System.Threading.Volatile.Write(ref _usesContainerUnits, u);
+            }
+
+            return u == 1;
+        }
+    }
+
+    // A number, then "cq" and one of w h i b min max, then something that ends the unit. A false positive (the same letters in a string) only stops sharing.
+    private static bool ScanContainerUnits(string t)
+    {
+        for (int i = t.IndexOf("cq", System.StringComparison.OrdinalIgnoreCase); i >= 0; i = t.IndexOf("cq", i + 1, System.StringComparison.OrdinalIgnoreCase))
+        {
+            if (i == 0 || !(char.IsAsciiDigit(t[i - 1]) || t[i - 1] == '.'))
+            {
+                continue;
+            }
+
+            System.ReadOnlySpan<char> rest = t.AsSpan(i + 2);
+            int len = rest.StartsWith("min", System.StringComparison.OrdinalIgnoreCase) || rest.StartsWith("max", System.StringComparison.OrdinalIgnoreCase)
+                ? 3
+                : rest.Length > 0 && rest[0] is 'w' or 'W' or 'h' or 'H' or 'i' or 'I' or 'b' or 'B' ? 1 : 0;
+            if (len > 0 && (rest.Length == len || !(char.IsAsciiLetterOrDigit(rest[len]) || rest[len] is '-' or '_')))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     internal int PropertyId { get; }
 

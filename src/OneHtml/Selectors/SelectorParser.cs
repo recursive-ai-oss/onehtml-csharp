@@ -1188,8 +1188,10 @@ internal static class SelectorParser
             // pseudo-element (::part(), ::slotted()).
             // After ::part() any pseudo-element but another ::part() or a ::slotted() may follow; after ::slotted() only the tree-abiding ones
             // (CSS Shadow Parts 1 §4, CSS Scoping 1 §3.3).
+            // CSS Pseudo-Elements 4 §4.2: ::before::marker and ::after::marker are valid, the marker of a generated list item; no other pseudo-element chains.
+            bool markerOfGenerated = lastPe is "before" or "after" && doubleColon && !isFn && lower == "marker";
             if (!allowPe || lastPe == "slotted" && !s_afterSlotted.Contains(lower) || lastPe == "part" && lower is "part" or "slotted"
-                || lastPe is not null and not ("part" or "slotted"))
+                || lastPe is not null and not ("part" or "slotted") && !markerOfGenerated)
             {
                 return null;
             }

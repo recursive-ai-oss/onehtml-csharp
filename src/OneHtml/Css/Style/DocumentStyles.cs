@@ -96,6 +96,15 @@ public enum PseudoElementKind : byte
     /// It inherits from the originating element, as the current specification text says.
     /// </summary>
     Backdrop = 25,
+
+    /// <summary>
+    /// <c>::before::marker</c> (CSS Pseudo-Elements 4 section 4.2), the marker of the <c>::before</c> box when that box is a list item. Served when the
+    /// element has a <see cref="Before"/> style and a rule styles the nested marker; it inherits from the <c>::before</c> style. Null otherwise.
+    /// </summary>
+    BeforeMarker = 26,
+
+    /// <summary><c>::after::marker</c>, the marker of the <c>::after</c> box when that box is a list item. Like <see cref="BeforeMarker"/>, inheriting from the <c>::after</c> style.</summary>
+    AfterMarker = 27,
 }
 
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>
@@ -153,6 +162,7 @@ public sealed class DocumentStyles
             Scope = doc.DocumentElement,
             State = context.ToInteractionState(),
             BulkCache = engine.UsesBulkCaches ? new SelectorBulkCache() : null,
+            Containers = engine.Db.HasContainerRules || !context.ContainerSizes.IsEmpty ? new ContainerEnv(doc, context.ContainerSizes, StyleOf) : null,
         };
         if (fallback is null)
         {
@@ -316,6 +326,11 @@ public sealed class DocumentStyles
             throw new ArgumentException("The style context's form state names an element of another document.", nameof(context));
         }
 
+        if (!context.ContainerSizes.IsEmpty && !ReferenceEquals(context.ContainerSizes.Document, document))
+        {
+            throw new ArgumentException("The style context's container sizes name elements of another document.", nameof(context));
+        }
+
         foreach (Node n in new[] { context.Focus, context.Hover, context.Active, context.Target })
         {
             if (!n.IsNull && (!ReferenceEquals(n.Document, document) || !n.IsElement))
@@ -385,10 +400,13 @@ public sealed class DocumentStyles
         else
         {
             // The thumb and the fill sit inside the track, so they inherit from the track's style rather than the input's.
-            ComputedStyle parent = kind is PseudoElementKind.SliderThumb or PseudoElementKind.SliderFill
+            // The marker of a generated box inherits from that box.
+            ComputedStyle? parent = kind is PseudoElementKind.SliderThumb or PseudoElementKind.SliderFill
                 ? GetPseudoStyle(element, PseudoElementKind.SliderTrack) ?? StyleOf(element.Index)
-                : StyleOf(element.Index);
-            built = _engine.ComputePseudo(element, name, parent, _match);
+                : kind is PseudoElementKind.BeforeMarker or PseudoElementKind.AfterMarker
+                    ? GetPseudoStyle(element, kind == PseudoElementKind.BeforeMarker ? PseudoElementKind.Before : PseudoElementKind.After)
+                    : StyleOf(element.Index);
+            built = parent is null ? null : _engine.ComputePseudo(element, name, parent, _match);
         }
 
         return _pseudo.GetOrAdd(key, built);
@@ -543,8 +561,60 @@ public sealed class DocumentStyles
             AddScopedDifferences(view, null, affected, dynamicOnly: true, cancellationToken);
         }
 
+        AddContainerDescendants(_context.ContainerSizes, context.ContainerSizes, affected, cancellationToken);
         view.RunWorklist(affected, false, cancellationToken);
         return view;
+    }
+
+    // A container whose size was added, removed or changed can change which rules apply to its descendants (container queries) and what their cq units
+    // are, and nothing else: the element itself does not read its own size. So the elements below each such container are recomputed, and the
+    // worklist carries a changed style on to the elements it reaches by inheritance.
+    private void AddContainerDescendants(ContainerSizes from, ContainerSizes to, HashSet<int> affected, CancellationToken cancellationToken)
+    {
+        if (ReferenceEquals(from, to))
+        {
+            return;
+        }
+
+        var changed = new List<int>();
+        ContainerSizes.Differences(from, to, changed);
+        bool flat = _doc.Shadow.HasRoots;
+        int n = 0;
+        foreach (int idx in changed)
+        {
+            if (idx >= _doc.NodeCount || _doc.Arena.Kind[idx] != (byte)NodeKind.Element)
+            {
+                continue;
+            }
+
+            var container = new Node(_doc, idx);
+            if (flat)
+            {
+                foreach (Node d in container.FlatDescendants)
+                {
+                    if (d.IsElement)
+                    {
+                        affected.Add(d.Index);
+                    }
+
+                    if ((++n & 1023) == 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                }
+            }
+            else
+            {
+                foreach (Node d in container.DescendantElements)
+                {
+                    affected.Add(d.Index);
+                    if ((++n & 1023) == 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                }
+            }
+        }
     }
 
     // When only the focused element differs and no rule that reads focus uses :focus inside :has(), a selector's match can change only
@@ -1201,7 +1271,7 @@ public sealed class DocumentStyles
             return i < 0 || i >= doc.NodeCount ? default : doc.GetNode(i);
         }
 
-        return c with { Focus = Map(c.Focus), Hover = Map(c.Hover), Active = Map(c.Active), Target = Map(c.Target), FormState = c.FormState.Rebind(doc, oldToNew) };
+        return c with { Focus = Map(c.Focus), Hover = Map(c.Hover), Active = Map(c.Active), Target = Map(c.Target), FormState = c.FormState.Rebind(doc, oldToNew), ContainerSizes = c.ContainerSizes.Rebind(doc, oldToNew) };
     }
 
     private static bool SameShape(Document a, Document b)

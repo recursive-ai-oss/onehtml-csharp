@@ -209,8 +209,10 @@ public sealed class LiveDocumentStyles
         _prevState.SetForm(_formPrev);
         _bulk = _engine.UsesBulkCaches ? new SelectorBulkCache() : null;
         var scratch = new MatchScratch();
-        _cur = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _state, BulkCache = _bulk, Scratch = scratch };
-        _prev = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _prevState, Scratch = scratch };
+        // Container queries read the sizes the starting context carried and the styles kept here (ancestors are always restyled before descendants).
+        ContainerEnv? containers = _engine.Db.HasContainerRules || !c.ContainerSizes.IsEmpty ? new ContainerEnv(_doc, c.ContainerSizes, i => _styles![i]) : null;
+        _cur = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _state, BulkCache = _bulk, Scratch = scratch, Containers = containers };
+        _prev = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _prevState, Scratch = scratch, Containers = containers };
 
         int n = _doc.NodeCount;
         _styles = new ComputedStyle?[n];
@@ -513,9 +515,17 @@ public sealed class LiveDocumentStyles
         }
 
         // The thumb and the fill sit inside the track, so they inherit from the track's style rather than the input's.
-        ComputedStyle origin = kind is PseudoElementKind.SliderThumb or PseudoElementKind.SliderFill
+        ComputedStyle? generated = kind is PseudoElementKind.BeforeMarker or PseudoElementKind.AfterMarker
+            ? GetPseudoStyle(element, kind == PseudoElementKind.BeforeMarker ? PseudoElementKind.Before : PseudoElementKind.After)
+            : null;
+        if (generated is null && kind is PseudoElementKind.BeforeMarker or PseudoElementKind.AfterMarker)
+        {
+            return null;
+        }
+
+        ComputedStyle origin = generated ?? (kind is PseudoElementKind.SliderThumb or PseudoElementKind.SliderFill
             ? GetPseudoStyle(element, PseudoElementKind.SliderTrack) ?? style
-            : style;
+            : style);
         long key = PseudoNames.Key(element.Index, kind);
         if (TryCached(key, origin, null, out ComputedStyle? cached))
         {
@@ -1097,7 +1107,7 @@ public sealed class LiveDocumentStyles
             ComputedStyle? parent = p >= 0 && _a.Kind[p] == (byte)NodeKind.Element ? _styles[p] : null;
             // An element no rule match moved for only inherits something new: its winning declarations are the ones it has, so the
             // cascade is not run again, the shared style for them under the new parent is looked up.
-            ComputedStyle? fresh = _affectedStamp[idx] != _epoch && parent is not null && _styles[idx] is { } before ? _engine.Reparent(before, parent) : null;
+            ComputedStyle? fresh = _affectedStamp[idx] != _epoch && parent is not null && !_engine.Db.HasContainerRules && _styles[idx] is { } before ? _engine.Reparent(before, parent) : null;
             if (fresh is null)
             {
                 fresh = _engine.Compute(new Node(_doc, idx), parent, _cur, _staticMatches);

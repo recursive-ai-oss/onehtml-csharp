@@ -1,0 +1,728 @@
+using System;
+using System.Collections.Frozen;
+using System.Collections.Generic;
+using System.Text;
+using RecursiveAI.OneHtml.Dom;
+
+namespace RecursiveAI.OneHtml.Css;
+
+/// <summary>What a container query needs from its query container (CSS Conditional 5 §5.1, §6).</summary>
+[Flags]
+internal enum ContainerNeed : byte
+{
+    None = 0,
+
+    /// <summary>The physical width axis (<c>width</c>).</summary>
+    Width = 1,
+
+    /// <summary>The physical height axis (<c>height</c>).</summary>
+    Height = 2,
+
+    /// <summary>The container's own inline axis (<c>inline-size</c>).</summary>
+    Inline = 4,
+
+    /// <summary>The container's own block axis (<c>block-size</c>).</summary>
+    Block = 8,
+
+    /// <summary>Both axes (<c>aspect-ratio</c>, <c>orientation</c>).</summary>
+    Both = 16,
+
+    /// <summary>Computed values (<c>style()</c>): every element is a style container.</summary>
+    Style = 32,
+
+    /// <summary>A feature this library does not know or cannot evaluate: no container is eligible, so the query is unknown.</summary>
+    Unsupported = 64,
+}
+
+/// <summary>What a container-query leaf keeps: its needs, text to resolve against each container, or a style feature.</summary>
+internal sealed class ContainerLeaf
+{
+    public ContainerNeed Need;
+
+    /// <summary>For a size feature that uses <c>var()</c> or a relative unit: the feature's text, resolved against each container.</summary>
+    public string? Deferred;
+
+    public string? StyleName;
+    public string? StyleValue;
+    public bool StyleBoolean;
+}
+
+/// <summary>One <c>&lt;container-condition&gt;</c>: an optional container name and an optional query.</summary>
+internal sealed class ContainerQuery
+{
+    public string? Name;
+    public MqNode? Condition;
+    public ContainerNeed Need;
+}
+
+/// <summary>
+/// The container condition of an <c>@container</c> rule: a list of <see cref="ContainerQuery"/> (true when any is true), and the condition of the
+/// <c>@container</c> rule around it, which must hold as well (nested rules apply when all their wrapping queries are true).
+/// </summary>
+internal sealed class ContainerCondition
+{
+    public int Id;
+    public ContainerCondition? Outer;
+    public ContainerQuery[] Queries = [];
+}
+
+/// <summary>What a style computation needs to answer container queries: the caller's sizes and the styles of ancestors, which are computed before their descendants.</summary>
+internal sealed class ContainerEnv
+{
+    public ContainerEnv(Document document, ContainerSizes sizes, Func<int, ComputedStyle?> styleOf)
+    {
+        Document = document;
+        Sizes = sizes;
+        StyleOf = styleOf;
+    }
+
+    public Document Document { get; }
+
+    public ContainerSizes Sizes { get; }
+
+    public Func<int, ComputedStyle?> StyleOf { get; }
+
+    /// <summary>The flat-tree parent element of an element (CSS Scoping 1 §2.2), or -1.</summary>
+    public int ParentElement(int index)
+    {
+        Arena a = Document.Arena;
+        int p = Document.Shadow.HasRoots ? Document.Shadow.FlatParent(a, index) : a.Parent[index];
+        return p >= 0 && a.Kind[p] == (byte)NodeKind.Element ? p : -1;
+    }
+}
+
+/// <summary>The container-relevant parts of a computed style: <c>container-type</c> and <c>container-name</c>.</summary>
+internal sealed class ContainerTraits
+{
+    public const int Size = 1;
+    public const int InlineSize = 2;
+    public const int ScrollState = 4;
+
+    public static readonly ContainerTraits None = new(0, []);
+
+    public ContainerTraits(int type, string[] names)
+    {
+        Type = type;
+        Names = names;
+    }
+
+    public int Type { get; }
+
+    public string[] Names { get; }
+
+    public bool HasName(string name) => Array.IndexOf(Names, name) >= 0;
+
+    public static ContainerTraits Of(ComputedStyle s)
+    {
+        int type = 0;
+        TokenRange t = TokenRange.Of(s.Get(TypeId).Tokens);
+        for (int i = t.SkipWs(t.From); i < t.To; i = t.SkipWs(t.Next(i)))
+        {
+            if (t.Kind(i) != CssTokenKind.Ident)
+            {
+                continue;
+            }
+
+            if (t.IsIdent(i, "size"))
+            {
+                type |= Size;
+            }
+            else if (t.IsIdent(i, "inline-size"))
+            {
+                type |= InlineSize;
+            }
+            else if (t.IsIdent(i, "scroll-state"))
+            {
+                type |= ScrollState;
+            }
+        }
+
+        string[] names = [];
+        TokenRange n = TokenRange.Of(s.Get(NameId).Tokens);
+        List<string>? list = null;
+        for (int i = n.SkipWs(n.From); i < n.To; i = n.SkipWs(n.Next(i)))
+        {
+            if (n.Kind(i) == CssTokenKind.Ident && !n.IsIdent(i, "none"))
+            {
+                (list ??= []).Add(n.IdentString(i));
+            }
+        }
+
+        if (list is not null)
+        {
+            names = [.. list];
+        }
+
+        return type == 0 && names.Length == 0 ? None : new ContainerTraits(type, names);
+    }
+
+    private static readonly int TypeId = PropertyIds.Get("container-type");
+    private static readonly int NameId = PropertyIds.Get("container-name");
+}
+
+internal static class ContainerQueryParser
+{
+    private static readonly FrozenDictionary<string, MqDescriptor> Features = new Dictionary<string, MqDescriptor>(StringComparer.Ordinal)
+    {
+        ["width"] = new() { Kind = MqValueKind.Length, Range = true },
+        ["height"] = new() { Kind = MqValueKind.Length, Range = true },
+        ["inline-size"] = new() { Kind = MqValueKind.Length, Range = true },
+        ["block-size"] = new() { Kind = MqValueKind.Length, Range = true },
+        ["aspect-ratio"] = new() { Kind = MqValueKind.Ratio, Range = true },
+        ["orientation"] = new() { Kind = MqValueKind.Keyword, Keywords = ["portrait", "landscape"] },
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    internal static FrozenDictionary<string, MqDescriptor> Table => Features;
+
+    /// <summary>
+    /// Parses the prelude of an <c>@container</c> rule: <c>&lt;container-condition&gt;#</c>. Returns null when the prelude is invalid, which drops the rule
+    /// (CSS Conditional 5 §5.4). A feature the library does not know is <c>&lt;general-enclosed&gt;</c>, which is unknown and so never applies the rule.
+    /// </summary>
+    public static ContainerQuery[]? Parse(TokenRange prelude)
+    {
+        prelude = prelude.Trim();
+        if (prelude.IsEmpty)
+        {
+            return null;
+        }
+
+        var result = new List<ContainerQuery>();
+        int start = prelude.From;
+        int i = prelude.From;
+        while (true)
+        {
+            bool end = i >= prelude.To;
+            if (end || prelude.Kind(i) == CssTokenKind.Comma)
+            {
+                ContainerQuery? q = ParseOne(prelude.Sub(start, i).Trim());
+                if (q is null)
+                {
+                    return null;
+                }
+
+                result.Add(q);
+                if (end)
+                {
+                    break;
+                }
+
+                start = i + 1;
+                i = start;
+                continue;
+            }
+
+            i = prelude.Next(i);
+        }
+
+        return [.. result];
+    }
+
+    private static ContainerQuery? ParseOne(TokenRange r)
+    {
+        if (r.IsEmpty)
+        {
+            return null;
+        }
+
+        var q = new ContainerQuery();
+        int i = r.From;
+        if (r.Kind(i) == CssTokenKind.Ident && !r.IsIdent(i, "not") && !r.IsIdent(i, "and") && !r.IsIdent(i, "or") && !r.IsIdent(i, "none"))
+        {
+            q.Name = r.IdentString(i);
+            i = r.SkipWs(i + 1);
+            r = r.Sub(i, r.To);
+            if (r.IsEmpty)
+            {
+                return q;
+            }
+        }
+        else if (r.Kind(i) == CssTokenKind.Ident && (r.IsIdent(i, "and") || r.IsIdent(i, "or") || r.IsIdent(i, "none")))
+        {
+            return null;
+        }
+
+        MqNode? cond = MediaQueryParser.ParseCondition(r, allowOr: true, SizeLeaf, StyleOrScrollFunction);
+        if (cond is null)
+        {
+            return null;
+        }
+
+        q.Condition = cond;
+        q.Need = NeedOf(cond);
+        return q;
+    }
+
+    // The union of the needs of every leaf; an unknown block is a feature the container cannot be checked for.
+    private static ContainerNeed NeedOf(MqNode root)
+    {
+        ContainerNeed need = ContainerNeed.None;
+        var stack = new Stack<MqNode>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            MqNode n = stack.Pop();
+            if (n.Kind == MqKind.General)
+            {
+                need |= ContainerNeed.Unsupported;
+            }
+            else if (n.Tag is ContainerLeaf leaf)
+            {
+                need |= leaf.Need;
+            }
+
+            foreach (MqNode c in n.Children)
+            {
+                stack.Push(c);
+            }
+        }
+
+        return need;
+    }
+
+    private static MqNode SizeLeaf(TokenRange inner, string raw)
+    {
+        if (NeedsPerContainerValue(inner))
+        {
+            return new MqNode { Kind = MqKind.Feature, Text = raw, Tag = new ContainerLeaf { Need = NeedOfNames(inner), Deferred = inner.RawText() } };
+        }
+
+        MqNode n = MediaQueryParser.ParseFeature(inner, raw, Features, LengthContext.Default);
+        if (n.Kind == MqKind.General)
+        {
+            return n;
+        }
+
+        n.Tag = new ContainerLeaf { Need = NeedOfName(n.Feature!.Name) };
+        return n;
+    }
+
+    internal static ContainerNeed NeedOfName(string name) => name switch
+    {
+        "width" => ContainerNeed.Width,
+        "height" => ContainerNeed.Height,
+        "inline-size" => ContainerNeed.Inline,
+        "block-size" => ContainerNeed.Block,
+        _ => ContainerNeed.Both,
+    };
+
+    // The features named at the top level of a feature's text (a range can name it in the middle).
+    private static ContainerNeed NeedOfNames(TokenRange inner)
+    {
+        ContainerNeed need = ContainerNeed.None;
+        for (int i = inner.From; i < inner.To; i = inner.Next(i))
+        {
+            if (inner.Kind(i) != CssTokenKind.Ident)
+            {
+                continue;
+            }
+
+            string name = inner.IdentString(i).AsciiLower();
+            if (name.StartsWith("min-", StringComparison.Ordinal) || name.StartsWith("max-", StringComparison.Ordinal))
+            {
+                name = name[4..];
+            }
+
+            if (Features.ContainsKey(name))
+            {
+                need |= NeedOfName(name);
+            }
+        }
+
+        return need == ContainerNeed.None ? ContainerNeed.Unsupported : need;
+    }
+
+    // A value written with var() or a relative unit means something different for each container (CSS Conditional 5 §6.1: they use the computed values
+    // of the query container), so it is resolved at evaluation time.
+    private static bool NeedsPerContainerValue(TokenRange inner)
+    {
+        for (int i = inner.From; i < inner.To; i++)
+        {
+            CssTokenKind k = inner.Kind(i);
+            if (k == CssTokenKind.Function && inner.IsFunction(i, "var"))
+            {
+                return true;
+            }
+
+            if (k == CssTokenKind.Dimension && inner.TryUnit(i, out CssUnit unit) && !CssUnits.IsAbsoluteLength(unit))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static MqNode? StyleOrScrollFunction(TokenRange r, int i, string raw)
+    {
+        if (r.IsFunction(i, "style"))
+        {
+            TokenRange inner = r.Inner(i).Trim();
+            if (inner.IsEmpty)
+            {
+                return null;
+            }
+
+            int first = inner.From;
+            MqNode? node;
+            if (inner.Kind(first) == CssTokenKind.LeftParen || inner.Kind(first) == CssTokenKind.Function || inner.IsIdent(first, "not"))
+            {
+                node = MediaQueryParser.ParseCondition(inner, allowOr: true, StyleLeaf, null);
+            }
+            else
+            {
+                node = StyleLeaf(inner, raw);
+            }
+
+            if (node is null)
+            {
+                return null;
+            }
+
+            // The whole style() is one leaf of the outer query; what it holds is evaluated by the style evaluator.
+            return new MqNode { Kind = MqKind.Feature, Text = raw, Tag = new ContainerLeaf { Need = ContainerNeed.Style }, Children = [node] };
+        }
+
+        return null;
+    }
+
+    // <style-feature>: a custom property name, alone or with ":" and a value. Standard properties and ranges are not evaluated.
+    private static MqNode StyleLeaf(TokenRange inner, string raw)
+    {
+        inner = inner.Trim();
+        if (inner.IsEmpty || inner.Kind(inner.From) != CssTokenKind.Ident)
+        {
+            return new MqNode { Kind = MqKind.General, Text = raw };
+        }
+
+        string name = inner.IdentString(inner.From);
+        if (!name.StartsWith("--", StringComparison.Ordinal))
+        {
+            return new MqNode { Kind = MqKind.General, Text = raw };
+        }
+
+        int after = inner.SkipWs(inner.From + 1);
+        var leaf = new ContainerLeaf { Need = ContainerNeed.Style, StyleName = name };
+        if (after >= inner.To)
+        {
+            leaf.StyleBoolean = true;
+            return new MqNode { Kind = MqKind.Feature, Text = "(" + name + ")", Tag = leaf };
+        }
+
+        if (inner.Kind(after) != CssTokenKind.Colon)
+        {
+            return new MqNode { Kind = MqKind.General, Text = raw };
+        }
+
+        TokenRange value = inner.Sub(inner.SkipWs(after + 1), inner.To).Trim();
+        // A comparison operator makes it a range query, which is not evaluated.
+        for (int i = value.From; i < value.To; i = value.Next(i))
+        {
+            if (value.IsDelim(i, '<') || value.IsDelim(i, '>') || value.IsDelim(i, '='))
+            {
+                return new MqNode { Kind = MqKind.General, Text = raw };
+            }
+        }
+
+        leaf.StyleValue = value.RawText();
+        return new MqNode { Kind = MqKind.Feature, Text = "(" + name + ": " + leaf.StyleValue + ")", Tag = leaf };
+    }
+}
+
+/// <summary>Evaluates container conditions for an element (CSS Conditional 5 §5.4, §6).</summary>
+internal static class ContainerEvaluator
+{
+    /// <summary>True when every wrapping <c>@container</c> condition is true for the element.</summary>
+    /// <param name="chain">The innermost condition of the rule.</param>
+    /// <param name="element">The element (or the originating element of a pseudo-element).</param>
+    /// <param name="inclusive">True for a pseudo-element, whose originating element can be its container.</param>
+    /// <param name="env">Sizes and ancestor styles.</param>
+    /// <param name="memo">Answers already found for this element.</param>
+    public static bool Holds(ContainerCondition chain, int element, bool inclusive, ContainerEnv env, Dictionary<ContainerCondition, bool> memo)
+    {
+        for (ContainerCondition? c = chain; c is not null; c = c.Outer)
+        {
+            if (!memo.TryGetValue(c, out bool ok))
+            {
+                ok = false;
+                foreach (ContainerQuery q in c.Queries)
+                {
+                    if (Evaluate(q, element, inclusive, env) == Tri.True)
+                    {
+                        ok = true;
+                        break;
+                    }
+                }
+
+                memo[c] = ok;
+            }
+
+            if (!ok)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static Tri Evaluate(ContainerQuery q, int element, bool inclusive, ContainerEnv env)
+    {
+        if ((q.Need & ContainerNeed.Unsupported) != 0)
+        {
+            return Tri.Unknown;
+        }
+
+        int a = inclusive ? element : env.ParentElement(element);
+        for (int guard = 0; a >= 0 && guard < (1 << 20); a = env.ParentElement(a), guard++)
+        {
+            ComputedStyle? style = env.StyleOf(a);
+            if (style is null)
+            {
+                continue;
+            }
+
+            ContainerTraits traits = style.ContainerTraits;
+            if (q.Name is not null && !traits.HasName(q.Name))
+            {
+                continue;
+            }
+
+            if (!Eligible(traits, style.Mode, q.Need))
+            {
+                continue;
+            }
+
+            return q.Condition is null ? Tri.True : EvaluateNode(q.Condition, a, style, env);
+        }
+
+        return Tri.Unknown;
+    }
+
+    /// <summary>Whether a container of this type is a valid query container for the needs of a query (§5.1).</summary>
+    public static bool Eligible(ContainerTraits traits, int mode, ContainerNeed need)
+    {
+        bool vertical = (mode >> 1) != 0;
+        bool size = (traits.Type & ContainerTraits.Size) != 0;
+        bool inline = (traits.Type & ContainerTraits.InlineSize) != 0;
+        if ((need & ContainerNeed.Width) != 0 && !(size || (inline && !vertical)))
+        {
+            return false;
+        }
+
+        if ((need & ContainerNeed.Height) != 0 && !(size || (inline && vertical)))
+        {
+            return false;
+        }
+
+        if ((need & ContainerNeed.Inline) != 0 && !(size || inline))
+        {
+            return false;
+        }
+
+        return (need & (ContainerNeed.Block | ContainerNeed.Both)) == 0 || size;
+    }
+
+    private static Tri EvaluateNode(MqNode root, int container, ComputedStyle style, ContainerEnv env)
+    {
+        var work = new Stack<(MqNode Node, int Next)>();
+        var results = new Stack<Tri>();
+        work.Push((root, 0));
+        while (work.Count > 0)
+        {
+            (MqNode node, int next) = work.Pop();
+            if (node.Kind == MqKind.Feature)
+            {
+                results.Push(EvaluateLeaf(node, container, style, env));
+                continue;
+            }
+
+            if (node.Kind == MqKind.General)
+            {
+                results.Push(Tri.Unknown);
+                continue;
+            }
+
+            if (next < node.Children.Count)
+            {
+                work.Push((node, next + 1));
+                work.Push((node.Children[next], 0));
+                continue;
+            }
+
+            int n = node.Children.Count;
+            var vals = new Tri[n];
+            for (int k = n - 1; k >= 0; k--)
+            {
+                vals[k] = results.Pop();
+            }
+
+            results.Push(node.Kind switch
+            {
+                MqKind.Not => vals[0] switch { Tri.True => Tri.False, Tri.False => Tri.True, _ => Tri.Unknown },
+                MqKind.And => Array.IndexOf(vals, Tri.False) >= 0 ? Tri.False : Array.IndexOf(vals, Tri.Unknown) >= 0 ? Tri.Unknown : Tri.True,
+                _ => Array.IndexOf(vals, Tri.True) >= 0 ? Tri.True : Array.IndexOf(vals, Tri.Unknown) >= 0 ? Tri.Unknown : Tri.False,
+            });
+        }
+
+        return results.Pop();
+    }
+
+    private static Tri EvaluateLeaf(MqNode node, int container, ComputedStyle style, ContainerEnv env)
+    {
+        if (node.Tag is not ContainerLeaf leaf)
+        {
+            return Tri.Unknown;
+        }
+
+        if (leaf.StyleName is not null)
+        {
+            return EvaluateStyleFeature(leaf, style);
+        }
+
+        if (node.Children.Count == 1)
+        {
+            // style( ... ): the condition inside.
+            return EvaluateNode(node.Children[0], container, style, env);
+        }
+
+        MqFeature? feature = node.Feature;
+        if (leaf.Deferred is not null)
+        {
+            feature = ResolveDeferred(leaf.Deferred, style);
+        }
+
+        if (feature is null)
+        {
+            return Tri.Unknown;
+        }
+
+        if (!env.Sizes.TryGet(container, out ContainerSize size))
+        {
+            return Tri.Unknown;
+        }
+
+        bool vertical = (style.Mode >> 1) != 0;
+        switch (feature.Name)
+        {
+            case "width":
+                return MediaQueryParser.EvalNumber(feature, size.Width);
+            case "height":
+                return MediaQueryParser.EvalNumber(feature, size.Height);
+            case "inline-size":
+                return MediaQueryParser.EvalNumber(feature, vertical ? size.Height : size.Width);
+            case "block-size":
+                return MediaQueryParser.EvalNumber(feature, vertical ? size.Width : size.Height);
+            case "aspect-ratio":
+                return MediaQueryParser.EvalNumber(feature, size.Height == 0 ? (size.Width == 0 ? double.NaN : double.PositiveInfinity) : size.Width / size.Height);
+            case "orientation":
+                return MediaQueryParser.EvalWord(feature, size.Height >= size.Width ? "portrait" : "landscape");
+            default:
+                return Tri.Unknown;
+        }
+    }
+
+    // A size feature written with var() or relative units, read against one container: var() takes the container's computed custom properties and em, rem and the
+    // like take its font sizes. A value that is not valid after substitution makes the feature unknown (CSS Conditional 5 §6.1).
+    private static MqFeature? ResolveDeferred(string text, ComputedStyle style)
+    {
+        ComponentValueList list = CssTree.ParseComponentValueList(text).Values;
+        if (VarSubstitution.ContainsVar(list))
+        {
+            SubstitutionResult sub = VarSubstitution.Substitute(list, style.CustomProperties);
+            if (!sub.IsValid)
+            {
+                return null;
+            }
+
+            text = sub.Text;
+        }
+
+        TokenRange r = TokenRange.Parse(text);
+        LengthContext lc = style.LengthContextFor(style.FontSizePx);
+        MqNode n = MediaQueryParser.ParseFeature(r, "(" + text + ")", ContainerQueryParser.Table, in lc);
+        return n.Kind == MqKind.Feature ? n.Feature : null;
+    }
+
+    private static Tri EvaluateStyleFeature(ContainerLeaf leaf, ComputedStyle style)
+    {
+        bool has = style.TryGetCustomProperty(leaf.StyleName!, out string actual);
+        if (leaf.StyleBoolean)
+        {
+            return has ? Tri.True : Tri.False;
+        }
+
+        string query = leaf.StyleValue!;
+        ComponentValueList list = CssTree.ParseComponentValueList(query).Values;
+        if (VarSubstitution.ContainsVar(list))
+        {
+            SubstitutionResult sub = VarSubstitution.Substitute(list, style.CustomProperties);
+            if (!sub.IsValid)
+            {
+                return Tri.Unknown;
+            }
+
+            query = sub.Text;
+        }
+
+        // A registered property compares computed values: the query's value is computed against the registration first (1em against a 10px font is 10px).
+        if (style.Engine.Registry is { } registry && registry.TryGet(leaf.StyleName!, out RegisteredProperty? rp) && rp is not null && !rp.IsUniversal)
+        {
+            string? computed = rp.Compute(query, style.LengthContextFor(style.FontSizePx));
+            if (computed is null)
+            {
+                return Tri.False;
+            }
+
+            query = computed;
+        }
+
+        if (!has)
+        {
+            return Tri.False;
+        }
+
+        return string.Equals(Normalize(actual), Normalize(query), StringComparison.Ordinal) ? Tri.True : Tri.False;
+    }
+
+    // Token streams compare equal when they differ only in the amount of white space between tokens.
+    private static string Normalize(string s)
+    {
+        var sb = new StringBuilder(s.Length);
+        bool space = false;
+        char quote = '\0';
+        foreach (char c in s.Trim())
+        {
+            if (quote != '\0')
+            {
+                sb.Append(c);
+                if (c == quote)
+                {
+                    quote = '\0';
+                }
+
+                continue;
+            }
+
+            if (c is ' ' or '\t' or '\n' or '\r' or '\f')
+            {
+                space = true;
+                continue;
+            }
+
+            if (space)
+            {
+                sb.Append(' ');
+                space = false;
+            }
+
+            if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+
+            sb.Append(c);
+        }
+
+        return sb.ToString();
+    }
+}

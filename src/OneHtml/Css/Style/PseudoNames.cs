@@ -26,6 +26,8 @@ internal static class PseudoNames
         PseudoElementKind.FileSelectorButton => "file-selector-button",
         PseudoElementKind.DetailsContent => "details-content",
         PseudoElementKind.Backdrop => "backdrop",
+        PseudoElementKind.BeforeMarker => "before::marker",
+        PseudoElementKind.AfterMarker => "after::marker",
         >= PseudoElementKind.ScrollButtonUp and <= PseudoElementKind.ScrollButtonNext => ScrollButtonNames[kind - PseudoElementKind.ScrollButtonUp],
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
@@ -45,6 +47,17 @@ internal static class PseudoNames
     /// The index names a pseudo-element simple selector files its rule under: one for most, every direction for <c>::scroll-button(*)</c>,
     /// none when no style is served for it.
     /// </summary>
+    public static IReadOnlyList<string> Canonicals(Simple[] parts)
+    {
+        // ::before::marker and ::after::marker are the markers of generated boxes, a style of their own (CSS Pseudo-Elements 4 section 4.2).
+        if (parts.Length >= 2 && parts[^1] is { Kind: SimpleKind.PseudoElement, Name: "marker" } && parts[^2] is { Kind: SimpleKind.PseudoElement, Name: "before" or "after" } generated)
+        {
+            return [generated.Name + "::marker"];
+        }
+
+        return Canonicals(parts[^1]);
+    }
+
     public static IReadOnlyList<string> Canonicals(Simple s)
     {
         if (s.Name == "scroll-button")

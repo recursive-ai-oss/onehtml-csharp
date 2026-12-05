@@ -127,6 +127,40 @@ public static partial class Shorthands
     }
 
     // <'width'> <'height'>?  (the second value is a copy of the first when omitted).
+    // CSS Conditional 5 section 5.3: <'container-name'> [ / <'container-type'> ]?. An omitted type is the initial value (normal).
+    private static bool ContainerShorthand(TokenRange r, Dictionary<string, Slot> slots)
+    {
+        int slash = -1;
+        for (int i = r.From; i < r.To; i = r.Next(i))
+        {
+            if (r.IsDelim(i, '/'))
+            {
+                slash = i;
+                break;
+            }
+        }
+
+        TokenRange name = slash < 0 ? r : r.Sub(r.From, slash).Trim();
+        if (name.IsEmpty || ValueGrammar.Validate("<'container-name'>", name, 0) == ValueGrammar.Outcome.NoMatch)
+        {
+            return false;
+        }
+
+        slots["container-name"] = new Slot { From = name.From, To = name.To };
+        if (slash >= 0)
+        {
+            TokenRange type = r.Sub(slash + 1, r.To).Trim();
+            if (type.IsEmpty || ValueGrammar.Validate("<'container-type'>", type, 0) == ValueGrammar.Outcome.NoMatch)
+            {
+                return false;
+            }
+
+            slots["container-type"] = new Slot { From = type.From, To = type.To };
+        }
+
+        return true;
+    }
+
     private static bool Size(TokenRange r, Dictionary<string, Slot> slots)
     {
         List<(int From, int To)> c = Components(r);

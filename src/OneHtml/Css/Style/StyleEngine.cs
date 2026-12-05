@@ -65,6 +65,15 @@ internal sealed class CascadeScratch
     public int RuleEpoch;
     public StyleEngine? Owner;
 
+    /// <summary>The options of the cascade being run: its container queries read sizes and ancestor styles through them.</summary>
+    public SelectorMatchOptions? Options;
+
+    /// <summary>True while a pseudo-element is cascaded: its originating element can be its query container.</summary>
+    public bool ContainerInclusive;
+
+    /// <summary>The answers of container conditions already evaluated for the element being cascaded.</summary>
+    public readonly Dictionary<ContainerCondition, bool> CondMemo = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>The rank of the tree the element being cascaded is in (see <see cref="StyleRule.ContextRank"/>); element-attached declarations belong to it.</summary>
     public int ElCtx;
 
@@ -982,6 +991,8 @@ internal sealed class StyleEngine
         s.Sources.Clear();
         s.BucketMode = -1;
         s.ElCtx = ContextOf(el);
+        s.Options = options;
+        s.ContainerInclusive = false;
 
         // Sources of declarations: presentational hints, matching rules, then the style attribute.
         if (HintRule(el) is { } hr)
@@ -990,6 +1001,10 @@ internal sealed class StyleEngine
         }
 
         MatchRules(el, options, s, staticMatches);
+        if (Db.HasContainerRules)
+        {
+            FilterContainers(el, options, s, false);
+        }
 
         if (StyleAttributeRule(el) is { } ir)
         {
@@ -1109,6 +1124,17 @@ internal sealed class StyleEngine
             }
         }
 
+        s.Options = options;
+        s.ContainerInclusive = true;
+        if (Db.HasContainerRules)
+        {
+            FilterContainers(el, options, s, true);
+            if (s.Sources.Count == 0 && !inherits)
+            {
+                return null;
+            }
+        }
+
         foreach ((StyleRule rule, long spec) in s.Sources)
         {
             foreach (ParsedDeclaration d in rule.Parsed)
@@ -1172,6 +1198,69 @@ internal sealed class StyleEngine
         }
 
         return parent;
+    }
+
+    // Drops the sources whose enclosing @container conditions are not true for the element (CSS Conditional 5 §5.4: a rule applies only when its
+    // condition is true; unknown, which includes having no size or no container, does not apply it).
+    private static void FilterContainers(Node el, SelectorMatchOptions? options, CascadeScratch s, bool inclusive)
+    {
+        ContainerEnv? env = options?.Containers;
+        s.CondMemo.Clear();
+        int w = 0;
+        for (int i = 0; i < s.Sources.Count; i++)
+        {
+            (StyleRule rule, long spec) = s.Sources[i];
+            if (rule.Container is null || (env is not null && ContainerEvaluator.Holds(rule.Container, el.Index, inclusive, env, s.CondMemo)))
+            {
+                s.Sources[w++] = (rule, spec);
+            }
+        }
+
+        s.Sources.RemoveRange(w, s.Sources.Count - w);
+    }
+
+    // The nearest query container of each physical axis for the cq units of an element (CSS Conditional 5 §7): an ancestor that accepts size queries on
+    // that axis. When it has no size from the caller the axis, like one with no container, falls back to the small viewport.
+    private static ContainerBox? ContainerBoxFor(Node el, CascadeScratch s)
+    {
+        if (s.Options?.Containers is not { } env)
+        {
+            return null;
+        }
+
+        var box = new ContainerBox();
+        bool doneW = false, doneH = false;
+        int a = s.ContainerInclusive ? el.Index : env.ParentElement(el.Index);
+        for (int guard = 0; a >= 0 && !(doneW && doneH) && guard < (1 << 20); a = env.ParentElement(a), guard++)
+        {
+            ComputedStyle? style = env.StyleOf(a);
+            if (style is null || style.ContainerTraits.Type == 0)
+            {
+                continue;
+            }
+
+            if (!doneW && ContainerEvaluator.Eligible(style.ContainerTraits, style.Mode, ContainerNeed.Width))
+            {
+                doneW = true;
+                if (env.Sizes.TryGet(a, out ContainerSize size))
+                {
+                    box.Width = size.Width;
+                    box.HasWidth = true;
+                }
+            }
+
+            if (!doneH && ContainerEvaluator.Eligible(style.ContainerTraits, style.Mode, ContainerNeed.Height))
+            {
+                doneH = true;
+                if (env.Sizes.TryGet(a, out ContainerSize size))
+                {
+                    box.Height = size.Height;
+                    box.HasHeight = true;
+                }
+            }
+        }
+
+        return box.HasWidth || box.HasHeight ? box : null;
     }
 
     private void Offer(CascadeScratch s, in Cand c)
@@ -1571,6 +1660,13 @@ internal sealed class StyleEngine
         StyleValue[] cVals = cn == 0 ? [] : s.KeyCVals.AsSpan(0, cn).ToArray();
         ComputedStyle built = Build(parent, keyIds, keyVals, cNames, cVals, mode);
         built.AnimationScope = animScope;
+        if (built.UsesContainerUnits)
+        {
+            // The same text is another length under another query container, so this style belongs to one element and is not looked up again.
+            built.Container = ContainerBoxFor(el, s);
+            return built;
+        }
+
         lock (_cache)
         {
             if (_cache.TryGetValue(hash, out ComputedStyle? chain))
@@ -1683,7 +1779,7 @@ internal sealed class StyleEngine
     /// </summary>
     public ComputedStyle? Reparent(ComputedStyle old, ComputedStyle parent)
     {
-        if (old.Parent is not { } before || before.Mode != parent.Mode)
+        if (old.Parent is not { } before || before.Mode != parent.Mode || old.UsesContainerUnits)
         {
             return null;
         }
@@ -1758,6 +1854,7 @@ internal sealed class StyleEngine
         StyleValue?[] parentInherited = parent?.InheritedValues ?? NoInherited;
         Dictionary<ParsedDeclaration, ShorthandExpansion?>? expansions = null;
         int declared = 0;
+        bool usesContainerUnits = false;
 
         for (int i = 0; i < ids.Length; i++)
         {
@@ -1765,6 +1862,7 @@ internal sealed class StyleEngine
             StyleValue v = vals[i];
             bool isInherited = PropertyIds.Inherited[slot];
             StyleValue? resolved = ResolveValue(slot, v, parent, custom, ref expansions);
+            usesContainerUnits |= resolved is not null && resolved.UsesContainerUnits;
             // resolved == null means "unset by default": inherit if the property inherits, else the initial value.
             if (resolved is null)
             {
@@ -1806,6 +1904,7 @@ internal sealed class StyleEngine
         var style = new ComputedStyle(this, parent, [.. ownIds], [.. ownVals], inherited ?? parentInherited, custom, mode);
         style.SetKey(ids, vals, cNames, cVals);
         style.Declared = declared;
+        style.UsesContainerUnits = usesContainerUnits;
         return style;
     }
 

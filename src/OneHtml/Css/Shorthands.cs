@@ -69,7 +69,7 @@ public sealed class ShorthandExpansion
 /// box-model shorthands (<c>margin</c>, <c>padding</c>, <c>inset</c>, <c>border-*</c>, <c>overflow</c>, <c>gap</c>), <c>outline</c>,
 /// <c>border-block</c> and <c>border-inline</c>, <c>text-decoration</c>, <c>list-style</c>, <c>white-space</c>, <c>text-wrap</c>, <c>font</c>,
 /// <c>background</c> (and <c>background-position</c>), <c>transition</c> and <c>animation</c>, <c>place-content</c>, <c>place-items</c>, <c>place-self</c>,
-/// <c>columns</c>, <c>grid-area</c>, <c>grid-row</c>, <c>grid-column</c>, <c>font-variant</c>, <c>font-synthesis</c>, <c>flex</c>, <c>flex-flow</c>, <c>size</c>, <c>animation-range</c>, <c>border-image</c>, <c>text-box</c>, <c>grid-template</c>, <c>grid</c>, <c>mask</c> and <c>offset</c>. Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
+/// <c>columns</c>, <c>container</c>, <c>grid-area</c>, <c>grid-row</c>, <c>grid-column</c>, <c>font-variant</c>, <c>font-synthesis</c>, <c>flex</c>, <c>flex-flow</c>, <c>size</c>, <c>animation-range</c>, <c>border-image</c>, <c>text-box</c>, <c>grid-template</c>, <c>grid</c>, <c>mask</c> and <c>offset</c>. Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
 /// </summary>
 public static partial class Shorthands
 {
@@ -151,6 +151,7 @@ public static partial class Shorthands
             Kind.Flex => Flex(r, slots),
             Kind.FlexFlow => FlexFlow(r, slots),
             Kind.Size => Size(r, slots),
+            Kind.Container => ContainerShorthand(r, slots),
             Kind.AnimationRange => AnimationRange(r, slots),
             Kind.BorderImage => BorderImage(r, slots),
             Kind.TextBox => TextBox(r, slots),
@@ -195,6 +196,7 @@ public static partial class Shorthands
     {
         None,
         Sides,
+        Container,
         LineLike,
         TextDecoration,
         ListStyle,
@@ -256,6 +258,7 @@ public static partial class Shorthands
             case "flex": return Kind.Flex;
             case "flex-flow": return Kind.FlexFlow;
             case "size": return Kind.Size;
+            case "container": return Kind.Container;
             case "animation-range": return Kind.AnimationRange;
             case "border-image": return Kind.BorderImage;
             case "text-box": return Kind.TextBox;

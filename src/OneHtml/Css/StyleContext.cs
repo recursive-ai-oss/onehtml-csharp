@@ -197,6 +197,21 @@ public sealed record StyleContext
     /// <param name="properties">The registrations.</param>
     public StyleContext WithRegisteredProperties(IReadOnlyList<RegisteredProperty> properties) => this with { RegisteredProperties = properties };
 
+    /// <summary>
+    /// The content-box sizes of the query containers, measured by the caller's layout (CSS Conditional 5). Empty by default: size queries are unknown and
+    /// <c>cq*</c> units use the small viewport. The nodes must belong to the document the context is used with.
+    /// </summary>
+    public ContainerSizes ContainerSizes { get; init; } = ContainerSizes.Empty;
+
+    /// <summary>The same context with other container sizes.</summary>
+    /// <param name="sizes">The sizes; they replace the current ones.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="sizes"/> is null.</exception>
+    public StyleContext WithContainerSizes(ContainerSizes sizes)
+    {
+        ArgumentNullException.ThrowIfNull(sizes);
+        return this with { ContainerSizes = sizes };
+    }
+
     /// <summary>The focused element (<c>:focus</c>, and <c>:focus-within</c> on it and its ancestors); the null node for none.</summary>
     public Node Focus { get; init; }
 

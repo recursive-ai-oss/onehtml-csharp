@@ -458,7 +458,8 @@ public sealed class DocumentStyles
         List<FocusAnchor>? anchors = _engine.Db.FocusAnchors;
         // A form-state change also reaches elements the anchors do not name (the controls a fieldset disables, the rest of a radio group),
         // so it takes the scan of every element.
-        if (anchors is null || !from.Hover.Equals(to.Hover) || !from.Active.Equals(to.Active) || !from.Target.Equals(to.Target) || !from.FormState.Equals(to.FormState))
+        // The ancestor walk below follows DOM parents, which stop at a shadow root; a document with shadow trees takes the full scan.
+        if (anchors is null || _doc.Shadow.HasRoots || !from.Hover.Equals(to.Hover) || !from.Active.Equals(to.Active) || !from.Target.Equals(to.Target) || !from.FormState.Equals(to.FormState))
         {
             return false;
         }

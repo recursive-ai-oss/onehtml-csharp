@@ -136,6 +136,7 @@ public class CustomElementRestyleTests
             ["ScopedRegistryTests"] = typeof(ScopedRegistryTests),
             ["ScopedRegistryAdoptionTests"] = typeof(ScopedRegistryAdoptionTests),
             ["ScopedRegistryDocumentTests"] = typeof(ScopedRegistryDocumentTests),
+            ["ConformanceAskTests"] = typeof(RecursiveAI.OneHtml.Tests.Shadow.ConformanceAskTests),
         };
         int named = 0;
         foreach (string line in lines.Skip(1))

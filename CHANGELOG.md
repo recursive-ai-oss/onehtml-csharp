@@ -4,6 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- `slotchange` fired by the notify step is trusted (`IsTrusted` is true), as DOM 4.2.2.5 asks; it was untrusted.
+- A customized built-in made by its own constructor (`CustomElementRegistry.ConstructHtmlElement` with an empty construction stack) now has its definition name as its is value, so `CloneNode` of it finds the definition and the copy is the same customized element.
+- `:focus` matches a shadow host whenever something in its shadow tree is focused, not only for a root that delegates focus, and no longer matches a host for a focused element assigned to its slot. `:focus` rules on a host restyle when focus moves in or out.
+- Inserting a template, or a node that contains it, into its own template contents (or into a descendant of them) throws `HierarchyRequest` (DOM 4.2.3): the host-including ancestor check now steps from template contents to the template element.
+
+### Added
+
+- `CustomElementDefinition.AttributeChangedNs(element, localName, oldValue, newValue, namespaceUri)`: the attribute's namespace as a URI, so any `setAttributeNS` namespace reaches the host. The default calls `AttributeChanged` with the matching `AttributeNamespace`, so existing definitions are unchanged.
+
 ## [1.8.0-preview.4] - 2026-12-05
 
 ### Changed

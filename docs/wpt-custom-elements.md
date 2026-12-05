@@ -7,12 +7,12 @@ The library's tests translate the DOM-level assertions of these pages into C# (`
 | Status | Files | Test calls |
 |---|---:|---:|
 | translated | 20 | 160 |
-| partial | 76 | 535 |
-| none | 107 | 480 |
+| partial | 78 | 544 |
+| none | 105 | 471 |
 | support | 10 | 60 |
 | **all** | **213** | **1235** |
 
-Of 203 test files, 96 have C# coverage (20 translated, 76 partial), holding 695 of 1175 test calls. "Test calls" counts `test()`, `promise_test()` and reactions.js helper calls in the file; a helper call stands for several tests, so the numbers show size, not a pass count.
+Of 203 test files, 98 have C# coverage (20 translated, 78 partial), holding 704 of 1175 test calls. "Test calls" counts `test()`, `promise_test()` and reactions.js helper calls in the file; a helper call stands for several tests, so the numbers show size, not a pass count.
 
 ## Files with no coverage, by reason
 
@@ -21,7 +21,7 @@ Of 203 test files, 96 have C# coverage (20 translated, 76 partial), holding 695 
 | tests a Web IDL interface or reflection the library does not have; the attribute change it causes is covered by the translated reactions tests | 47 | 219 |
 | needs the incremental parser or a script runtime (document.write, script execution during parsing); the hook it calls, CreateElementForToken, is covered | 16 | 83 |
 | host work (events, focus, rendering, form submission, labels); the library holds the data; or form.elements, fieldset.elements and namedItem collections the library does not have | 12 | 57 |
-| tests JavaScript classes, prototypes, new.target, realms or garbage collection, not DOM behaviour | 11 | 50 |
+| tests JavaScript classes, prototypes, new.target, realms or garbage collection, not DOM behaviour | 10 | 45 |
 | crash test whose trigger is script (a constructor, a Proxy or a promise); the library's limits tests cover hostile reentrancy | 5 | 0 |
 | createElementNS with prefixes and namespace checks; the library creates elements by namespace enum and has no prefixes | 4 | 12 |
 | element-reference ARIA reflection and ElementInternals-driven behaviours (IDL) | 4 | 36 |
@@ -54,7 +54,7 @@ Of 203 test files, 96 have C# coverage (20 translated, 76 partial), holding 695 
 | `adopted-callback.html` | 11 | none | adoptNode between documents; the library cannot adopt between documents yet |
 | `append-children-to-new-parent-cycle.html` | 1 | none | adoptNode between documents; the library cannot adopt between documents yet |
 | `attribute-changed-callback.html` | 13 | partial | Observed_attribute_changes_are_reported_with_old_and_new_values, Attribute_namespace_is_passed_to_the_callback, Attribute_changes_before_the_upgrade_are_replayed_by_it; attribute nodes (setAttributeNode, NamedNodeMap) do not exist in the library |
-| `builtin-coverage.html` | 5 | none | tests JavaScript classes, prototypes, new.target, realms or garbage collection, not DOM behaviour |
+| `builtin-coverage.html` | 5 | partial | ConformanceAskTests.Customized_built_ins_keep_their_definition_through_new_create_element_parsing_and_clone; every tag of the table is run through the HTML element constructor, createElement with an is value, the parser and cloneNode; the JavaScript class and constructor property checks are the host's |
 | `connected-callbacks-html-fragment-parsing.html` | 1 | partial | AppendChild_enqueues_a_connected_reaction, RemoveChild_Remove_and_ReplaceChild_enqueue_disconnected, SetInnerHtml_and_InsertAdjacentHtml_construct_and_connect_new_elements, Elements_in_template_content_are_not_upgraded; the createContextualFragment and Range cases need those interfaces |
 | `connected-callbacks-template.html` | 1 | partial | AppendChild_enqueues_a_connected_reaction, RemoveChild_Remove_and_ReplaceChild_enqueue_disconnected, SetInnerHtml_and_InsertAdjacentHtml_construct_and_connect_new_elements, Elements_in_template_content_are_not_upgraded; the createContextualFragment and Range cases need those interfaces |
 | `connected-callbacks.html` | 5 | partial | AppendChild_enqueues_a_connected_reaction, RemoveChild_Remove_and_ReplaceChild_enqueue_disconnected, SetInnerHtml_and_InsertAdjacentHtml_construct_and_connect_new_elements, Elements_in_template_content_are_not_upgraded; the createContextualFragment and Range cases need those interfaces |
@@ -206,7 +206,7 @@ Of 203 test files, 96 have C# coverage (20 translated, 76 partial), holding 695 
 | `registries/initial-about-blank.window.js` | 1 | none | browsing contexts and per-window objects |
 | `registries/per-document.html` | 0 | none | browsing contexts and per-window objects |
 | `registries/pseudo-class-defined.window.js` | 3 | translated | ScopedRegistryTests.Defined_does_not_care_about_the_registry_and_follows_initialize, ScopedRegistryDocumentTests.Defined_in_a_document_without_a_registry_follows_initialize |
-| `registries/scoped-custom-element-registry-customelementregistry-attribute-in-xhtml.xhtml` | 4 | `ScopedRegistryTests` (`The_XML_parser_*`, `The_XML_fragment_parser_*`) | partial: the marked-element assertions are translated; the assertions that an unmarked element gets the page's global registry need a document with one (a ParseXml document has none), and the script that defines c-d before parsing is replaced by defining it afterwards |
+| `registries/scoped-custom-element-registry-customelementregistry-attribute-in-xhtml.xhtml` | 4 | partial | ScopedRegistryTests.The_XML_parser_gives_an_element_with_customelementregistry_a_null_registry, ScopedRegistryTests.The_XML_fragment_parser_gives_an_element_with_customelementregistry_a_null_registry; the marked-element assertions are translated; the assertions that an unmarked element gets the page's global registry need a document with one (a ParseXml document has none), and the script that defines c-d before parsing is replaced by defining it afterwards |
 | `registries/scoped-custom-element-registry-customelementregistry-attribute.html` | 17 | partial | ScopedRegistryTests.The_parser_gives_elements_with_the_customelementregistry_attribute_and_their_descendants_a_null_registry, ScopedRegistryTests.Setting_the_attribute_after_creation_does_not_change_the_registry_and_clones_keep_null, ScopedRegistryTests.Descendants_of_an_element_with_a_null_registry_use_it_and_the_attribute_in_a_constructor_changes_nothing; the iframe and srcdoc documents are not translated; their cases run in one document |
 | `registries/scoped-registry-append.html` | 16 | partial | ScopedRegistryTests.Appending_nodes_with_a_null_registry_within_the_document_does_not_set_the_registry, ScopedRegistryTests.A_node_taken_out_of_template_content_gets_the_global_registry_when_it_is_inserted, ScopedRegistryTests.Declarative_roots_in_cloned_template_content_gain_or_keep_registries_when_adopted, ScopedRegistryTests.Adopted_null_registry_elements_take_the_effective_global_registry_of_their_parent, ScopedRegistryDocumentTests.A_node_from_a_document_without_a_registry_gets_the_global_registry_and_is_upgraded_in_a_window_document, ScopedRegistryDocumentTests.Elements_made_in_each_kind_of_document_without_a_browsing_context_have_a_null_registry; the cases that use iframes and a second window are not translated |
 | `registries/scoped-registry-define-upgrade-criteria.html` | 14 | partial | ScopedRegistryTests.Defining_in_a_scoped_registry_upgrades_the_nodes_associated_with_it, ScopedRegistryTests.Defining_in_the_global_registry_does_not_touch_roots_that_use_a_scoped_registry, ScopedRegistryTests.Defining_in_the_global_registry_affects_roots_that_also_use_the_global_registry, ScopedRegistryTests.Defining_in_a_scoped_registry_affects_all_its_roots_and_no_other_tree, ScopedRegistryTests.Defining_in_a_scoped_registry_upgrades_nodes_moved_to_another_tree, ScopedRegistryTests.Defining_in_a_scoped_registry_does_not_upgrade_disconnected_elements; the tests with iframes, other windows, constructed documents and detached frames are not translated |

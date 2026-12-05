@@ -212,6 +212,11 @@ public sealed partial class MutableDocument
 
     private bool IsDoctype(int s) => s >= 0 && _kind[s] == (byte)NodeKind.DocumentType;
 
+    // The step up of "host-including inclusive ancestor" (DOM 4.2.1): the parent, or for the root of a shadow tree its host, or for a template's
+    // contents (a DocumentFragment whose host is the template element, HTML 4.12.3) the template. -1 at the top.
+    private int HostIncludingParent(int p) =>
+        _parent[p] >= 0 ? _parent[p] : (_kind[p] is (byte)NodeKind.ShadowRoot or (byte)NodeKind.DocumentFragment ? _owner[p] : -1);
+
     // DOM 4.2.3 "ensure pre-insertion validity" steps 1 and 2, which come before every check that looks at the child.
     private void CheckParentAndAncestor(int parent, int node)
     {
@@ -223,7 +228,7 @@ public sealed partial class MutableDocument
 
         // DOM 4.2.3: a node cannot go into a host-including descendant of itself, so the walk goes from a shadow root to its host.
         int guard = 0;
-        for (int p = parent; p >= 0 && guard++ <= _count; p = _parent[p] >= 0 ? _parent[p] : (_kind[p] == (byte)NodeKind.ShadowRoot ? _owner[p] : -1))
+        for (int p = parent; p >= 0 && guard++ <= _count; p = HostIncludingParent(p))
         {
             if (p == node)
             {
@@ -662,7 +667,7 @@ public sealed partial class MutableDocument
                 throw new DomException(DomExceptionKind.HierarchyRequest, "This node cannot be a child here.");
             }
 
-            for (int p = parent; p >= 0; p = _parent[p] >= 0 ? _parent[p] : (_kind[p] == (byte)NodeKind.ShadowRoot ? _owner[p] : -1))
+            for (int p = parent; p >= 0; p = HostIncludingParent(p))
             {
                 if (p == n)
                 {

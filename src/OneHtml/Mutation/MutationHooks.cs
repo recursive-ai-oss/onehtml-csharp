@@ -420,6 +420,14 @@ public sealed partial class MutableDocument
         }
     }
 
+    private static string? StandardAttributeUri(AttributeNamespace ns) => ns switch
+    {
+        AttributeNamespace.XLink => XmlNames.XLink,
+        AttributeNamespace.Xml => XmlNames.Xml,
+        AttributeNamespace.Xmlns => XmlNames.Xmlns,
+        _ => null,
+    };
+
     private void FireAttribute(int element, string localName, AttributeNamespace ns, string? oldValue, string? value, string? namespaceUri = null)
     {
         HookReg[]? regs = _hooks;
@@ -433,7 +441,7 @@ public sealed partial class MutableDocument
             if (HookMatches(r, element))
             {
                 r.Hooks.AttributeChangeSteps(Make(element), localName, ns, oldValue, value);
-                r.Hooks.AttributeChangeStepsNs(Make(element), localName, namespaceUri, oldValue, value);
+                r.Hooks.AttributeChangeStepsNs(Make(element), localName, namespaceUri ?? StandardAttributeUri(ns), oldValue, value);
             }
         }
     }

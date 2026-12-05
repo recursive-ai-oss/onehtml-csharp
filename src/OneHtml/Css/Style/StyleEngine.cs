@@ -1071,22 +1071,23 @@ internal sealed class StyleEngine
     /// of the rules whose selector ends in that pseudo-element and whose rest matches the element, inheriting from the
     /// element's own style (CSS Pseudo-Elements 4 section 3). Returns null when no rule applies.
     /// </summary>
-    public ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight = false, ComputedStyle? highlightParent = null)
+    public ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight = false, ComputedStyle? highlightParent = null, bool force = false)
     {
-        if (!Db.PseudoIndex.TryGetValue(pseudo, out RuleIndex? index))
+        // With force the style exists even when no rule styles this pseudo-element anywhere: the default highlight style of a name no rule uses.
+        if (!Db.PseudoIndex.TryGetValue(pseudo, out RuleIndex? index) && !force)
         {
             return null;
         }
 
         // A highlight style also exists when only an ancestor's does (highlight inheritance), with no rule of its own.
-        bool inherits = highlight && highlightParent is not null;
+        bool inherits = highlight && (highlightParent is not null || force);
 
         // ::first-line and ::first-letter take a limited set of properties.
         int formatted = pseudo == "first-line" ? 1 : pseudo == "first-letter" ? 2 : 0;
         CascadeScratch s = GetScratch();
         s.Candidates.Clear();
         s.Matched.Clear();
-        index.Collect(el, s.Candidates);
+        index?.Collect(el, s.Candidates);
         bool scopedPseudo = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         if (s.Candidates.Count == 0 && !inherits && !scopedPseudo)
         {
@@ -1185,7 +1186,7 @@ internal sealed class StyleEngine
             // properties that do not inherit (background-color, text-decoration-line), at the lowest priority.
             foreach (int id in HighlightProperties.Ids)
             {
-                if (s.Stamp[id] != s.Epoch && highlightParent!.Get(id) is { IsInitial: false } inheritedValue)
+                if (highlightParent is not null && s.Stamp[id] != s.Epoch && highlightParent.Get(id) is { IsInitial: false } inheritedValue)
                 {
                     Offer(s, new Cand { V = inheritedValue });
                 }
@@ -1228,6 +1229,48 @@ internal sealed class StyleEngine
         }
 
         return parent;
+    }
+
+    /// <summary>
+    /// The style of an element's highlight pseudo-element by its index name (<c>selection</c>, <c>spelling-error</c>, <c>grammar-error</c>, <c>target-text</c> or
+    /// <c>highlight(name)</c>), as <see cref="ComputeHighlight"/> but never null: with no rule on the element or an ancestor it is the default highlight style,
+    /// the element's own inherited values with every highlight property at its initial value. <paramref name="keyOf"/> gives the cache key of an element's
+    /// highlight; its lowest bit must be clear, which <paramref name="cache"/> uses to keep the default under the key with the bit set.
+    /// </summary>
+    public ComputedStyle ComputeNamedHighlight(Node el, string name, Func<int, long> keyOf, Func<int, ComputedStyle> styleOf, ConcurrentDictionary<long, ComputedStyle?> cache, SelectorMatchOptions? options)
+    {
+        Arena a = el.Document!.Arena;
+        var chain = new List<int>();
+        for (int i = el.Index; i >= 0 && a.Kind[i] == (byte)NodeKind.Element; i = a.Parent[i])
+        {
+            chain.Add(i);
+        }
+
+        ComputedStyle? parent = null;
+        for (int k = chain.Count - 1; k >= 0; k--)
+        {
+            int idx = chain[k];
+            long key = keyOf(idx);
+            if (!cache.TryGetValue(key, out ComputedStyle? own))
+            {
+                own = cache.GetOrAdd(key, ComputePseudo(new Node(el.Document, idx), name, styleOf(idx), options, true, parent));
+            }
+
+            parent = own;
+        }
+
+        if (parent is not null)
+        {
+            return parent;
+        }
+
+        long defaultKey = keyOf(el.Index) | 1;
+        if (!cache.TryGetValue(defaultKey, out ComputedStyle? def))
+        {
+            def = cache.GetOrAdd(defaultKey, ComputePseudo(el, name, styleOf(el.Index), options, true, null, true));
+        }
+
+        return def!;
     }
 
     // Drops the sources whose enclosing @container conditions are not true for the element (CSS Conditional 5 §5.4: a rule applies only when its

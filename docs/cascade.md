@@ -708,6 +708,53 @@ gives to every highlight pseudo-element but for the text-decoration details it l
 in error, and how overlapping highlights paint (spelling over grammar over selection), is the renderer's. `RestyleResult.PseudoElementsMayDiffer` adds the
 descendants of an element that may differ when the sheets have a rule for either pseudo-element.
 
+### `GetHighlightStyle`: `::highlight()`, `::target-text` and the named highlights
+
+`DocumentStyles.GetHighlightStyle(element, name)` and `LiveDocumentStyles.GetHighlightStyle(element, name)` give the computed style of one highlight
+pseudo-element of an element, by name, and never return null. The library holds no highlight registry: the caller (a renderer or a script host) says
+which names exist and which ranges they cover, and asks for the style of each.
+
+- **Names.** `"::selection"`, `"::spelling-error"`, `"::grammar-error"` and `"::target-text"` (colons required, ASCII case-insensitive) are the user
+  agent's highlights; anything else is a custom highlight, the `<custom-ident>` of `::highlight(name)`, which is case-sensitive (`"selection"` without
+  colons is a custom highlight named selection). An empty name is an `ArgumentException`. `::selection`, `::spelling-error` and `::grammar-error` give the
+  same object as `GetPseudoStyle` where that has a style. Rules for `::highlight(x)` are indexed by name, so `::highlight(x)` never reaches `::highlight(y)`.
+- **The same machinery as `::selection`.** Only `HighlightProperties` are taken from the rules (colours, text decoration, `text-shadow`, the SVG paints,
+  `stroke-width`, custom properties), and highlight inheritance comes from the parent element's style of the same highlight, not from the originating
+  element, for non-inherited properties too. Chrome 156 shows the same for every name: with `#d::highlight(x){color:red;background-color:yellow}` and
+  `#p::highlight(x){color:blue}` for a `p` in the `div`, a `span` in the `p` reads blue on yellow and a sibling `p` reads red on yellow.
+- **Custom properties** are the originating element's overlaid with those the highlight's own rules set, and are not inherited between highlights
+  (Chrome 156: a child's `::highlight(w2)` reads the element's `--k`, not its parent highlight's). `var()` in a highlight reads that overlay.
+- **The default style.** A name no rule uses, or an element none of whose ancestors have a rule for it, gets the default highlight style: the originating
+  element's inherited values, every highlight property that does not inherit at its initial value (`background-color: transparent`,
+  `text-decoration-line: none`). This differs from `GetPseudoStyle(..., Selection)`, which is null there. Chrome 156 answers
+  `getComputedStyle(el, "::highlight(unused)")` with the element's colour on a transparent background; asked for several elements in a row it
+  repeats the first element's answer for the others (a Chrome caching quirk the library does not copy).
+- **Caching.** Per name, per element, with the parent highlight's style as the dependency (`LiveDocumentStyles` rebuilds a level when its style, the
+  highlight above it or, for rules with a state pseudo-class, the state changed). At most 4096 distinct names are cached per view; a name past that is
+  computed on each call without being kept. `RestyleResult.PseudoElementsMayDiffer` adds the descendants of an element that may differ when the sheets
+  have a rule for any highlight pseudo-element.
+- **Not done:** which text each highlight covers, painting order and priority between highlights (the registry's `priority`), and `::highlight()` with a
+  pseudo-class or another pseudo-element after it.
+
+### Legacy `display: -webkit-box` and `-webkit-inline-box`
+
+The Compatibility Standard's legacy box values are `display` values: `-webkit-box` is `DisplayValue` with `Outside == Block` and
+`Inside == DisplayInside.WebkitBox`, `-webkit-inline-box` the same with `Outside == Inline`. They are single keywords (`block -webkit-box`,
+`-webkit-box flow` and `list-item -webkit-box` are invalid, as in Chrome 156) and serialize as written. Blockification (floats, absolutely positioned
+boxes) turns `-webkit-inline-box` into `-webkit-box`, as Chrome computes. `-webkit-flex` and `-webkit-inline-flex` are `flex` and `inline-flex`.
+
+The legacy properties have the grammar and initial values Chrome 156 shows (none inherits): `-webkit-box-orient: horizontal | vertical | inline-axis |
+block-axis` (initial `horizontal`; computed `inline-axis` is `horizontal` and `block-axis` is `vertical`), `-webkit-box-align: stretch | start | center | end
+| baseline`, `-webkit-box-pack: start | center | end | justify`, `-webkit-box-flex: <number>` (negative values accepted, initial 0),
+`-webkit-box-ordinal-group: <integer >= 1>`, `-webkit-box-direction: normal | reverse` and `-webkit-line-clamp: none | <integer >= 1>`. The
+property table gets them from the generator's `PROPERTY_PATCHES` because the pinned extract names them without defining them.
+
+**Legacy line clamping.** A `-webkit-box` or `-webkit-inline-box` whose `-webkit-line-clamp` is an integer and whose `-webkit-box-orient` is `vertical` or
+`block-axis` computes to `flow-root` (`inline-block` for the inline form), the way Chrome 156 reports it: the box is an ordinary block container that
+clamps its lines, and `ComputedStyle.IsLegacyLineClamp` says so (the clamp itself is the renderer's). With a horizontal orientation, `-webkit-line-clamp:
+none` or no clamp it stays `-webkit-box`; `display: block` is never changed. `line-clamp`, `max-lines` and `block-ellipsis` are CSS Overflow 4 properties that
+Chrome 156 does not ship; the library follows the specification's grammar for them (WPT `css-overflow/parsing/line-clamp-*` and `webkit-line-clamp-*`).
+
 ### `::file-selector-button`
 
 CSS Pseudo-Elements 4 section 5 (`::-webkit-file-upload-button` is not an alias). `GetPseudoStyle(input, PseudoElementKind.FileSelectorButton)` is null for anything but an

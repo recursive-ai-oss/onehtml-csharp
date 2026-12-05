@@ -72,8 +72,53 @@ internal static class PseudoNames
             return i < 0 ? [] : [ScrollButtonNames[i]];
         }
 
+        // ::highlight(<custom-ident>) is indexed per name (CSS Pseudo-Elements 4 section 3.1); the name is case-sensitive.
+        if (s.Name == "highlight")
+        {
+            return s.Strings is { Length: 1 } ? [HighlightIndexName(s.Strings[0])] : [];
+        }
+
         return Canonical(s.Name) is { } n ? [n] : [];
     }
+
+    /// <summary>The most distinct highlight names one style view caches; a name past that is computed without being kept.</summary>
+    public const int MaxCachedHighlightNames = 4096;
+
+    /// <summary>
+    /// The index name of the highlight <c>GetHighlightStyle</c> was asked for: <c>::selection</c>, <c>::spelling-error</c>, <c>::grammar-error</c> and
+    /// <c>::target-text</c> (written with their colons, ASCII case-insensitive) name the user agent's highlights, anything else is the name of a custom
+    /// highlight, as <c>::highlight(name)</c> writes it (case-sensitive).
+    /// </summary>
+    public static string HighlightIndexNameOf(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length == 0)
+        {
+            throw new ArgumentException("A highlight name is not empty.", nameof(name));
+        }
+
+        if (name.StartsWith("::", StringComparison.Ordinal))
+        {
+            string rest = name.Substring(2);
+            foreach (string ua in UserAgentHighlights)
+            {
+                if (string.Equals(rest, ua, StringComparison.OrdinalIgnoreCase))
+                {
+                    return ua;
+                }
+            }
+        }
+
+        return HighlightIndexName(name);
+    }
+
+    private static readonly string[] UserAgentHighlights = ["selection", "spelling-error", "grammar-error", "target-text"];
+
+    /// <summary>The name a custom highlight's rules are indexed under.</summary>
+    public static string HighlightIndexName(string customIdent) => "highlight(" + customIdent + ")";
+
+    /// <summary>True for the index name of a highlight pseudo-element that has no <see cref="PseudoElementKind"/>: <c>::highlight()</c> and <c>::target-text</c>.</summary>
+    public static bool IsNamedHighlightIndex(string indexName) => indexName == "target-text" || indexName.StartsWith("highlight(", StringComparison.Ordinal);
 
     /// <summary>
     /// The name a style is indexed under for a pseudo-element written in a selector (lowercased), or null when no style is served for it.
@@ -83,7 +128,7 @@ internal static class PseudoNames
     public static string? Canonical(string? selectorName) => selectorName switch
     {
         "before" or "after" or "marker" or "selection" or "placeholder" or "slider-thumb" or "slider-track" or "slider-fill" or "first-line" or "first-letter"
-            or "scroll-marker-group" or "spelling-error" or "grammar-error" or "file-selector-button" or "details-content" or "backdrop" => selectorName,
+            or "scroll-marker-group" or "spelling-error" or "grammar-error" or "target-text" or "file-selector-button" or "details-content" or "backdrop" => selectorName,
         "-webkit-input-placeholder" => "placeholder",
         "-webkit-slider-thumb" or "-moz-range-thumb" => "slider-thumb",
         "-webkit-slider-runnable-track" or "-moz-range-track" => "slider-track",

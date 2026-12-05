@@ -446,7 +446,7 @@ internal sealed class IdenticalLinksSameContextRule : AriaRule
         for (Node p = FlatTree.ParentElement(link); !p.IsNull; p = FlatTree.ParentElement(p))
         {
             string display = context.Styles.GetStyle(p).GetPropertyValue("display");
-            if (display is "block" or "list-item" or "table-cell" or "flow-root" || display.StartsWith("table", StringComparison.Ordinal) || display.StartsWith("flex", StringComparison.Ordinal) || display.StartsWith("grid", StringComparison.Ordinal))
+            if (display is "block" or "list-item" or "table-cell" or "flow-root" or "-webkit-box" || display.StartsWith("table", StringComparison.Ordinal) || display.StartsWith("flex", StringComparison.Ordinal) || display.StartsWith("grid", StringComparison.Ordinal))
             {
                 return p.Index;
             }

@@ -43,6 +43,12 @@ public enum DisplayInside : byte
 
     /// <summary><c>grid-lanes</c>: a grid lanes container (CSS Grid Layout 3 §2.2), laid out in the grid axis like <see cref="Grid"/> and flowing in the other.</summary>
     GridLanes,
+
+    /// <summary>
+    /// <c>-webkit-box</c> and <c>-webkit-inline-box</c>: the legacy flexible box of the Compatibility Standard (section 5, "Legacy Layout Values"). A renderer that
+    /// lays out <c>-webkit-line-clamp</c> reads this together with <c>-webkit-box-orient</c> and <c>-webkit-line-clamp</c>.
+    /// </summary>
+    WebkitBox,
 }
 
 /// <summary>Which of the forms of <c>display</c> a value is (CSS Display 3 §2).</summary>
@@ -160,6 +166,20 @@ public readonly struct DisplayValue : IEquatable<DisplayValue>
                 case "inline-grid-lanes":
                     display = new DisplayValue(DisplayKind.Box, DisplayOutside.Inline, DisplayInside.GridLanes, false, null);
                     return true;
+                // Compatibility Standard 5.1: the legacy -webkit- values are single keywords only (no two-keyword form), and the prefixed
+                // flex keywords are the flex boxes themselves.
+                case "-webkit-box":
+                    display = new DisplayValue(DisplayKind.Box, DisplayOutside.Block, DisplayInside.WebkitBox, false, null);
+                    return true;
+                case "-webkit-inline-box":
+                    display = new DisplayValue(DisplayKind.Box, DisplayOutside.Inline, DisplayInside.WebkitBox, false, null);
+                    return true;
+                case "-webkit-flex":
+                    display = new DisplayValue(DisplayKind.Box, DisplayOutside.Block, DisplayInside.Flex, false, null);
+                    return true;
+                case "-webkit-inline-flex":
+                    display = new DisplayValue(DisplayKind.Box, DisplayOutside.Inline, DisplayInside.Flex, false, null);
+                    return true;
             }
         }
 
@@ -267,6 +287,7 @@ public readonly struct DisplayValue : IEquatable<DisplayValue>
             DisplayInside.Flex => Outside == DisplayOutside.Block ? "flex" : Outside == DisplayOutside.Inline ? "inline-flex" : "run-in flex",
             DisplayInside.Grid => Outside == DisplayOutside.Block ? "grid" : Outside == DisplayOutside.Inline ? "inline-grid" : "run-in grid",
             DisplayInside.GridLanes => Outside == DisplayOutside.Block ? "grid-lanes" : Outside == DisplayOutside.Inline ? (_twoKeyword ? "inline grid-lanes" : "inline-grid-lanes") : "run-in grid-lanes",
+            DisplayInside.WebkitBox => Outside == DisplayOutside.Inline ? "-webkit-inline-box" : "-webkit-box",
             DisplayInside.Ruby => Outside == DisplayOutside.Inline ? "ruby" : o + " ruby",
             _ => Outside == DisplayOutside.Block ? "math" : o + " math",
         };

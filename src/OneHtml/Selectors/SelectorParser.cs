@@ -1205,7 +1205,8 @@ internal static class SelectorParser
                 // After a pseudo-element only the pseudo-classes that do not depend on tree position may follow: user-action
                 // ones, and after ::part() also the element-state ones. After ::slotted() only :is() and :where() parse, and every
                 // item of theirs is invalid (see below).
-                bool ok = lastPe == "part" ? s_afterPart.Contains(lower) : lastPe == "slotted" ? lower is "is" or "where" : s_afterPseudoElement.Contains(lower);
+                // ::highlight() takes no pseudo-class after it (WPT css-highlight-api/highlight-pseudo-parsing.html).
+                bool ok = lastPe != "highlight" && (lastPe == "part" ? s_afterPart.Contains(lower) : lastPe == "slotted" ? lower is "is" or "where" : s_afterPseudoElement.Contains(lower));
                 if (!ok)
                 {
                     return null;

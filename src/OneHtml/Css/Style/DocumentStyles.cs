@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Mutation;
@@ -149,6 +150,8 @@ public sealed class DocumentStyles
     private readonly DocumentStyles? _fallback;
     private readonly Dictionary<int, ComputedStyle>? _overlay;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<long, ComputedStyle?> _pseudo = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, ComputedStyle?> _highlights = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _highlightNames = new(StringComparer.Ordinal);
 
     private DocumentStyles(Document doc, StyleContext context, StyleSourceOptions options, StyleEngine engine, DocumentStyles? fallback)
     {
@@ -432,6 +435,52 @@ public sealed class DocumentStyles
         }
 
         return _pseudo.GetOrAdd(key, built);
+    }
+
+    /// <summary>
+    /// The computed style of an element's highlight pseudo-element (CSS Pseudo-Elements 4 section 3): <c>::highlight(name)</c> for a custom highlight,
+    /// or one of the user agent's, <c>"::selection"</c>, <c>"::spelling-error"</c>, <c>"::grammar-error"</c> and <c>"::target-text"</c> (the colons are
+    /// required and the letters are ASCII case-insensitive; anything else is a custom name, which is case-sensitive). The library holds no highlight
+    /// registry, so the caller says which names exist and which ranges they cover.
+    /// <para>
+    /// Only the highlight properties apply (section 3.1): <c>color</c>, <c>background-color</c>, the <c>text-decoration</c> longhands,
+    /// <c>text-shadow</c>, the SVG paints <c>fill</c> and <c>stroke</c>, <c>stroke-width</c>, and custom properties; every other property is dropped from the
+    /// rules, and is the originating element's inherited value or its initial value. The style inherits from the same highlight of the parent element
+    /// (section 3.2, highlight inheritance), not from the originating element, even for properties that do not inherit (a parent's
+    /// <c>background-color</c> reaches its children's highlight); custom properties are the exception, which come from the originating element as they
+    /// do in Chrome. <c>var()</c> reads the originating element's custom properties overlaid with those the highlight's own rules set. A name no rule
+    /// uses, or an element none of whose ancestors have a rule for it, gets the default highlight style: the element's inherited values and the
+    /// initial value of every highlight property that does not inherit. The result is never null.
+    /// </para>
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="name">The highlight, as described above.</param>
+    /// <exception cref="ArgumentException">The node is not an element of this document, or the name is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    public ComputedStyle GetHighlightStyle(Node element, string name)
+    {
+        if (element.IsNull || !ReferenceEquals(element.Document, _doc) || !element.IsElement)
+        {
+            throw new ArgumentException("The node is not an element of this document.", nameof(element));
+        }
+
+        string indexName = PseudoNames.HighlightIndexNameOf(name);
+        System.Collections.Concurrent.ConcurrentDictionary<long, ComputedStyle?> cache = _highlights;
+        if (!_highlightNames.TryGetValue(indexName, out int id))
+        {
+            if (_highlightNames.Count >= PseudoNames.MaxCachedHighlightNames)
+            {
+                // Past the bound a name is computed in a cache of its own call, so a caller cannot make the view grow without limit.
+                id = 0;
+                cache = new();
+            }
+            else
+            {
+                id = _highlightNames.GetOrAdd(indexName, _ => _highlightNames.Count + 1);
+            }
+        }
+
+        return _engine.ComputeNamedHighlight(element, indexName, i => ((long)i << 16) | ((long)id << 1), StyleOf, cache, _match);
     }
 
     /// <summary>Computes the style of every element now, in document order.</summary>
@@ -1079,7 +1128,8 @@ public sealed class DocumentStyles
         if (pseudoAffected is not null)
         {
             pseudoAffected.UnionWith(changed);
-            if (engine.Db.PseudoIndex.ContainsKey("selection") || engine.Db.PseudoIndex.ContainsKey("spelling-error") || engine.Db.PseudoIndex.ContainsKey("grammar-error"))
+            if (engine.Db.PseudoIndex.ContainsKey("selection") || engine.Db.PseudoIndex.ContainsKey("spelling-error") || engine.Db.PseudoIndex.ContainsKey("grammar-error")
+                || engine.Db.PseudoIndex.Keys.Any(PseudoNames.IsNamedHighlightIndex))
             {
                 AddHighlightDescendants(view._doc.Arena, pseudoAffected);
             }

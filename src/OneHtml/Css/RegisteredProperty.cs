@@ -410,6 +410,8 @@ public sealed class RegisteredProperty
     private static bool IsContextLength(CssUnit u) =>
         CssUnits.GetDimension(u) == CssDimension.Length && u != CssUnit.Px && !CssUnits.IsAbsoluteLength(u) && !CssUnits.IsViewportRelative(u);
 
+    private static readonly ColorParseOptions DarkColors = new() { DarkScheme = true };
+
     private static string? Leaf(string type, TokenRange r, int i, in LengthContext ctx, bool independentOnly)
     {
         if (type[0] == '\'')
@@ -453,7 +455,7 @@ public sealed class RegisteredProperty
                 return CssQuantity.TryParse(r, i, QuantityKinds.Resolution | QuantityKinds.NonNegative, null, out q, out _) ? CssUnits.FormatNumber(q.Resolve(in ctx)) + "dppx" : null;
             case "color":
             {
-                if (!CssColorParser.TryParseAt(r, i, ColorParseOptions.Default, 0, out CssColor c, out int next) || next != r.Next(i))
+                if (!CssColorParser.TryParseAt(r, i, ctx.DarkScheme ? DarkColors : ColorParseOptions.Default, 0, out CssColor c, out int next) || next != r.Next(i))
                 {
                     return null;
                 }

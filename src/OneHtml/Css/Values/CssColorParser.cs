@@ -48,6 +48,16 @@ internal static class CssColorParser
         return d.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
+    // The dark-scheme values of the system colors that differ from the light ones (CSS Color Adjust 1 section 2: the used color scheme picks the
+    // palette). Like the light table, a documented choice rather than a measurement of any browser.
+    private static readonly FrozenDictionary<string, int> DarkSystem = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ButtonFace"] = 0x6B6B6B, ["ButtonText"] = 0xFFFFFF, ["Canvas"] = 0x121212, ["CanvasText"] = 0xFFFFFF,
+        ["Field"] = 0x3B3B3B, ["FieldText"] = 0xFFFFFF, ["GrayText"] = 0xA9A9A9, ["LinkText"] = 0x9E9EFF,
+        ["VisitedText"] = 0xD0ADF6, ["ActiveText"] = 0xFF9E9E, ["Window"] = 0x121212, ["WindowText"] = 0xFFFFFF,
+        ["Menu"] = 0x3B3B3B, ["MenuText"] = 0xFFFFFF, ["InfoBackground"] = 0x3B3B3B, ["InfoText"] = 0xFFFFFF,
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
     private static CssColor FromRgb24(int rgb, string? system = null) =>
         new(ColorSpace.Srgb, ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, 1, 0, true, ColorKind.Value, system);
 
@@ -87,6 +97,11 @@ internal static class CssColorParser
 
                 if (System.TryGetValue(name, out rgb))
                 {
+                    if (opt.DarkScheme && DarkSystem.TryGetValue(name, out int darkRgb))
+                    {
+                        rgb = darkRgb;
+                    }
+
                     color = FromRgb24(rgb, name.AsciiLower());
                     return true;
                 }

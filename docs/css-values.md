@@ -85,6 +85,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
 - Forms: named colors, hex (3, 4, 6, 8 digits), `rgb() rgba() hsl() hsla() hwb() lab() lch() oklab() oklch()`,
   `color()` with the predefined spaces except `display-p3-linear`, `color-mix()`, relative color syntax,
   `light-dark()`, `currentcolor`, `transparent` and the system colors.
+  `light-dark()` and the system colors use the element's used color scheme (CSS Color Adjust 1 section 2): a `color-scheme` naming only `light` or only `dark` (with or without `only`) decides; a list naming both follows `prefers-color-scheme`; `normal` (or no declaration) is the user agent's default, light, whatever the preference. The scheme is inherited. A registered `<color>` custom property is computed under the scheme of the element that declares it, and its children inherit that computed value. System colors have a light and a dark palette (the dark one covers Canvas, CanvasText, Field, FieldText, ButtonFace, ButtonText, GrayText, the link colors, Window, WindowText, Menu, MenuText, InfoBackground and InfoText).
 - **Legacy serialization** (hex, named, `rgb()`, `hsl()`, `hwb()`, with no `none`): `rgb(r, g, b)` or
   `rgba(r, g, b, a)` with channels rounded half up to integers 0..255 and the alpha stored as 8 bits and written with
   the two-decimal rule of Color 4 §16.1.1 (`#00000088` is `rgba(0, 0, 0, 0.53)`).

@@ -378,7 +378,7 @@ Console.WriteLine($"scoped={scopedOk}");
 
 // The incremental parser: bytes in pieces, a stop at a script, document.write, a nested script, a custom element hook.
 var incr = new RecursiveAI.OneHtml.Parsing.IncrementalParser();
-byte[] incrBytes = System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><body><p>h\u00e9llo<script>A</script>tail<div><template shadowrootmode=open><slot></slot></template></div>");
+byte[] incrBytes = System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><meta charset=utf-8><body><p>h\u00e9llo<script>A</script>tail<div><template shadowrootmode=open><slot></slot></template></div>");
 int incrScripts = 0;
 void IncrRun(RecursiveAI.OneHtml.Parsing.ParserResult r)
 {
@@ -406,7 +406,7 @@ IncrRun(incr.End());
 incr.Document.Commit();
 string incrHtml = incr.Document.SerializeChildren(incr.Document.DocumentElement.LastChild);
 bool incrOk = incr.IsFinished && incrScripts == 2 && incr.ScriptNestingLevel == 0
-    && incrHtml.StartsWith("<p>h\u00e9llo<script>A</script><script>B</script><b>w</b>tail<div>", StringComparison.Ordinal)
+    && incrHtml.StartsWith("<p>h\u00e9llo<script>A</script><script>B</script><b>w</b>tail</p><div>", StringComparison.Ordinal)
     && incr.Document.Snapshot().Document.GetElementById("x").IsNull;
 Console.WriteLine($"incremental={incrOk} scripts={incrScripts}");
 

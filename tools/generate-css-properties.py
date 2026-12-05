@@ -54,6 +54,11 @@ OVERRIDES = [
 ]
 
 
+# Longhand lists the pinned extract leaves out. `text-box` is a shorthand of text-box-trim and text-box-edge in CSS Inline 3
+# (https://drafts.csswg.org/css-inline-3/#text-box-shorthand) but the extract's row has no longhands.
+LONGHAND_PATCHES = {"text-box": ["text-box-trim", "text-box-edge"]}
+
+
 def cs(s):
     if s is None:
         return "null"
@@ -109,6 +114,10 @@ def main():
     for o in OVERRIDES:
         assert o["name"] not in have, o["name"]
         props.append(o)
+    for p in props:
+        if p["name"] in LONGHAND_PATCHES:
+            assert not p.get("longhands"), p["name"]
+            p["longhands"] = LONGHAND_PATCHES[p["name"]]
     props.sort(key=lambda p: p["name"])
     names = [p["name"] for p in props]
     assert len(set(names)) == len(names)
@@ -158,6 +167,8 @@ def main():
 // extract has no row for them; their source is https://drafts.csswg.org/css-grid-3/ (editor's draft of 21 October 2026, which
 // renamed flow-tolerance to fit-tolerance and leaves the orientation property open) and the web-platform-tests tentative parsing
 // tests css/css-grid/grid-lanes/tentative/parsing/ at commit ffc4686d117de150daf1287809302e3edea82dc6.
+// text-box gets its two longhands from the generator's LONGHAND_PATCHES: CSS Inline 3 defines it as a shorthand of text-box-trim and
+// text-box-edge (https://drafts.csswg.org/css-inline-3/#text-box-shorthand), but the extract's row lists none.
 // The data is extracted from the W3C and WHATWG CSS specifications' property definitions; see
 // THIRD-PARTY-NOTICES.md for the licences.
 // </auto-generated>

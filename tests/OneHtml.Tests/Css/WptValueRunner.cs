@@ -687,6 +687,19 @@ internal sealed class WptValueRunner
                 }
             }
 
+            if (found is null && canonical == "background-position")
+            {
+                // background-position is itself a shorthand of the two axes: write the layers back as "x y" pairs.
+                string[] xs = LayerTexts(ex, "background-position-x"), ys = LayerTexts(ex, "background-position-y");
+                string joined = string.Join(", ", xs.Zip(ys, (x, y) => x + " " + y));
+                if (xs.Length == 0 || xs.Length != ys.Length || Squash(joined) != Squash(w))
+                {
+                    return $"{longhand}: got '{joined}', expected '{w}'";
+                }
+
+                continue;
+            }
+
             if (found is not { } f)
             {
                 return "longhand not set: " + longhand;
@@ -702,6 +715,24 @@ internal sealed class WptValueRunner
         }
 
         return null;
+    }
+
+    private static string[] LayerTexts(ShorthandExpansion ex, string longhand)
+    {
+        foreach (ExpandedLonghand l in ex.Longhands)
+        {
+            if (l.Name == longhand && l.Keyword == CssWideKeyword.None)
+            {
+                return Squash(l.Value.Raw.ToString()).Split(',', StringSplitOptions.TrimEntries);
+            }
+
+            if (l.Name == longhand && l.Keyword == CssWideKeyword.Initial && PropertyTable.TryGet(longhand, out PropertyInfo? info) && info.InitialText is { } initial)
+            {
+                return [Squash(initial)];
+            }
+        }
+
+        return [];
     }
 
     private static string? Invalid(string prop, string value)

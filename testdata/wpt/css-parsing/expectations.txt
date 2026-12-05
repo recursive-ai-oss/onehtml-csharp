@@ -1,27 +1,9 @@
 # Known failures of the web-platform-tests CSS parsing replay (WptCssParsingTests). One line per file and call:
 # file regex (directory/file.html), call regex, input regex, reason. Every line must match at least one failure.
 # Value definitions for the properties in the parsing pages are written out in ValueGrammar.Definitions.cs (docs/cssom-support.md section 3); what remains is listed here.
-^css\-backgrounds/parsing/background\-image\-invalid\.html$	^test_invalid_value$	.*	Images and gradients are matched by the typed image check, which has no gradient argument grammar (color-stop lists, interpolation methods, radial sizes and positions) or image() grammar yet: the invalid values are accepted
-^css\-images/parsing/conic\-gradient\-calc\-angle\-percentage\-invalid\.html$	^test_invalid_value$	.*	Images and gradients are matched by the typed image check, which has no gradient argument grammar (color-stop lists, interpolation methods, radial sizes and positions) or image() grammar yet: the invalid values are accepted
-^css\-images/parsing/gradient\-interpolation\-method\-invalid\.html$	^test_invalid_value$	.*	Images and gradients are matched by the typed image check, which has no gradient argument grammar (color-stop lists, interpolation methods, radial sizes and positions) or image() grammar yet: the invalid values are accepted
-^css\-images/parsing/gradient\-position\-invalid\.html$	^test_invalid_value$	.*	Images and gradients are matched by the typed image check, which has no gradient argument grammar (color-stop lists, interpolation methods, radial sizes and positions) or image() grammar yet: the invalid values are accepted
-^css\-images/parsing/image\-function\-invalid\.html$	^test_invalid_value$	.*	Images and gradients are matched by the typed image check, which has no gradient argument grammar (color-stop lists, interpolation methods, radial sizes and positions) or image() grammar yet: the invalid values are accepted
-^css\-backgrounds/parsing/background\-image\-valid\.html$	^test_valid_value$	.*	light-dark() as an <image> is not modelled: the typed image check refuses a function it does not know
-^css\-backgrounds/parsing/background\-valid\.html$	^test_shorthand_value$	.*	the background shorthand does not yet split a value with a position (or a position and a size) into background-position, and refuses two forms with a position and repeat or box keywords
 ^css\-content/parsing/content\-invalid\.html$	^test_invalid_value$	.*	attr() with no valid arguments is an arbitrary substitution function (CSS Values 5), so a value containing it is not decided at parse time
 ^css\-flexbox/parsing/flex\-basis\-invalid\.html$	^test_invalid_value$	.*	anchor-size() is an opaque function here, so its use outside the anchor positioning properties is not rejected
 ^css\-fonts/parsing/font\-family\-invalid\.html$	^test_invalid_value$	.*	an unquoted family name that mixes a generic keyword with other identifiers (cursive serif) is not rejected
 ^css\-fonts/parsing/font\-invalid\.html$	^test_invalid_value$	.*	the font shorthand does not reject a family list that mixes a generic keyword with other identifiers
-^css\-fonts/parsing/font\-style\-valid\.html$	^test_valid_value$	.*	oblique with a calc() angle: math functions with an angle result are not accepted by the typed font-style parser
-^css\-fonts/parsing/font\-weight\-valid\.html$	^test_valid_value$	.*	sign() over a mixed length and container-query-unit expression is not simplified to a number by the calc() parser
-^css\-fonts/parsing/palette\-mix\-invalid\.html$	^test_invalid_value$	.*	a percentage above 100% is not rejected: the grammar matcher checks only the lower bound of a range
-^css\-grid/parsing/grid\-shorthand\.html$	^test_shorthand_value$	.*	grid has no expansion grammar yet; it stays under its own name (its value definition is checked)
-^css\-grid/parsing/grid\-template\-shorthand\.html$	^test_shorthand_value$	.*	grid-template has no expansion grammar yet; it stays under its own name (its value definition is checked)
-^css\-inline/text\-box\-trim/parsing/text\-box\-shorthand\.html$	^test_shorthand_value$	.*	text-box is not in the property table, so it cannot expand (its value definition is checked)
-^css\-masking/parsing/mask\-valid\.sub\.html$	^test_shorthand_value$	.*	mask has no expansion grammar yet; it stays under its own name (its value definition is checked)
-^css\-ui/parsing/cursor\-invalid\.html$	^test_invalid_value$	.*	light-dark() around a gradient or url in a cursor image list is opaque to the matcher, so it is accepted
-^css\-ui/parsing/outline\-invalid\.html$	^test_invalid_value$	.*	the outline shorthand has no grammar that rejects the keyword invert (removed from CSS UI 4)
 ^css\-ui/parsing/outline\-offset\-valid\.html$	^test_valid_value$	.*	the test expects the keyword inset, which no specification text read for this project defines
-^motion/parsing/offset\-path\-parsing\-invalid\.html$	^test_invalid_value$	.*	path() inside offset-path takes no fill rule, but the definition shares the clip-path basic shapes, which do
-^motion/parsing/offset\-shorthand\.html$	^test_shorthand_value$	.*	offset has no expansion grammar yet; it stays under its own name (its value definition is checked)
 ^css\-animations/parsing/animation\-shorthand\.html$	^test_shorthand_value$	.*	2 longhand values differ from the canonical text: an omitted duration expands to 0s as Chrome does (the black-box captures in ChromeAnimationShorthandTests), where CSS Animations 2 writes auto

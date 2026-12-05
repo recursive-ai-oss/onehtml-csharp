@@ -28,6 +28,28 @@ internal static partial class ValueGrammar
         ["compositing-operator"] = "add | subtract | intersect | exclude",
         ["masking-mode"] = "alpha | luminance | match-source",
         ["mask-layer"] = "[ none | <image> ] || <position> [ / <bg-size> ]? || <repeat-style> || <coord-box> || [ <coord-box> | no-clip ] || <compositing-operator> || <masking-mode>",
+        // CSS Images 4 sections 2 and 3: <image> and the functions it lists. A prefixed legacy function takes any arguments.
+        ["image"] = "<url> | <image-function>",
+        ["image-function"] = "<gradient> | image(<color>) | <image-set-fn> | cross-fade(<cf-image>#) | light-dark(<image> , <image>) | -webkit-cross-fade() | element() | -moz-element() | paint() | src()",
+        ["image-set-fn"] = "image-set(<image-set-option>#) | -webkit-image-set(<image-set-option>#)",
+        ["image-set-option"] = "[ <image> | <string> ] [ <resolution> || type(<string>) ]?",
+        ["cursor-image"] = "<url> | <image-set-fn> | light-dark(<cursor-leaf> , <cursor-leaf>)",
+        ["cursor-leaf"] = "<url> | <image-set-fn>",
+        ["cf-image"] = "[ <image> | <color> ] && <percentage [0,100]>?",
+        ["gradient"] = "linear-gradient(<linear-gradient-args>) | repeating-linear-gradient(<linear-gradient-args>) | radial-gradient(<radial-gradient-args>) | repeating-radial-gradient(<radial-gradient-args>) | conic-gradient(<conic-gradient-args>) | repeating-conic-gradient(<conic-gradient-args>) | -webkit-linear-gradient() | -webkit-repeating-linear-gradient() | -webkit-radial-gradient() | -webkit-repeating-radial-gradient() | -webkit-gradient()",
+        // The optional first argument is followed by a comma, and is never empty.
+        ["linear-gradient-args"] = "[ [ [ <angle> | <zero> | to <side-or-corner> ] || <color-interpolation-method> ] , ]? <color-stop-list>",
+        ["side-or-corner"] = "[ left | right ] || [ top | bottom ]",
+        ["radial-gradient-args"] = "[ [ <radial-geometry> || <color-interpolation-method> ] , ]? <color-stop-list>",
+        // Images 3 section 3.2: a circle takes one length, an ellipse two length-percentages; with no shape the count decides. Images 4 adds one or two extent keywords.
+        ["radial-geometry"] = "[ circle || [ <length [0,\u221E]> | <radial-extent> ] | ellipse || [ <radial-extent>{1,2} | <length-percentage [0,\u221E]>{2} ] | <radial-extent>{1,2} | <length [0,\u221E]> | <length-percentage [0,\u221E]>{2} ] [ at <position> ]? | at <position>",
+        ["radial-extent"] = "closest-side | closest-corner | farthest-side | farthest-corner",
+        ["conic-gradient-args"] = "[ [ <conic-geometry> || <color-interpolation-method> ] , ]? <angular-color-stop-list>",
+        ["conic-geometry"] = "from [ <angle> | <zero> ] [ at <position> ]? | at <position>",
+        ["color-stop-list"] = "<linear-color-stop> [ , [ <length-percentage> , ]? <linear-color-stop> ]*",
+        ["linear-color-stop"] = "<color> <length-percentage>{1,2}?",
+        ["angular-color-stop-list"] = "<angular-color-stop> [ , [ [ <angle-percentage> | <zero> ] , ]? <angular-color-stop> ]*",
+        ["angular-color-stop"] = "<color> [ <angle-percentage> | <zero> ]{1,2}?",
         // Scroll-driven Animations 1.
         ["timeline-range-name"] = "cover | contain | entry | exit | entry-crossing | exit-crossing",
         ["anim-range-edge"] = "normal | <length-percentage> | <timeline-range-name> <length-percentage>?",
@@ -56,20 +78,23 @@ internal static partial class ValueGrammar
         ["border-radius-value"] = LpNn + "{1,4} [ / " + LpNn + "{1,4} ]?",
         ["shape-radius"] = LpNn + " | closest-side | farthest-side",
         ["fill-rule"] = "nonzero | evenodd",
-        ["basic-shape"] = "inset(<length-percentage>{1,4} [ round <border-radius-value> ]?) | circle([ <shape-radius>? [ at <position> ]? ]?) | ellipse([ [ <shape-radius>{2} ]? [ at <position> ]? ]?) | polygon([ [ <fill-rule> [ round <length [0,∞]> ]? | round <length [0,∞]> ] , ]? [ <length-percentage> <length-percentage> ]#) | path([ <fill-rule> , ]? <svg-path>) | rect([ <length-percentage> | auto ]{4} [ round <border-radius-value> ]?) | xywh(<length-percentage>{2} " + LpNn + "{2} [ round <border-radius-value> ]?) | shape([ <fill-rule> ]? from <coordinate-pair> , <shape-command>#)",
+        ["basic-shape-base"] = "inset(<length-percentage>{1,4} [ round <border-radius-value> ]?) | circle([ <shape-radius>? [ at <position> ]? ]?) | ellipse([ [ <shape-radius>{2} ]? [ at <position> ]? ]?) | polygon([ [ <fill-rule> [ round <length [0,∞]> ]? | round <length [0,∞]> ] , ]? [ <length-percentage> <length-percentage> ]#) | rect([ <length-percentage> | auto ]{4} [ round <border-radius-value> ]?) | xywh(<length-percentage>{2} " + LpNn + "{2} [ round <border-radius-value> ]?) | shape([ <fill-rule> ]? from <coordinate-pair> , <shape-command>#)",
+        ["basic-shape"] = "<basic-shape-base> | path([ <fill-rule> , ]? <svg-path>)",
+        // CSS Motion Path 1 section 2.1: path() inside offset-path has no fill rule.
+        ["offset-shape"] = "<basic-shape-base> | path(<svg-path>)",
         ["coordinate-pair"] = "[ left | center | right | x-start | x-end | <length-percentage> ] [ top | center | bottom | y-start | y-end | <length-percentage> ]",
         ["shape-command"] = "move <by-to> <coordinate-pair> | line <by-to> <coordinate-pair> | hline <by-to> [ <length-percentage> | left | center | right | x-start | x-end ] | vline <by-to> [ <length-percentage> | top | center | bottom | y-start | y-end ] | curve <by-to> <coordinate-pair> with <coordinate-pair> [ / <coordinate-pair> ]? | smooth <by-to> <coordinate-pair> [ with <coordinate-pair> ]? | arc <by-to> <coordinate-pair> of <length-percentage>{1,2} [ [ cw | ccw ] || [ small | large ] || [ rotate <angle-strict> ] ]? | close",
         ["by-to"] = "by | to",
         // CSS Motion Path 1.
         ["ray-fn"] = "ray([ <angle-strict> && [ closest-side | closest-corner | farthest-side | farthest-corner | sides ]? && contain? && [ at <position> ]? ])",
-        ["offset-path-value"] = "none | [ <ray-fn> | <url> | <basic-shape> ] || <coord-box>",
+        ["offset-path-value"] = "none | [ <ray-fn> | <url> | <offset-shape> ] || <coord-box>",
         ["offset-rotate-value"] = "[ reverse | auto ] || <angle-strict>",
         ["offset-value"] = "[ normal | auto | <position> ]? [ <offset-path-value> [ <length-percentage> || <offset-rotate-value> ]? ]? [ / [ auto | <position> ] ]?",
         // CSS Fonts 4.
         ["color-interpolation-method"] = "in [ srgb | srgb-linear | display-p3 | display-p3-linear | a98-rgb | prophoto-rgb | rec2020 | lab | oklab | xyz | xyz-d50 | xyz-d65 | [ hsl | hwb | lch | oklch ] [ [ shorter | longer | increasing | decreasing ] hue ]? ]",
         ["palette-mix-value"] = "palette-mix([ <color-interpolation-method> , ]? [ [ normal | light | dark | <dashed-ident> | <palette-mix-value> ] && <percentage [0,100]>? ]#)",
         // CSS Text 4 and CSS Text Decoration.
-        ["text-edge"] = "[ text | cap | ex | ideographic | ideographic-ink ] [ text | alphabetic | ideographic | ideographic-ink ]?",
+        ["text-edge"] = "[ text | cap | ex | ideographic | ideographic-ink ] [ text | alphabetic | ideographic | ideographic-ink ]? | alphabetic",
         ["text-spacing-trim-value"] = "normal | space-all | space-first | trim-start | trim-both | trim-all | auto",
         ["text-autospace-value"] = "normal | auto | no-autospace | [ ideograph-alpha || ideograph-numeric || punctuation ] || [ insert | replace ]",
         // CSS Inline 3.
@@ -183,7 +208,7 @@ internal static partial class ValueGrammar
         ["counter-increment"] = "[ <ident-not:none> <integer>? ]+ | none",
         ["counter-set"] = "[ <ident-not:none> <integer>? ]+ | none",
         ["counter-reset"] = "[ <ident-not:none> <integer>? | reversed(<ident-not:none>) <integer>? ]+ | none",
-        ["cursor"] = "[ [ <url> [ <number> <number> ]? | <image-set()> | <-webkit-image-set()> ] , ]* <cursor-keyword>",
+        ["cursor"] = "[ [ <cursor-image> [ <number> <number> ]? ] , ]* <cursor-keyword>",
         ["will-change"] = "auto | [ scroll-position | contents | <ident-not:will-change,none,all,auto,scroll-position,contents> ]#",
     };
 

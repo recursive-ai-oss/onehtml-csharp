@@ -54,10 +54,19 @@ definition decides the value when it can: a match is supported, a non-match is n
 specifications make invalid (`shape(... foo())` and `rotateZ()` with four arguments). `flex`, `flex-flow`, `size`, `animation-range` and `border-image` also expand to longhands
 (`Shorthands.Layout.cs`).
 
+Images are matched by their own grammar too (CSS Images 4): `<image>` is `<url>` or one of `linear-gradient()`, `radial-gradient()`, `conic-gradient()` and their `repeating-` forms, `image(<color>)`, `image-set()`,
+`cross-fade()` (each `<cf-image>` has a percentage between 0% and 100%), `light-dark(<image>, <image>)`, and `element()`, `paint()`, `src()` and the prefixed gradient and cross-fade functions, which take any arguments. The optional first
+argument of a gradient (direction or shape and position, `<color-interpolation-method>`) is never empty and is followed by a comma, so `linear-gradient(, red, blue)` is invalid. A colour-stop list is a stop, then `, [hint ,]? stop` any number
+of times; a stop is a colour with up to two positions, a hint one position, and a conic gradient takes angles or percentages where the others take lengths or percentages. A `<radial-geometry>` is a shape and a size in either order, then `at <position>`:
+a `circle` takes one non-negative length or an extent keyword, an `ellipse` two non-negative length-percentages or one or two extent keywords, and with no shape one length means a circle and two length-percentages an ellipse.
+`light-dark()` as a colour and as an image are told apart by their arguments. `cursor` takes `<url>`, `image-set()` and `light-dark()` of those. `ValueKinds.Image` (used by the shorthands and the typed `background-image`) asks this grammar, so a gradient with bad arguments is no longer an image.
+A range written on a type, such as `<percentage [0,100]>`, now bounds literal numbers and percentages from above as well as from below (math functions are clamped, not rejected).
+`light-dark()` is no longer taken as a possible `<url>` or `<string>`.
+
 A type the matcher has no definition for (`<position>`, `<inset-value>`, ...) matches one component value and the answer is "unknown", which stays
 supported unless the value cannot match anyway. So a gap here can accept an invalid value but never rejects a valid one. The rules that keep it sound:
 
-- `<'property'>` expands to that property's whole value definition (to a depth of 8), so it can match several component values (`border-image`'s
+- `<'property'>` expands to that property's whole value definition (to a depth of 16), so it can match several component values (`border-image`'s
   `<'border-image-slice'>` in `1 1`).
 - `<custom-ident>` is an identifier that is not a CSS-wide keyword or `default`; `<dashed-ident>` one that starts with `--`; `<ident>` any identifier.
   Where a property's prose excludes more (`none` in `container-name`), the grammar still accepts it.
@@ -86,6 +95,10 @@ of a sum are written in the order section 10.13 gives, so `calc(10px + 2em)` is 
 `ComputedStyle.GetComputedValue` computes a value that is one math function of the length type and has no percentage to px (font-relative units
 against the element's own font size): `width: calc(1px + 2PX)` is `3px`, `margin-left: calc(1em + 1px)` at 20px is `21px`. With a percentage it is
 the simplified `calc(...)`. Properties with typed parsers (`top`, `font-size`, ...) were already doing this.
+
+A math function whose value reads the environment is accepted by the typed `font-weight` and `font-style` parsers and resolved with the default `LengthContext` (a container-query unit with no container is the small
+viewport, Containment 3 section 4.1; with no viewport set it is 0): `font-weight: calc(100 + (sign(20cqw - 10px) * 5))` and `font-style: oblique calc(30deg + (sign(2cqw - 10px) * 5deg))` are valid. Only a written angle outside
+-90deg to 90deg is invalid for `oblique`; a math result is clamped to that range (Fonts 4 section 2.3), and a math weight is clamped to 1 to 1000 when read (Values 4 section 10.1).
 
 ## 5. Platform defaults
 

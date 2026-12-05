@@ -470,7 +470,7 @@ internal static partial class SimpleSyntax
 
     internal static bool Supported(string name) => name is "length" or "length-percentage" or "percentage" or "number" or "integer" or "color"
         or "time" or "angle" or "resolution" or "string" or "url" or "custom-ident" or "dashed-ident" or "ident" or "flex" or "frequency"
-        or "zero" or "alpha-value" or "image";
+        or "zero" or "alpha-value" or "image" or "angle-percentage";
 
     internal static bool Matches(string type, bool nonNegative, TokenRange r, int i)
     {
@@ -485,6 +485,7 @@ internal static partial class SimpleSyntax
             case "integer": return CssQuantity.TryParse(r, i, QuantityKinds.Number | QuantityKinds.IntegerOnly | nn, null, out _, out _);
             case "time": return CssQuantity.TryParse(r, i, QuantityKinds.Time | nn, null, out _, out _);
             case "angle": return CssQuantity.TryParse(r, i, QuantityKinds.Angle | QuantityKinds.UnitlessZeroLength, null, out _, out _) || (r.Kind(i) == CssTokenKind.Number && r.Number(i) == 0);
+            case "angle-percentage": return CssQuantity.TryParse(r, i, QuantityKinds.Angle | QuantityKinds.Percentage, null, out _, out _);
             case "frequency": return CssQuantity.TryParse(r, i, QuantityKinds.Frequency | nn, null, out _, out _);
             case "resolution": return CssQuantity.TryParse(r, i, QuantityKinds.Resolution | nn, null, out _, out _);
             case "flex": return CssQuantity.TryParse(r, i, QuantityKinds.Flex | nn, null, out _, out _);

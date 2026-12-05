@@ -200,6 +200,10 @@ internal static class ValueTarget
         }
     }
 
+    private static readonly string[] CompoundShorthands = ["text-box", "grid-template", "grid", "mask", "offset", "background"];
+
+    private static readonly string[] ImageProperties = ["background-image", "mask-image", "cursor", "list-style-image", "font-palette", "offset-path", "border-image-source"];
+
     private static void Properties(int selector, ComponentValueList value)
     {
         _ = CssWideKeywords.Detect(value);
@@ -224,6 +228,21 @@ internal static class ValueTarget
         _ = TypedProperties.TryParseOutlineStyle(value, out _);
         _ = TypedProperties.TryParseOutlineOffset(value, out _);
         _ = AnPlusB.TryParse(value, out _);
+
+        // The shorthands with compound grammars and the properties that take images, whatever the first byte says.
+        foreach (string shorthand in CompoundShorthands)
+        {
+            ShorthandExpansion e = Shorthands.Expand(shorthand, value);
+            foreach (ExpandedLonghand l in e.Longhands)
+            {
+                _ = l.Value.IsEmpty;
+            }
+        }
+
+        foreach (string property in ImageProperties)
+        {
+            _ = DeclarationSupport.IsSupported(property, value);
+        }
 
         // A property from the table, chosen by the first byte; shorthands expand, typed properties parse and serialize.
         string name = PropertyTable.All[selector * 7 % PropertyTable.Count].Name;

@@ -69,7 +69,7 @@ public sealed class ShorthandExpansion
 /// box-model shorthands (<c>margin</c>, <c>padding</c>, <c>inset</c>, <c>border-*</c>, <c>overflow</c>, <c>gap</c>), <c>outline</c>,
 /// <c>border-block</c> and <c>border-inline</c>, <c>text-decoration</c>, <c>list-style</c>, <c>white-space</c>, <c>text-wrap</c>, <c>font</c>,
 /// <c>background</c> (and <c>background-position</c>), <c>transition</c> and <c>animation</c>, <c>place-content</c>, <c>place-items</c>, <c>place-self</c>,
-/// <c>columns</c>, <c>grid-area</c>, <c>grid-row</c>, <c>grid-column</c>, <c>font-variant</c> and <c>font-synthesis</c>. Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
+/// <c>columns</c>, <c>grid-area</c>, <c>grid-row</c>, <c>grid-column</c>, <c>font-variant</c>, <c>font-synthesis</c>, <c>flex</c>, <c>flex-flow</c>, <c>size</c>, <c>animation-range</c>, <c>border-image</c>, <c>text-box</c>, <c>grid-template</c>, <c>grid</c>, <c>mask</c> and <c>offset</c>. Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
 /// </summary>
 public static partial class Shorthands
 {
@@ -153,6 +153,11 @@ public static partial class Shorthands
             Kind.Size => Size(r, slots),
             Kind.AnimationRange => AnimationRange(r, slots),
             Kind.BorderImage => BorderImage(r, slots),
+            Kind.TextBox => TextBox(r, slots),
+            Kind.GridTemplate => GridTemplate(r, slots),
+            Kind.Grid => Grid(r, slots),
+            Kind.Mask => Mask(r, slots),
+            Kind.Offset => Offset(r, slots),
             _ => false,
         };
         if (!ok)
@@ -212,6 +217,11 @@ public static partial class Shorthands
         Size,
         AnimationRange,
         BorderImage,
+        TextBox,
+        GridTemplate,
+        Grid,
+        Mask,
+        Offset,
     }
 
     private struct Slot
@@ -248,6 +258,11 @@ public static partial class Shorthands
             case "size": return Kind.Size;
             case "animation-range": return Kind.AnimationRange;
             case "border-image": return Kind.BorderImage;
+            case "text-box": return Kind.TextBox;
+            case "grid-template": return Kind.GridTemplate;
+            case "grid": return Kind.Grid;
+            case "mask": return Kind.Mask;
+            case "offset": return Kind.Offset;
         }
 
         string[] l = info.Longhands;
@@ -469,7 +484,7 @@ public static partial class Shorthands
         {
             (info.Longhands[0], ValueKinds.LineWidth),
             (info.Longhands[1], outline ? (rr, i) => rr.IsIdent(i, "auto") ? i + 1 : ValueKinds.LineStyle(rr, i) : ValueKinds.LineStyle),
-            (info.Longhands[2], outline ? (rr, i) => rr.IsIdent(i, "invert") ? i + 1 : ValueKinds.Color(rr, i) : ValueKinds.Color),
+            (info.Longhands[2], ValueKinds.Color),
         };
         return Unordered(r, parts, slots);
     }
@@ -1110,7 +1125,8 @@ public static partial class Shorthands
 
     private static readonly FrozenSet<string> RepeatWords = ValueKinds.Set("repeat", "space", "round", "no-repeat");
     private static readonly FrozenSet<string> Attachments = ValueKinds.Set("scroll", "fixed", "local");
-    private static readonly FrozenSet<string> Boxes = ValueKinds.Set("border-box", "padding-box", "content-box", "text");
+    private static readonly FrozenSet<string> Boxes = ValueKinds.Set("border-box", "padding-box", "content-box");
+    private static readonly FrozenSet<string> ClipOnlyWords = ValueKinds.Set("text", "border-area");
     private static readonly FrozenSet<string> PositionWords = ValueKinds.Set("left", "right", "top", "bottom", "center");
 
     private static bool Background(TokenRange r, PropertyInfo info, Dictionary<string, Slot> slots)
@@ -1135,7 +1151,7 @@ public static partial class Shorthands
 
             bool last = li == layers.Count - 1;
             string? image = null, size = null, rep = null, att = null, box1 = null, box2 = null, px = null, py = null;
-            bool haveColor = false;
+            bool haveColor = false, clipText = false, clipArea = false;
             int i = lr.From;
             while (i < lr.To)
             {
@@ -1168,6 +1184,18 @@ public static partial class Shorthands
                     else
                     {
                         box2 = compText;
+                    }
+                }
+                else if (lr.Kind(i) == CssTokenKind.Ident && ValueKinds.In(ClipOnlyWords, lr.Name(i, out _)) && !(lr.IsIdent(i, "text") ? clipText : clipArea))
+                {
+                    // CSS Backgrounds 4 section 3.6: `text` and `border-area` only clip; both may be given, in either order.
+                    if (lr.IsIdent(i, "text"))
+                    {
+                        clipText = true;
+                    }
+                    else
+                    {
+                        clipArea = true;
                     }
                 }
                 else if (px is null && (PositionAt(lr, i)))
@@ -1220,8 +1248,22 @@ public static partial class Shorthands
             cells[3][li] = size;
             cells[4][li] = rep;
             cells[5][li] = att;
-            cells[6][li] = box1;
-            cells[7][li] = box2 ?? box1;
+            if (clipText || clipArea)
+            {
+                // A lone border-area is the border box as an origin; the visual boxes written beside the clip-only keywords are the origin.
+                if (box2 is not null)
+                {
+                    return false;
+                }
+
+                cells[6][li] = box1 ?? (clipArea ? "border-box" : null);
+                cells[7][li] = (clipArea ? "border-area" : string.Empty) + (clipArea && clipText ? " " : string.Empty) + (clipText ? "text" : string.Empty);
+            }
+            else
+            {
+                cells[6][li] = box1;
+                cells[7][li] = box2 ?? box1;
+            }
         }
 
         for (int k = 0; k < names.Length; k++)

@@ -368,10 +368,11 @@ public class ShorthandTests
         var d = Expand("margin", "inherit");
         Assert.Equal("inherit", d["margin-left"]);
         Expand("margin", "var(--x)", ShorthandStatus.PendingSubstitution);
-        Expand("grid", "auto / auto", ShorthandStatus.NotExpanded);
+        Expand("mask-border", "none", ShorthandStatus.NotExpanded);
         Expand("color", "red", ShorthandStatus.NotShorthand);
         Assert.True(Shorthands.HasGrammar("background"));
-        Assert.False(Shorthands.HasGrammar("grid"));
+        Assert.True(Shorthands.HasGrammar("grid"));
+        Assert.False(Shorthands.HasGrammar("mask-border"));
     }
 }
 

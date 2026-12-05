@@ -27,7 +27,7 @@ internal static partial class ValueGrammar
     private const int MaxGrammarLength = 1024;
     private const int MaxAndOrKids = 7;
     private const int MaxNesting = 6;
-    private const int MaxRefDepth = 8;
+    private const int MaxRefDepth = 16;
 
     private enum GKind : byte
     {
@@ -55,6 +55,7 @@ internal static partial class ValueGrammar
         public bool CommaSeparated;
         public bool NonNegative;
         public double RangeMin = double.NegativeInfinity;
+        public double RangeMax = double.PositiveInfinity;
     }
 
     private static readonly ConcurrentDictionary<string, GNode?> Cache = new(StringComparer.Ordinal);
@@ -510,6 +511,14 @@ internal static partial class ValueGrammar
                 return name == "ident" || (CssWideKeywords.FromName(word) == CssWideKeyword.None && !word.Equals("default", StringComparison.OrdinalIgnoreCase));
             }
 
+            if (name == "image")
+            {
+                // Reached only when the nesting of defined types is exhausted (a defined <image> is expanded in place): accept an image-shaped
+                // component without looking inside it, so the check never recurses with the input's depth.
+                _imprecise = true;
+                return ValueKinds.ImageShape(r, i);
+            }
+
             bool special = SpecialType(name, r, i, out bool handled);
             if (handled)
             {
@@ -520,7 +529,8 @@ internal static partial class ValueGrammar
             {
                 if (!SimpleSyntax.Matches(name, n.NonNegative, r, i))
                 {
-                    if (IsOpaqueFunction(r, i))
+                    // A url or a string is never the result of a function that picks among values, so light-dark() is not opaque to them.
+                    if (IsOpaqueFunction(r, i) && name is not ("url" or "string"))
                     {
                         _imprecise = true;
                         return true;
@@ -529,8 +539,14 @@ internal static partial class ValueGrammar
                     return false;
                 }
 
-                // A minimum of 1 (an <integer [1,∞]>) is the one other bound the table uses.
-                return n.RangeMin <= 0 || r.Kind(i) != CssTokenKind.Number || r.Number(i) >= n.RangeMin;
+                // A literal number or percentage outside the written range is invalid (CSS Values 4 section 6.2.1, "Range Restrictions"); math functions are clamped instead.
+                if (r.Kind(i) is CssTokenKind.Number or CssTokenKind.Percentage)
+                {
+                    double v = r.Number(i);
+                    return (n.RangeMin <= 0 || v >= n.RangeMin) && v <= n.RangeMax;
+                }
+
+                return true;
             }
 
             // A type with no definition here (<position>, <inset-value>, ...): it matches one component value.
@@ -871,6 +887,11 @@ internal static partial class ValueGrammar
                     {
                         node.RangeMin = lov;
                         node.NonNegative = lov >= 0;
+                    }
+
+                    if (ends.Length > 1 && double.TryParse(ends[1].Trim().TrimEnd('s', 'S'), NumberStyles.Float, CultureInfo.InvariantCulture, out double hiv))
+                    {
+                        node.RangeMax = hiv;
                     }
                 }
                 else

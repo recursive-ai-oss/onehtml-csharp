@@ -756,7 +756,15 @@ bool kfOk = kfFrames.AnimatedCustomProperties.Count == 2
     && kfStyles.GetStyle(kfDoc.GetElementById("a"), kfSet).GetComputedValue("width") == "21px";
 Console.WriteLine($"keyframeCustom={kfOk}");
 
-return kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk ? 0 : 1;
+// anchor() and anchor-size() in insets: kept as written, flagged for the caller, malformed forms dropped.
+RecursiveAI.OneHtml.Document anDoc = RecursiveAI.OneHtml.Document.Parse("<div id=a style=\"left:anchor(--a right, 5px);top:calc(anchor-size(--a height) / 2);right:7px;bottom:anchor(--a nope)\">");
+var anStyle = RecursiveAI.OneHtml.Css.DocumentStyles.Create(anDoc).GetStyle(anDoc.GetElementById("a"));
+bool anchorOk = anStyle.Left.NeedsAnchorResolution && anStyle.Left.AnchorText == "anchor(--a right, 5px)"
+    && anStyle.Top.NeedsAnchorResolution && !anStyle.Right.NeedsAnchorResolution && anStyle.Bottom.IsAuto
+    && anStyle.GetComputedValue("left") == "anchor(--a right, 5px)";
+Console.WriteLine($"anchor: {anchorOk}");
+
+return kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

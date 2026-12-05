@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`anchor()` and `anchor-size()` in the inset properties** (CSS Anchor Positioning 1 sections 3.2 and 4.1): `top`, `right`, `bottom`, `left`, the logical insets and the `inset` shorthands accept them alone, inside `calc()`, `min()`, `max()` and `clamp()`, with a fallback, and through `var()`; `anchor-size()` is also accepted in sizes and margins, and both are invalid in other properties and when malformed. `LengthPercentageOrAuto.NeedsAnchorResolution` and `AnchorText` tell the caller that the value needs anchors resolved (`Value` is NaN px); `GetComputedValue` keeps the text as written. Before, such declarations were dropped at parse time.
+
 ### Fixed
 
 - **`@container style()` range queries** (CSS Conditional 5): `style(--x > 10px)`, `style(10 < --n <= 20)`, `style(1px <= 1em)`, with `var()`, `env()`, `attr()` and `calc()` on either side. Types must match (the number 0 is a zero length beside a length); an invalid side makes the range false. All 24 range cases of WPT `query-evaluation-style.html` pass, with the 40 custom-property cases of the same page.

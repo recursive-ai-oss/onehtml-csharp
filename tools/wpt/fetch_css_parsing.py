@@ -6,7 +6,7 @@
     python3 tools/wpt/fetch_css_parsing.py --from DIR # copy from an existing sparse checkout instead of fetching
 
 The files are the `*valid*.html`, `*invalid*.html` and `*shorthand*.html` files of each listed module's `parsing/` directory, plus the
-WPT support scripts they load. Paths stay WPT-relative. Files are copied unchanged.
+WPT support scripts they load, and the four anchor() / anchor-size() parsing files that sit directly in css/css-anchor-position/. Paths stay WPT-relative. Files are copied unchanged.
 Python 3 standard library and git.
 """
 import argparse
@@ -28,7 +28,9 @@ MODULES = [
     "css-transitions", "css-ui", "css-will-change", "css-writing-modes", "filter-effects", "motion",
 ]
 DIRS = [f"css/{m}/parsing" for m in MODULES]
-EXTRA = ["css/support/shorthand-testcommon.js", "css/support/parsing-testcommon.js", "css/support/computed-testcommon.js"]
+EXTRA = ["css/css-anchor-position/anchor-parse-valid.html", "css/css-anchor-position/anchor-parse-invalid.html",
+         "css/css-anchor-position/anchor-size-parse-valid.html", "css/css-anchor-position/anchor-size-parse-invalid.html",
+         "css/support/shorthand-testcommon.js", "css/support/parsing-testcommon.js", "css/support/computed-testcommon.js"]
 WANTED = ("valid", "shorthand")
 SKIP_NAMES = {"META.yml", "WEB_FEATURES.yml"}
 

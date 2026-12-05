@@ -846,7 +846,8 @@ public sealed partial class ComputedStyle
 
     private string OffsetText(LengthPercentageOrAuto v)
     {
-        if (v.IsAuto || v.Value.IsPercentage)
+        // An offset that uses anchor() or anchor-size() cannot be resolved without layout: its computed text is the specified text.
+        if (v.IsAuto || v.NeedsAnchorResolution || v.Value.IsPercentage)
         {
             return v.ToCss();
         }

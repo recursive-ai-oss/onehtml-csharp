@@ -265,6 +265,33 @@ public static class DeclarationSupport
             return VarSubstitution.IsValidSyntax(value);
         }
 
+        // anchor() and anchor-size() are valid only in the properties CSS Anchor Positioning 1 names (sections 3.2 and 4.1), and must have the shape it gives.
+        // The shorthands and typed offsets check their own components; any other property is judged with each function written as a length.
+        if (AnchorFunctions.Contains(r))
+        {
+            PropertyInfo resolved = PropertyTable.ResolveAlias(info);
+            AnchorUse use = AnchorFunctions.UseOf(resolved.Name);
+            if (use == AnchorUse.None)
+            {
+                return false;
+            }
+
+            if (!info.IsShorthand && !TypedProperties.IsTyped(info.Name))
+            {
+                return AnchorFunctions.TrySubstitute(r, use, out string substituted) && Check(property, CssTree.ParseComponentValueList(substituted).Values, strict);
+            }
+
+            if (TypedProperties.IsTyped(info.Name))
+            {
+                return TypedProperties.IsValid(info.Name, value);
+            }
+
+            if (Shorthands.HasGrammar(info.Name))
+            {
+                return Shorthands.Expand(info.Name, value).Status == ShorthandStatus.Expanded;
+            }
+        }
+
         // attr(), env() and the other arbitrary substitution functions (CSS Values 5) stand for text this check cannot see, in any property and at any
         // depth, so such a value is supported when it is otherwise well formed. (The cascade check below keeps its own behaviour.)
         if (strict && ValueGrammar.HasArbitrarySubstitution(r))

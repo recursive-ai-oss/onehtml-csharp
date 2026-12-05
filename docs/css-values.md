@@ -109,6 +109,14 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
 - Relative colors: channel keywords are numbers (`rgb` 0..255, `hsl` and `hwb` percentages as numbers 0..100). The
   result of `rgb()`, `hsl()` or `hwb()` relative syntax is `color(srgb ...)` unless a component is missing, when `hsl`
   and `hwb` keep their function. A keyword used alone keeps its component missing.
+- **Analogous components (CSS Color 4 section 12.2).** Converting a color to another space (`CssColor.ConvertTo`, `color-mix()`, relative colors) carries a missing
+  (`none`) component into the component of the same role in the target, before interpolation. The roles are red/X, green/Y, blue/Z (every RGB-like
+  space and XYZ), lightness (hsl L; lab, lch, oklab, oklch L), colorfulness (hsl S; lch, oklch C), hue (hsl, hwb, lch, oklch), and the opponent
+  axes a and b (lab, oklab). HWB whiteness and blackness have no analogue. `ColorSpaces.GetComponentRole` and `ColorSpaces.CarryMissingComponents`
+  expose the table so a renderer shares one implementation. Chrome 156 agrees on 264 of 272 recorded mixes (`testdata/chrome/color-mix-156.tsv`,
+  recorded by `tools/capture/color_mix_cases.py`); the exceptions are a Lab-family color with a missing lightness or chroma mixed in `hsl` or `hwb`,
+  where Chrome's hue is that of the converted gray or black as its arithmetic leaves it, while this library marks it powerless as below, and an
+  out-of-gamut `xyz` color mixed in `hwb`.
 - **Powerless hues.** Converting into `hsl`, `hwb`, `lch` or `oklch` marks the hue missing when the source chroma is
   at most 0.0015 (lab, lch) or 0.000004 (oklab, oklch), the converted saturation is under 0.001%, or whiteness plus
   blackness is within 0.002% of 100%. An authored color already in the mix space keeps its hue.

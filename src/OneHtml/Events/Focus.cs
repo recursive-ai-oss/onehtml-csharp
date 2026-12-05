@@ -211,12 +211,8 @@ public static class Focus
             return;
         }
 
-        if (!oldFocus.IsNull)
-        {
-            Fire(oldFocus, "blur", false, newFocus, timeStamp, hooks);
-            Fire(oldFocus, "focusout", true, newFocus, timeStamp, hooks);
-        }
-
+        // HTML 6.6.4 "focus update steps", as browsers run them: the focused area changes first, so a blur or focusout handler
+        // sees the old element without :focus / :focus-within and no longer as activeElement.
         st.Focused = newFocus;
         if (source is { } how)
         {
@@ -224,7 +220,14 @@ public static class Focus
         }
 
         hooks.FocusChanged(oldFocus, newFocus);
-        if (!newFocus.IsNull)
+        if (!oldFocus.IsNull)
+        {
+            Fire(oldFocus, "blur", false, newFocus, timeStamp, hooks);
+            Fire(oldFocus, "focusout", true, newFocus, timeStamp, hooks);
+        }
+
+        // A handler that moved focus elsewhere has already run its own update; this one stops, so focus never fires on an element that lost it.
+        if (!newFocus.IsNull && st.Focused == newFocus)
         {
             Fire(newFocus, "focus", false, oldFocus, timeStamp, hooks);
             Fire(newFocus, "focusin", true, oldFocus, timeStamp, hooks);

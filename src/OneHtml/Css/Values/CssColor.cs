@@ -163,7 +163,7 @@ public readonly struct CssColor : IEquatable<CssColor>
         return ((byte)Math.Round(r * 255), (byte)Math.Round(g * 255), (byte)Math.Round(b * 255), a);
     }
 
-    /// <summary>Converts the color to another space (through XYZ). <c>none</c> flags survive only when the space is unchanged.</summary>
+    /// <summary>Converts the color to another space (through XYZ). A <c>none</c> component stays <c>none</c> in the analogous component of the target (CSS Color 4 section 12.2, see <see cref="ColorSpaces.GetComponentRole"/>), and a hue that becomes powerless is marked missing.</summary>
     /// <param name="target">The target space.</param>
     public CssColor ConvertTo(ColorSpace target) => ColorMath.Convert(this, target);
 

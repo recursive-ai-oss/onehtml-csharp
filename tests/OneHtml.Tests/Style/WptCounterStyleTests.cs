@@ -33,6 +33,7 @@ public class WptCounterStyleTests
         ["symbols-syntax.html"] = ["symbols"],
         ["additive-symbols-syntax.html"] = ["additive-symbols"],
         ["speak-as-syntax.html"] = ["speak-as"],
+        ["fallback.html"] = ["fallback"],
     };
 
     private static readonly Regex Call = new(@"^\s*test_(valid|invalid)_(\w+)\(\s*(?<a>'(?:[^'\\]|\\.)*'|""(?:[^""\\]|\\.)*"")\s*(?:,\s*(?<b>'(?:[^'\\]|\\.)*'|""(?:[^""\\]|\\.)*""))?\s*\)\s*;?\s*(//.*)?$", RegexOptions.CultureInvariant);

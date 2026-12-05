@@ -188,7 +188,7 @@ public sealed class DocumentStyles
         return _engine.Db.FindCounterStyle(CounterScope(scope), name);
     }
 
-    private int CounterScope(Node scope)
+    internal int CounterScope(Node scope)
     {
         if (scope.IsNull)
         {
@@ -491,11 +491,16 @@ public sealed class DocumentStyles
         }
 
         var view = new DocumentStyles(_doc, context, _options, _engine, this);
+        view._scopedCandidates = Volatile.Read(ref _scopedCandidates);
         var affected = new HashSet<int>();
         bool roots = _doc.Shadow.HasRoots;
         if ((_engine.Db.DynamicIndex.Count > 0 || _engine.Db.HasDynamicScoped) && !SameInteraction(_context, context))
         {
-            if (roots || !TryFocusAffected(_context, context, view._match, affected, cancellationToken))
+            if (TryFocusAffected(_context, context, view._match, affected, cancellationToken))
+            {
+                view.NarrowFocus = true;
+            }
+            else
             {
                 var cand = new List<RuleSel>();
                 var oldM = new List<RuleSel>();
@@ -537,8 +542,10 @@ public sealed class DocumentStyles
         List<FocusAnchor>? anchors = _engine.Db.FocusAnchors;
         // A form-state change also reaches elements the anchors do not name (the controls a fieldset disables, the rest of a radio group),
         // so it takes the scan of every element.
-        // The ancestor walk below follows DOM parents, which stop at a shadow root; a document with shadow trees takes the full scan.
-        if (anchors is null || _doc.Shadow.HasRoots || !from.Hover.Equals(to.Hover) || !from.Active.Equals(to.Active) || !from.Target.Equals(to.Target) || !from.FormState.Equals(to.FormState))
+        // In a document with shadow trees the walk follows the flat tree, and a selector that looks sideways or reads focus through a
+        // combinator inside a logical argument takes the full scan, as do the cases below.
+        bool flat = _doc.Shadow.HasRoots;
+        if (anchors is null || (_engine.Db.StateNestedReach && flat) || (_engine.Db.HasSidewaysFocus && flat) || !from.Hover.Equals(to.Hover) || !from.Active.Equals(to.Active) || !from.Target.Equals(to.Target) || !from.FormState.Equals(to.FormState))
         {
             return false;
         }
@@ -548,7 +555,7 @@ public sealed class DocumentStyles
         var cand = new List<RuleSel>();
         foreach (Node x in new[] { from.Focus, to.Focus })
         {
-            for (Node p = x; !p.IsNull && p.IsElement; p = p.ParentElement)
+            for (Node p = x; !p.IsNull && p.IsElement; p = flat ? p.FlatParent : p.ParentElement)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // Only :focus-within compounds can change at an ancestor of the focused element.
@@ -556,7 +563,7 @@ public sealed class DocumentStyles
                 SelectorMatcher.ChangedFocusAnchors(p, CandidateAnchors(p, anchors, picked, cand), _match, toOptions, p.Index != x.Index, changed);
                 foreach (FocusAnchor a in changed)
                 {
-                    TestReach(p, a, toOptions, affected, cancellationToken);
+                    TestReach(p, a, toOptions, affected, flat, cancellationToken);
                 }
 
                 // An earlier sibling of the focused element or of one of its ancestors can match a :has() with a sibling combinator.
@@ -573,7 +580,7 @@ public sealed class DocumentStyles
                         SelectorMatcher.ChangedFocusAnchors(s, CandidateAnchors(s, anchors, picked, cand), _match, toOptions, true, changed, true);
                         foreach (FocusAnchor a in changed)
                         {
-                            TestReach(s, a, toOptions, affected, cancellationToken);
+                            TestReach(s, a, toOptions, affected, flat, cancellationToken);
                         }
                     }
                 }
@@ -597,10 +604,10 @@ public sealed class DocumentStyles
         return into;
     }
 
-    private void TestReach(Node p, FocusAnchor a, SelectorMatchOptions toOptions, HashSet<int> affected, CancellationToken cancellationToken)
+    private void TestReach(Node p, FocusAnchor a, SelectorMatchOptions toOptions, HashSet<int> affected, bool flat, CancellationToken cancellationToken)
     {
         // The element itself first: the anchor compound may be the selector's subject.
-        if (SelectorMatcher.MatchesComplex(p, a.Selector, _match) != SelectorMatcher.MatchesComplex(p, a.Selector, toOptions))
+        if (SelectorMatcher.MatchesComplex(p, a.Selector, _match, a.ScopeRoot) != SelectorMatcher.MatchesComplex(p, a.Selector, toOptions, a.ScopeRoot))
         {
             affected.Add(p.Index);
         }
@@ -608,12 +615,12 @@ public sealed class DocumentStyles
         int n = 0;
         if (a.ReachesBelow)
         {
-            TestBelow(p, a, toOptions, affected, ref n, cancellationToken);
+            TestBelow(p, a, toOptions, affected, flat, ref n, cancellationToken);
         }
 
         if (a.ReachesBeside)
         {
-            for (Node sib = p.NextSibling; !sib.IsNull; sib = sib.NextSibling)
+            for (Node sib = flat ? p.FlatNextSibling : p.NextSibling; !sib.IsNull; sib = flat ? sib.FlatNextSibling : sib.NextSibling)
             {
                 if (!sib.IsElement)
                 {
@@ -623,7 +630,7 @@ public sealed class DocumentStyles
                 TestOne(sib, a, toOptions, affected, ref n, cancellationToken);
                 if (a.ReachesBelow)
                 {
-                    TestBelow(sib, a, toOptions, affected, ref n, cancellationToken);
+                    TestBelow(sib, a, toOptions, affected, flat, ref n, cancellationToken);
                 }
             }
         }
@@ -631,10 +638,23 @@ public sealed class DocumentStyles
 
     // The descendant elements of an element that the rest of the selector can reach: all of them, or only as many levels as the
     // selector's child combinators allow ("li:focus-within > a" reaches the li's children, not its whole subtree).
-    private void TestBelow(Node root, FocusAnchor a, SelectorMatchOptions toOptions, HashSet<int> affected, ref int n, CancellationToken cancellationToken)
+    private void TestBelow(Node root, FocusAnchor a, SelectorMatchOptions toOptions, HashSet<int> affected, bool flat, ref int n, CancellationToken cancellationToken)
     {
         if (a.MaxDepth == int.MaxValue)
         {
+            if (flat)
+            {
+                foreach (Node d in root.FlatDescendants)
+                {
+                    if (d.IsElement)
+                    {
+                        TestOne(d, a, toOptions, affected, ref n, cancellationToken);
+                    }
+                }
+
+                return;
+            }
+
             foreach (Node d in root.DescendantElements)
             {
                 TestOne(d, a, toOptions, affected, ref n, cancellationToken);
@@ -648,7 +668,7 @@ public sealed class DocumentStyles
         while (stack.Count > 0)
         {
             (Node parent, int level) = stack.Pop();
-            for (Node c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
+            for (Node c = flat ? parent.FlatFirstChild : parent.FirstChild; !c.IsNull; c = flat ? c.FlatNextSibling : c.NextSibling)
             {
                 if (!c.IsElement)
                 {
@@ -671,7 +691,7 @@ public sealed class DocumentStyles
             cancellationToken.ThrowIfCancellationRequested();
         }
 
-        if (!affected.Contains(e.Index) && SelectorMatcher.MatchesComplex(e, a.Selector, _match) != SelectorMatcher.MatchesComplex(e, a.Selector, toOptions))
+        if (!affected.Contains(e.Index) && SelectorMatcher.MatchesComplex(e, a.Selector, _match, a.ScopeRoot) != SelectorMatcher.MatchesComplex(e, a.Selector, toOptions, a.ScopeRoot))
         {
             affected.Add(e.Index);
         }
@@ -1586,6 +1606,36 @@ public sealed class DocumentStyles
         }
     }
 
+    // True when the overlay found its affected elements by the focus anchors and not by matching every element (read by tests).
+    internal bool NarrowFocus;
+
+    private Node[]? _scopedCandidates;
+
+    // The elements a rule of another tree can style (:host(...), ::slotted(), ::part()): hosts, slotted elements and elements with a part
+    // name. A change of interaction state moves only their matches, so the state-only comparison looks at these and not at every element.
+    private Node[] ScopedCandidates()
+    {
+        Node[]? c = Volatile.Read(ref _scopedCandidates);
+        if (c is not null)
+        {
+            return c;
+        }
+
+        Arena a = _doc.Arena;
+        var list = new List<Node>();
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a.Kind[i] == (byte)NodeKind.Element && (a.Aux[i] >= 0 || _doc.Shadow.AssignedSlot(i) >= 0 || new Node(_doc, i).HasAttribute("part")))
+            {
+                list.Add(new Node(_doc, i));
+            }
+        }
+
+        c = [.. list];
+        Volatile.Write(ref _scopedCandidates, c);
+        return c;
+    }
+
     // Elements whose scoped rules (:host, ::slotted(), ::part()) match differently here and in the old document, which the rule index does not see.
     private void AddScopedDifferences(DocumentStyles view, int[]? newToOld, HashSet<int> affected, bool dynamicOnly, CancellationToken ct)
     {
@@ -1599,7 +1649,7 @@ public sealed class DocumentStyles
         string[] oldSigs = _engine.Db.Signatures;
         string[] newSigs = view._engine.Db.Signatures;
         int count = 0;
-        foreach (Node e in AllElements(view._doc))
+        foreach (Node e in dynamicOnly ? ScopedCandidates() : AllElements(view._doc))
         {
             if ((++count & 255) == 0)
             {

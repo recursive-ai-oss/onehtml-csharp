@@ -213,6 +213,16 @@ public sealed class AccessibilityTreeTests
     }
 
     [Fact]
+    public void Counters_use_custom_counter_styles()
+    {
+        const string Rules = "<style>@counter-style stars{system:symbolic;symbols:'*' '+'} @counter-style rev{system:additive;additive-symbols:10 X, 5 V, 1 I;range:1 20;fallback:stars}"
+            + " .n::before{counter-increment:c; content:counter(c, stars) '/' counter(c, rev) ' '} .r{counter-reset:c 20}</style>";
+        Assert.Equal("*/I x", Name(Rules + "<div style='counter-reset:c'><a href=# class=n id=t>x</a></div>", "#t"));
+        string eleven = new('*', 11);
+        Assert.Equal(eleven + "/" + eleven + " x", Name(Rules + "<div class=r><a href=# class=n id=t>x</a></div>", "#t"));
+    }
+
+    [Fact]
     public void Block_children_are_separated_and_inline_children_are_not()
     {
         Assert.Equal("one two", Name("<button id=t><div>one</div><div>two</div></button>"));

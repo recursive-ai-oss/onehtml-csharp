@@ -131,6 +131,8 @@ unmodified and are not part of the published packages. Used in:
   specificity files of `css/selectors/`, the computed-value files of `css/css-fonts/parsing/`, `css-display/parsing/`,
   `css-position/parsing/`, `css-overflow/parsing/`, `css-ui/parsing/`, and the shared `css/support/*.css`.
   `testdata/css/wpt-style/SHA256SUMS` lists each file.
+- `testdata/wpt/mutation-observer/`: the `dom/nodes/MutationObserver-*` pages and the shared `mutationobservers.js`, unmodified, from commit `ffc4686d117de150daf1287809302e3edea82dc6`; `SHA256SUMS` lists each file.
+- `testdata/wpt/dom-nodes/`: `dom/nodes/` pages for the order of checks in the mutation methods (`Node-insertBefore`, `Node-appendChild`, `Node-replaceChild`, `Node-removeChild`, `Element-setAttribute*`, `Document-createElement`, `pre-insertion-validation-*.js`), unmodified, from the same commit; `SHA256SUMS` lists each file.
 - `testdata/wpt/shadow/`: the Shadow DOM and CSS Shadow suites, unmodified, from commit `ffc4686d117de150daf1287809302e3edea82dc6`: all of
   `shadow-dom/` and `css/css-shadow/` except `META.yml` and `WEB_FEATURES.yml`, plus three shared pages in `css/reference/`. `testdata/wpt/shadow/SHA256SUMS` lists each file;
   `inventory.tsv` and `expectations.txt` beside them are ours.

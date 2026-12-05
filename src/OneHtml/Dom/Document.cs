@@ -33,6 +33,13 @@ public sealed class ParseOptions
     /// </summary>
     public bool DeclarativeShadowRoots { get; init; } = true;
 
+    /// <summary>
+    /// A seam for custom element definitions that disable shadow roots (HTML 4.13 "disable shadow"). It is called with the local name of a
+    /// host whose name is a valid custom element name, and a <c>template shadowrootmode</c> in it stays an ordinary template when it returns
+    /// true. <see langword="null"/>, the default, never refuses.
+    /// </summary>
+    public Func<string, bool>? CustomElementDisablesShadow { get; init; }
+
     /// <summary>The input and tree bounds. Default <see cref="ParseLimits.Default"/>.</summary>
     public ParseLimits? Limits { get; init; }
 

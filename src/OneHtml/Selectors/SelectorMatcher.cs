@@ -59,6 +59,28 @@ internal ref struct MatchCtx
 
     /// <summary>Match the originating element of a selector that ends in a pseudo-element: the trailing pseudo-element itself is ignored (Selectors 4 section 3.6).</summary>
     public bool IgnoreTrailingPseudo;
+
+    /// <summary>
+    /// The shadow root whose style sheet the selector under test came from, or -1 for a selector of the document tree (or a query). While it is
+    /// set, an ancestor step from the top of that root's tree reaches the root's host (CSS Scoping 1 §3.2: the host is the root's contextual parent).
+    /// </summary>
+    public int ScopeRoot;
+
+    /// <summary>The host of <see cref="ScopeRoot"/>, or -1. The host is featureless: only the host forms of a selector match it.</summary>
+    public int HostEl;
+
+    /// <summary>For a <c>::slotted()</c> rule, the slotted element the argument is tested against; -1 otherwise.</summary>
+    public int SlottedEl;
+
+    /// <summary>For a <c>::part()</c> rule, the part element (the compound's element is its host), and the part names it has in the rule's scope.</summary>
+    public int PartEl;
+
+    public string[]? PartNames;
+
+    /// <summary>The tree the element under test is in, found on first use: its shadow root's index or -1.</summary>
+    public int ElScope;
+
+    public bool ElScopeKnown;
 }
 
 /// <summary>The failure memo and the <c>:is()</c>/<c>:not()</c> memo of matches made one after another by a single owner, reused instead of allocated per match.</summary>
@@ -155,14 +177,103 @@ internal static class SelectorMatcher
         }
 
         int el = element.Index;
+        bool roots = c.Doc.Shadow.HasRoots;
         foreach (Css.RuleSel rs in candidates)
         {
             ResetBacktracking(ref c);
-            if (MatchComplex(ref c, rs.Rule.Selectors!.Items[rs.Sel], el))
+            ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
+            if (roots && !EnterScope(ref c, rs.Rule, sel, el))
+            {
+                continue;
+            }
+
+            if (MatchComplex(ref c, sel, el))
             {
                 matched.Add(rs);
             }
         }
+    }
+
+    /// <summary>
+    /// Tests the selectors of a shadow tree's sheet that end in <c>::slotted()</c> for one slotted element: everything before the pseudo-element is
+    /// matched against the <paramref name="slot"/> inside the sheet's tree, and the pseudo-element's argument against the element (CSS Scoping 1 §3.3).
+    /// </summary>
+    internal static void FilterSlotted(Node slotted, int slot, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched)
+    {
+        MatchCtx c = Create(slotted, options, false);
+        c.IgnoreTrailingPseudo = true;
+        c.SlottedEl = slotted.Index;
+        foreach (Css.RuleSel rs in candidates)
+        {
+            ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
+            ResetBacktracking(ref c);
+            c.ScopeRoot = rs.Rule.ScopeRoot;
+            c.HostEl = c.ScopeRoot >= 0 ? c.A.Aux[c.ScopeRoot] : -1;
+            if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, slot))
+            {
+                matched.Add(rs);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tests the selectors that end in <c>::part()</c> for one element: everything before the pseudo-element is matched against the part's
+    /// <paramref name="host"/> in the sheet's tree, the part names against <paramref name="names"/> (the names the part has as seen from that tree), and
+    /// the pseudo-classes after it against the part element (CSS Shadow Parts 1 §4).
+    /// </summary>
+    internal static void FilterPart(Node part, int host, string[] names, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched)
+    {
+        MatchCtx c = Create(part, options, false);
+        c.IgnoreTrailingPseudo = true;
+        c.PartEl = part.Index;
+        c.PartNames = names;
+        foreach (Css.RuleSel rs in candidates)
+        {
+            ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
+            ResetBacktracking(ref c);
+            c.ElScopeKnown = false;
+            if (!EnterScope(ref c, rs.Rule, sel, host))
+            {
+                continue;
+            }
+
+            if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, host))
+            {
+                matched.Add(rs);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Decides whether a rule of a style sheet applies to this element's tree at all and sets the context for it. A rule of the document or of a shadow
+    /// root matches the elements of that tree (CSS Scoping 1 §3: selectors do not cross a shadow boundary); a rule whose subject mentions <c>:host</c>
+    /// also matches the host of its root, from inside the root. User-agent and user rules apply in every tree.
+    /// </summary>
+    private static bool EnterScope(ref MatchCtx c, Css.StyleRule rule, ComplexSelector sel, int el)
+    {
+        int scope = rule.ScopeRoot;
+        if (scope == Css.StyleRule.EveryTree)
+        {
+            c.ScopeRoot = -1;
+            c.HostEl = -1;
+            return true;
+        }
+
+        if (!c.ElScopeKnown)
+        {
+            int r = Node.RootIndex(c.A, el);
+            c.ElScope = c.A.Kind[r] == (byte)NodeKind.ShadowRoot ? r : -1;
+            c.ElScopeKnown = true;
+        }
+
+        c.ScopeRoot = scope;
+        c.HostEl = scope >= 0 ? c.A.Aux[scope] : -1;
+        if (scope == c.ElScope)
+        {
+            return true;
+        }
+
+        return scope >= 0 && c.HostEl == el && sel.SubjectMentionsHost;
     }
 
     /// <summary>
@@ -174,10 +285,16 @@ internal static class SelectorMatcher
         MatchCtx c = Create(element, options, false);
         c.IgnoreTrailingPseudo = true;
         int el = element.Index;
+        bool roots = c.Doc.Shadow.HasRoots;
         foreach (Css.RuleSel rs in candidates)
         {
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
             ResetBacktracking(ref c);
+            if (roots && !EnterScope(ref c, rs.Rule, sel, el))
+            {
+                continue;
+            }
+
             if (!sel.Invalid && MatchFrom(ref c, sel, sel.Compounds.Length - 1, el))
             {
                 matched.Add(rs);
@@ -298,6 +415,10 @@ internal static class SelectorMatcher
             Quirks = doc.Mode == QuirksMode.Quirks,
             Bulk = bulk,
             Origin = context.Index,
+            ScopeRoot = -1,
+            HostEl = -1,
+            SlottedEl = -1,
+            PartEl = -1,
         };
     }
 
@@ -353,17 +474,24 @@ internal static class SelectorMatcher
         }
 
         Arena a = c.A;
+
+        // The host is featureless and sits outside the tree its selector belongs to, so nothing is left of it to relate to.
+        if (c.HostEl >= 0 && el == c.HostEl)
+        {
+            return false;
+        }
+
         switch (s.Combs[i - 1])
         {
             case Combinator.Child:
             {
-                int p = a.Parent[el];
-                return p >= 0 && a.Kind[p] == (byte)NodeKind.Element && Try(ref c, s, i - 1, p);
+                int p = AncestorOf(ref c, el);
+                return p >= 0 && Try(ref c, s, i - 1, p);
             }
 
             case Combinator.Descendant:
             {
-                for (int p = a.Parent[el]; p >= 0 && a.Kind[p] == (byte)NodeKind.Element; p = a.Parent[p])
+                for (int p = AncestorOf(ref c, el); p >= 0; p = c.HostEl >= 0 && p == c.HostEl ? -1 : AncestorOf(ref c, p))
                 {
                     if (Try(ref c, s, i - 1, p))
                     {
@@ -396,6 +524,24 @@ internal static class SelectorMatcher
             default:
                 return false;
         }
+    }
+
+    /// <summary>The parent element, or, from a top-level node of the scope's shadow root, that root's host.</summary>
+    private static int AncestorOf(ref MatchCtx c, int el)
+    {
+        int p = c.A.Parent[el];
+        if (p < 0)
+        {
+            return -1;
+        }
+
+        byte k = c.A.Kind[p];
+        if (k == (byte)NodeKind.Element)
+        {
+            return p;
+        }
+
+        return k == (byte)NodeKind.ShadowRoot && p == c.ScopeRoot ? c.HostEl : -1;
     }
 
     private static bool Try(ref MatchCtx c, ComplexSelector s, int i, int el)
@@ -484,20 +630,157 @@ internal static class SelectorMatcher
             return false;
         }
 
+        bool featureless = c.HostEl >= 0 && el == c.HostEl;
+        bool mentionsHost = false;
+        bool afterPart = false;
         foreach (Simple s in k.Parts)
         {
             if (s.Kind == SimpleKind.PseudoElement)
             {
+                // CSS Scoping 1 §3.3: ::slotted() takes a compound that the slotted element must match; CSS Shadow Parts 1 §4: ::part() names
+                // the parts of the originating element's shadow tree. Both are tested only when the caller supplied the element.
+                if (s.Scope == ScopeKind.Slotted)
+                {
+                    if (c.SlottedEl < 0 || !PlainMatchList(ref c, s.Sub!, c.SlottedEl))
+                    {
+                        return false;
+                    }
+                }
+                else if (s.Scope == ScopeKind.Part)
+                {
+                    if (c.PartEl < 0 || c.PartNames is null || !HasAllNames(c.PartNames, s.Strings!))
+                    {
+                        return false;
+                    }
+
+                    afterPart = true;
+                }
+
                 continue;
             }
 
-            if (!MatchSimple(ref c, s, el))
+            if (afterPart)
+            {
+                // What follows ::part() describes the part element, which is in another tree than the selector's.
+                if (!PlainMatchSimple(ref c, s, c.PartEl))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (featureless)
+            {
+                if (!MatchHostSimple(ref c, s, el))
+                {
+                    return false;
+                }
+
+                mentionsHost |= s.MentionsHost;
+            }
+            else if (!MatchSimple(ref c, s, el))
+            {
+                return false;
+            }
+        }
+
+        return !featureless || mentionsHost;
+    }
+
+    private static bool HasAllNames(string[] have, string[] wanted)
+    {
+        foreach (string w in wanted)
+        {
+            if (Array.IndexOf(have, w) < 0)
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    // Evaluates against an element in another tree than the selector's: no host step, no featureless host.
+    private static bool PlainMatchList(ref MatchCtx c, SelectorList list, int el)
+    {
+        (int scope, int host, int slotted, int part, bool bulk) = (c.ScopeRoot, c.HostEl, c.SlottedEl, c.PartEl, c.Bulk);
+        c.ScopeRoot = c.HostEl = c.SlottedEl = c.PartEl = -1;
+
+        // The page-wide :has() marks are built over the tree of the element the match started from; this element is in another tree.
+        c.Bulk = false;
+        bool r = MatchList(ref c, list, el);
+        (c.ScopeRoot, c.HostEl, c.SlottedEl, c.PartEl, c.Bulk) = (scope, host, slotted, part, bulk);
+        return r;
+    }
+
+    private static bool PlainMatchSimple(ref MatchCtx c, Simple s, int el)
+    {
+        (int scope, int host, int slotted, int part, bool bulk) = (c.ScopeRoot, c.HostEl, c.SlottedEl, c.PartEl, c.Bulk);
+        c.ScopeRoot = c.HostEl = c.SlottedEl = c.PartEl = -1;
+        c.Bulk = false;
+        bool r = MatchSimple(ref c, s, el);
+        (c.ScopeRoot, c.HostEl, c.SlottedEl, c.PartEl, c.Bulk) = (scope, host, slotted, part, bulk);
+        return r;
+    }
+
+    /// <summary>
+    /// One simple selector of a compound tested against the shadow host from inside its shadow tree (CSS Scoping 1 §3.2.2: the host is
+    /// featureless). The host forms match; <c>:is()</c>, <c>:where()</c> and <c>:not()</c> are evaluated when a host form occurs somewhere in
+    /// their arguments; <c>:has()</c> reads the shadow tree; everything else (type, class, id, attribute, other pseudo-classes) does not match.
+    /// </summary>
+    private static bool MatchHostSimple(ref MatchCtx c, Simple s, int el)
+    {
+        switch (s.Scope)
+        {
+            case ScopeKind.Host:
+                return true;
+            case ScopeKind.HostFunction:
+                return PlainMatchList(ref c, s.Sub!, el);
+            case ScopeKind.HostContext:
+            {
+                // The host or one of its shadow-including ancestors matches the argument.
+                Arena a = c.A;
+                for (int x = el; x >= 0;)
+                {
+                    if (PlainMatchList(ref c, s.Sub!, x))
+                    {
+                        return true;
+                    }
+
+                    int p = a.Parent[x];
+                    x = p < 0 ? -1 : a.Kind[p] == (byte)NodeKind.Element ? p : a.Kind[p] == (byte)NodeKind.ShadowRoot ? a.Aux[p] : -1;
+                }
+
+                return false;
+            }
+        }
+
+        if (s.Kind == SimpleKind.Logical && s.Logical != LogicalKind.Has)
+        {
+            return s.MentionsHost && MatchIsOrNot(ref c, s, el);
+        }
+
+        if (s.Kind == SimpleKind.Logical && c.ScopeRoot >= 0)
+        {
+            // The host's :has() looks into its shadow tree (the root stands in as the anchor); the marks of a bulk match belong to another tree.
+            bool bulk = c.Bulk;
+            c.Bulk = false;
+            bool found = false;
+            foreach (ComplexSelector rel in s.Sub!.Items)
+            {
+                if (!rel.Invalid && !rel.HasPseudoElement && HasRelative(ref c, rel, c.ScopeRoot))
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            c.Bulk = bulk;
+            return found;
+        }
+
+        return false;
     }
 
     private static bool MatchSimple(ref MatchCtx c, Simple s, int el)
@@ -829,6 +1112,9 @@ internal static class SelectorMatcher
             case PseudoKind.OnlyOfType:
                 return c.Doc.Index.Types.Total[el] <= 1;
 
+            case PseudoKind.HasSlotted:
+                // CSS Scoping 1 §3.4: a slot that has flattened assigned nodes, a nested slot's own assigned (or fallback) nodes included.
+                return n.IsSlot && n.AssignedNodes(flatten: true).Count > 0;
             case PseudoKind.Scope:
                 return c.Scope >= 0 && c.Scope == el;
             case PseudoKind.Defined:
@@ -850,9 +1136,9 @@ internal static class SelectorMatcher
             }
 
             case PseudoKind.Focus:
-                return c.State is not null && InChain(ref c, c.State.Focus, el, true);
+                return c.State is not null && (InChain(ref c, c.State.Focus, el, true) || DelegatedFocus(ref c, c.State!.Focus, el));
             case PseudoKind.FocusVisible:
-                return c.State is { FocusVisible: true } && InChain(ref c, c.State.Focus, el, true);
+                return c.State is { FocusVisible: true } && (InChain(ref c, c.State.Focus, el, true) || DelegatedFocus(ref c, c.State!.Focus, el));
             case PseudoKind.FocusWithin:
                 return c.State is not null && InChain(ref c, c.State.Focus, el, false);
             case PseudoKind.Target:
@@ -911,8 +1197,50 @@ internal static class SelectorMatcher
         }
 
         Arena a = c.A;
+        if (c.Doc.Shadow.HasRoots)
+        {
+            // Hover, active and focus-within follow the flat tree (CSS Scoping 1 §2.2): a slot is hovered when what is assigned to it is, and a host
+            // when anything in its shadow tree is.
+            for (int i = target.Index, guard = 0; i >= 0 && guard < 1 << 20; i = c.Doc.Shadow.FlatParent(a, i), guard++)
+            {
+                if (i == el)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         for (int i = target.Index; i >= 0; i = a.Parent[i])
         {
+            if (i == el)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// HTML "focus delegate": a shadow host whose root delegates focus matches <c>:focus</c> while something inside its shadow tree (at any depth of
+    /// nested shadow trees) holds focus.
+    /// </summary>
+    private static bool DelegatedFocus(ref MatchCtx c, Node target, int el)
+    {
+        Arena a = c.A;
+        int root = a.Aux[el];
+        if (target.IsNull || !ReferenceEquals(target.Document, c.Doc) || root < 0 || a.Kind[root] != (byte)NodeKind.ShadowRoot || (a.DataOff[root] & Dom.ShadowBits.DelegatesFocus) == 0)
+        {
+            return false;
+        }
+
+        // Shadow-including ancestors of the focused element: its parent, or the host when it reaches a root.
+        for (int i = target.Index, guard = 0; i >= 0 && guard < 1 << 20; guard++)
+        {
+            int p = a.Parent[i];
+            i = p < 0 ? -1 : a.Kind[p] == (byte)NodeKind.ShadowRoot ? a.Aux[p] : p;
             if (i == el)
             {
                 return true;

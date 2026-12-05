@@ -23,7 +23,10 @@ internal struct Cand
     /// <summary>Order of appearance: rule order, then position in the rule.</summary>
     public long K3;
 
-    public readonly int Tier => (int)(K1 >> 34);
+    public readonly int Tier => (int)(K1 >> TierShift);
+
+    /// <summary>Bit of the tier field: below it, 20 bits of tree context (CSS Cascade 5 §6.1), the element-attached flag and the layer.</summary>
+    public const int TierShift = 54;
 
     public readonly bool IsElementAttached => (K1 & (1L << 33)) != 0;
 
@@ -61,6 +64,13 @@ internal sealed class CascadeScratch
     public int[] RuleSlot = [];
     public int RuleEpoch;
     public StyleEngine? Owner;
+
+    /// <summary>The rank of the tree the element being cascaded is in (see <see cref="StyleRule.ContextRank"/>); element-attached declarations belong to it.</summary>
+    public int ElCtx;
+
+    /// <summary>Candidates and matches of the shadow-scoped passes (<c>:host</c>, <c>::slotted()</c>, <c>::part()</c>).</summary>
+    public readonly List<RuleSel> Extra = [];
+    public readonly List<RuleSel> ExtraMatched = [];
 
     /// <summary>Reused buffers for the key of the style being finished, so finding an existing shared style allocates nothing.</summary>
     public readonly int[] KeyIds = new int[PropertyIds.Count];
@@ -442,6 +452,7 @@ internal sealed class StyleEngine
     {
         s.Candidates.Clear();
         s.Matched.Clear();
+        bool scoped = Db.HasScopedRules && Doc.Shadow.HasRoots;
         if (staticMatches is not null)
         {
             MatchRulesSplit(el, options, s, staticMatches);
@@ -449,12 +460,20 @@ internal sealed class StyleEngine
         else
         {
             Db.Index.Collect(el, s.Candidates);
-            if (s.Candidates.Count == 0)
+            if (s.Candidates.Count == 0 && !scoped)
             {
                 return;
             }
 
-            FilterLocked(el, options, s);
+            if (s.Candidates.Count > 0)
+            {
+                FilterLocked(el, options, s);
+            }
+        }
+
+        if (scoped)
+        {
+            ScopedPasses(el, options, s, null);
         }
 
         if (++s.RuleEpoch == int.MaxValue)
@@ -482,6 +501,122 @@ internal sealed class StyleEngine
                 s.Sources.Add((m.Rule, spec));
             }
         }
+    }
+
+    /// <summary>
+    /// Adds the matches of the rules that style an element from another tree than the one it is in: the <c>:host</c> rules of its own shadow root, the
+    /// <c>::slotted()</c> rules of the trees whose slots it is assigned to (through nested slots), and the <c>::part()</c> rules of the trees its
+    /// part names reach (through <c>exportparts</c>). With <paramref name="pseudo"/> the rules go on to that pseudo-element and style its box.
+    /// </summary>
+    private void ScopedPasses(Node el, SelectorMatchOptions? options, CascadeScratch s, string? pseudo)
+    {
+        Arena a = Doc.Arena;
+        int e = el.Index;
+        if (pseudo is null && a.Aux[e] >= 0 && a.Kind[a.Aux[e]] == (byte)NodeKind.ShadowRoot && Db.HostRules.TryGetValue(a.Aux[e], out List<RuleSel>? hostRules))
+        {
+            s.Extra.Clear();
+            s.Extra.AddRange(hostRules);
+            SelectorBulkCache? bulk = options?.BulkCache;
+            if (bulk is not null)
+            {
+                lock (bulk)
+                {
+                    SelectorMatcher.FilterMatching(el, s.Extra, options, s.Matched);
+                }
+            }
+            else
+            {
+                SelectorMatcher.FilterMatching(el, s.Extra, options, s.Matched);
+            }
+        }
+
+        for (int slot = Doc.Shadow.AssignedSlot(e), guard = 0; slot >= 0 && guard < 4096; slot = Doc.Shadow.AssignedSlot(slot), guard++)
+        {
+            int root = Node.RootIndex(a, slot);
+            List<RuleSel>? list = null;
+            if (pseudo is null ? Db.SlottedRules.TryGetValue(root, out list) : Db.ScopedPseudoRules.TryGetValue((root, pseudo), out list))
+            {
+                SelectorMatcher.FilterSlotted(el, slot, list!, options, s.Matched);
+            }
+        }
+
+        string[] names = PartNames(el);
+        int cur = e;
+        for (int guard = 0; names.Length > 0 && guard < 4096; guard++)
+        {
+            int root = Node.RootIndex(a, cur);
+            if (a.Kind[root] != (byte)NodeKind.ShadowRoot)
+            {
+                break;
+            }
+
+            int host = a.Aux[root];
+            int hostTree = Node.RootIndex(a, host);
+            hostTree = a.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? hostTree : -1;
+            foreach (int scope in new[] { hostTree, root })
+            {
+                List<RuleSel>? list = null;
+                if (pseudo is null ? Db.PartRules.TryGetValue(scope, out list) : Db.ScopedPseudoRules.TryGetValue((-1000 - scope, pseudo), out list))
+                {
+                    SelectorMatcher.FilterPart(el, host, names, list!, options, s.Matched);
+                }
+            }
+
+            names = ForwardNames(names, new Node(Doc, host));
+            cur = host;
+        }
+    }
+
+    private static readonly string[] NoNames = [];
+
+    // The whitespace-separated tokens of the part attribute (CSS Shadow Parts 1 §3: the element's part name list).
+    private static string[] PartNames(Node el)
+    {
+        string? v = el.GetAttribute("part");
+        return string.IsNullOrWhiteSpace(v) ? NoNames : v.Split([' ', '\t', '\n', '\r', '\f'], StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    // CSS Shadow Parts 1 §4 "exportparts": a comma-separated list of <ident> or <ident>:<ident>. A name the host forwards is visible outside
+    // under the second ident (or the same one).
+    private static string[] ForwardNames(string[] names, Node host)
+    {
+        string? v = host.GetAttribute("exportparts");
+        if (string.IsNullOrWhiteSpace(v))
+        {
+            return NoNames;
+        }
+
+        var result = new List<string>();
+        foreach (string item in v.Split(','))
+        {
+            string t = item.Trim();
+            if (t.Length == 0)
+            {
+                continue;
+            }
+
+            int colon = t.IndexOf(':', StringComparison.Ordinal);
+            string inner = (colon < 0 ? t : t[..colon]).Trim();
+            string outer = (colon < 0 ? t : t[(colon + 1)..]).Trim();
+            if (inner.Length > 0 && outer.Length > 0 && !inner.Contains(' ', StringComparison.Ordinal) && !outer.Contains(' ', StringComparison.Ordinal)
+                && Array.IndexOf(names, inner) >= 0 && !result.Contains(outer))
+            {
+                result.Add(outer);
+            }
+        }
+
+        return [.. result];
+    }
+
+    private int ContextOf(Node el)
+    {
+        if (Db.ContextRanks.Count == 0)
+        {
+            return 0;
+        }
+
+        int r = Node.RootIndex(Doc.Arena, el.Index);
+        return Doc.Arena.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(r, out int rank) ? rank : 0;
     }
 
     private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s)
@@ -575,7 +710,7 @@ internal sealed class StyleEngine
 
     // ---- ranking ----
 
-    private long KeyOne(StyleRule r, bool important)
+    private long KeyOne(StyleRule r, bool important, int elCtx)
     {
         int tier;
         int layerKey;
@@ -601,14 +736,20 @@ internal sealed class StyleEngine
             }
         }
 
-        return ((long)tier << 34) | (styleFlag << 33) | (uint)layerKey;
+        // Context sits between the origin and importance tier and the element-attached flag (Cascade 5 §6.1). For a normal declaration the earlier
+        // tree wins, so its rank is stored inverted; for an important one the later tree wins.
+        int ctx = Math.Min(r.Kind == DeclarationKind.Sheet ? r.ContextRank : elCtx, MaxContext);
+        long ctxKey = important ? ctx : MaxContext - ctx;
+        return ((long)tier << Cand.TierShift) | (ctxKey << 34) | (styleFlag << 33) | (uint)layerKey;
     }
 
-    private Cand MakeCand(StyleRule rule, long spec, ParsedDeclaration d, StyleValue v) => new()
+    private const int MaxContext = (1 << 20) - 1;
+
+    private Cand MakeCand(CascadeScratch s, StyleRule rule, long spec, ParsedDeclaration d, StyleValue v) => new()
     {
         V = v,
         Rule = rule,
-        K1 = KeyOne(rule, d.Important),
+        K1 = KeyOne(rule, d.Important, s.ElCtx),
         K2 = spec,
         K3 = ((long)rule.Order << 24) | (long)Math.Min(d.Index, 0xFFFFFF),
     };
@@ -747,6 +888,7 @@ internal sealed class StyleEngine
         s.Custom.Clear();
         s.Sources.Clear();
         s.BucketMode = -1;
+        s.ElCtx = ContextOf(el);
 
         // Sources of declarations: presentational hints, matching rules, then the style attribute.
         if (HintRule(el) is { } hr)
@@ -768,7 +910,7 @@ internal sealed class StyleEngine
             {
                 foreach (StyleValue v in d.Values)
                 {
-                    Offer(s, MakeCand(rule, spec, d, v));
+                    Offer(s, MakeCand(s, rule, spec, d, v));
                 }
             }
         }
@@ -804,10 +946,13 @@ internal sealed class StyleEngine
         s.Candidates.Clear();
         s.Matched.Clear();
         index.Collect(el, s.Candidates);
-        if (s.Candidates.Count == 0 && !inherits)
+        bool scopedPseudo = Db.HasScopedRules && Doc.Shadow.HasRoots;
+        if (s.Candidates.Count == 0 && !inherits && !scopedPseudo)
         {
             return null;
         }
+
+        s.ElCtx = ContextOf(el);
 
         SelectorBulkCache? bulk = options?.BulkCache;
         if (bulk is not null)
@@ -820,6 +965,11 @@ internal sealed class StyleEngine
         else
         {
             SelectorMatcher.FilterMatchingPseudo(el, s.Candidates, options, s.Matched);
+        }
+
+        if (scopedPseudo && !highlight)
+        {
+            ScopedPasses(el, options, s, pseudo);
         }
 
         if (s.Matched.Count == 0 && !inherits)
@@ -871,7 +1021,7 @@ internal sealed class StyleEngine
                 {
                     if (!highlight || HighlightProperties.Applies(v))
                     {
-                        Offer(s, MakeCand(rule, spec, d, v));
+                        Offer(s, MakeCand(s, rule, spec, d, v));
                     }
                 }
             }
@@ -1180,7 +1330,7 @@ internal sealed class StyleEngine
                 {
                     foreach (StyleValue v in d.Values)
                     {
-                        Cand c = MakeCand(rule, spec, d, v);
+                        Cand c = MakeCand(s, rule, spec, d, v);
                         if (v.CustomName is { } name)
                         {
                             if (!s.CustomBuckets.TryGetValue(name, out List<Cand>? cl))

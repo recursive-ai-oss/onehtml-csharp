@@ -72,6 +72,15 @@ public sealed class StyleSourceOptions
     /// <summary>Supplies linked and imported sheets by absolute URL. Without it linked sheets are reported missing.</summary>
     public StylesheetResolver? Resolver { get; init; }
 
+    /// <summary>Constructed sheets the document adopts, applied after its own sheets in this order. None by default.</summary>
+    public IReadOnlyList<ConstructedStyleSheet>? DocumentAdoptedStyleSheets { get; init; }
+
+    /// <summary>
+    /// Constructed sheets that shadow roots adopt, by the root node (a node of the document the styles are made for); they apply after the root's own
+    /// sheets in this order. A key that is not a shadow root of the document is ignored.
+    /// </summary>
+    public IReadOnlyDictionary<Node, IReadOnlyList<ConstructedStyleSheet>>? ShadowAdoptedStyleSheets { get; init; }
+
     /// <summary>Sheets of the user origin, in order. Empty by default.</summary>
     public IReadOnlyList<Stylesheet>? UserSheets { get; init; }
 
@@ -119,6 +128,8 @@ public sealed class StyleSourceOptions
         BaseUrl = BaseUrl,
         Resolver = resolver,
         UserSheets = UserSheets,
+        DocumentAdoptedStyleSheets = DocumentAdoptedStyleSheets,
+        ShadowAdoptedStyleSheets = ShadowAdoptedStyleSheets,
         IncludeUserAgentSheet = IncludeUserAgentSheet,
         ParseOptions = ParseOptions,
         MaxImportDepth = MaxImportDepth,

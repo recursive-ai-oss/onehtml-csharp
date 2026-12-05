@@ -264,6 +264,18 @@ internal sealed class StyleRule
     public int Order;
     public LayerTree? Layers;
     public bool Dynamic;
+
+    /// <summary>For <see cref="ScopeRoot"/>: the rule applies in every tree (user-agent and user sheets).</summary>
+    public const int EveryTree = -2;
+
+    /// <summary>The shadow root (arena index) whose tree owns the style sheet this rule came from, -1 for the document tree, or <see cref="EveryTree"/>.</summary>
+    public int ScopeRoot = -1;
+
+    /// <summary>
+    /// The rank of the rule's tree in shadow-including tree order (the document is 0): CSS Cascade 5 §6.1 "context". Of two normal declarations the one
+    /// from the earlier tree wins; of two important ones, the later.
+    /// </summary>
+    public int ContextRank;
     public DeclarationValidator? Validator;
 
     /// <summary>The declarations, validated and expanded to longhands; built on first use.</summary>

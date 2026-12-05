@@ -98,16 +98,16 @@ public class MutableShadowTests
         foreach (string id in new[] { "a", "s", "x" })
         {
             DomException ex = Assert.Throws<DomException>(() => Q(d, id).AttachShadow(new ShadowRootInit(ShadowRootMode.Open)));
-            Assert.Equal(DomExceptionKind.NotSupported, ex.Kind);
+            Assert.Equal(DomExceptionKind.NotSupportedError, ex.Kind);
         }
 
-        Assert.Equal(DomExceptionKind.NotSupported, Assert.Throws<DomException>(() => d.Root.AttachShadow(new ShadowRootInit(ShadowRootMode.Open))).Kind);
-        Assert.Equal(DomExceptionKind.NotSupported, Assert.Throws<DomException>(() => d.CreateTextNode("x").AttachShadow(new ShadowRootInit(ShadowRootMode.Open))).Kind);
+        Assert.Equal(DomExceptionKind.NotSupportedError, Assert.Throws<DomException>(() => d.Root.AttachShadow(new ShadowRootInit(ShadowRootMode.Open))).Kind);
+        Assert.Equal(DomExceptionKind.NotSupportedError, Assert.Throws<DomException>(() => d.CreateTextNode("x").AttachShadow(new ShadowRootInit(ShadowRootMode.Open))).Kind);
         Assert.True(Q(d, "m").AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).IsShadowRoot);
         MutableNode dd = Q(d, "d");
         dd.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
-        Assert.Equal(DomExceptionKind.NotSupported, Assert.Throws<DomException>(() => dd.AttachShadow(new ShadowRootInit(ShadowRootMode.Open))).Kind);
-        Assert.Equal(DomExceptionKind.NotSupported, Assert.Throws<DomException>(() => dd.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed))).Kind);
+        Assert.Equal(DomExceptionKind.NotSupportedError, Assert.Throws<DomException>(() => dd.AttachShadow(new ShadowRootInit(ShadowRootMode.Open))).Kind);
+        Assert.Equal(DomExceptionKind.NotSupportedError, Assert.Throws<DomException>(() => dd.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed))).Kind);
     }
 
     [Fact]
@@ -122,8 +122,8 @@ public class MutableShadowTests
         Assert.False(again.IsDeclarativeShadowRoot);
         Assert.True(again.FirstChild.IsNull);
         Assert.False(again.Clonable); // the existing root keeps its flags; only its children go
-        Assert.Equal(DomExceptionKind.NotSupported, Assert.Throws<DomException>(() => h.AttachShadow(new ShadowRootInit(ShadowRootMode.Open))).Kind);
-        Assert.Equal(DomExceptionKind.NotSupported, Assert.Throws<DomException>(() => Q(d, "k").AttachShadow(new ShadowRootInit(ShadowRootMode.Closed))).Kind);
+        Assert.Equal(DomExceptionKind.NotSupportedError, Assert.Throws<DomException>(() => h.AttachShadow(new ShadowRootInit(ShadowRootMode.Open))).Kind);
+        Assert.Equal(DomExceptionKind.NotSupportedError, Assert.Throws<DomException>(() => Q(d, "k").AttachShadow(new ShadowRootInit(ShadowRootMode.Closed))).Kind);
     }
 
     [Fact]
@@ -509,5 +509,61 @@ public class MutableShadowTests
         d.Release(h);
         d.Commit();
         Assert.True(h.IsStale);
+    }
+
+    private sealed class SlotLog : MutationHooks
+    {
+        public List<string> Log { get; } = [];
+
+        public override void SlotChangeSteps(MutableNode slot) => Log.Add("slotchange:" + slot.GetAttribute("id"));
+
+        public override void InsertionSteps(MutableNode inserted) => Log.Add("in:" + (inserted.Kind == NodeKind.Element ? inserted.GetAttribute("id") ?? inserted.LocalName : inserted.Kind.ToString()));
+
+        public override void RemovingSteps(MutableNode removed, MutableNode oldParent) => Log.Add("out:" + (removed.Kind == NodeKind.Element ? removed.GetAttribute("id") ?? removed.LocalName : removed.Kind.ToString()));
+    }
+
+    [Fact]
+    public void Slot_changes_are_fired_after_the_observers_and_observers_see_root_mutations()
+    {
+        MutableDocument d = Doc("<!doctype html><body><div id=h></div>");
+        var hooks = new SlotLog();
+        using IDisposable reg = d.AddMutationHooks(hooks);
+        int requested = 0;
+        d.MutationObserverMicrotaskRequested = () => requested++;
+        MutableNode h = Q(d, "h");
+        MutableNode root = h.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
+        var seen = new List<string>();
+        var mo = new MutationObserver((records, _) =>
+        {
+            foreach (MutationRecord r in records)
+            {
+                seen.Add(r.TypeName + ":" + (r.Target.Kind == NodeKind.ShadowRoot ? "#root" : r.Target.GetAttribute("id")) + ":" + r.AddedNodes.Count);
+            }
+
+            hooks.Log.Add("observer");
+        });
+        mo.Observe(root, new MutationObserverInit { ChildList = true, Subtree = true });
+        MutableNode slot = El(d, "slot", ("id", "s"));
+        root.AppendChild(slot);
+        Assert.Equal(1, requested);
+        h.AppendChild(El(d, "p", ("id", "p")));
+        d.NotifyMutationObservers();
+        Assert.Equal(["childList:#root:1"], seen);
+        Assert.Equal(["in:s", "in:p", "observer", "slotchange:s"], hooks.Log);
+        Assert.Empty(d.PendingSlotChanges);
+        Assert.False(d.HasPendingMutationObservers);
+
+        // Insertion steps visit a host's root before its light children (shadow-including tree order).
+        hooks.Log.Clear();
+        MutableNode host2 = El(d, "div", ("id", "h2"));
+        MutableNode r2 = host2.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
+        r2.AppendChild(El(d, "i", ("id", "inner")));
+        host2.AppendChild(El(d, "b", ("id", "light")));
+        hooks.Log.Clear();
+        d.Root.LastChild.AppendChild(host2);
+        Assert.Equal(["in:h2", "in:ShadowRoot", "in:inner", "in:light"], hooks.Log);
+        hooks.Log.Clear();
+        host2.Remove();
+        Assert.Equal(["out:h2", "out:ShadowRoot", "out:inner", "out:light"], hooks.Log);
     }
 }

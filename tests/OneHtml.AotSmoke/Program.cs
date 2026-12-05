@@ -1,5 +1,6 @@
 using System.Linq;
 using System;
+using System.Collections.Generic;
 using System.Text;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
@@ -295,6 +296,35 @@ bool mutationOk = mcommit.Changes.Inserted.Count == 1 && mcommit.Changes.Removed
     && mtree1.ToChromeJson() == RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(mcommit.Snapshot.Document, DocumentStyles.Create(mcommit.Snapshot.Document)).ToChromeJson()
     && mdoc.SerializeNode(mlist) == mcommit.Snapshot.Document.SerializeNode(mcommit.Snapshot.ToNode(mlist))
     && mcommit.Snapshot.Document.SerializeNode(mcommit.Snapshot.ToNode(mlist)).Contains("opacity", StringComparison.Ordinal);
+// Mutation observers, hooks and counters.
+var moLog = new List<string>();
+var mo = new RecursiveAI.OneHtml.Mutation.MutationObserver((recs, _) => { foreach (var r in recs) { moLog.Add(r.TypeName + ":" + r.AddedNodes.Count + ":" + r.RemovedNodes.Count + ":" + r.AttributeName + ":" + r.OldValue); } });
+mo.Observe(mlist, new RecursiveAI.OneHtml.Mutation.MutationObserverInit { ChildList = true, Attributes = true, AttributeOldValue = true, Subtree = true });
+var hookLog = new List<string>();
+using (mdoc.AddMutationHooks(new HookProbe(hookLog), "li"))
+{
+    long tv0 = mdoc.TreeVersion;
+    RecursiveAI.OneHtml.Mutation.MutableNode extra = mdoc.CreateElement("li");
+    mlist.AppendChild(extra);
+    extra.SetAttribute("title", "t");
+    extra.SetAttribute("title", "u");
+    extra.Remove();
+    mdoc.Release(extra);
+    mdoc.NotifyMutationObservers();
+    bool observerOk = moLog.SequenceEqual(["childList:1:0::", "attributes:0:0:title:", "attributes:0:0:title:t", "childList:0:1::"]);
+    bool hooksOk = hookLog.SequenceEqual(["insert", "post", "attr", "attr", "remove"]) && mdoc.TreeVersion > tv0 && mdoc.GetAttributeVersion("title") == 2;
+    bool kindOk = new RecursiveAI.OneHtml.Mutation.DomException[] { Capture(() => mlist.AppendChild(mlist)) }[0].Name == "HierarchyRequestError";
+    Console.WriteLine($"observers={observerOk} hooks={hooksOk} kinds={kindOk}");
+    mutationOk = mutationOk && observerOk && hooksOk && kindOk;
+}
+
+static RecursiveAI.OneHtml.Mutation.DomException Capture(Action a)
+{
+    try { a(); }
+    catch (RecursiveAI.OneHtml.Mutation.DomException e) { return e; }
+    throw new InvalidOperationException("no exception");
+}
+
 Console.WriteLine($"mutation={mutationOk} version={mdoc.Version}");
 
 // Shadow DOM: a declarative root, named slots, the flat tree and serialization with roots.
@@ -321,3 +351,16 @@ bool shadowOk = shadowHost.IsShadowHost && shadowHost.ShadowRoot.Serializable &&
 Console.WriteLine($"shadow={shadowOk} flat={flatCount} slotted={slotted}");
 
 return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk ? 0 : 1;
+
+internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
+{
+    public override void InsertionSteps(RecursiveAI.OneHtml.Mutation.MutableNode inserted) => log.Add("insert");
+
+    public override void PostConnectionSteps(RecursiveAI.OneHtml.Mutation.MutableNode connected) => log.Add("post");
+
+    public override void RemovingSteps(RecursiveAI.OneHtml.Mutation.MutableNode removed, RecursiveAI.OneHtml.Mutation.MutableNode oldParent) => log.Add("remove");
+
+    public override void ChildrenChangedSteps(RecursiveAI.OneHtml.Mutation.MutableNode parent) => log.Add("children");
+
+    public override void AttributeChangeSteps(RecursiveAI.OneHtml.Mutation.MutableNode element, string localName, RecursiveAI.OneHtml.AttributeNamespace ns, string? oldValue, string? value) => log.Add("attr");
+}

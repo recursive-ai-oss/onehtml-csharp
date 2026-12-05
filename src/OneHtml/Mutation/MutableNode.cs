@@ -207,7 +207,7 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     /// </summary>
     /// <param name="init">The mode and flags of the root.</param>
     /// <returns>The shadow root.</returns>
-    /// <exception cref="DomException"><see cref="DomExceptionKind.NotSupported"/> when the element is not an HTML element with a valid shadow host name, its custom element definition disables shadow roots (<see cref="MutableDocument.CustomElementDisablesShadow"/>), or it already has a root that is not a declarative one of the same mode.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.NotSupportedError"/> when the element is not an HTML element with a valid shadow host name, its custom element definition disables shadow roots (<see cref="MutableDocument.CustomElementDisablesShadow"/>), or it already has a root that is not a declarative one of the same mode.</exception>
     public MutableNode AttachShadow(ShadowRootInit init)
     {
         ArgumentNullException.ThrowIfNull(init);
@@ -296,7 +296,7 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public MutableNode InsertBefore(MutableNode child, MutableNode reference)
     {
         int p = S;
-        D.InsertNode(p, D.Check(child), reference.IsNull ? -1 : D.Check(reference));
+        D.InsertNode(p, D.Check(child), reference.IsNull ? -1 : D.CheckChild(reference));
         return child;
     }
 
@@ -308,7 +308,7 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public MutableNode ReplaceChild(MutableNode newChild, MutableNode oldChild)
     {
         int p = S;
-        D.ReplaceNode(p, D.Check(newChild), D.Check(oldChild));
+        D.ReplaceNode(p, D.Check(newChild), D.CheckChild(oldChild));
         return oldChild;
     }
 
@@ -319,7 +319,7 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public MutableNode RemoveChild(MutableNode child)
     {
         int p = S;
-        D.RemoveNode(p, D.Check(child));
+        D.RemoveNode(p, D.CheckChild(child));
         return child;
     }
 
@@ -499,7 +499,7 @@ public readonly struct MutableNode : IEquatable<MutableNode>
 
     // ---- character data ----
 
-    /// <summary>Sets the data of a text node, comment or processing instruction; an equal value changes nothing.</summary>
+    /// <summary>Sets the data of a text node, comment or processing instruction; an equal value leaves the data as it is (a mutation observer still gets its record, as the DOM Standard's "replace data" queues one).</summary>
     /// <param name="data">The new characters.</param>
     /// <exception cref="DomException">The node has no character data, or a limit would be exceeded.</exception>
     public void SetData(string data)
@@ -507,6 +507,46 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         ArgumentNullException.ThrowIfNull(data);
         D.SetData(S, data);
     }
+
+    /// <summary>DOM <c>appendData</c>: adds characters at the end of the data.</summary>
+    /// <param name="data">The characters to add.</param>
+    /// <exception cref="DomException">The node has no character data, or a limit would be exceeded.</exception>
+    public void AppendData(string data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        D.ReplaceData(S, int.MaxValue, 0, data);
+    }
+
+    /// <summary>DOM <c>insertData</c>: inserts characters at a UTF-16 offset.</summary>
+    /// <param name="offset">The offset, from 0 to the length of the data.</param>
+    /// <param name="data">The characters to insert.</param>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.IndexSizeError"/> when the offset is past the end; also as for <see cref="AppendData"/>.</exception>
+    public void InsertData(int offset, string data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        D.ReplaceData(S, offset, 0, data);
+    }
+
+    /// <summary>DOM <c>deleteData</c>: removes up to <paramref name="count"/> characters from a UTF-16 offset.</summary>
+    /// <param name="offset">The offset, from 0 to the length of the data.</param>
+    /// <param name="count">How many characters to remove; more than there are removes to the end.</param>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.IndexSizeError"/> when the offset is past the end; also as for <see cref="AppendData"/>.</exception>
+    public void DeleteData(int offset, int count) => D.ReplaceData(S, offset, count, string.Empty);
+
+    /// <summary>DOM <c>replaceData</c>: replaces up to <paramref name="count"/> characters from a UTF-16 offset with <paramref name="data"/>.</summary>
+    /// <param name="offset">The offset, from 0 to the length of the data.</param>
+    /// <param name="count">How many characters to replace; more than there are replaces to the end.</param>
+    /// <param name="data">The replacement.</param>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.IndexSizeError"/> when the offset is past the end; also as for <see cref="AppendData"/>.</exception>
+    public void ReplaceData(int offset, int count, string data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        D.ReplaceData(S, offset, count, data);
+    }
+
+    /// <summary>DOM <c>normalize</c>: removes empty text nodes below this node and merges runs of adjacent text nodes into the first of each run (not inside <c>template</c> content).</summary>
+    /// <exception cref="DomException">A limit would be exceeded.</exception>
+    public void Normalize() => D.Normalize(S);
 
     /// <inheritdoc/>
     public bool Equals(MutableNode other) => ReferenceEquals(_doc, other._doc) && _slot == other._slot && _gen == other._gen;

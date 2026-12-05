@@ -69,7 +69,7 @@ public sealed partial class MutableDocument
     /// <summary>
     /// A seam for custom element definitions that disable shadow roots (HTML 4.13, "disable shadow"). It is called with the local name of
     /// an element whose name is a valid custom element name, and <see cref="MutableNode.AttachShadow"/> throws
-    /// <see cref="DomExceptionKind.NotSupported"/> when it returns true. <see langword="null"/>, the default, never refuses.
+    /// <see cref="DomExceptionKind.NotSupportedError"/> when it returns true. <see langword="null"/>, the default, never refuses.
     /// </summary>
     public Func<string, bool>? CustomElementDisablesShadow { get; set; }
 
@@ -95,7 +95,7 @@ public sealed partial class MutableDocument
         }
     }
 
-    /// <summary>Returns <see cref="PendingSlotChanges"/> and empties the list (the "notify mutation observers" step that fires <c>slotchange</c>).</summary>
+    /// <summary>Returns <see cref="PendingSlotChanges"/> and empties the list. For a caller that fires <c>slotchange</c> itself; <see cref="NotifyMutationObservers"/> takes the same list and calls <see cref="MutationHooks.SlotChangeSteps"/> instead.</summary>
     public IReadOnlyList<MutableNode> TakeSlotChanges()
     {
         IReadOnlyList<MutableNode> list = PendingSlotChanges;
@@ -303,6 +303,13 @@ public sealed partial class MutableDocument
         if (_signalSet.Add(slot))
         {
             _signalSlots.Add(slot);
+        }
+
+        // DOM 4.2.2.5: signalling queues the mutation observer microtask, which is also where slotchange is fired.
+        if (!_moQueued)
+        {
+            _moQueued = true;
+            MutationObserverMicrotaskRequested?.Invoke();
         }
     }
 
@@ -520,18 +527,18 @@ public sealed partial class MutableDocument
     {
         if (_kind[e] != (byte)NodeKind.Element || _ns[e] != (byte)ElementNamespace.Html)
         {
-            throw new DomException(DomExceptionKind.NotSupported, "Only an HTML element can host a shadow root.");
+            throw new DomException(DomExceptionKind.NotSupportedError, "Only an HTML element can host a shadow root.");
         }
 
         string name = _names.NameOf(_name[e]);
         if (!IsValidShadowHostName(name))
         {
-            throw new DomException(DomExceptionKind.NotSupported, "<" + name + "> cannot host a shadow root.");
+            throw new DomException(DomExceptionKind.NotSupportedError, "<" + name + "> cannot host a shadow root.");
         }
 
         if (IsValidCustomName(name) && CustomElementDisablesShadow is { } disables && disables(name))
         {
-            throw new DomException(DomExceptionKind.NotSupported, "The custom element definition for <" + name + "> disables shadow roots.");
+            throw new DomException(DomExceptionKind.NotSupportedError, "The custom element definition for <" + name + "> disables shadow roots.");
         }
 
         int existing = RootOfHost(e);
@@ -541,7 +548,7 @@ public sealed partial class MutableDocument
             bool existingClosed = (_dataOff[existing] & ShadowBits.Closed) != 0;
             if ((_dataOff[existing] & ShadowBits.Declarative) == 0 || existingClosed != (init.Mode == ShadowRootMode.Closed))
             {
-                throw new DomException(DomExceptionKind.NotSupported, "The element already has a shadow root.");
+                throw new DomException(DomExceptionKind.NotSupportedError, "The element already has a shadow root.");
             }
 
             RemoveAllChildren(existing);

@@ -220,6 +220,30 @@ public class WptSelectorTests
         Report("css/selectors/parsing", results);
     }
 
+    // ---- css/css-shadow (scoping and shadow parts): the selector parsing files ----
+
+    [Fact]
+    public void Css_scoping_and_shadow_parts_parsing()
+    {
+        var results = new List<WptResult>();
+        string dir = Path.Combine(TestPaths.TestData, "wpt", "scoping", "css", "css-shadow");
+        foreach (string file in Directory.GetFiles(dir, "*.html", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+        {
+            string html = File.ReadAllText(file);
+            string fileName = Path.GetRelativePath(dir, file).Replace('\\', '/');
+            foreach (string script in JsReader.InlineScripts(html))
+            {
+                foreach (string st in JsReader.Statements(script))
+                {
+                    RunParsingStatement(fileName, st, results);
+                }
+            }
+        }
+
+        Assert.True(results.Count(r => r.Outcome == WptOutcome.Pass) > 100);
+        Report("css/css-shadow parsing", results);
+    }
+
     private static void RunParsingStatement(string file, string st, List<WptResult> results)
     {
         if (st.StartsWith("function run_tests_on_anplusb_selector", StringComparison.Ordinal))
@@ -270,6 +294,20 @@ public class WptSelectorTests
 
                 object? ser = args.Count > 1 && args[1] is not JsUndefined and not null ? args[1] : sel;
                 AddValid(file, results, sel, ser, name == "test_valid_forgiving_selector");
+                break;
+            }
+
+            case "assert_valid" when args is [bool valid, string pattern, var expectedPattern, ..]:
+            {
+                // parse-is-where.html's helper: the pattern's {} is replaced by :is and by :where, and a non-null second
+                // pattern gives the expected serialization.
+                foreach (string pseudo in new[] { ":is", ":where" })
+                {
+                    string selector = pattern.Replace("{}", pseudo, StringComparison.Ordinal);
+                    string expected = expectedPattern is string ep ? ep.Replace("{}", pseudo, StringComparison.Ordinal) : selector;
+                    AddValid(file, results, selector, expected, !valid);
+                }
+
                 break;
             }
 

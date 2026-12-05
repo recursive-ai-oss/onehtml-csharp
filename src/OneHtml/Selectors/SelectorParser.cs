@@ -29,8 +29,26 @@ internal static class SelectorParser
         Relative,
     }
 
+    /// <summary>What the items of the logical pseudo-classes being parsed may contain, after ::part() or ::slotted().</summary>
+    private enum Restriction : byte
+    {
+        None,
+
+        /// <summary>After ::part(): items are single compounds of the pseudo-classes allowed there (CSS Shadow Parts 1 §4).</summary>
+        AfterPart,
+
+        /// <summary>After ::slotted(): no pseudo-class may follow, so no item is valid (CSS Scoping 1 §3.3).</summary>
+        AfterSlotted,
+    }
+
     private sealed class State
     {
+        /// <summary>The restriction on the items of the :is()/:where()/:not() being parsed; reset inside every other functional pseudo-class.</summary>
+        public Restriction Restrict;
+
+        /// <summary>True while parsing the argument of :host(), :host-context() or ::slotted(): every complex selector must be one compound (the argument is a &lt;compound-selector&gt;).</summary>
+        public bool CompoundOnly;
+
         public SelectorLimits Limits = SelectorLimits.Default;
         public IReadOnlyDictionary<string, string>? Namespaces;
         public int Complex;
@@ -157,12 +175,21 @@ internal static class SelectorParser
 
             int a = segStart;
             int b = i;
+            bool firstSegment = segStart == s;
             segStart = i + 1;
             Trim(v, ref a, ref b);
             if (a >= b)
             {
                 if (kind == ListKind.Forgiving)
                 {
+                    // Selectors 4 §3.8: an empty item is forgiven. A lone empty argument leaves the list empty; with commas each empty
+                    // item is kept as written (nothing), so ":is(,,,)" serializes as ":is(, , , )".
+                    if (!firstSegment || i < e)
+                    {
+                        st.Dropped++;
+                        items.Add(new ComplexSelector { Invalid = true, Raw = string.Empty, Id = st.NextId++ });
+                    }
+
                     continue;
                 }
 
@@ -174,10 +201,17 @@ internal static class SelectorParser
             {
                 if (kind == ListKind.Forgiving)
                 {
+                    // <any-value> (CSS Syntax 3, the "declaration value" production) has no unmatched closing token, so an item with
+                    // one makes the whole selector invalid rather than forgiven. (A bad string stays forgiven: such an item is dropped.)
+                    if (st.Tree is not null && HasBadToken(st.Tree, v[a].Token.Index, v[b - 1].Next))
+                    {
+                        return null;
+                    }
+
                     // Selectors 4 §3.8: the item is dropped from matching, but kept as written so the list serializes unchanged.
                     st.Dropped++;
                     // Serialized (not copied) so that an unclosed bracket in the item is closed and the text parses back the same.
-                    string raw = st.Probe || st.Tree is null ? string.Empty : CssSerializer.Serialize(new ComponentValueList(st.Tree, v[a].Token.Index, v[b - 1].Next));
+                    string raw = st.Probe || st.Tree is null ? string.Empty : CssSerializer.Serialize(new ComponentValueList(st.Tree, v[a].Token.Index, v[b - 1].Next), keepQuotes: true);
                     if (!st.Probe && IsStableRaw(st, raw, depth, insideHas, allowPseudoElement))
                     {
                         items.Add(new ComplexSelector { Invalid = true, Raw = raw, Id = st.NextId++ });
@@ -242,14 +276,14 @@ internal static class SelectorParser
                 }
             }
 
-            if (CssSerializer.Serialize(only.Children.Trimmed()) != raw)
+            if (CssSerializer.Serialize(only.Children.Trimmed(), keepQuotes: true) != raw)
             {
                 return false;
             }
 
             // Writing the item can repair it (an unclosed bracket gets its close, an unterminated string its quote), and a
             // repaired item may be a valid selector, which would then match on the next parse. Keep it only if it is still invalid.
-            var probe = new State { Limits = st.Limits, Namespaces = st.Namespaces, Tree = t, Probe = true };
+            var probe = new State { Limits = st.Limits, Namespaces = st.Namespaces, Tree = t, Probe = true, Restrict = st.Restrict, CompoundOnly = st.CompoundOnly };
             ComponentValue[] arr = ToArray(only.Children);
             try
             {
@@ -264,6 +298,43 @@ internal static class SelectorParser
         {
             return false;
         }
+    }
+
+    /// <summary>True when the tokens in [<paramref name="from"/>, <paramref name="to"/>) hold a closing parenthesis, bracket or brace that closes nothing.</summary>
+    private static bool HasBadToken(CssTree tree, int from, int to)
+    {
+        var closers = new List<CssTokenKind>();
+        for (int k = from; k < to && k < tree.TokenCount; k++)
+        {
+            switch (tree.GetToken(k).Kind)
+            {
+                case CssTokenKind.Function:
+                case CssTokenKind.LeftParen:
+                    closers.Add(CssTokenKind.RightParen);
+                    break;
+                case CssTokenKind.LeftBracket:
+                    closers.Add(CssTokenKind.RightBracket);
+                    break;
+                case CssTokenKind.LeftBrace:
+                    closers.Add(CssTokenKind.RightBrace);
+                    break;
+                case CssTokenKind.RightParen:
+                case CssTokenKind.RightBracket:
+                case CssTokenKind.RightBrace:
+                {
+                    CssTokenKind kind = tree.GetToken(k).Kind;
+                    if (closers.Count == 0 || closers[^1] != kind)
+                    {
+                        return true;
+                    }
+
+                    closers.RemoveAt(closers.Count - 1);
+                    break;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static bool HasTopLevelComma(ComponentValue[] v, int s, int e)
@@ -364,6 +435,18 @@ internal static class SelectorParser
             i = j;
         }
 
+        // The argument of :host() and ::slotted() is one compound, and what may follow ::part() or ::slotted() is limited; a forgiving
+        // list drops an item that breaks either rule, and a strict one is invalid.
+        if (st.CompoundOnly && compounds.Count != 1)
+        {
+            return null;
+        }
+
+        if (st.Restrict == Restriction.AfterSlotted || (st.Restrict == Restriction.AfterPart && !IsAllowedAfterPart(compounds, relative)))
+        {
+            return null;
+        }
+
         // A pseudo-element must end the selector.
         for (int c = 0; c < compounds.Count - 1; c++)
         {
@@ -380,6 +463,7 @@ internal static class SelectorParser
             Leading = leading,
             IsRelative = relative,
             HasPseudoElement = compounds[^1].HasPseudoElement,
+            HasHostForm = compounds.Exists(k => k.HasHostForm),
             Id = st.NextId++,
         };
         Finish(cs);
@@ -509,6 +593,12 @@ internal static class SelectorParser
             if (c.Kind == ComponentValueKind.Token)
             {
                 CssToken t = c.Token;
+                if (lastPe is not null && (t.Kind == CssTokenKind.Hash || IsDelim(c, '.')))
+                {
+                    // Selectors 4 §3.6: only pseudo-classes may follow a pseudo-element in a compound.
+                    return null;
+                }
+
                 if (t.Kind == CssTokenKind.Hash)
                 {
                     if (!t.IsHashId)
@@ -549,6 +639,11 @@ internal static class SelectorParser
             }
             else if (c.Kind == ComponentValueKind.SimpleBlock && c.Token.Kind == CssTokenKind.LeftBracket)
             {
+                if (lastPe is not null)
+                {
+                    return null;
+                }
+
                 s = ParseAttribute(st, c);
                 if (s is null)
                 {
@@ -577,7 +672,30 @@ internal static class SelectorParser
         }
 
         i = pos;
-        return new Compound { Parts = [.. parts], HasPseudoElement = lastPe is not null };
+        var compound = new Compound { Parts = [.. parts], HasPseudoElement = lastPe is not null };
+        bool allHost = true;
+        foreach (Simple p in compound.Parts)
+        {
+            if (p.Scope is ScopeKind.Host or ScopeKind.HostFunction or ScopeKind.HostContext)
+            {
+                compound.HasHostForm = true;
+            }
+            else
+            {
+                allHost = false;
+                if (p.Scope == ScopeKind.Slotted)
+                {
+                    compound.Slotted = p;
+                }
+                else if (p.Scope == ScopeKind.Part)
+                {
+                    compound.Part = p;
+                }
+            }
+        }
+
+        compound.IsFeaturelessHost = compound.HasHostForm && allHost;
+        return compound;
     }
 
     private static bool TryParseType(State st, ComponentValue[] v, ref int pos, int e, out Simple? type, out bool bad)
@@ -966,6 +1084,8 @@ internal static class SelectorParser
         ["future"] = PseudoKind.Never,
         ["target-current"] = PseudoKind.Never,
         ["host"] = PseudoKind.Never,
+        ["active-view-transition"] = PseudoKind.Never,
+        ["xr-overlay"] = PseudoKind.Never,
     };
 
     private static readonly HashSet<string> s_legacyPseudoElements = new(StringComparer.Ordinal) { "before", "after", "first-line", "first-letter" };
@@ -989,47 +1109,40 @@ internal static class SelectorParser
         "hover", "active", "focus", "focus-visible", "focus-within", "target", "target-within", "disabled", "enabled", "checked",
         "indeterminate", "default", "required", "optional", "read-only", "read-write", "placeholder-shown", "valid", "invalid",
         "in-range", "out-of-range", "open", "lang", "dir", "state", "is", "where", "not", "any-link", "link", "defined",
+        "visited", "autofill", "popover-open", "modal", "fullscreen", "picture-in-picture", "user-valid", "user-invalid", "playing",
+        "paused", "seeking", "buffering", "stalled", "muted", "volume-locked", "past", "future", "active-view-transition",
+        "active-view-transition-type", "xr-overlay",
     };
 
-    /// <summary>After ::part() the arguments of :is(), :where() and :not() may only be state pseudo-classes; other items are dropped.</summary>
-    private static Simple? RestrictToStatePseudos(State st, Simple s)
+    /// <summary>The pseudo-elements that may follow ::slotted(): the tree-abiding ones (CSS Scoping 1 §3.3).</summary>
+    private static readonly HashSet<string> s_afterSlotted = new(StringComparer.Ordinal)
     {
-        var items = new List<ComplexSelector>();
-        foreach (ComplexSelector c in s.Sub!.Items)
-        {
-            bool ok = !c.Invalid && c.Compounds.Length == 1 && !c.Compounds[0].HasPseudoElement;
-            if (ok)
-            {
-                foreach (Simple p in c.Compounds[0].Parts)
-                {
-                    ok &= (p.Kind == SimpleKind.PseudoClass && s_afterPart.Contains(p.Name)) || p.Kind is SimpleKind.Lang or SimpleKind.Dir || (p.Kind == SimpleKind.Logical && p.Logical != LogicalKind.Has);
-                }
-            }
+        "before", "after", "marker", "placeholder", "file-selector-button", "details-content", "picker", "picker-icon", "checkmark",
+        "scroll-marker", "scroll-marker-group", "scroll-button",
+    };
 
-            if (ok)
+    /// <summary>
+    /// True when one complex selector, written as an item of :is(), :where() or :not() after ::part(), holds only what may follow ::part()
+    /// (CSS Shadow Parts 1 §4): one compound of state pseudo-classes, with no type, class, id, attribute, structural pseudo-class or pseudo-element.
+    /// </summary>
+    private static bool IsAllowedAfterPart(List<Compound> compounds, bool relative)
+    {
+        if (relative || compounds.Count != 1 || compounds[0].HasPseudoElement)
+        {
+            return false;
+        }
+
+        foreach (Simple p in compounds[0].Parts)
+        {
+            bool ok = (p.Kind == SimpleKind.PseudoClass && s_afterPart.Contains(p.Name)) || p.Kind is SimpleKind.Lang or SimpleKind.Dir
+                || (p.Kind == SimpleKind.Logical && p.Logical != LogicalKind.Has);
+            if (!ok)
             {
-                items.Add(c);
-            }
-            else if (s.Logical == LogicalKind.Not)
-            {
-                return null;
-            }
-            else
-            {
-                st.Dropped++;
-                items.Add(new ComplexSelector { Invalid = true, Raw = SelectorSerializer.SerializeComplex(c), Id = c.Id });
+                return false;
             }
         }
 
-        return new Simple
-        {
-            Kind = s.Kind,
-            Name = s.Name,
-            Logical = s.Logical,
-            Sub = new SelectorList([.. items], false),
-            Specificity = s.Specificity,
-            Deps = s.Deps,
-        };
+        return true;
     }
 
     private static Simple? ParseColon(State st, ComponentValue[] v, ref int pos, int e, int depth, bool insideHas, bool allowPe, string? lastPe)
@@ -1071,7 +1184,10 @@ internal static class SelectorParser
         {
             // Selectors 4 §3.6: a pseudo-element may follow another only when that one is a tree-abiding or shadow-part
             // pseudo-element (::part(), ::slotted()).
-            if (!allowPe || (lastPe is not null and not ("part" or "slotted")))
+            // After ::part() any pseudo-element but another ::part() or a ::slotted() may follow; after ::slotted() only the tree-abiding ones
+            // (CSS Shadow Parts 1 §4, CSS Scoping 1 §3.3).
+            if (!allowPe || lastPe == "slotted" && !s_afterSlotted.Contains(lower) || lastPe == "part" && lower is "part" or "slotted"
+                || lastPe is not null and not ("part" or "slotted"))
             {
                 return null;
             }
@@ -1083,18 +1199,31 @@ internal static class SelectorParser
             if (lastPe is not null)
             {
                 // After a pseudo-element only the pseudo-classes that do not depend on tree position may follow: user-action
-                // ones, and after ::part() also the element-state ones. Nothing follows ::slotted().
-                bool ok = lastPe == "part" ? s_afterPart.Contains(lower) : lastPe != "slotted" && s_afterPseudoElement.Contains(lower);
+                // ones, and after ::part() also the element-state ones. After ::slotted() only :is() and :where() parse, and every
+                // item of theirs is invalid (see below).
+                bool ok = lastPe == "part" ? s_afterPart.Contains(lower) : lastPe == "slotted" ? lower is "is" or "where" : s_afterPseudoElement.Contains(lower);
                 if (!ok)
                 {
                     return null;
                 }
             }
 
-            result = isFn ? ParseFunctionalPseudoClass(st, c, lower, depth, insideHas) : ParseSimplePseudoClass(lower);
-            if (result is not null && lastPe == "part" && result.Sub is not null)
+            Restriction saved = st.Restrict;
+            if (lastPe == "part" && lower is "is" or "where" or "not")
             {
-                result = RestrictToStatePseudos(st, result);
+                st.Restrict = Restriction.AfterPart;
+            }
+            else if (lastPe == "slotted")
+            {
+                st.Restrict = Restriction.AfterSlotted;
+            }
+
+            result = isFn ? ParseFunctionalPseudoClass(st, c, lower, depth, insideHas) : ParseSimplePseudoClass(lower);
+            st.Restrict = saved;
+            if (result is not null && lastPe == "slotted")
+            {
+                // Every argument item was dropped; the selector reads as written in a stylesheet but not as a complex selector.
+                st.Dropped++;
             }
         }
 
@@ -1114,7 +1243,7 @@ internal static class SelectorParser
             return null;
         }
 
-        var s = new Simple { Kind = SimpleKind.PseudoClass, Pseudo = kind, Name = lower, Specificity = new Specificity(0, 1, 0) };
+        var s = new Simple { Kind = SimpleKind.PseudoClass, Pseudo = kind, Name = lower, Specificity = new Specificity(0, 1, 0), Scope = lower == "host" ? ScopeKind.Host : ScopeKind.None };
         s.Deps = kind switch
         {
             PseudoKind.Root or PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Defined or PseudoKind.HeadingAny => SelectorDependencies.None,
@@ -1135,6 +1264,23 @@ internal static class SelectorParser
     }
 
     private static Simple? ParseFunctionalPseudoClass(State st, ComponentValue fn, string lower, int depth, bool insideHas)
+    {
+        // Only the logical pseudo-classes pass the restrictions on to their items; any other argument is its own selector context.
+        Restriction restrict = st.Restrict;
+        bool compoundOnly = st.CompoundOnly;
+        if (lower is not ("is" or "where" or "not"))
+        {
+            st.Restrict = Restriction.None;
+            st.CompoundOnly = false;
+        }
+
+        Simple? result = ParseFunctionalCore(st, fn, lower, depth, insideHas);
+        st.Restrict = restrict;
+        st.CompoundOnly = compoundOnly;
+        return result;
+    }
+
+    private static Simple? ParseFunctionalCore(State st, ComponentValue fn, string lower, int depth, bool insideHas)
     {
         ComponentValue[] args = ToArray(fn.Children);
         switch (lower)
@@ -1224,8 +1370,13 @@ internal static class SelectorParser
             case "host-context":
             case "current":
             {
+                // CSS Scoping 1 §3.2: the argument of :host() and :host-context() is a single <compound-selector>; the pseudo-class adds
+                // its argument's specificity to its own (§3.2.1).
+                bool scoped = lower != "current";
+                st.CompoundOnly = scoped;
                 SelectorList? sub = ParseList(st, args, 0, args.Length, ListKind.Normal, depth + 1, insideHas, false);
-                if (sub is null || sub.Count == 0 || (lower != "current" && (sub.Count != 1 || sub.Items[0].Compounds.Length != 1 || !IsCompoundDeep(sub))))
+                st.CompoundOnly = false;
+                if (sub is null || sub.Count == 0 || (scoped && sub.Count != 1))
                 {
                     return null;
                 }
@@ -1237,6 +1388,41 @@ internal static class SelectorParser
                     Name = lower,
                     Sub = sub,
                     Specificity = new Specificity(0, 1, 0) + sub.MaxSpecificity,
+                    Deps = SelectorDependencies.NeverMatches,
+                    Scope = lower == "host" ? ScopeKind.HostFunction : lower == "host-context" ? ScopeKind.HostContext : ScopeKind.None,
+                };
+            }
+
+            case "active-view-transition-type":
+            {
+                var types = new List<string>();
+                int segStart = 0;
+                for (int i = 0; i <= args.Length; i++)
+                {
+                    if (i < args.Length && !IsComma(args[i]))
+                    {
+                        continue;
+                    }
+
+                    int a = segStart;
+                    int b = i;
+                    segStart = i + 1;
+                    Trim(args, ref a, ref b);
+                    if (b - a != 1 || !IsIdent(args[a]))
+                    {
+                        return null;
+                    }
+
+                    types.Add(CssText.Ident(args[a].Token.Value));
+                }
+
+                return new Simple
+                {
+                    Kind = SimpleKind.PseudoClass,
+                    Pseudo = PseudoKind.Never,
+                    Name = lower,
+                    ArgText = string.Join(", ", types),
+                    Specificity = new Specificity(0, 1, 0),
                     Deps = SelectorDependencies.NeverMatches,
                 };
             }
@@ -1559,7 +1745,7 @@ internal static class SelectorParser
         }
 
         var s = new Simple { Kind = SimpleKind.PseudoElement, Name = lower, Specificity = new Specificity(0, 0, 1), Deps = SelectorDependencies.NeverMatches };
-        bool functionalOnly = lower is "slotted" or "part" or "highlight";
+        bool functionalOnly = lower is "slotted" or "part" or "highlight" or "picker" or "scroll-button";
         bool plainOnly = lower is "before" or "after" or "first-line" or "first-letter" or "marker" or "placeholder" or "selection" or "backdrop"
             or "file-selector-button" or "spelling-error" or "grammar-error" or "target-text" or "details-content"
             or "slider-thumb" or "slider-track" or "slider-fill" or "-webkit-slider-thumb" or "-webkit-slider-runnable-track"
@@ -1582,13 +1768,20 @@ internal static class SelectorParser
         {
             case "slotted":
             {
+                // CSS Scoping 1 §3.3: the argument is one <compound-selector>; its specificity is added to the pseudo-element's.
+                Restriction restrict = st.Restrict;
+                st.Restrict = Restriction.None;
+                st.CompoundOnly = true;
                 SelectorList? sub = ParseList(st, args, 0, args.Length, ListKind.Normal, depth + 1, insideHas, false);
-                if (sub is null || sub.Count != 1 || sub.Items[0].Compounds.Length != 1 || !IsCompoundDeep(sub))
+                st.CompoundOnly = false;
+                st.Restrict = restrict;
+                if (sub is null || sub.Count != 1)
                 {
                     return null;
                 }
 
                 s.Sub = sub;
+                s.Scope = ScopeKind.Slotted;
                 s.Specificity = new Specificity(0, 0, 1) + sub.MaxSpecificity;
                 return s;
             }
@@ -1617,6 +1810,7 @@ internal static class SelectorParser
                 }
 
                 s.Strings = [.. names];
+                s.Scope = ScopeKind.Part;
                 return s;
             }
 
@@ -1641,38 +1835,6 @@ internal static class SelectorParser
     }
 
     // ---- helpers ----
-
-    /// <summary>True when every :not()/:is()/:where() inside holds only compound selectors (the argument of :host() and ::slotted() is a compound).</summary>
-    private static bool IsCompoundDeep(SelectorList list)
-    {
-        var stack = new Stack<SelectorList>();
-        stack.Push(list);
-        while (stack.Count > 0)
-        {
-            foreach (ComplexSelector c in stack.Pop().Items)
-            {
-                if (c.Invalid)
-                {
-                    continue;
-                }
-
-                if (c.Compounds.Length != 1)
-                {
-                    return false;
-                }
-
-                foreach (Simple p in c.Compounds[0].Parts)
-                {
-                    if (p.Kind == SimpleKind.Logical && p.Logical != LogicalKind.Has)
-                    {
-                        stack.Push(p.Sub!);
-                    }
-                }
-            }
-        }
-
-        return true;
-    }
 
     private static void Trim(ComponentValue[] v, ref int a, ref int b)
     {

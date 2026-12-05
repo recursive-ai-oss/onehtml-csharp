@@ -6,6 +6,8 @@
 // extract has no row for them; their source is https://drafts.csswg.org/css-grid-3/ (editor's draft of 21 October 2026, which
 // renamed flow-tolerance to fit-tolerance and leaves the orientation property open) and the web-platform-tests tentative parsing
 // tests css/css-grid/grid-lanes/tentative/parsing/ at commit ffc4686d117de150daf1287809302e3edea82dc6.
+// The -webkit-box-* properties get a grammar, initial value and inheritance from the generator's PROPERTY_PATCHES (the Compatibility
+// Standard names them without defining them), and -webkit-box-direction is added to OVERRIDES.
 // text-box gets its two longhands from the generator's LONGHAND_PATCHES: CSS Inline 3 defines it as a shorthand of text-box-trim and
 // text-box-edge (https://drafts.csswg.org/css-inline-3/#text-box-shorthand), but the extract's row lists none.
 // The data is extracted from the W3C and WHATWG CSS specifications' property definitions; see
@@ -24,7 +26,7 @@ internal static class PropertyTableData
 
     public static PropertyInfo[] Create()
     {
-        var list = new List<PropertyInfo>(826);
+        var list = new List<PropertyInfo>(827);
         Fill0(list);
         Fill1(list);
         Fill2(list);
@@ -71,11 +73,12 @@ internal static class PropertyTableData
         P("-webkit-border-radius", null, 4, 3, null, null, null, "<length-percentage [0,\u221E]>{1,4} [ / <length-percentage [0,\u221E]>{1,4} ]?", "border-radius", "border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius", null, null, 1),
         P("-webkit-border-top-left-radius", null, 4, 3, null, null, null, "<border-radius>", "border-top-left-radius", null, null, null, 0),
         P("-webkit-border-top-right-radius", null, 4, 3, null, null, null, "<border-radius>", "border-top-right-radius", null, null, null, 0),
-        P("-webkit-box-align", null, 4, 3, null, null, null, null, null, null, null, null, 0),
-        P("-webkit-box-flex", null, 4, 3, null, null, null, null, null, null, null, null, 0),
-        P("-webkit-box-ordinal-group", null, 4, 3, null, null, null, null, null, null, null, null, 0),
-        P("-webkit-box-orient", null, 4, 3, null, null, null, null, null, null, null, null, 0),
-        P("-webkit-box-pack", null, 4, 3, null, null, null, null, null, null, null, null, 0),
+        P("-webkit-box-align", "stretch", 0, 0, null, null, null, "stretch | start | center | end | baseline", null, null, null, null, 0),
+        P("-webkit-box-direction", "normal", 0, 0, null, null, null, "normal | reverse", null, null, null, null, 0),
+        P("-webkit-box-flex", "0", 0, 0, null, null, null, "<number>", null, null, null, null, 0),
+        P("-webkit-box-ordinal-group", "1", 0, 0, null, null, null, "<integer [1,\u221E]>", null, null, null, null, 0),
+        P("-webkit-box-orient", "horizontal", 0, 0, null, null, null, "horizontal | vertical | inline-axis | block-axis", null, null, null, null, 0),
+        P("-webkit-box-pack", "start", 0, 0, null, null, null, "start | center | end | justify", null, null, null, null, 0),
         P("-webkit-box-shadow", null, 4, 3, null, null, null, "<spread-shadow>#", "box-shadow", "box-shadow-color box-shadow-offset box-shadow-blur box-shadow-spread box-shadow-position", null, null, 1),
         P("-webkit-box-sizing", null, 4, 3, null, null, null, "content-box | border-box", "box-sizing", null, null, null, 0),
         P("-webkit-filter", null, 4, 3, null, null, null, "none | <filter-value-list>", "filter", null, null, null, 0),
@@ -128,7 +131,6 @@ internal static class PropertyTableData
         P("anchor-name", "none", 0, 0, "all elements that generate a principal box", "n/a", "as specified", "none | <anchor-name>#", null, null, null, null, 0),
         P("anchor-scope", "none", 0, 0, "all elements", "n/a", "as specified", "none | all | <anchor-name>#", null, null, null, null, 0),
         P("animation", null, 1, 0, "all elements", "N/A", "see individual properties", "<single-animation>#", null, "animation-name animation-duration animation-timing-function animation-delay animation-iteration-count animation-direction animation-fill-mode animation-play-state animation-timeline", "animation-range animation-trigger", null, 1),
-        P("animation-composition", "replace", 0, 0, "all elements", "N/A", "list, each item a keyword as specified", "<single-animation-composition>#", null, null, null, null, 0),
         ];
         list.AddRange(rows);
     }
@@ -143,6 +145,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("animation-composition", "replace", 0, 0, "all elements", "N/A", "list, each item a keyword as specified", "<single-animation-composition>#", null, null, null, null, 0),
         P("animation-delay", null, 1, 2, "see individual properties", "see individual properties", "see individual properties", "[ <'animation-delay-start'> <'animation-delay-end'>? ]#", null, "animation-delay-start animation-delay-end", null, null, 1),
         P("animation-delay-end", "0s", 0, 0, "all elements", "N/A", "list, each item a duration", "<time [0s,\u221E]>#", null, null, null, null, 0),
         P("animation-delay-start", "0s", 0, 0, "all elements", "N/A", "list, each item a duration", "<time>#", null, null, null, null, 0),
@@ -222,7 +225,6 @@ internal static class PropertyTableData
         P("border-bottom-width", "medium", 0, 0, "all elements except ruby base containers and ruby annotation containers", "N/A", "absolute length, snapped as a border width", "<line-width>", null, null, null, "border-width", 0),
         P("border-boundary", "none", 0, 1, "all elements", "n/a", "specified keyword", "none | parent | display", null, null, null, null, 0),
         P("border-clip", null, 1, 2, "see individual properties", "see individual properties", "see individual properties", "<'border-top-clip'>", null, "border-top-clip border-right-clip border-bottom-clip border-left-clip", null, null, 1),
-        P("border-collapse", "separate", 0, 1, "table grid boxes", "n/a", "specified keyword", "separate | collapse", null, null, null, null, 0),
         ];
         list.AddRange(rows);
     }
@@ -237,6 +239,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("border-collapse", "separate", 0, 1, "table grid boxes", "n/a", "specified keyword", "separate | collapse", null, null, null, null, 0),
         P("border-color", null, 1, 2, "see individual properties", "see individual properties", "see individual properties", "[ <color> | <image-1D> ]{1,4}", null, "border-top-color border-right-color border-bottom-color border-left-color", null, null, 1),
         P("border-end-end-radius", "0", 0, 0, "all elements (but see prose)", "Refer to corresponding dimension of the border box.", "pair of computed <length-percentage> values", "<border-radius>", null, null, null, "border-radius", 2),
         P("border-end-start-radius", "0", 0, 0, "all elements (but see prose)", "Refer to corresponding dimension of the border box.", "pair of computed <length-percentage> values", "<border-radius>", null, null, null, "border-radius", 2),
@@ -316,7 +319,6 @@ internal static class PropertyTableData
         P("color", "CanvasText", 0, 1, "all elements and text", "N/A", "computed color, see resolving color values", "<color>", null, null, null, null, 0),
         P("color-adjust", null, 1, 2, "see individual properties", "see individual properties", "see individual properties", "<'print-color-adjust'>", null, "print-color-adjust", null, null, 1),
         P("color-interpolation", "sRGB", 0, 1, "container elements, graphics elements, gradient elements, \u2018use\u2019 and \u2018animate\u2019", "N/A", "as specified", "auto | sRGB | linearRGB", null, null, null, null, 0),
-        P("color-interpolation-filters", "linearRGB", 0, 1, "All filter primitives", "n/a", "as specified", "auto | sRGB | linearRGB", null, null, null, null, 0),
         ];
         list.AddRange(rows);
     }
@@ -331,6 +333,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("color-interpolation-filters", "linearRGB", 0, 1, "All filter primitives", "n/a", "as specified", "auto | sRGB | linearRGB", null, null, null, null, 0),
         P("color-scheme", "normal", 0, 1, "all elements and text", "n/a", "the keyword normal, or a color scheme support", "normal | [ light | dark | <custom-ident> ]+ && only?", null, null, null, null, 0),
         P("column-count", "auto", 0, 0, "block containers except table wrapper boxes", "N/A", "specified value", "auto | <integer [1,\u221E]>", null, null, null, null, 0),
         P("column-fill", "balance", 0, 0, "multicol containers", "N/A", "specified keyword", "auto | balance | balance-all", null, null, null, null, 0),
@@ -410,7 +413,6 @@ internal static class PropertyTableData
         P("cue-before", "none", 0, 0, "all elements", "N/A", "specified value", "<url> <decibel>? | none", null, null, null, null, 0),
         P("cursor", "auto", 0, 1, "all elements", "N/A", "as specified, except with any relative URLs converted to absolute", "[<cursor-image>,]* <cursor-predefined>", null, null, null, null, 0),
         P("cx", "0", 0, 0, "\u2018circle\u2019 and \u2018ellipse\u2019 elements", "refer to the width of the current SVG viewport (see Units)", "an absolute length or percentage", "<length-percentage>", null, null, null, null, 0),
-        P("cy", "0", 0, 0, "\u2018circle\u2019 and \u2018ellipse\u2019 elements", "refer to the height of the current SVG viewport (see Units)", "an absolute length or percentage", "<length-percentage>", null, null, null, null, 0),
         ];
         list.AddRange(rows);
     }
@@ -425,6 +427,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("cy", "0", 0, 0, "\u2018circle\u2019 and \u2018ellipse\u2019 elements", "refer to the height of the current SVG viewport (see Units)", "an absolute length or percentage", "<length-percentage>", null, null, null, null, 0),
         P("d", "none", 0, 0, "\u2018path\u2019", "N/A", "as specified", "none | <string>", null, null, null, null, 0),
         P("direction", "ltr", 0, 1, "all elements", "n/a", "specified value", "ltr | rtl", null, null, null, null, 0),
         P("display", "inline", 0, 0, "all elements", "n/a", "a pair of keywords representing the inner and outer display types plus optional list-item flag, or a <display-internal> or <display-box> keyword; see prose in a variety of specs for computation rules", "[ <display-outside> || <display-inside> ] | <display-listitem> | <display-internal> | <display-box> | <display-legacy> | grid-lanes | inline-grid-lanes | <display-outside> || [ <display-inside> | math ]", null, null, null, null, 0),
@@ -504,7 +507,6 @@ internal static class PropertyTableData
         P("grid-auto-rows", "auto", 0, 0, "grid containers", "see Track Sizing", "see Track Sizing", "<track-size>+", null, null, null, null, 0),
         P("grid-column", "auto", 0, 0, "grid items and absolutely-positioned boxes whose containing block is a grid container", "N/A", "see individual properties", "<grid-line> [ / <grid-line> ]?", null, "grid-column-start grid-column-end", null, null, 1),
         P("grid-column-end", "auto", 0, 0, "grid items and absolutely-positioned boxes whose containing block is a grid container", "n/a", "specified keyword, identifier, and/or integer", "<grid-line>", null, null, null, null, 0),
-        P("grid-column-gap", null, 4, 3, null, null, null, "normal | <length-percentage [0,\u221E]> | <line-width>", "column-gap", null, null, null, 0),
         ];
         list.AddRange(rows);
     }
@@ -519,6 +521,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("grid-column-gap", null, 4, 3, null, null, null, "normal | <length-percentage [0,\u221E]> | <line-width>", "column-gap", null, null, null, 0),
         P("grid-column-start", "auto", 0, 0, "grid items and absolutely-positioned boxes whose containing block is a grid container", "n/a", "specified keyword, identifier, and/or integer", "<grid-line>", null, null, null, null, 0),
         P("grid-gap", null, 4, 3, null, null, null, "<'row-gap'> <'column-gap'>?", "gap", "row-gap column-gap", null, null, 1),
         P("grid-lanes", null, 1, 2, "grid lanes containers", "see individual properties", "see individual properties", "[ <'grid-template-areas'> || <track-list> || <'grid-lanes-direction'> ]", null, "grid-template-rows grid-template-columns grid-template-areas grid-lanes-direction", null, null, 1),
@@ -598,7 +601,6 @@ internal static class PropertyTableData
         P("marker", null, 3, 1, "shapes", "N/A", "see individual properties", "none | <marker-ref>", null, "marker-start marker-mid marker-end", null, null, 1),
         P("marker-end", "none", 0, 1, "shapes", "N/A", "as specified, but with <url> values (that are part of a <marker-ref>) made absolute", "none | <marker-ref>", null, null, null, null, 0),
         P("marker-mid", "none", 0, 1, "shapes", "N/A", "as specified, but with <url> values (that are part of a <marker-ref>) made absolute", "none | <marker-ref>", null, null, null, null, 0),
-        P("marker-side", "match-self", 0, 1, "list items", "n/a", "specified keyword", "match-self | match-parent", null, null, null, null, 0),
         ];
         list.AddRange(rows);
     }
@@ -613,6 +615,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("marker-side", "match-self", 0, 1, "list items", "n/a", "specified keyword", "match-self | match-parent", null, null, null, null, 0),
         P("marker-start", "none", 0, 1, "shapes", "N/A", "as specified, but with <url> values (that are part of a <marker-ref>) made absolute", "none | <marker-ref>", null, null, null, null, 0),
         P("mask", null, 1, 0, "All elements. In SVG, it applies to container elements excluding the defs element, all graphics elements and the use element", "see individual properties", "see individual properties", "<mask-layer>#", null, "mask-image mask-position mask-size mask-repeat mask-origin mask-clip mask-composite mask-mode", "mask-border", null, 1),
         P("mask-border", null, 1, 0, "See individual properties", "n/a", "See individual properties", "<'mask-border-source'> || <'mask-border-slice'> [ / <'mask-border-width'>? [ / <'mask-border-outset'> ]? ]? || <'mask-border-repeat'> || <'mask-border-mode'>", null, "mask-border-source mask-border-slice mask-border-width mask-border-outset mask-border-repeat mask-border-mode", null, null, 1),
@@ -692,7 +695,6 @@ internal static class PropertyTableData
         P("overscroll-behavior-inline", "auto", 0, 0, "scroll container elements", "N/A", "as specified", "contain | none | auto | chain", null, null, null, "overscroll-behavior", 2),
         P("overscroll-behavior-x", "auto", 0, 0, "scroll container elements", "N/A", "as specified", "contain | none | auto | chain", null, null, null, "overscroll-behavior", 0),
         P("overscroll-behavior-y", "auto", 0, 0, "scroll container elements", "N/A", "as specified", "contain | none | auto | chain", null, null, null, "overscroll-behavior", 0),
-        P("padding", "0", 0, 0, "all elements except: internal table elements other than table cells, ruby base containers, and ruby annotation containers", "refer to logical width of containing block", "see individual properties", "<'padding-top'>{1,4}", null, "padding-top padding-right padding-bottom padding-left", null, null, 1),
         ];
         list.AddRange(rows);
     }
@@ -707,6 +709,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("padding", "0", 0, 0, "all elements except: internal table elements other than table cells, ruby base containers, and ruby annotation containers", "refer to logical width of containing block", "see individual properties", "<'padding-top'>{1,4}", null, "padding-top padding-right padding-bottom padding-left", null, null, 1),
         P("padding-block", null, 1, 2, "see individual properties", "see individual properties", "see individual properties", "<'padding-top'>{1,2}", null, "padding-block-start padding-block-end", null, null, 1),
         P("padding-block-end", "0", 0, 0, "Same as padding-top", "As for the corresponding physical property", "Same as corresponding padding-* properties", "<'padding-top'>", null, null, null, "padding", 2),
         P("padding-block-start", "0", 0, 0, "Same as padding-top", "As for the corresponding physical property", "Same as corresponding padding-* properties", "<'padding-top'>", null, null, null, "padding", 2),
@@ -786,7 +789,6 @@ internal static class PropertyTableData
         P("rule-style", null, 1, 0, "Same as column-rule-style and row-rule-style", "see individual properties", "see individual properties", "<'column-rule-style'>", null, "column-rule-style row-rule-style", null, null, 1),
         P("rule-visibility-items", null, 1, 2, "Same as column-rule-visibility-items and row-rule-visibility-items", "see individual properties", "see individual properties", "<'column-rule-visibility-items'>", null, "column-rule-visibility-items", null, null, 1),
         P("rule-width", null, 1, 0, "Same as column-rule-width and row-rule-width", "see individual properties", "see individual properties", "<'column-rule-width'>", null, "column-rule-width row-rule-width", null, null, 1),
-        P("rx", "auto", 0, 0, "\u2018ellipse\u2019, \u2018rect\u2019 elements", "refer to the width of the current SVG viewport (see Units)", "an absolute length or percentage", "<length-percentage> | auto", null, null, null, null, 0),
         ];
         list.AddRange(rows);
     }
@@ -801,6 +803,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("rx", "auto", 0, 0, "\u2018ellipse\u2019, \u2018rect\u2019 elements", "refer to the width of the current SVG viewport (see Units)", "an absolute length or percentage", "<length-percentage> | auto", null, null, null, null, 0),
         P("ry", "auto", 0, 0, "\u2018ellipse\u2019, \u2018rect\u2019", "refer to the height of the current SVG viewport (see Units)", "an absolute length or percentage", "<length-percentage> | auto", null, null, null, null, 0),
         P("scale", "none", 0, 0, "transformable elements", "n/a", "the keyword none, or a list of 3 <number>s", "none | [ <number> | <percentage> ]{1,3}", null, null, null, null, 0),
         P("scroll-axis-lock", "auto", 0, 0, "scroll container elements", "n/a", "specified value", "auto | none", null, null, null, null, 0),
@@ -880,7 +883,6 @@ internal static class PropertyTableData
         P("table-layout", "auto", 0, 0, "table grid boxes", "n/a", "specified keyword", "auto | fixed", null, null, null, null, 0),
         P("text-align", "start", 0, 1, "block containers", "see individual properties", "see individual properties", "start | end | left | right | center | <string> | justify | match-parent | justify-all", null, "text-align-all text-align-last", null, null, 1),
         P("text-align-all", "start", 0, 1, "block containers", "n/a", "keyword as specified, except for match-parent which computes as defined above", "start | end | left | right | center | <string> | justify | match-parent", null, null, null, null, 0),
-        P("text-align-last", "auto", 0, 1, "block containers", "n/a", "keyword as specified, except for match-parent which computes as defined above", "auto | start | end | left | right | center | justify | match-parent", null, null, null, null, 0),
         ];
         list.AddRange(rows);
     }
@@ -895,6 +897,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("text-align-last", "auto", 0, 1, "block containers", "n/a", "keyword as specified, except for match-parent which computes as defined above", "auto | start | end | left | right | center | justify | match-parent", null, null, null, null, 0),
         P("text-anchor", "start", 0, 1, "text content elements", "N/A", "as specified", "start | middle | end", null, null, null, null, 0),
         P("text-autospace", "normal", 0, 1, "text", "N/A", "specified keyword(s)", "normal | <autospace> | auto", null, null, null, null, 0),
         P("text-box", "normal", 0, 0, "block containers, multi-column containers, and inline boxes", "N/A", "the specified keyword", "normal | <'text-box-trim'> || <'text-box-edge'>", null, "text-box-trim text-box-edge", null, null, 1),
@@ -974,7 +977,6 @@ internal static class PropertyTableData
         P("visibility", "visible", 0, 1, "all elements", "N/A", "as specified", "visible | hidden | force-hidden | collapse", null, null, null, null, 0),
         P("voice-balance", "center", 0, 1, "all elements", "N/A", "the specified value resolved to a <number> between -100 and 100 (inclusive)", "<number> | left | center | right | leftwards | rightwards", null, null, null, null, 0),
         P("voice-duration", "auto", 0, 0, "all elements", "N/A", "specified value", "auto | <time [0s,\u221E]>", null, null, null, null, 0),
-        P("voice-family", "implementation-dependent", 0, 1, "all elements", "N/A", "specified value", "[ <voice-family-name> | <generic-voice> ]# | preserve", null, null, null, null, 0),
         ];
         list.AddRange(rows);
     }
@@ -989,6 +991,7 @@ internal static class PropertyTableData
 
         PropertyInfo[] rows =
         [
+        P("voice-family", "implementation-dependent", 0, 1, "all elements", "N/A", "specified value", "[ <voice-family-name> | <generic-voice> ]# | preserve", null, null, null, null, 0),
         P("voice-pitch", "medium", 0, 1, "all elements", "refer to inherited value", "one of the predefined pitch keywords if only the keyword is specified by itself, otherwise an absolute frequency calculated by converting the keyword value (if any) to a fixed frequency based on the current voice-family and by applying the specified relative offset (if any)", "<frequency [0Hz,\u221E]> && absolute | [ [ x-low | low | medium | high | x-high ] || [ <frequency [0Hz,\u221E]> | <semitones> | <percentage> ] ]", null, null, null, null, 0),
         P("voice-range", "medium", 0, 1, "all elements", "refer to inherited value", "one of the predefined pitch keywords if only the keyword is specified by itself, otherwise an absolute frequency calculated by converting the keyword value (if any) to a fixed frequency based on the current voice-family and by applying the specified relative offset (if any)", "<frequency [0Hz,\u221E]> && absolute | [ [ x-low | low | medium | high | x-high ] || [ <frequency [0Hz,\u221E]> | <semitones> | <percentage> ] ]", null, null, null, null, 0),
         P("voice-rate", "normal", 0, 1, "all elements", "refer to default value", "a keyword value, and optionally also a percentage relative to the keyword (if not 100%)", "[ normal | x-slow | slow | medium | fast | x-fast ] || <percentage [0,\u221E]>", null, null, null, null, 0),

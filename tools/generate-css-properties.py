@@ -51,12 +51,25 @@ OVERRIDES = [
      "percentages": "see individual properties", "computedValue": "see individual properties",
      "longhands": ["grid-template-rows", "grid-template-columns", "grid-template-areas", "grid-lanes-direction"],
      "syntax": "[ <'grid-template-areas'> || <track-list> || <'grid-lanes-direction'> ]"},
+    {"name": "-webkit-box-direction", "initial": "normal", "inherited": "no", "syntax": "normal | reverse"},
 ]
 
 
 # Longhand lists the pinned extract leaves out. `text-box` is a shorthand of text-box-trim and text-box-edge in CSS Inline 3
 # (https://drafts.csswg.org/css-inline-3/#text-box-shorthand) but the extract's row has no longhands.
 LONGHAND_PATCHES = {"text-box": ["text-box-trim", "text-box-edge"]}
+
+
+# The legacy flexible box properties the Compatibility Standard (https://compat.spec.whatwg.org/) keeps for `display: -webkit-box`. The extract
+# lists their names with no definition, so each gets the grammar, initial value and inheritance browsers implement (none inherits).
+# `-webkit-box-direction` has no row in the extract at all and is added to OVERRIDES.
+PROPERTY_PATCHES = {
+    "-webkit-box-align": {"initial": "stretch", "inherited": "no", "syntax": "stretch | start | center | end | baseline"},
+    "-webkit-box-flex": {"initial": "0", "inherited": "no", "syntax": "<number>"},
+    "-webkit-box-ordinal-group": {"initial": "1", "inherited": "no", "syntax": "<integer [1,∞]>"},
+    "-webkit-box-orient": {"initial": "horizontal", "inherited": "no", "syntax": "horizontal | vertical | inline-axis | block-axis"},
+    "-webkit-box-pack": {"initial": "start", "inherited": "no", "syntax": "start | center | end | justify"},
+}
 
 
 def cs(s):
@@ -118,6 +131,10 @@ def main():
         if p["name"] in LONGHAND_PATCHES:
             assert not p.get("longhands"), p["name"]
             p["longhands"] = LONGHAND_PATCHES[p["name"]]
+        if p["name"] in PROPERTY_PATCHES:
+            for k, v in PROPERTY_PATCHES[p["name"]].items():
+                assert not p.get(k), (p["name"], k)
+                p[k] = v
     props.sort(key=lambda p: p["name"])
     names = [p["name"] for p in props]
     assert len(set(names)) == len(names)
@@ -167,6 +184,8 @@ def main():
 // extract has no row for them; their source is https://drafts.csswg.org/css-grid-3/ (editor's draft of 21 October 2026, which
 // renamed flow-tolerance to fit-tolerance and leaves the orientation property open) and the web-platform-tests tentative parsing
 // tests css/css-grid/grid-lanes/tentative/parsing/ at commit ffc4686d117de150daf1287809302e3edea82dc6.
+// The -webkit-box-* properties get a grammar, initial value and inheritance from the generator's PROPERTY_PATCHES (the Compatibility
+// Standard names them without defining them), and -webkit-box-direction is added to OVERRIDES.
 // text-box gets its two longhands from the generator's LONGHAND_PATCHES: CSS Inline 3 defines it as a shorthand of text-box-trim and
 // text-box-edge (https://drafts.csswg.org/css-inline-3/#text-box-shorthand), but the extract's row lists none.
 // The data is extracted from the W3C and WHATWG CSS specifications' property definitions; see

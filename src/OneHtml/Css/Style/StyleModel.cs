@@ -463,7 +463,7 @@ internal sealed class ParsedDeclaration
                     }
 
                     d.ShorthandName = null;
-                    if (keyword == CssWideKeyword.None && AnimationGrammar.Handles(PropertyTable.ResolveAlias(info).Name) && !IsValidLonghand(info.Name, value))
+                    if (keyword == CssWideKeyword.None && (AnimationGrammar.Handles(PropertyTable.ResolveAlias(info).Name) || info.Name == "-webkit-line-clamp") && !IsValidLonghand(info.Name, value))
                     {
                         return null;
                     }

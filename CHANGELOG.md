@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`GetHighlightStyle(element, name)`** on `DocumentStyles` and `LiveDocumentStyles`: the computed style of `::highlight(name)` for a custom highlight, or of `::selection`, `::spelling-error`, `::grammar-error` and `::target-text` (written with their colons), with highlight inheritance from the parent element's same highlight, the restricted property list of CSS Pseudo-Elements 4 section 3, `var()` and a default style for unused names (`docs/cascade.md`). `::target-text` rules are now indexed.
+- **`display: -webkit-box` and `-webkit-inline-box`** are valid values: `DisplayInside.WebkitBox`, serialized as written and blockified like other inline-level boxes (`-webkit-inline-box` to `-webkit-box`). `-webkit-flex` and `-webkit-inline-flex` are accepted as `flex` and `inline-flex`. A box with an integer `-webkit-line-clamp` and a vertical `-webkit-box-orient` computes to `flow-root` as in Chrome 156 (`ComputedStyle.IsLegacyLineClamp`).
+- **`-webkit-box-orient`, `-webkit-box-align`, `-webkit-box-pack`, `-webkit-box-flex`, `-webkit-box-ordinal-group` and the new `-webkit-box-direction`** have their grammar and initial values (they were names without definitions, so any value was kept). A value outside their grammar, and `-webkit-line-clamp: 0`, `1.5` or `3 ellipsis`, is now dropped at parse time as in Chrome 156 (Behaviour change).
+
+### Fixed
+
+- **`::highlight(name)` takes no pseudo-class after it** (`::highlight(foo):hover` is invalid, web-platform-tests `css-highlight-api/highlight-pseudo-parsing.html`); it was accepted.
+
 ## [1.9.0-preview.1] - 2026-12-05
 
 ### Fixed

@@ -85,6 +85,13 @@ public sealed partial class ComputedStyle
         get
         {
             DisplayValue d = Parse<DisplayValue>(PropertyIds.Display, KDisplay, DisplayValue.TryParse, default, "inline");
+            if (d.Kind == DisplayKind.Box && d.Inside == DisplayInside.WebkitBox && IsLegacyLineClamp)
+            {
+                // A -webkit-box that clamps its lines (an integer -webkit-line-clamp over a vertical -webkit-box-orient) is an ordinary block container
+                // as far as display goes: Chrome 156 reports flow-root, or inline-block for -webkit-inline-box, and the clamp is the renderer's to apply.
+                d = new DisplayValue(DisplayKind.Box, d.Outside, DisplayInside.FlowRoot, false, null);
+            }
+
             if (d.Kind == DisplayKind.Box && d.Outside != DisplayOutside.Block || d.Kind == DisplayKind.Internal)
             {
                 if (Position is PositionValue.Absolute or PositionValue.Fixed || GetPropertyValue("float") is { } fl && fl.Length > 0 && fl != "none")
@@ -96,6 +103,17 @@ public sealed partial class ComputedStyle
             return d;
         }
     }
+
+    private static readonly int LineClampId = PropertyIds.Get("-webkit-line-clamp");
+    private static readonly int BoxOrientId = PropertyIds.Get("-webkit-box-orient");
+
+    /// <summary>
+    /// True when <c>-webkit-line-clamp</c> is an integer and <c>-webkit-box-orient</c> is <c>vertical</c> or <c>block-axis</c>: the legacy form of line
+    /// clamping (Compatibility Standard section 5.2), which applies to a <c>-webkit-box</c> or <c>-webkit-inline-box</c>.
+    /// </summary>
+    public bool IsLegacyLineClamp =>
+        LineClampId >= 0 && BoxOrientId >= 0 && Get(LineClampId).Text.Trim() is { Length: > 0 } clamp && clamp[0] is >= '0' and <= '9'
+        && Get(BoxOrientId).Text.Trim() is "vertical" or "block-axis";
 
     /// <summary>The element's <c>visibility</c>.</summary>
     public VisibilityValue Visibility => Parse<VisibilityValue>(PropertyIds.Visibility, KVisibility, TypedProperties.TryParseVisibility, default, "visible");
@@ -489,6 +507,9 @@ public sealed partial class ComputedStyle
                 return Engine.Context.DefaultFontFamily;
             case "display":
                 return Display.ToCss();
+            case "-webkit-box-orient":
+                // inline-axis and block-axis are the same orientations as horizontal and vertical (Compatibility Standard section 5.2).
+                return Get(id).Text.Trim() switch { "inline-axis" => "horizontal", "block-axis" => "vertical", var t => t.Length == 0 ? "horizontal" : t };
             case "visibility":
                 return Visibility.ToString().AsciiLower();
             case "opacity":

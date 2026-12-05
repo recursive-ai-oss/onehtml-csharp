@@ -75,7 +75,7 @@ internal sealed class LayoutRules
             return false;
         }
 
-        if (display is not ("block" or "flow-root" or "list-item"))
+        if (display is not ("block" or "flow-root" or "list-item" or "-webkit-box"))
         {
             return true;
         }
@@ -94,7 +94,7 @@ internal sealed class LayoutRules
             return false;
         }
 
-        return f.GetStyle("display") is "block" or "flow-root" or "list-item" && !HasInlineContent(p);
+        return f.GetStyle("display") is "block" or "flow-root" or "list-item" or "-webkit-box" && !HasInlineContent(p);
     }
 
     /// <summary>True when the node (an element or a text node) generated a box.</summary>

@@ -764,7 +764,20 @@ bool anchorOk = anStyle.Left.NeedsAnchorResolution && anStyle.Left.AnchorText ==
     && anStyle.GetComputedValue("left") == "anchor(--a right, 5px)";
 Console.WriteLine($"anchor: {anchorOk}");
 
-return kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk ? 0 : 1;
+// Highlight pseudo-element styles by name, and the legacy -webkit-box display.
+var hlDoc = RecursiveAI.OneHtml.Document.Parse("<style>#d::highlight(x){color:red;background-color:yellow;margin:9px} #p::highlight(x){color:blue} #p{display:-webkit-inline-box;float:left} #d::spelling-error{color:green}</style><div id=d><p id=p><b id=b>t</b></p></div>");
+var hlStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(hlDoc);
+var hlLive = RecursiveAI.OneHtml.Css.LiveDocumentStyles.Create(hlStyles);
+bool highlightOk = hlStyles.GetHighlightStyle(hlDoc.GetElementById("b"), "x").GetPropertyValue("color") == "blue"
+    && hlStyles.GetHighlightStyle(hlDoc.GetElementById("b"), "x").GetPropertyValue("background-color") == "yellow"
+    && hlStyles.GetHighlightStyle(hlDoc.GetElementById("b"), "x").GetPropertyValue("margin-top") == "0"
+    && hlStyles.GetHighlightStyle(hlDoc.GetElementById("b"), "::spelling-error").GetPropertyValue("color") == "green"
+    && hlLive.GetHighlightStyle(hlDoc.GetElementById("b"), "x").GetPropertyValue("color") == "blue"
+    && hlLive.GetHighlightStyle(hlDoc.GetElementById("b"), "nothing").GetPropertyValue("background-color") == "transparent"
+    && hlStyles.GetStyle(hlDoc.GetElementById("p")).Display.ToCss() == "-webkit-box"
+    && hlStyles.GetStyle(hlDoc.GetElementById("p")).Display.Inside == RecursiveAI.OneHtml.Css.DisplayInside.WebkitBox;
+Console.WriteLine($"highlight={highlightOk}");
+return highlightOk && kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

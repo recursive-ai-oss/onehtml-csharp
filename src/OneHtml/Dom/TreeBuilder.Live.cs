@@ -23,8 +23,8 @@ internal enum LiveStatus
 internal sealed partial class TreeBuilder
 {
     private readonly MutableDocument? _doc;
-    private ulong[] _liveKeys = new ulong[64];
-    private readonly Dictionary<ulong, int> _idOfKey = [];
+    private ulong[] _liveKeys = [];
+    private readonly Dictionary<ulong, int>? _idOfKey;
     private int _scriptReady = -1;
     private bool _metaEncodingTentative;
 
@@ -44,6 +44,8 @@ internal sealed partial class TreeBuilder
     public TreeBuilder(MutableDocument doc, HtmlTokenizer tokenizer, ParseOptions options, ParseLimits limits)
     {
         _doc = doc;
+        _liveKeys = new ulong[64];
+        _idOfKey = [];
         _tz = tokenizer;
         _options = options;
         _limits = limits;
@@ -66,7 +68,7 @@ internal sealed partial class TreeBuilder
 
         ulong key = _doc!.KeyOf(slot);
         _liveKeys[id] = key;
-        _idOfKey[key] = id;
+        _idOfKey![key] = id;
     }
 
     /// <summary>The working node of a mirror element, making it first if it was never linked.</summary>
@@ -141,7 +143,7 @@ internal sealed partial class TreeBuilder
     {
         MutableDocument doc = _doc!;
         ulong key = doc.KeyOf(slot);
-        if (_idOfKey.TryGetValue(key, out int known))
+        if (_idOfKey!.TryGetValue(key, out int known))
         {
             return known;
         }

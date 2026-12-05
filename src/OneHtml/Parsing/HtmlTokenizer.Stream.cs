@@ -9,7 +9,7 @@ namespace RecursiveAI.OneHtml.Parsing;
 // back to where the token started and waits for more input, so a token never depends on how input was split.
 public sealed partial class HtmlTokenizer
 {
-    private int[] _insertion = new int[4];
+    private int[] _insertion = [];
     private int _insertionCount;
 
     private ReadOnlySpan<char> Text => _text is not null ? _text : new ReadOnlySpan<char>(_sbuf, 0, _slen);
@@ -111,7 +111,7 @@ public sealed partial class HtmlTokenizer
     {
         if (_insertionCount == _insertion.Length)
         {
-            Array.Resize(ref _insertion, _insertionCount * 2);
+            Array.Resize(ref _insertion, Math.Max(4, _insertionCount * 2));
         }
 
         _insertion[_insertionCount++] = _slen;

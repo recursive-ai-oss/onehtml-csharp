@@ -306,7 +306,7 @@ public class ShadowRestyleTests
     }
 
     [Fact]
-    public void Host_focus_follows_delegates_focus_and_hover_follows_the_flat_tree()
+    public void Host_focus_follows_the_shadow_tree_and_hover_follows_the_flat_tree()
     {
         Document doc = Page2("<style>x-h:focus{outline-style:solid} x-h:hover{opacity:.5} x-d:focus{outline-style:solid}</style>" +
             "<x-h id=h><template shadowrootmode=open><button id=b>x</button></template></x-h>" +
@@ -314,7 +314,8 @@ public class ShadowRestyleTests
         Node b = doc.GetElementById("h").ShadowRoot.GetElementById("b");
         Node c = doc.GetElementById("d").ShadowRoot.GetElementById("c");
         DocumentStyles st = DocumentStyles.Create(doc, new StyleContext { Focus = b, Hover = b });
-        Assert.Equal("none", Prop(st, doc.GetElementById("h"), "outline-style"));
+        // A host matches :focus while something in its shadow tree is focused, delegating or not (Selectors 4, HTML focus chain).
+        Assert.Equal("solid", Prop(st, doc.GetElementById("h"), "outline-style"));
         Assert.Equal(".5", Prop(st, doc.GetElementById("h"), "opacity"));
         DocumentStyles st2 = DocumentStyles.Create(doc, new StyleContext { Focus = c });
         Assert.Equal("solid", Prop(st2, doc.GetElementById("d"), "outline-style"));

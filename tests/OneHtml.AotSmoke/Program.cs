@@ -649,7 +649,30 @@ bool hasSlottedOk = u97Styles.GetStyle(u97Doc.GetElementById("host").ShadowRoot.
 Console.WriteLine($"counterStyle={counterOk} newPseudo={pseudoOk} hasSlotted={hasSlottedOk}");
 bool u97Ok = counterOk && pseudoOk && hasSlottedOk;
 
-return u97Ok && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+// Conformance asks: trusted slotchange, a customized built-in made by its constructor, the namespace URI of attributeChanged, template-content
+// hierarchy checks and :focus on a shadow host.
+var askDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<div id=h><template shadowrootmode=open><slot id=s></slot><input id=i></template></div><template id=t></template>");
+var askHost = askDoc.Root.QuerySelector("#h");
+bool askTrusted = false;
+askDoc.Root.QuerySelector("#h").ShadowRoot.QuerySelector("#s").AddEventListener("slotchange", e => askTrusted = e.IsTrusted);
+askHost.AppendChild(askDoc.CreateElement("span"));
+askDoc.NotifyMutationObservers();
+var askBuiltin = new AskBuiltinDefinition();
+askDoc.CustomElements.Define(askBuiltin);
+var askMade = askDoc.CustomElements.ConstructHtmlElement(askBuiltin);
+var askClone = askMade.CloneNode();
+askMade.SetAttributeNS("urn:example:ns", "p:title", "v");
+askClone.SetAttributeNS("urn:example:ns", "p:title", "v");
+bool askClonedOk = ReferenceEquals(askDoc.CustomElements.GetDefinition(askClone), askBuiltin) && askDoc.CustomElements.GetIsValue(askClone) == "x-ask";
+bool askHierarchy = false;
+try { askDoc.Root.QuerySelector("#t").TemplateContent.AppendChild(askDoc.Root.QuerySelector("#t")); }
+catch (RecursiveAI.OneHtml.Mutation.DomException e) { askHierarchy = e.Kind == RecursiveAI.OneHtml.Mutation.DomExceptionKind.HierarchyRequest; }
+var askInput = askHost.ShadowRoot.QuerySelector("#i");
+bool askFocus = RecursiveAI.OneHtml.Events.Focus.FocusElement(askInput) && askHost.Matches(":focus");
+bool askOk = askTrusted && askClonedOk && askBuiltin.Uris.Count == 2 && askBuiltin.Uris[0] == "urn:example:ns" && askHierarchy && askFocus;
+Console.WriteLine($"conformanceAsks={askOk}");
+
+return u97Ok && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {
@@ -700,4 +723,22 @@ internal sealed class FormProbe : RecursiveAI.OneHtml.Events.EventHostHooks
         Log = "before-submit";
         return false;
     }
+}
+
+internal sealed class AskBuiltinDefinition : RecursiveAI.OneHtml.Mutation.CustomElementDefinition
+{
+    public AskBuiltinDefinition()
+        : base("x-ask", "p")
+    {
+    }
+
+    public List<string?> Uris { get; } = [];
+
+    public override IReadOnlyCollection<string> ObservedAttributes => ["title"];
+
+    public override RecursiveAI.OneHtml.Mutation.CustomElementCallbacks Callbacks => RecursiveAI.OneHtml.Mutation.CustomElementCallbacks.AttributeChanged;
+
+    public override RecursiveAI.OneHtml.Mutation.MutableNode Construct(RecursiveAI.OneHtml.Mutation.MutableDocument document) => document.CustomElements.ConstructHtmlElement(this);
+
+    public override void AttributeChangedNs(RecursiveAI.OneHtml.Mutation.MutableNode element, string localName, string? oldValue, string? newValue, string? namespaceUri) => Uris.Add(namespaceUri);
 }

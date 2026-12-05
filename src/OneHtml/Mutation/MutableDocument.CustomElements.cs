@@ -28,7 +28,7 @@ public sealed partial class MutableDocument
         public string? A;
         public string? B;
         public string? C;
-        public AttributeNamespace Ns;
+        public string? NsUri;
         public object? Obj;
         public MutableDocument? Doc1;
         public MutableDocument? Doc2;
@@ -758,6 +758,13 @@ public sealed partial class MutableDocument
             d.State = CustomElementState.Custom;
             d.Def = definition;
 
+            // A customized built-in made by its own constructor keeps the definition name as its is value, so cloning it (DOM "clone a node"
+            // replays the is value) finds the definition again and the copy is the same customized element.
+            if (definition.Extends is not null)
+            {
+                d.IsValue = definition.Name;
+            }
+
             // The registry of the new element is the one the constructor is being run for (HTML 3.2.8.1), else the definition's own.
             CustomElementRegistry? active = null;
             _ceActiveConstructors?.TryGetValue(definition.CapturedIdentity, out active);
@@ -1137,7 +1144,7 @@ public sealed partial class MutableDocument
         for (int k = 0; k < _attrCount[s]; k++)
         {
             AttrRec r = AttrRecAt(_attrStart[s] + k);
-            CeEnqueueAttributeChanged(s, _names.NameOf(r.Name), null, new string(_pool, r.Off, r.Len), r.Ns);
+            CeEnqueueAttributeChanged(s, _names.NameOf(r.Name), null, new string(_pool, r.Off, r.Len), AttrUriOfRow(r, 0));
         }
 
         if (IsConnectedSlot(s))
@@ -1215,7 +1222,7 @@ public sealed partial class MutableDocument
         CeEnqueueElement(s);
     }
 
-    private void CeEnqueueAttributeChanged(int s, string name, string? oldValue, string? newValue, AttributeNamespace ns)
+    private void CeEnqueueAttributeChanged(int s, string name, string? oldValue, string? newValue, string? namespaceUri)
     {
         CeData? d = CeGet(s);
         CustomElementDefinition? def = d?.Def;
@@ -1224,7 +1231,7 @@ public sealed partial class MutableDocument
             return;
         }
 
-        var r = new CeReaction(CeKind.AttributeChanged, def) { A = name, B = oldValue, C = newValue, Ns = ns };
+        var r = new CeReaction(CeKind.AttributeChanged, def) { A = name, B = oldValue, C = newValue, NsUri = namespaceUri };
         (d!.Queue ??= new()).Enqueue(r);
         CeEnqueueElement(s);
     }
@@ -1401,7 +1408,7 @@ public sealed partial class MutableDocument
                 def.Adopted(el, r.Doc1!, r.Doc2!);
                 break;
             case CeKind.AttributeChanged:
-                def.AttributeChanged(el, r.A!, r.B, r.C, r.Ns);
+                def.AttributeChangedNs(el, r.A!, r.B, r.C, r.NsUri);
                 break;
             case CeKind.FormAssociated:
                 def.FormAssociatedCallback(el, r.Node);
@@ -1501,16 +1508,20 @@ public sealed partial class MutableDocument
 
         public override void AttributeChangeSteps(MutableNode element, string localName, AttributeNamespace ns, string? oldValue, string? value)
         {
+            if (d._ceFaces is { Count: > 0 } && ns == AttributeNamespace.None && localName is "disabled" or "form" or "readonly" or "id")
+            {
+                d.CeRefreshFaces();
+            }
+        }
+
+        // The callback carries the namespace URI, so any setAttributeNS namespace survives (the enum cannot name it).
+        public override void AttributeChangeStepsNs(MutableNode element, string localName, string? namespaceUri, string? oldValue, string? value)
+        {
             int s = element.Slot;
             CeData? data = d.CeGet(s);
             if (data is { State: CustomElementState.Custom })
             {
-                d.CeEnqueueAttributeChanged(s, localName, oldValue, value, ns);
-            }
-
-            if (d._ceFaces is { Count: > 0 } && ns == AttributeNamespace.None && localName is "disabled" or "form" or "readonly" or "id")
-            {
-                d.CeRefreshFaces();
+                d.CeEnqueueAttributeChanged(s, localName, oldValue, value, namespaceUri);
             }
         }
     }

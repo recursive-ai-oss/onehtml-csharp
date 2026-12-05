@@ -191,6 +191,28 @@ public abstract class CustomElementDefinition
     {
     }
 
+    /// <summary>
+    /// <c>attributeChangedCallback</c> with the attribute's namespace as a URI, so the namespace of any <c>setAttributeNS</c> attribute reaches the host.
+    /// This is the method the library calls. The default maps the URI to <see cref="AttributeNamespace"/> (the XLink, XML and XMLNS namespaces, <see cref="AttributeNamespace.Other"/> for any other) and calls <see cref="AttributeChanged"/>, so a host that overrides only that one keeps working.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="localName">The attribute's local name.</param>
+    /// <param name="oldValue">The value before; null when it was added.</param>
+    /// <param name="newValue">The value after; null when it was removed.</param>
+    /// <param name="namespaceUri">The attribute's namespace URI; null for no namespace.</param>
+    public virtual void AttributeChangedNs(MutableNode element, string localName, string? oldValue, string? newValue, string? namespaceUri)
+    {
+        AttributeNamespace ns = namespaceUri switch
+        {
+            null => AttributeNamespace.None,
+            XmlNames.XLink => AttributeNamespace.XLink,
+            XmlNames.Xml => AttributeNamespace.Xml,
+            XmlNames.Xmlns => AttributeNamespace.Xmlns,
+            _ => AttributeNamespace.Other,
+        };
+        AttributeChanged(element, localName, oldValue, newValue, ns);
+    }
+
     /// <summary><c>formAssociatedCallback</c>: the element's form owner changed.</summary>
     /// <param name="element">The element.</param>
     /// <param name="form">The new form owner; the null node when it has none.</param>

@@ -658,9 +658,11 @@ internal static class SelectorMatcher
     {
         MatchCtx a = Create(element, from, false);
         MatchCtx b = Create(element, to, false);
+        // A shadow host matches a plain :focus while something in its shadow tree is focused, so it is an anchor for the focus too.
+        bool isHost = element.Document!.Shadow.HasRoots && a.A.Aux[element.Index] is int r && r >= 0 && a.A.Kind[r] == (byte)NodeKind.ShadowRoot;
         foreach (Css.FocusAnchor anchor in anchors)
         {
-            if ((onlySideways && !anchor.HasSideways) || (onlyWithin && !anchor.Within && !anchor.ViaHas))
+            if ((onlySideways && !anchor.HasSideways) || (onlyWithin && !anchor.Within && !anchor.ViaHas && !isHost))
             {
                 continue;
             }
@@ -1334,26 +1336,34 @@ internal static class SelectorMatcher
     }
 
     /// <summary>
-    /// HTML "focus delegate": a shadow host whose root delegates focus matches <c>:focus</c> while something inside its shadow tree (at any depth of
-    /// nested shadow trees) holds focus.
+    /// A shadow host matches <c>:focus</c> while an element of its shadow tree, at any depth of nested shadow trees, holds focus (Selectors 4 on
+    /// the focused area; HTML "focus chain", where the host is the focused element as seen from outside). That holds whether or not the root
+    /// delegates focus. The host is reached only by crossing a shadow root: an element assigned to a slot is a DOM child of the host, and focusing
+    /// it does not focus the host.
     /// </summary>
     private static bool DelegatedFocus(ref MatchCtx c, Node target, int el)
     {
         Arena a = c.A;
         int root = a.Aux[el];
-        if (target.IsNull || !ReferenceEquals(target.Document, c.Doc) || root < 0 || a.Kind[root] != (byte)NodeKind.ShadowRoot || (a.DataOff[root] & Dom.ShadowBits.DelegatesFocus) == 0)
+        if (target.IsNull || !ReferenceEquals(target.Document, c.Doc) || root < 0 || a.Kind[root] != (byte)NodeKind.ShadowRoot)
         {
             return false;
         }
 
-        // Shadow-including ancestors of the focused element: its parent, or the host when it reaches a root.
         for (int i = target.Index, guard = 0; i >= 0 && guard < 1 << 20; guard++)
         {
             int p = a.Parent[i];
-            i = p < 0 ? -1 : a.Kind[p] == (byte)NodeKind.ShadowRoot ? a.Aux[p] : p;
-            if (i == el)
+            if (p >= 0 && a.Kind[p] == (byte)NodeKind.ShadowRoot)
             {
-                return true;
+                i = a.Aux[p];
+                if (i == el)
+                {
+                    return true;
+                }
+            }
+            else
+            {
+                i = p;
             }
         }
 

@@ -78,13 +78,13 @@ public sealed partial class MutableDocument
         }
     }
 
-    // DOM 4.3.1 step 6: slotchange bubbles, is not composed, and is fired at each signalled slot that is still alive. Listener errors go
+    // DOM 4.3.1 step 6: slotchange bubbles, is not composed, is made by the user agent (so isTrusted is true, DOM 2.2 "fire an event"), and is fired at each signalled slot that is still alive. Listener errors go
     // to the event hooks, so one slot cannot stop the next. Called from NotifyMutationObservers before the slot-change hooks run.
     private static void FireSlotChangeEvent(MutableNode slot)
     {
         if (!slot.IsStale && EventDispatcher.HasListeners(slot, "slotchange"))
         {
-            EventDispatcher.Dispatch(slot, new DomEvent("slotchange", bubbles: true));
+            EventDispatcher.Dispatch(slot, new DomEvent("slotchange", bubbles: true) { IsTrusted = true });
         }
     }
 }

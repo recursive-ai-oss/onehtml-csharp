@@ -1106,4 +1106,306 @@ public class ScopedRegistryTests
         Assert.Equal(["x-scoped"], scopedSeen); // whenDefined of a scoped registry does not resolve for global names
         Assert.Equal(["x-global"], globalSeen);
     }
+
+    // ---- Construct.html, constructor-reentry-*.html, constructor-direct-call-fallback-registry.window.js ----
+
+    // One "class": a constructor identity that can stand for a definition in several registries. Like the base HTMLElement constructor, it finds
+    // its definition with ResolveConstructor, so a call made while a registry runs it resolves there, and any other call resolves globally.
+    private sealed class SharedClass(string name, object ctor) : CustomElementDefinition(name)
+    {
+        public Action<MutableDocument>? BeforeSuper { get; set; }
+        public Action<MutableDocument, MutableNode>? AfterSuper { get; set; }
+
+        public override object ConstructorIdentity => ctor;
+
+        public override MutableNode Construct(MutableDocument document)
+        {
+            BeforeSuper?.Invoke(document);
+            MutableNode e = Super(document, ctor);
+            AfterSuper?.Invoke(document, e);
+            return e;
+        }
+
+        public static MutableNode Super(MutableDocument document, object ctor)
+        {
+            CustomElementDefinition? def = document.CustomElements.ResolveConstructor(ctor);
+            if (def is null)
+            {
+                throw new InvalidOperationException("Illegal constructor");
+            }
+
+            return document.CustomElements.ConstructHtmlElement(def);
+        }
+    }
+
+    // `new C()` called by author code.
+    private static MutableNode New(MutableDocument d, object ctor) => SharedClass.Super(d, ctor);
+
+    [Fact]
+    public void A_constructor_with_only_a_scoped_definition_fails_when_called_directly()
+    {
+        MutableDocument d = Page("");
+        object ab = new();
+        d.CreateScopedCustomElementRegistry().Define(new SharedClass("a-b", ab));
+        Assert.Throws<InvalidOperationException>(() => New(d, ab));
+    }
+
+    [Fact]
+    public void A_direct_call_uses_the_global_registry_to_create_an_element()
+    {
+        MutableDocument d = Page("");
+        object c = new();
+        d.CreateScopedCustomElementRegistry().Define(new SharedClass("scoped-c", c));
+        d.CustomElements.Define(new SharedClass("global-c", c));
+        MutableNode e = New(d, c);
+        Assert.Equal("global-c", e.LocalName);
+        Same(d.CustomElements, e);
+    }
+
+    [Fact]
+    public void A_constructor_can_create_elements_of_another_registry_before_or_after_super()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry r1 = d.CreateScopedCustomElementRegistry();
+        CustomElementRegistry r2 = d.CreateScopedCustomElementRegistry();
+        MutableNode? fg = null;
+        MutableNode? hi = null;
+        var fgDef = new Plain("f-g");
+        var hiDef = new Plain("h-i");
+        var de = new SharedClass("d-e", new object())
+        {
+            BeforeSuper = doc => fg = doc.CreateElement("f-g", ElementNamespace.Html, null, r2),
+            AfterSuper = (doc, _) => hi = doc.CreateElement("h-i", ElementNamespace.Html, null, r2),
+        };
+        r1.Define(de);
+        r2.Define(fgDef);
+        r2.Define(hiDef);
+        MutableNode deElement = d.CreateElement("d-e", ElementNamespace.Html, null, r1);
+        Assert.True(IsInstance(d, deElement, de));
+        Same(r1, deElement);
+        Assert.True(IsInstance(d, fg!.Value, fgDef));
+        Same(r2, fg.Value);
+        Assert.True(IsInstance(d, hi!.Value, hiDef));
+        Same(r2, hi.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Re_entry_via_createElement_with_a_different_registry(bool beforeSuper)
+    {
+        MutableDocument d = Page("");
+        object reentry = new();
+        MutableNode nested = default;
+        bool needs = true;
+        void Nest(MutableDocument doc)
+        {
+            if (needs)
+            {
+                needs = false;
+                nested = doc.CreateElement("global-reentry");
+            }
+        }
+
+        var global = new SharedClass("global-reentry", reentry);
+        var scoped = new SharedClass("scoped-reentry", reentry);
+        foreach (SharedClass c in new[] { global, scoped })
+        {
+            if (beforeSuper)
+            {
+                c.BeforeSuper = Nest;
+            }
+            else
+            {
+                c.AfterSuper = (doc, _) => Nest(doc);
+            }
+        }
+
+        d.CustomElements.Define(global);
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        registry.Define(scoped);
+        MutableNode element = d.CreateElement("scoped-reentry", ElementNamespace.Html, null, registry);
+        Assert.True(IsInstance(d, element, scoped));
+        Assert.Equal("scoped-reentry", element.LocalName);
+        Assert.True(IsInstance(d, nested, global));
+        Assert.Equal("global-reentry", nested.LocalName);
+        Assert.NotEqual(element, nested);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_global_only_constructor_called_directly_works_during_a_scoped_createElement(bool beforeSuper)
+    {
+        MutableDocument d = Page("");
+        object globalOnly = new();
+        d.CustomElements.Define(new SharedClass("global-only-element", globalOnly));
+        MutableNode nested = default;
+        Exception? nestedError = null;
+        void Call(MutableDocument doc)
+        {
+            try
+            {
+                nested = New(doc, globalOnly);
+            }
+            catch (InvalidOperationException e)
+            {
+                nestedError = e;
+            }
+        }
+
+        var scopedDef = new SharedClass("scoped-element", new object());
+        if (beforeSuper)
+        {
+            scopedDef.BeforeSuper = Call;
+        }
+        else
+        {
+            scopedDef.AfterSuper = (doc, _) => Call(doc);
+        }
+
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        registry.Define(scopedDef);
+        MutableNode element = d.CreateElement("scoped-element", ElementNamespace.Html, null, registry);
+        Assert.True(IsInstance(d, element, scopedDef));
+        Assert.Null(nestedError); // new GlobalOnly() does not throw during a scoped createElement construction
+        Assert.Equal("global-only-element", nested.LocalName);
+        Assert.Equal(CustomElementState.Custom, d.CustomElements.GetState(nested));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_global_only_constructor_called_directly_works_during_a_scoped_upgrade(bool beforeSuper)
+    {
+        MutableDocument d = Page("");
+        object globalOnly = new();
+        d.CustomElements.Define(new SharedClass("global-only-element", globalOnly));
+        MutableNode nested = default;
+        Exception? nestedError = null;
+        void Call(MutableDocument doc)
+        {
+            try
+            {
+                nested = New(doc, globalOnly);
+            }
+            catch (InvalidOperationException e)
+            {
+                nestedError = e;
+            }
+        }
+
+        var scopedDef = new SharedClass("scoped-element-1", new object());
+        if (beforeSuper)
+        {
+            scopedDef.BeforeSuper = Call;
+        }
+        else
+        {
+            scopedDef.AfterSuper = (doc, _) => Call(doc);
+        }
+
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        registry.Define(scopedDef);
+        MutableNode shadow = AttachShadowForTest(d, registry);
+        shadow.SetInnerHtml("<scoped-element-1></scoped-element-1>");
+        Assert.True(IsInstance(d, shadow.FirstChild, scopedDef));
+        Assert.Null(nestedError);
+        Assert.Equal("global-only-element", nested.LocalName);
+    }
+
+    [Fact]
+    public void Re_entry_via_upgrade_in_the_other_registry_before_and_after_super()
+    {
+        foreach (bool before in new[] { true, false })
+        {
+            MutableDocument d = Page("<div id=container></div>");
+            object ctor = new();
+            bool needs = true;
+            void Nest(MutableDocument doc)
+            {
+                if (needs)
+                {
+                    needs = false;
+                    Id(doc, "container").SetInnerHtml("<test-element></test-element>");
+                }
+            }
+
+            var global = new SharedClass("test-element", ctor);
+            var scoped = new SharedClass("shadow-test-element", ctor);
+            foreach (SharedClass c in new[] { global, scoped })
+            {
+                if (before)
+                {
+                    c.BeforeSuper = Nest;
+                }
+                else
+                {
+                    c.AfterSuper = (doc, _) => Nest(doc);
+                }
+            }
+
+            d.CustomElements.Define(global);
+            CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+            registry.Define(scoped);
+            MutableNode shadow = AttachShadowForTest(d, registry);
+            shadow.SetInnerHtml("<shadow-test-element></shadow-test-element>");
+            Assert.True(IsInstance(d, shadow.FirstChild, scoped));
+            Assert.Equal("shadow-test-element", shadow.FirstChild.LocalName);
+            MutableNode mainElement = Id(d, "container").FirstChild;
+            Assert.True(IsInstance(d, mainElement, global));
+            Assert.Equal("test-element", mainElement.LocalName);
+        }
+    }
+
+    [Fact]
+    public void Re_entry_via_a_direct_call_before_and_after_super_creates_one_element_or_blocks_the_nested_call()
+    {
+        // Before super(): the nested call takes the element being upgraded, so the outer super() fails and there is one element.
+        MutableDocument d = Page("");
+        d.CustomElements.ExceptionReporter = _ => { };
+        object ctor = new();
+        MutableNode byNestedCall = default;
+        bool needs = true;
+        var before = new SharedClass("shadow-test-element-3", ctor)
+        {
+            BeforeSuper = doc =>
+            {
+                if (needs)
+                {
+                    needs = false;
+                    byNestedCall = SharedClass.Super(doc, ctor);
+                }
+            },
+        };
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        registry.Define(before);
+        MutableNode shadow = AttachShadowForTest(d, registry);
+        shadow.SetInnerHtml("<shadow-test-element-3></shadow-test-element-3>");
+        Assert.Equal(shadow.FirstChild, byNestedCall);
+        Assert.Equal("shadow-test-element-3", shadow.FirstChild.LocalName);
+
+        // After super(): the nested call is blocked (the element was already constructed), and the upgrade fails with that error.
+        var reported = new List<Exception>();
+        d.CustomElements.ExceptionReporter = reported.Add;
+        object ctor2 = new();
+        bool needs2 = true;
+        MutableNode nested2 = default;
+        var after = new SharedClass("shadow-test-element-4", ctor2)
+        {
+            AfterSuper = (doc, _) =>
+            {
+                if (needs2)
+                {
+                    needs2 = false;
+                    nested2 = SharedClass.Super(doc, ctor2);
+                }
+            },
+        };
+        registry.Define(after);
+        MutableNode shadow2 = AttachShadowForTest(d, registry);
+        shadow2.SetInnerHtml("<shadow-test-element-4></shadow-test-element-4>");
+        Assert.True(nested2.IsNull);
+        Assert.Contains(reported, e => e is DomException { Kind: DomExceptionKind.TypeError });
+    }
 }

@@ -167,6 +167,7 @@ internal static partial class ValueGrammar
         ["line-clamp"] = "none | [ <integer [1,∞]> || [ no-ellipsis | ellipsis | auto | <string> ] || [ auto | discard ] ] -webkit-legacy?",
         ["text-emphasis-position"] = "auto | [ over | under ] && [ right | left ]?",
         ["outline-color"] = "auto | <color>",
+        ["outline-offset"] = "<length> | inset",
         ["clip-path"] = "none | <url> | [ <basic-shape> || <geometry-box> ]",
         ["shape-outside"] = "none | [ <basic-shape> || <shape-box> ] | <image>",
         ["shape-image-threshold"] = "<number> | <percentage>",

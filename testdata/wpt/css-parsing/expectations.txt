@@ -4,5 +4,4 @@
 ^css\-content/parsing/content\-invalid\.html$	^test_invalid_value$	.*	attr() with no valid arguments is an arbitrary substitution function (CSS Values 5), so a value containing it is not decided at parse time
 ^css\-fonts/parsing/font\-family\-invalid\.html$	^test_invalid_value$	.*	an unquoted family name that mixes a generic keyword with other identifiers (cursive serif) is not rejected
 ^css\-fonts/parsing/font\-invalid\.html$	^test_invalid_value$	.*	the font shorthand does not reject a family list that mixes a generic keyword with other identifiers
-^css\-ui/parsing/outline\-offset\-valid\.html$	^test_valid_value$	.*	the test expects the keyword inset, which no specification text read for this project defines
 ^css\-animations/parsing/animation\-shorthand\.html$	^test_shorthand_value$	.*	2 longhand values differ from the canonical text: an omitted duration expands to 0s as Chrome does (the black-box captures in ChromeAnimationShorthandTests), where CSS Animations 2 writes auto

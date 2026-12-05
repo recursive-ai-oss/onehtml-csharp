@@ -9,7 +9,6 @@ missing-closing-nested-fallback	.*	box-shadow is not a typed property, so its co
 revert-layer-in-fallback	.*	var() whose fallback is revert-layer is not a rollback at computed-value time; the substituted keyword is treated as unset
 var-ident-function	.*	ident() (CSS Values 5) is not implemented
 scope-	.*	@scope is not evaluated; its rules are skipped
-outline-offset-computed	inset	outline-offset: inset is not in the property syntax this library validates
 # CSS Box Alignment 3 and Anchor Positioning 1 computed forms (u93): the values are accepted and cascade; only the computed serialization differs.
 (align|justify)-(items|self)-computed	flex-(start|end)	the flow-start/flow-end rename of flex-start/flex-end is not applied to computed values
 justify-items-computed	legacy$	legacy is kept as written; the test expects normal

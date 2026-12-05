@@ -2173,6 +2173,19 @@ internal sealed class StyleEngine
         table[k] = value;
     }
 
+    // An explicit inherit takes the parent's computed value (CSS Cascade 4 section 7.2). For a property that inherits anyway that is the shared parent value;
+    // for any other it is that value with the lengths the parent's font size and container made, so the child's own do not re-resolve them.
+    private static StyleValue InheritFrom(ComputedStyle? parent, int slot)
+    {
+        if (parent is null)
+        {
+            return ComputedStyle.InitialOf(slot);
+        }
+
+        StyleValue pv = parent.Get(slot);
+        return pv.IsInitial ? pv : parent.ForInheritKeyword(slot, pv);
+    }
+
     /// <summary>Applies CSS-wide keywords and <c>var()</c>; null means the property takes its default (inherit or initial).</summary>
     private StyleValue? ResolveValue(int slot, StyleValue v, ComputedStyle? parent, CustomProps custom, ref Dictionary<ParsedDeclaration, ShorthandExpansion?>? expansions)
     {
@@ -2181,7 +2194,7 @@ internal sealed class StyleEngine
             case CssWideKeyword.Initial:
                 return ComputedStyle.InitialOf(slot);
             case CssWideKeyword.Inherit:
-                return parent is null ? ComputedStyle.InitialOf(slot) : parent.Get(slot);
+                return InheritFrom(parent, slot);
             case CssWideKeyword.Unset:
             case CssWideKeyword.Revert:
             case CssWideKeyword.RevertLayer:
@@ -2226,7 +2239,7 @@ internal sealed class StyleEngine
                     return l.Keyword switch
                     {
                         CssWideKeyword.Initial => ComputedStyle.InitialOf(slot),
-                        CssWideKeyword.Inherit => parent is null ? ComputedStyle.InitialOf(slot) : parent.Get(slot),
+                        CssWideKeyword.Inherit => InheritFrom(parent, slot),
                         CssWideKeyword.None => new StyleValue(slot, null, l.Value, CssWideKeyword.None, d, false, null),
                         _ => null,
                     };

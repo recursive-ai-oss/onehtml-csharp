@@ -1,0 +1,241 @@
+# Computed values of Chrome for Testing 156.0.8078.47 (headless shell, Linux) for an explicit inherit on properties that do not inherit, from tools/capture/inherit_cases.py.
+# Columns: markup (the element measured has id t), property, getComputedStyle(t).getPropertyValue(property).
+<div style="font-size:10px;outline-style:solid;outline-width:1em"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	10px
+<div style="font-size:10px;outline-style:solid;outline-width:1.5em"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	15px
+<div style="font-size:10px;outline-style:solid;outline-width:10%"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	3px
+<div style="font-size:10px;outline-style:solid;outline-width:calc(1em + 10%)"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	3px
+<div style="font-size:10px;outline-style:solid;outline-width:calc(2em + 3px)"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	23px
+<div style="font-size:10px;outline-style:solid;outline-width:min(1em, 50px)"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	10px
+<div style="font-size:10px;outline-style:solid;outline-width:max(1em, 3px)"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	10px
+<div style="font-size:10px;outline-style:solid;outline-width:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	20px
+<div style="font-size:10px;outline-style:solid;outline-width:1rem"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	16px
+<div style="font-size:10px;outline-style:solid;outline-width:3px"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	3px
+<div style="font-size:10px;outline-offset:1em"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	10px
+<div style="font-size:10px;outline-offset:1.5em"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	15px
+<div style="font-size:10px;outline-offset:10%"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	0px
+<div style="font-size:10px;outline-offset:calc(1em + 10%)"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	0px
+<div style="font-size:10px;outline-offset:calc(2em + 3px)"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	23px
+<div style="font-size:10px;outline-offset:min(1em, 50px)"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	10px
+<div style="font-size:10px;outline-offset:max(1em, 3px)"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	10px
+<div style="font-size:10px;outline-offset:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	20px
+<div style="font-size:10px;outline-offset:1rem"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	16px
+<div style="font-size:10px;outline-offset:3px"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	3px
+<div style="font-size:10px;border-top-style:solid;border-top-width:1em"><div id=t style="font-size:5px;border-top-style:solid;border-top-width:inherit"></div></div>	border-top-width	10px
+<div style="font-size:10px;border-top-style:solid;border-top-width:1.5em"><div id=t style="font-size:5px;border-top-style:solid;border-top-width:inherit"></div></div>	border-top-width	15px
+<div style="font-size:10px;border-top-style:solid;border-top-width:calc(2em + 3px)"><div id=t style="font-size:5px;border-top-style:solid;border-top-width:inherit"></div></div>	border-top-width	23px
+<div style="font-size:10px;border-top-style:solid;border-top-width:min(1em, 50px)"><div id=t style="font-size:5px;border-top-style:solid;border-top-width:inherit"></div></div>	border-top-width	10px
+<div style="font-size:10px;border-top-style:solid;border-top-width:max(1em, 3px)"><div id=t style="font-size:5px;border-top-style:solid;border-top-width:inherit"></div></div>	border-top-width	10px
+<div style="font-size:10px;border-top-style:solid;border-top-width:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;border-top-style:solid;border-top-width:inherit"></div></div>	border-top-width	20px
+<div style="font-size:10px;border-top-style:solid;border-top-width:1rem"><div id=t style="font-size:5px;border-top-style:solid;border-top-width:inherit"></div></div>	border-top-width	16px
+<div style="font-size:10px;border-top-style:solid;border-top-width:3px"><div id=t style="font-size:5px;border-top-style:solid;border-top-width:inherit"></div></div>	border-top-width	3px
+<div style="font-size:10px;border-top-left-radius:1em"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	10px
+<div style="font-size:10px;border-top-left-radius:1.5em"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	15px
+<div style="font-size:10px;border-top-left-radius:10%"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	10%
+<div style="font-size:10px;border-top-left-radius:calc(1em + 10%)"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	calc(10% + 10px)
+<div style="font-size:10px;border-top-left-radius:calc(2em + 3px)"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	23px
+<div style="font-size:10px;border-top-left-radius:min(1em, 50px)"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	10px
+<div style="font-size:10px;border-top-left-radius:max(1em, 3px)"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	10px
+<div style="font-size:10px;border-top-left-radius:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	20px
+<div style="font-size:10px;border-top-left-radius:1rem"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	16px
+<div style="font-size:10px;border-top-left-radius:3px"><div id=t style="font-size:5px;border-top-left-radius:inherit"></div></div>	border-top-left-radius	3px
+<div style="font-size:10px;column-gap:1em"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	10px
+<div style="font-size:10px;column-gap:1.5em"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	15px
+<div style="font-size:10px;column-gap:10%"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	10%
+<div style="font-size:10px;column-gap:calc(1em + 10%)"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	calc(10% + 10px)
+<div style="font-size:10px;column-gap:calc(2em + 3px)"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	23px
+<div style="font-size:10px;column-gap:min(1em, 50px)"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	10px
+<div style="font-size:10px;column-gap:max(1em, 3px)"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	10px
+<div style="font-size:10px;column-gap:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	20px
+<div style="font-size:10px;column-gap:1rem"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	16px
+<div style="font-size:10px;column-gap:3px"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	3px
+<div style="font-size:10px;row-gap:1em"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	10px
+<div style="font-size:10px;row-gap:1.5em"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	15px
+<div style="font-size:10px;row-gap:10%"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	10%
+<div style="font-size:10px;row-gap:calc(1em + 10%)"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	calc(10% + 10px)
+<div style="font-size:10px;row-gap:calc(2em + 3px)"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	23px
+<div style="font-size:10px;row-gap:min(1em, 50px)"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	10px
+<div style="font-size:10px;row-gap:max(1em, 3px)"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	10px
+<div style="font-size:10px;row-gap:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	20px
+<div style="font-size:10px;row-gap:1rem"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	16px
+<div style="font-size:10px;row-gap:3px"><div id=t style="font-size:5px;row-gap:inherit"></div></div>	row-gap	3px
+<div style="font-size:10px;text-underline-offset:1em"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	10px
+<div style="font-size:10px;text-underline-offset:1.5em"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	15px
+<div style="font-size:10px;text-underline-offset:10%"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	10%
+<div style="font-size:10px;text-underline-offset:calc(1em + 10%)"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	calc(10% + 10px)
+<div style="font-size:10px;text-underline-offset:calc(2em + 3px)"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	23px
+<div style="font-size:10px;text-underline-offset:min(1em, 50px)"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	10px
+<div style="font-size:10px;text-underline-offset:max(1em, 3px)"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	10px
+<div style="font-size:10px;text-underline-offset:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	20px
+<div style="font-size:10px;text-underline-offset:1rem"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	16px
+<div style="font-size:10px;text-underline-offset:3px"><div id=t style="font-size:5px;text-underline-offset:inherit"></div></div>	text-underline-offset	3px
+<div style="font-size:10px;scroll-margin-top:1em"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	10px
+<div style="font-size:10px;scroll-margin-top:1.5em"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	15px
+<div style="font-size:10px;scroll-margin-top:10%"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	0px
+<div style="font-size:10px;scroll-margin-top:calc(1em + 10%)"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	0px
+<div style="font-size:10px;scroll-margin-top:calc(2em + 3px)"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	23px
+<div style="font-size:10px;scroll-margin-top:min(1em, 50px)"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	10px
+<div style="font-size:10px;scroll-margin-top:max(1em, 3px)"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	10px
+<div style="font-size:10px;scroll-margin-top:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	20px
+<div style="font-size:10px;scroll-margin-top:1rem"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	16px
+<div style="font-size:10px;scroll-margin-top:3px"><div id=t style="font-size:5px;scroll-margin-top:inherit"></div></div>	scroll-margin-top	3px
+<div style="font-size:10px;flex-basis:1em"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	10px
+<div style="font-size:10px;flex-basis:1.5em"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	15px
+<div style="font-size:10px;flex-basis:10%"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	10%
+<div style="font-size:10px;flex-basis:calc(1em + 10%)"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	calc(10% + 10px)
+<div style="font-size:10px;flex-basis:calc(2em + 3px)"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	23px
+<div style="font-size:10px;flex-basis:min(1em, 50px)"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	10px
+<div style="font-size:10px;flex-basis:max(1em, 3px)"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	10px
+<div style="font-size:10px;flex-basis:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	20px
+<div style="font-size:10px;flex-basis:1rem"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	16px
+<div style="font-size:10px;flex-basis:3px"><div id=t style="font-size:5px;flex-basis:inherit"></div></div>	flex-basis	3px
+<div style="font-size:10px;min-width:1em"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	10px
+<div style="font-size:10px;min-width:1.5em"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	15px
+<div style="font-size:10px;min-width:10%"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	10%
+<div style="font-size:10px;min-width:calc(1em + 10%)"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	calc(10% + 10px)
+<div style="font-size:10px;min-width:calc(2em + 3px)"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	23px
+<div style="font-size:10px;min-width:min(1em, 50px)"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	10px
+<div style="font-size:10px;min-width:max(1em, 3px)"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	10px
+<div style="font-size:10px;min-width:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	20px
+<div style="font-size:10px;min-width:1rem"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	16px
+<div style="font-size:10px;min-width:3px"><div id=t style="font-size:5px;min-width:inherit"></div></div>	min-width	3px
+<div style="font-size:10px;max-width:1em"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	10px
+<div style="font-size:10px;max-width:1.5em"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	15px
+<div style="font-size:10px;max-width:10%"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	10%
+<div style="font-size:10px;max-width:calc(1em + 10%)"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	calc(10% + 10px)
+<div style="font-size:10px;max-width:calc(2em + 3px)"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	23px
+<div style="font-size:10px;max-width:min(1em, 50px)"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	10px
+<div style="font-size:10px;max-width:max(1em, 3px)"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	10px
+<div style="font-size:10px;max-width:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	20px
+<div style="font-size:10px;max-width:1rem"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	16px
+<div style="font-size:10px;max-width:3px"><div id=t style="font-size:5px;max-width:inherit"></div></div>	max-width	3px
+<div style="font-size:10px;text-decoration-thickness:1em"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	10px
+<div style="font-size:10px;text-decoration-thickness:1.5em"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	15px
+<div style="font-size:10px;text-decoration-thickness:10%"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	10%
+<div style="font-size:10px;text-decoration-thickness:calc(1em + 10%)"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	calc(10% + 10px)
+<div style="font-size:10px;text-decoration-thickness:calc(2em + 3px)"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	23px
+<div style="font-size:10px;text-decoration-thickness:min(1em, 50px)"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	10px
+<div style="font-size:10px;text-decoration-thickness:max(1em, 3px)"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	10px
+<div style="font-size:10px;text-decoration-thickness:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	20px
+<div style="font-size:10px;text-decoration-thickness:1rem"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	16px
+<div style="font-size:10px;text-decoration-thickness:3px"><div id=t style="font-size:5px;text-decoration-thickness:inherit"></div></div>	text-decoration-thickness	3px
+<div style="font-size:10px;perspective:1em"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	10px
+<div style="font-size:10px;perspective:1.5em"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	15px
+<div style="font-size:10px;perspective:10%"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	none
+<div style="font-size:10px;perspective:calc(1em + 10%)"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	none
+<div style="font-size:10px;perspective:calc(2em + 3px)"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	23px
+<div style="font-size:10px;perspective:min(1em, 50px)"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	10px
+<div style="font-size:10px;perspective:max(1em, 3px)"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	10px
+<div style="font-size:10px;perspective:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	20px
+<div style="font-size:10px;perspective:1rem"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	16px
+<div style="font-size:10px;perspective:3px"><div id=t style="font-size:5px;perspective:inherit"></div></div>	perspective	3px
+<div style="font-size:10px;shape-margin:1em"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	10px
+<div style="font-size:10px;shape-margin:1.5em"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	15px
+<div style="font-size:10px;shape-margin:10%"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	10%
+<div style="font-size:10px;shape-margin:calc(1em + 10%)"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	calc(10% + 10px)
+<div style="font-size:10px;shape-margin:calc(2em + 3px)"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	23px
+<div style="font-size:10px;shape-margin:min(1em, 50px)"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	10px
+<div style="font-size:10px;shape-margin:max(1em, 3px)"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	10px
+<div style="font-size:10px;shape-margin:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	20px
+<div style="font-size:10px;shape-margin:1rem"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	16px
+<div style="font-size:10px;shape-margin:3px"><div id=t style="font-size:5px;shape-margin:inherit"></div></div>	shape-margin	3px
+<div style="font-size:10px;vertical-align:1em"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	10px
+<div style="font-size:10px;vertical-align:1.5em"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	15px
+<div style="font-size:10px;vertical-align:10%"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	10%
+<div style="font-size:10px;vertical-align:calc(1em + 10%)"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	calc(10% + 10px)
+<div style="font-size:10px;vertical-align:calc(2em + 3px)"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	23px
+<div style="font-size:10px;vertical-align:min(1em, 50px)"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	10px
+<div style="font-size:10px;vertical-align:max(1em, 3px)"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	10px
+<div style="font-size:10px;vertical-align:clamp(1px, 2em, 50px)"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	20px
+<div style="font-size:10px;vertical-align:1rem"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	16px
+<div style="font-size:10px;vertical-align:3px"><div id=t style="font-size:5px;vertical-align:inherit"></div></div>	vertical-align	3px
+<div style="color:red;border-top-color:currentcolor"><div id=t style="color:blue;border-top-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	border-top-color	rgb(0, 0, 255)
+<div style="color:red;border-top-color:red"><div id=t style="color:blue;border-top-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	border-top-color	rgb(255, 0, 0)
+<div style="color:red;border-top-color:color-mix(in srgb, currentcolor, blue)"><div id=t style="color:blue;border-top-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	border-top-color	color(srgb 0 0 1)
+<div style="color:red;border-top-color:rgb(1 2 3 / .5)"><div id=t style="color:blue;border-top-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	border-top-color	rgba(1, 2, 3, 0.5)
+<div style="color:red;outline-color:currentcolor"><div id=t style="color:blue;outline-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	outline-color	rgb(0, 0, 255)
+<div style="color:red;outline-color:red"><div id=t style="color:blue;outline-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	outline-color	rgb(255, 0, 0)
+<div style="color:red;outline-color:color-mix(in srgb, currentcolor, blue)"><div id=t style="color:blue;outline-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	outline-color	color(srgb 0 0 1)
+<div style="color:red;outline-color:rgb(1 2 3 / .5)"><div id=t style="color:blue;outline-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	outline-color	rgba(1, 2, 3, 0.5)
+<div style="color:red;text-decoration-color:currentcolor"><div id=t style="color:blue;text-decoration-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	text-decoration-color	rgb(0, 0, 255)
+<div style="color:red;text-decoration-color:red"><div id=t style="color:blue;text-decoration-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	text-decoration-color	rgb(255, 0, 0)
+<div style="color:red;text-decoration-color:color-mix(in srgb, currentcolor, blue)"><div id=t style="color:blue;text-decoration-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	text-decoration-color	color(srgb 0 0 1)
+<div style="color:red;text-decoration-color:rgb(1 2 3 / .5)"><div id=t style="color:blue;text-decoration-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	text-decoration-color	rgba(1, 2, 3, 0.5)
+<div style="color:red;background-color:currentcolor"><div id=t style="color:blue;background-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	background-color	rgb(0, 0, 255)
+<div style="color:red;background-color:red"><div id=t style="color:blue;background-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	background-color	rgb(255, 0, 0)
+<div style="color:red;background-color:color-mix(in srgb, currentcolor, blue)"><div id=t style="color:blue;background-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	background-color	color(srgb 0 0 1)
+<div style="color:red;background-color:rgb(1 2 3 / .5)"><div id=t style="color:blue;background-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	background-color	rgba(1, 2, 3, 0.5)
+<div style="color:red;column-rule-color:currentcolor"><div id=t style="color:blue;column-rule-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	column-rule-color	rgb(0, 0, 255)
+<div style="color:red;column-rule-color:red"><div id=t style="color:blue;column-rule-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	column-rule-color	rgb(255, 0, 0)
+<div style="color:red;column-rule-color:color-mix(in srgb, currentcolor, blue)"><div id=t style="color:blue;column-rule-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	column-rule-color	color(srgb 0 0 1)
+<div style="color:red;column-rule-color:rgb(1 2 3 / .5)"><div id=t style="color:blue;column-rule-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	column-rule-color	rgba(1, 2, 3, 0.5)
+<div style="color:red;caret-color:currentcolor"><div id=t style="color:blue;caret-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	caret-color	rgb(0, 0, 255)
+<div style="color:red;caret-color:red"><div id=t style="color:blue;caret-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	caret-color	rgb(255, 0, 0)
+<div style="color:red;caret-color:color-mix(in srgb, currentcolor, blue)"><div id=t style="color:blue;caret-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	caret-color	color(srgb 0 0 1)
+<div style="color:red;caret-color:rgb(1 2 3 / .5)"><div id=t style="color:blue;caret-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	caret-color	rgba(1, 2, 3, 0.5)
+<div style="color:red;text-emphasis-color:currentcolor"><div id=t style="color:blue;text-emphasis-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	text-emphasis-color	rgb(0, 0, 255)
+<div style="color:red;text-emphasis-color:red"><div id=t style="color:blue;text-emphasis-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	text-emphasis-color	rgb(255, 0, 0)
+<div style="color:red;text-emphasis-color:color-mix(in srgb, currentcolor, blue)"><div id=t style="color:blue;text-emphasis-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	text-emphasis-color	color(srgb 0 0 1)
+<div style="color:red;text-emphasis-color:rgb(1 2 3 / .5)"><div id=t style="color:blue;text-emphasis-color:inherit;border-top-style:solid;outline-style:solid"></div></div>	text-emphasis-color	rgba(1, 2, 3, 0.5)
+<div style="font-size:10px;--l:2em;outline-style:solid;outline-width:var(--l)"><div id=t style="font-size:5px;outline-style:solid;outline-width:inherit"></div></div>	outline-width	20px
+<div style="font-size:10px;--l:2em;outline-offset:var(--l)"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	20px
+<style>@property --r1 {syntax:"<length>";inherits:false;initial-value:0px} @property --r2 {syntax:"<length>";inherits:true;initial-value:0px}</style><div style="font-size:10px;--r1:2em;outline-offset:var(--r1)"><div id=t style="font-size:5px;outline-offset:inherit"></div></div>	outline-offset	20px
+<style>@property --r1 {syntax:"<length>";inherits:false;initial-value:0px} @property --r2 {syntax:"<length>";inherits:true;initial-value:0px}</style><div style="font-size:10px;--r1:2em;outline-offset:var(--r1)"><div id=t style="font-size:5px;--r1:inherit;outline-offset:var(--r1)"></div></div>	outline-offset	20px
+<style>@property --r1 {syntax:"<length>";inherits:false;initial-value:0px} @property --r2 {syntax:"<length>";inherits:true;initial-value:0px}</style><div style="font-size:10px;--r2:2em;column-gap:var(--r2)"><div id=t style="font-size:5px;column-gap:inherit"></div></div>	column-gap	20px
+<style>@property --r1 {syntax:"<length>";inherits:false;initial-value:0px} @property --r2 {syntax:"<length>";inherits:true;initial-value:0px}</style><div style="font-size:10px;--r1:2em"><div id=t style="font-size:5px;--r1:inherit;outline-offset:var(--r1)"></div></div>	outline-offset	20px
+<div style="font-size:10px;outline-style:solid;outline-width:1em"><div id=t style="font-size:5px;outline-style:solid;outline-width:unset"></div></div>	outline-width	3px
+<div style="font-size:10px;outline-style:solid;outline-width:1em"><div id=t style="font-size:5px;outline-style:solid;outline-width:initial"></div></div>	outline-width	3px
+<style>@layer a{#t{outline-width:inherit}} @layer b{#t{outline-width:revert-layer}}</style><div style="font-size:10px;outline-style:solid;outline-width:1em"><div id=t style="font-size:5px;outline-style:solid"></div></div>	outline-width	10px
+<style>@layer a{#t{outline-width:inherit}} @layer b{#t{outline-width:3em}}</style><div style="font-size:10px;outline-style:solid;outline-width:1em"><div id=t style="font-size:5px;outline-style:solid"></div></div>	outline-width	15px
+<style>@layer a{#t{outline-width:7px}} @layer b{#t{outline-width:inherit}} @layer c{#t{outline-width:revert-layer}}</style><div style="font-size:10px;outline-style:solid;outline-width:1em"><div id=t style="font-size:5px;outline-style:solid"></div></div>	outline-width	10px
+<div style="font-size:10px;outline-style:solid;outline-width:1em"><div id=t style="font-size:5px;outline-style:solid;outline-width:revert"></div></div>	outline-width	3px
+<div style="font-size:10px;outline-style:solid;outline-width:1em"><div style="font-size:20px;outline-style:solid;outline-width:inherit"><div id=t style="font-size:3px;outline-style:solid;outline-width:inherit"></div></div></div>	outline-width	10px
+<div style="font-size:10px;outline:1em solid red;"><div id=t style="font-size:5px;outline:inherit"></div></div>	outline-width	10px
+<div style="font-size:10px;outline:1em solid red;"><div id=t style="font-size:5px;outline:inherit"></div></div>	outline-style	solid
+<div style="font-size:10px;outline:1em solid red;"><div id=t style="font-size:5px;outline:inherit"></div></div>	outline-color	rgb(255, 0, 0)
+<div style="font-size:10px;outline:1em solid red;"><div id=t style="font-size:5px;outline:inherit"></div></div>	outline-offset	0px
+<div style="font-size:10px;border-radius:1em 2em"><div id=t style="font-size:5px;border-radius:inherit"></div></div>	border-top-left-radius	10px
+<div style="font-size:10px;border-radius:1em 2em"><div id=t style="font-size:5px;border-radius:inherit"></div></div>	border-top-right-radius	20px
+<div style="font-size:10px;gap:1em 2em"><div id=t style="font-size:5px;gap:inherit"></div></div>	row-gap	10px
+<div style="font-size:10px;gap:1em 2em"><div id=t style="font-size:5px;gap:inherit"></div></div>	column-gap	20px
+<div style="font-size:10px;--g:2em;gap:var(--g)"><div id=t style="font-size:5px;gap:inherit"></div></div>	row-gap	20px
+<div style="font-size:10px;--g:2em;gap:var(--g)"><div id=t style="font-size:5px;gap:inherit"></div></div>	column-gap	20px
+<div style="outline-style:solid;outline-width:4px;outline-offset:0"><div id=t style="outline-style:solid;outline-width:10px;outline-offset:inherit"></div></div>	outline-offset	0px
+<div style="outline-style:solid;outline-width:4px;outline-offset:0"><div id=t style="outline-style:solid;outline-width:10px;outline-offset:0"></div></div>	outline-offset	0px
+<div style="outline-style:solid;outline-width:4px;outline-offset:-3px"><div id=t style="outline-style:solid;outline-width:10px;outline-offset:inherit"></div></div>	outline-offset	-3px
+<div style="outline-style:solid;outline-width:4px;outline-offset:-3px"><div id=t style="outline-style:solid;outline-width:10px;outline-offset:-3px"></div></div>	outline-offset	-3px
+<div style="outline-style:solid;outline-width:4px;outline-offset:2em"><div id=t style="outline-style:solid;outline-width:10px;outline-offset:inherit"></div></div>	outline-offset	32px
+<div style="outline-style:solid;outline-width:4px;outline-offset:2em"><div id=t style="outline-style:solid;outline-width:10px;outline-offset:2em"></div></div>	outline-offset	32px
+<div style=""><div id=t style="outline-offset:calc(1px + 2px)"></div></div>	outline-offset	3px
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:auto;outline-color:auto"></div></div>	outline-color	rgb(0, 0, 255)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:auto;outline-color:auto"></div></div>	outline-style	auto
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:auto;outline-color:currentcolor"></div></div>	outline-color	rgb(0, 0, 255)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:auto;outline-color:currentcolor"></div></div>	outline-style	auto
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:auto;outline-color:red"></div></div>	outline-color	rgb(255, 0, 0)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:auto;outline-color:red"></div></div>	outline-style	auto
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:auto;outline-color:inherit"></div></div>	outline-color	rgb(255, 0, 0)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:auto;outline-color:inherit"></div></div>	outline-style	auto
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:solid;outline-color:auto"></div></div>	outline-color	rgb(0, 0, 255)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:solid;outline-color:auto"></div></div>	outline-style	solid
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:solid;outline-color:currentcolor"></div></div>	outline-color	rgb(0, 0, 255)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:solid;outline-color:currentcolor"></div></div>	outline-style	solid
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:solid;outline-color:red"></div></div>	outline-color	rgb(255, 0, 0)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:solid;outline-color:red"></div></div>	outline-style	solid
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:solid;outline-color:inherit"></div></div>	outline-color	rgb(255, 0, 0)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:solid;outline-color:inherit"></div></div>	outline-style	solid
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:none;outline-color:auto"></div></div>	outline-color	rgb(0, 0, 255)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:none;outline-color:auto"></div></div>	outline-style	none
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:none;outline-color:currentcolor"></div></div>	outline-color	rgb(0, 0, 255)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:none;outline-color:currentcolor"></div></div>	outline-style	none
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:none;outline-color:red"></div></div>	outline-color	rgb(255, 0, 0)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:none;outline-color:red"></div></div>	outline-style	none
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:none;outline-color:inherit"></div></div>	outline-color	rgb(255, 0, 0)
+<div style="color:green;outline-color:red"><div id=t style="color:blue;outline-style:none;outline-color:inherit"></div></div>	outline-style	none
+<div style=""><div id=t style="outline-style:auto"></div></div>	outline-color	rgb(0, 0, 0)
+<div style=""><div id=t style="outline-style:auto"></div></div>	outline-style	auto
+<div style=""><div id=t style="outline-style:solid"></div></div>	outline-color	rgb(0, 0, 0)
+<div style="color:green;outline-style:auto;outline-color:auto"><div id=t style="color:blue;outline-color:inherit;outline-style:auto"></div></div>	outline-color	rgb(0, 0, 255)
+<div style="color:green;outline-style:auto;outline-color:auto"><div id=t style="color:blue;outline-color:inherit;outline-style:solid"></div></div>	outline-color	rgb(0, 0, 255)
+<div style=""><div id=t style="outline:auto"></div></div>	outline-color	rgb(0, 0, 0)
+<div style=""><div id=t style="outline:auto"></div></div>	outline-style	auto
+<div style=""><div id=t style="outline:auto"></div></div>	outline-width	3px
+

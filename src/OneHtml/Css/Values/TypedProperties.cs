@@ -1099,11 +1099,45 @@ public static class TypedProperties
         return false;
     }
 
-    /// <summary>Parses <c>outline-offset</c> (a length).</summary>
+    /// <summary>Parses <c>outline-offset</c> as a length. The keyword <c>inset</c> is not a length: use <see cref="TryParseOutlineOffset(ComponentValueList, out CssQuantity, out bool)"/>.</summary>
     /// <param name="value">The value.</param>
     /// <param name="offset">The length.</param>
     public static bool TryParseOutlineOffset(ComponentValueList value, out CssQuantity offset) =>
         CssQuantity.TryParse(value, QuantityKinds.Length | QuantityKinds.UnitlessZeroLength, out offset);
+
+    /// <summary>Parses <c>outline-offset</c>: <c>&lt;length&gt; | inset</c> (CSS UI 4 section 3.5).</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="offset">The length; the default quantity (zero) when <paramref name="inset"/> is true.</param>
+    /// <param name="inset">True for the keyword <c>inset</c>, which computes to itself and stands for the negative of the used outline width.</param>
+    public static bool TryParseOutlineOffset(ComponentValueList value, out CssQuantity offset, out bool inset)
+    {
+        inset = false;
+        offset = default;
+        if (OneIdent(value, out _, out string w) && w == "inset")
+        {
+            inset = true;
+            return true;
+        }
+
+        return TryParseOutlineOffset(value, out offset);
+    }
+
+    /// <summary>Parses <c>outline-color</c>: <c>auto | &lt;color&gt;</c> (CSS UI 4 section 3.4).</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="color">The color; the default color when <paramref name="isAuto"/> is true.</param>
+    /// <param name="isAuto">True for the keyword <c>auto</c>.</param>
+    public static bool TryParseOutlineColor(ComponentValueList value, out CssColor color, out bool isAuto)
+    {
+        isAuto = false;
+        color = default;
+        if (OneIdent(value, out _, out string w) && w == "auto")
+        {
+            isAuto = true;
+            return true;
+        }
+
+        return TryParseColor(value, out color);
+    }
 
     /// <summary>
     /// Parses <c>grid-lanes-direction</c>: <c>normal | [ row | column ] [ fill-reverse || track-reverse ]?</c>. The orientation comes first and each
@@ -1244,7 +1278,10 @@ public static class TypedProperties
             case "visibility" when TryParseVisibility(value, out VisibilityValue v):
                 css = v.ToString().AsciiLower();
                 return true;
-            case "color" or "background-color" or "outline-color" when TryParseColor(value, out CssColor c):
+            case "outline-color" when TryParseOutlineColor(value, out CssColor oc, out bool ocAuto):
+                css = ocAuto ? "auto" : oc.ToCss();
+                return true;
+            case "color" or "background-color" when TryParseColor(value, out CssColor c):
                 css = c.ToCss();
                 return true;
             case "opacity" when TryParseOpacity(value, out double o):
@@ -1283,8 +1320,8 @@ public static class TypedProperties
             case "outline-width" when TryParseLineWidth(value, out LineWidthValue? lw):
                 css = lw!.Keyword ?? lw.Length.ToCss();
                 return true;
-            case "outline-offset" when TryParseOutlineOffset(value, out CssQuantity oo):
-                css = oo.ToCss();
+            case "outline-offset" when TryParseOutlineOffset(value, out CssQuantity oo, out bool ooInset):
+                css = ooInset ? "inset" : oo.ToCss();
                 return true;
             case "grid-lanes-direction" when TryParseGridLanesDirection(value, out string gd, out _):
                 css = gd;

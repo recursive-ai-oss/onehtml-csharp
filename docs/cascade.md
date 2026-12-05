@@ -137,9 +137,10 @@ substitution, an omitted part resets to `initial`, and an invalid value drops th
 directories of 43 module directories at the pinned commit (`testdata/wpt/css-parsing`, fetched by `tools/wpt/fetch_css_parsing.py`). A value is valid when
 `DeclarationSupport.IsSupported` accepts it; when the test names a canonical serialization and the specified value (math functions simplified) reads differently, the call counts as
 "serialization differs", not as a failure, because canonicalizing every property's specified value (CSSOM) is not part of the library; those are listed with both texts in the
-run's `wpt-css-parsing-serialization.txt`. Shorthand tests compare each longhand's text. Failures are listed with reasons in `testdata/wpt/css-parsing/expectations.txt`: nearly all
-are invalid values accepted by properties whose value definition is missing or names a type the matcher does not define, valid values the check rejects, and shorthands without
-a grammar (`flex`, `flex-flow`, `grid`, `grid-template`, `mask`, `border-image`, `animation-range`, `size`, `text-box`).
+run's `wpt-css-parsing-serialization.txt`. Shorthand tests compare each longhand's text. Failures are listed with reasons in `testdata/wpt/css-parsing/expectations.txt`. Baseline before the value definitions below: 4,817 passed, 1,063 failed, 895 serialization differs;
+after: 5,788 passed, 90 failed, 897 serialization differs (396 not applicable in both). What is left is image and gradient argument grammars (`background-image`, `cursor`), `light-dark()` as an image,
+attr()/anchor-size() values the matcher does not decide, a few `calc()` forms (`oblique calc(..)`, `sign()` over container-query units), the `background`, `grid`, `grid-template`, `mask` and `offset`
+shorthands, and `text-box` (not in the property table).
 
 ## Declaration validators
 

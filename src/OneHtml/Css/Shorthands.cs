@@ -148,6 +148,11 @@ public static partial class Shorthands
             Kind.GridPlacement => GridPlacement(r, info, slots),
             Kind.FontVariant => FontVariant(r, slots),
             Kind.FontSynthesis => FontSynthesis(r, slots),
+            Kind.Flex => Flex(r, slots),
+            Kind.FlexFlow => FlexFlow(r, slots),
+            Kind.Size => Size(r, slots),
+            Kind.AnimationRange => AnimationRange(r, slots),
+            Kind.BorderImage => BorderImage(r, slots),
             _ => false,
         };
         if (!ok)
@@ -202,6 +207,11 @@ public static partial class Shorthands
         GridPlacement,
         FontVariant,
         FontSynthesis,
+        Flex,
+        FlexFlow,
+        Size,
+        AnimationRange,
+        BorderImage,
     }
 
     private struct Slot
@@ -233,6 +243,11 @@ public static partial class Shorthands
             case "grid-area" or "grid-row" or "grid-column": return Kind.GridPlacement;
             case "font-variant": return Kind.FontVariant;
             case "font-synthesis": return Kind.FontSynthesis;
+            case "flex": return Kind.Flex;
+            case "flex-flow": return Kind.FlexFlow;
+            case "size": return Kind.Size;
+            case "animation-range": return Kind.AnimationRange;
+            case "border-image": return Kind.BorderImage;
         }
 
         string[] l = info.Longhands;
@@ -384,7 +399,10 @@ public static partial class Shorthands
             : c.Count == 1 ? [0, 0] : [0, 1];
         for (int k = 0; k < n; k++)
         {
-            slots[info.Longhands[k]] = new Slot { From = c[map[k]].From, To = c[map[k]].To };
+            (int f, int t) = c[map[k]];
+            // The scroll-margin and scroll-padding longhands compute a bare zero as 0px (CSS Scroll Snap 1 sections 4 and 5).
+            bool bareZero = r.Kind(f) == CssTokenKind.Number && r.Number(f) == 0 && t == f + 1 && info.Name.StartsWith("scroll-", StringComparison.Ordinal);
+            slots[info.Longhands[k]] = bareZero ? new Slot { Text = "0px" } : new Slot { From = f, To = t };
         }
 
         return true;
@@ -1569,7 +1587,7 @@ public static partial class Shorthands
                 }
                 else if (cells[0][li] is null && lr.IsIdent(i, "auto"))
                 {
-                    // `auto` is the duration keyword (CSS Animations 2 §3.1); the shorthand's own default is 0s.
+                    // `auto` is the duration keyword (CSS Animations 2 §3.1); the shorthand writes an omitted duration as 0s, as Chrome does.
                     cells[0][li] = t;
                 }
                 else if (cells[1][li] is null && AnimationGrammar.Easing(lr, i) > 0)

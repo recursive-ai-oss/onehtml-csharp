@@ -44,6 +44,16 @@ instead of backtracking, so its cost is the grammar size times the value size an
 `<color>` and the other types the earlier checker knew are matched as before (so `calc(1px+2px)`, which needs whitespace around `+`, is
 invalid), plus `<line-width>`, `<line-style>`, `<box-size>` and `<transform-function>`.
 
+Value definitions written out by hand (`ValueGrammar.Definitions.cs`) cover the properties whose table entry names types the matcher does not define: about 100 properties
+(blend modes, background and mask layers, `box-shadow`, `text-shadow`, the grid track and line grammars, filters, transforms, basic shapes for `clip-path`, `shape-outside` and `offset-path`,
+`offset`, counters, `content`, `list-style`, the text-box, text-spacing and autospace properties, `cursor`, `will-change`, font settings and `font-palette`, `aspect-ratio`,
+`contain-intrinsic-size`, the multi-column rule longhands and more), each from the current specification text. Types such as `<position>`, `<track-size>` or `<filter-fn>` are defined
+in the same file in terms of the grammar and expand in place, so one may span several component values. The grammar notation adds `'[' ... ']'` for a square-bracket block, `<ident-not:a,b>`
+for a custom identifier other than the listed words, and a few single-value predicates (`<opentype-tag>`, `<area-string>`, `<svg-path>`, `<nonzero-integer>`, `<angle-strict>`). For these properties the
+definition decides the value when it can: a match is supported, a non-match is not, and "unknown" falls back to the older checks. `GrammarSoundnessTests` lists two more declarations that the cascade keeps and the
+specifications make invalid (`shape(... foo())` and `rotateZ()` with four arguments). `flex`, `flex-flow`, `size`, `animation-range` and `border-image` also expand to longhands
+(`Shorthands.Layout.cs`).
+
 A type the matcher has no definition for (`<position>`, `<inset-value>`, ...) matches one component value and the answer is "unknown", which stays
 supported unless the value cannot match anyway. So a gap here can accept an invalid value but never rejects a valid one. The rules that keep it sound:
 

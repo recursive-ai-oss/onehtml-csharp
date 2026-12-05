@@ -250,6 +250,25 @@ public readonly partial struct Node
         }
     }
 
+    /// <summary>
+    /// <c>getElementById</c> for a tree scope (DOM 4.2.4 NonElementParentNode): the first element in tree order, within the
+    /// tree this node is in, whose <c>id</c> is exactly <paramref name="id"/>, or the null node. On a shadow root it looks
+    /// only inside that root; the document's own <see cref="Document.GetElementById"/> never sees into roots. On an element
+    /// it searches the tree the element is in. The empty string never matches.
+    /// </summary>
+    /// <param name="id">An id.</param>
+    public Node GetElementById(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (IsNull)
+        {
+            return default;
+        }
+
+        int i = Document!.Index.FirstWithId(RootIndex(Index), id);
+        return i < 0 ? default : new Node(Document, i);
+    }
+
     /// <summary>The root of the tree the node is in: the document or fragment root, or a detached ancestor (<c>getRootNode()</c>).</summary>
     public Node GetRootNode()
     {
@@ -263,8 +282,8 @@ public readonly partial struct Node
         return new Node(Document!, i);
     }
 
-    /// <summary>True when the node's root is the document (not a template's content, which is a separate tree).</summary>
-    public bool IsConnected => !IsNull && Ar.Kind[RootIndex(Index)] == (byte)NodeKind.Document;
+    /// <summary>True when the node's shadow-including root is the document: a node in a shadow tree whose host is connected is connected too. A template's content is a separate tree and is not.</summary>
+    public bool IsConnected => !IsNull && Ar.Kind[GetRootNode(composed: true).Index] == (byte)NodeKind.Document;
 
     /// <summary>True when <paramref name="other"/> is this node or a descendant of it (<c>Node.contains</c>); false for the null node and for nodes of another snapshot.</summary>
     /// <param name="other">A node.</param>

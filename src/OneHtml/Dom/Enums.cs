@@ -25,6 +25,32 @@ public enum NodeKind : byte
 
     /// <summary>A processing instruction. <see cref="Node.LocalName"/> is its target, <see cref="Node.Data"/> its data.</summary>
     ProcessingInstruction = 6,
+
+    /// <summary>
+    /// A shadow root (DOM 4.8). It lives in the same arena as its host, has no <see cref="Node.Parent"/> (its link is
+    /// <see cref="Node.Host"/>, as a template's content root links to its template) and holds the shadow tree's top-level nodes as children.
+    /// </summary>
+    ShadowRoot = 7,
+}
+
+/// <summary>The mode of a shadow root (DOM 4.8). The library is the user agent, so both modes are readable; "closed" matters to script.</summary>
+public enum ShadowRootMode : byte
+{
+    /// <summary>An open shadow root.</summary>
+    Open = 0,
+
+    /// <summary>A closed shadow root.</summary>
+    Closed = 1,
+}
+
+/// <summary>How a shadow root assigns its host's children to slots (DOM 4.2.2).</summary>
+public enum SlotAssignmentMode : byte
+{
+    /// <summary>Slots take the nodes whose <c>slot</c> attribute equals the slot's <c>name</c>.</summary>
+    Named = 0,
+
+    /// <summary>Slots take only the nodes assigned to them by script (<c>slot.assign()</c>).</summary>
+    Manual = 1,
 }
 
 /// <summary>The namespace of an element.</summary>

@@ -38,7 +38,7 @@ internal static class LabelControl
         var labelNode = new Node(doc, label);
         if (labelNode.TryGetAttributeValue("for", out ReadOnlySpan<char> forId))
         {
-            int target = doc.Index.FirstWithId(forId);
+            int target = doc.Index.FirstWithId(Node.RootIndex(doc.Arena, label), forId);
             return target >= 0 && IsLabelable(new Node(doc, target)) ? new Node(doc, target) : default;
         }
 

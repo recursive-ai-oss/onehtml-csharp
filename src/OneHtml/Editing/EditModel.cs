@@ -121,7 +121,8 @@ internal sealed partial class EditModel
             return p;
         }
 
-        return A.Kind[i] == (byte)NodeKind.DocumentFragment ? ContentOwner(i) : -1;
+        // A template's content root belongs to its template, a shadow root to its host.
+        return A.Kind[i] == (byte)NodeKind.DocumentFragment ? ContentOwner(i) : A.Kind[i] == (byte)NodeKind.ShadowRoot ? A.Aux[i] : -1;
     }
 
     public int ContentOwner(int content)
@@ -340,7 +341,15 @@ internal sealed partial class EditModel
 
             if (fa.Kind[src] == (byte)NodeKind.Element && fa.Aux[src] >= 0)
             {
-                int content = A.AddNode(NodeKind.DocumentFragment, (byte)ElementNamespace.Html, -1);
+                // A host's root and a template's content are both reached through the element's Aux.
+                bool isRoot = fa.Kind[fa.Aux[src]] == (byte)NodeKind.ShadowRoot;
+                int content = A.AddNode(isRoot ? NodeKind.ShadowRoot : NodeKind.DocumentFragment, (byte)ElementNamespace.Html, -1);
+                if (isRoot)
+                {
+                    A.DataOff[content] = fa.DataOff[fa.Aux[src]];
+                    A.Aux[content] = copy;
+                }
+
                 A.Aux[copy] = content;
                 if (_contentOwner is not null)
                 {

@@ -298,10 +298,18 @@ internal sealed partial class TreeBuilder
         }
 
         IReadOnlyList<ParseError> errors = _tz.Errors is { } list ? list.ToArray() : [];
-        return new Document(_a, _names, _source, _quirks, _fragment, documentElement, _doctype, _publicId, _systemId, errors)
+        var document = new Document(_a, _names, _source, _quirks, _fragment, documentElement, _doctype, _publicId, _systemId, errors)
         {
             ScriptingEnabled = _scripting,
+            DeclarativeShadowRoots = _options.DeclarativeShadowRoots,
         };
+        if (_sawShadowRoot)
+        {
+            // Named slot assignment is part of building the snapshot.
+            _ = document.Shadow;
+        }
+
+        return document;
     }
 
     // ---- The tree construction dispatcher (HTML 13.2.6) ----
@@ -570,6 +578,10 @@ internal sealed partial class TreeBuilder
         {
             _a.EndStart[node] = _tokStart;
             _a.EndEnd[node] = _tokEnd;
+            if (_shadowTemplates is not null)
+            {
+                MarkShadowEnd(node);
+            }
         }
     }
 
@@ -789,6 +801,12 @@ internal sealed partial class TreeBuilder
         if (_a.Kind[target] == (byte)NodeKind.Element && _a.Ns[target] == Html && _a.Name[target] == N.Template && _a.Aux[target] >= 0)
         {
             target = _a.Aux[target];
+            before = -1;
+        }
+        else if (_shadowTemplates is not null && _shadowTemplates.TryGetValue(target, out int shadowRoot))
+        {
+            // A template whose content is a shadow root (HTML 13.2.6.4.4): what goes inside it goes to the root.
+            target = shadowRoot;
             before = -1;
         }
 

@@ -225,6 +225,18 @@ internal sealed class MarkupWriter
         }
     }
 
+    /// <summary>Appends a host's shadow root as its declarative template, or nothing when the element has none; for a wrapper whose own content is written around original bytes.</summary>
+    public void WriteShadowRoot(int host, StringBuilder sb)
+    {
+        int root = RootOf(host);
+        if (root >= 0)
+        {
+            WriteRootOpen(root, sb);
+            Walk(root, sb);
+            WriteRootClose(sb);
+        }
+    }
+
     public void WriteOpenTag(int e, StringBuilder sb)
     {
         bool html = _a.Ns[e] == (byte)ElementNamespace.Html;
@@ -317,10 +329,72 @@ internal sealed class MarkupWriter
     private int Holder(int e) =>
         _a.Ns[e] == (byte)ElementNamespace.Html && _a.Name[e] == N.Template && _a.Aux[e] >= 0 ? _a.Aux[e] : e;
 
+    // The shadow root of a host, or -1. A root is written as a declarative template at the start of its host's content.
+    private int RootOf(int e)
+    {
+        if (_a.Kind[e] != (byte)NodeKind.Element)
+        {
+            return -1;
+        }
+
+        int r = _a.Aux[e];
+        return r >= 0 && _a.Kind[r] == (byte)NodeKind.ShadowRoot ? r : -1;
+    }
+
+    private void WriteRootOpen(int root, StringBuilder sb)
+    {
+        int bits = _a.DataOff[root];
+        bool upper = _style.UpperTags;
+        sb.Append('<').Append(upper ? "TEMPLATE" : "template");
+        void Attribute(string name, string value)
+        {
+            sb.Append(' ').Append(_style.UpperAttributes ? HtmlNames.UpperAscii(name) : name);
+            sb.Append('=').Append(_style.Quote).Append(value).Append(_style.Quote);
+        }
+
+        Attribute("shadowrootmode", (bits & ShadowBits.Closed) != 0 ? "closed" : "open");
+        if ((bits & ShadowBits.DelegatesFocus) != 0)
+        {
+            Attribute("shadowrootdelegatesfocus", string.Empty);
+        }
+
+        if ((bits & ShadowBits.Serializable) != 0)
+        {
+            Attribute("shadowrootserializable", string.Empty);
+        }
+
+        if ((bits & ShadowBits.Manual) != 0)
+        {
+            Attribute("shadowrootslotassignment", "manual");
+        }
+
+        if ((bits & ShadowBits.Clonable) != 0)
+        {
+            Attribute("shadowrootclonable", string.Empty);
+        }
+
+        sb.Append('>');
+    }
+
+    private void WriteRootClose(StringBuilder sb) => sb.Append(_style.UpperTags ? "</TEMPLATE>" : "</template>");
+
+    // Frames on the stack are elements, or the complement of a host while its shadow root template is open.
     private void Walk(int holder, StringBuilder sb)
     {
         var stack = new System.Collections.Generic.Stack<int>();
-        int cur = _a.First[holder];
+        int cur;
+        int firstRoot = RootOf(holder);
+        if (firstRoot >= 0)
+        {
+            WriteRootOpen(firstRoot, sb);
+            stack.Push(~holder);
+            cur = _a.First[firstRoot];
+        }
+        else
+        {
+            cur = _a.First[holder];
+        }
+
         while (true)
         {
             if (cur >= 0)
@@ -331,7 +405,19 @@ internal sealed class MarkupWriter
                     if (!IsVoid(cur))
                     {
                         stack.Push(cur);
-                        cur = _a.First[Holder(cur)];
+                        int h = Holder(cur);
+                        int root = RootOf(h);
+                        if (root >= 0)
+                        {
+                            WriteRootOpen(root, sb);
+                            stack.Push(~h);
+                            cur = _a.First[root];
+                        }
+                        else
+                        {
+                            cur = _a.First[h];
+                        }
+
                         continue;
                     }
                 }
@@ -349,9 +435,16 @@ internal sealed class MarkupWriter
                     return;
                 }
 
-                int parent = stack.Pop();
-                WriteCloseTag(parent, sb);
-                cur = _a.Next[parent];
+                int top = stack.Pop();
+                if (top < 0)
+                {
+                    WriteRootClose(sb);
+                    cur = _a.First[~top];
+                    continue;
+                }
+
+                WriteCloseTag(top, sb);
+                cur = _a.Next[top];
             }
         }
     }

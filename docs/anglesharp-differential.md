@@ -66,7 +66,7 @@ With no BOM, header, `<meta>` or XML declaration, 13.2.3.2 leaves the encoding "
 
 ### `declarative-shadow-root` (24 pages)
 
-`<div><template shadowrootmode=open><b></b></template></div>`. In the "in body" and "in head" template start-tag steps the `shadowrootmode` attribute attaches a shadow root only when the parser's "allow declarative shadow roots" flag is true; it is initially false (13.2.4.5) and is set only by the parseHTMLUnsafe family of APIs. A document parsed from bytes therefore keeps the `template` element and its content fragment, which is what we produce. AngleSharp always attaches a shadow root, so the host has no child.
+`<div><template shadowrootmode=open><b></b></template></div>`. Recorded against OneHtml 1.7, which kept the `template` element and its content fragment because the parser's "allow declarative shadow roots" flag was off. From 1.8 the flag is on by default, as for a navigated document, so OneHtml attaches a shadow root as AngleSharp does and the host has no child (`docs/shadow-dom.md`); the class remains only for a parse with `DeclarativeShadowRoots` set to false.
 
 ### `select-content` (9 pages)
 

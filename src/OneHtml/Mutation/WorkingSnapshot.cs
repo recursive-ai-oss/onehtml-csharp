@@ -176,7 +176,8 @@ public sealed partial class MutableDocument
 
     internal int PrevOf(int s) => _prev[s];
 
-    internal int AuxOf(int s) => _kind[s] == (byte)NodeKind.Element ? _aux[s] : -1;
+    // A template's content root. A shadow host keeps its shadow root in the same column, which is not template content.
+    internal int AuxOf(int s) => _kind[s] == (byte)NodeKind.Element && _aux[s] >= 0 && _kind[_aux[s]] == (byte)NodeKind.DocumentFragment ? _aux[s] : -1;
 
     internal bool IsCharacterData(int s) => _kind[s] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction;
 
@@ -205,7 +206,7 @@ public sealed partial class MutableDocument
         }
 
         MutableNode frag = ParseFragment(html, Make(slot));
-        int target = _aux[slot] >= 0 ? _aux[slot] : slot;
+        int target = AuxOf(slot) >= 0 ? _aux[slot] : slot;
         var kids = new List<int>();
         for (int c = _first[frag.Slot]; c >= 0; c = _next[c])
         {
@@ -399,6 +400,12 @@ public sealed partial class MutableDocument
                     a.AValOff[ai] = r.Off;
                     a.AValLen[ai] = r.Len;
                 }
+            }
+            else if (kind == NodeKind.ShadowRoot)
+            {
+                // The root's host is its owner; its properties travel in the column a root has no text for.
+                a.Aux[i] = _owner[s] >= 0 ? Map(idx, dict, _owner[s]) : -1;
+                a.DataOff[i] = _dataOff[s];
             }
             else if (kind is NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction)
             {

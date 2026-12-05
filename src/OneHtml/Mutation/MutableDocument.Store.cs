@@ -143,6 +143,11 @@ public sealed partial class MutableDocument
             d._aux[i] = a.Kind[i] == (byte)NodeKind.Element ? a.Aux[i] : -1;
             d._owner[i] = -1;
             d._gen[i] = 1;
+            if (a.Kind[i] == (byte)NodeKind.ShadowRoot)
+            {
+                d._dataOff[i] = a.DataOff[i];
+            }
+
             if (a.Kind[i] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction)
             {
                 ReadOnlySpan<char> data = new Node(source, i).Data;
@@ -837,7 +842,7 @@ public sealed partial class MutableDocument
         }
 
         var fc = new FragmentContext((ElementNamespace)_ns[c], _names.NameOf(_name[c]), inForm, (_flags[c] & FIntegration) != 0, _mode);
-        Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting });
+        Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = false });
         MutableNode frag = CreateDocumentFragment();
         for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
         {

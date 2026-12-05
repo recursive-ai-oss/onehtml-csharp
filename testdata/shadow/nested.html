@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Nested hosts and slots</title>
+<outer-el id=o>
+<template shadowrootmode=closed shadowrootclonable>
+<inner-el id=i><template shadowrootmode=open shadowrootslotassignment=manual><slot id=m></slot></template><slot id=os name=x slot=y><b>fallback</b></slot></inner-el>
+<div id=sib><template shadowrootmode=open><span><slot></slot></span></template>light <i>text</i></div>
+</template>
+<u slot=x>assigned</u>
+</outer-el>
+<div><template shadowrootmode=open><p>second</template><template shadowrootmode=closed>dup</template></div>

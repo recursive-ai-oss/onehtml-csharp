@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Declarative shadow DOM: a card</title></head>
+<body>
+<profile-card id="c1">
+  <template shadowrootmode="open" shadowrootserializable shadowrootdelegatesfocus>
+    <style>:host { display: block; border: 1px solid #888 } ::slotted(h2) { margin: 0 }</style>
+    <header><slot name="title">Untitled</slot></header>
+    <div class="body"><slot></slot></div>
+    <footer><slot name="actions"><button>Default action</button></slot></footer>
+  </template>
+  <h2 slot="title">Ada &amp; Grace</h2>
+  <p>Café notes &mdash; compilers.</p>
+  <!-- unassigned: slot="nowhere" -->
+  <span slot="nowhere">never shown</span>
+</profile-card>
+</body>
+</html>

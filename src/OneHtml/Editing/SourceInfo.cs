@@ -26,30 +26,45 @@ internal static class SourceInfo
             }
 
             start = a.SrcStart[i];
-            int cur = i;
-            while (true)
+
+            // Without an end tag the element runs to the end of its last descendant. A shadow host's root is part of its
+            // bytes too, and can reach further than the last light child, so every unclosed chain through last children,
+            // and every shadow root met on the way, is followed and the furthest end is taken.
+            var chains = new System.Collections.Generic.Stack<int>();
+            chains.Push(i);
+            while (chains.Count > 0)
             {
-                if (a.EndStart[cur] >= 0)
+                int cur = chains.Pop();
+                while (true)
                 {
-                    end = a.EndEnd[cur];
-                    break;
-                }
+                    if (a.EndStart[cur] >= 0)
+                    {
+                        end = System.Math.Max(end, a.EndEnd[cur]);
+                        break;
+                    }
 
-                int holder = a.Ns[cur] == (byte)ElementNamespace.Html && a.Name[cur] == N.Template && a.Aux[cur] >= 0 ? a.Aux[cur] : cur;
-                int last = a.Last[holder];
-                if (last < 0)
-                {
-                    end = a.SrcEnd[cur];
-                    break;
-                }
+                    int root = a.Kind[cur] == (byte)NodeKind.Element ? a.Aux[cur] : -1;
+                    if (root >= 0 && a.Kind[root] == (byte)NodeKind.ShadowRoot)
+                    {
+                        chains.Push(root);
+                    }
 
-                if (a.Kind[last] != (byte)NodeKind.Element)
-                {
-                    end = a.SrcEnd[last];
-                    break;
-                }
+                    int holder = a.Kind[cur] == (byte)NodeKind.Element && a.Ns[cur] == (byte)ElementNamespace.Html && a.Name[cur] == N.Template && a.Aux[cur] >= 0 ? a.Aux[cur] : cur;
+                    int last = a.Last[holder];
+                    if (last < 0)
+                    {
+                        end = System.Math.Max(end, a.SrcEnd[cur]);
+                        break;
+                    }
 
-                cur = last;
+                    if (a.Kind[last] != (byte)NodeKind.Element)
+                    {
+                        end = System.Math.Max(end, a.SrcEnd[last]);
+                        break;
+                    }
+
+                    cur = last;
+                }
             }
 
             return end >= start;
@@ -69,7 +84,7 @@ internal static class SourceInfo
     public static bool TryContentStart(Arena a, int element, out int start)
     {
         start = -1;
-        if (a.Kind[element] != (byte)NodeKind.Element || (a.Flags[element] & NoStartTag) != 0 || a.SrcEnd[element] < 0)
+        if (a.Kind[element] is not ((byte)NodeKind.Element or (byte)NodeKind.ShadowRoot) || (a.Flags[element] & NoStartTag) != 0 || a.SrcEnd[element] < 0)
         {
             return false;
         }

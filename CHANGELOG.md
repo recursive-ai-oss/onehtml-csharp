@@ -4,6 +4,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **Declarative shadow roots are on by default.** `ParseOptions.DeclarativeShadowRoots` is true unless set otherwise, as the HTML Standard says for a document the browser navigates to. A `<template shadowrootmode=open|closed>` inside an element that can host a shadow root now becomes that element's shadow root, and the template element is not in the tree. Before, the template stayed an ordinary template whose content was template content. Set the option to false to parse as `innerHTML` does. The mutable layer's `innerHTML`, `outerHTML` and `insertAdjacentHTML` keep the old behaviour.
+
+### Added
+
+- Shadow DOM in the document model, in the same arena and index space as the host: `NodeKind.ShadowRoot`, `ShadowRootMode`, `SlotAssignmentMode`, and on `Node` `ShadowRoot`, `IsShadowHost`, `IsSlot`, `IsShadowRoot`, `Host`, `ShadowRootMode`, `DelegatesFocus`, `SlotAssignment`, `Clonable`, `Serializable`, `IsDeclarativeShadowRoot`, `ContainingShadowRoot`, `IsInShadowTree`, `GetRootNode(composed)` and `GetElementById`.
+- Named slot assignment (DOM 4.2.2), `AssignedSlot`, `AssignedNodes(flatten)` and `AssignedElements(flatten)`, and the flat tree of CSS Scoping 2.2: `FlatParent`, `FlatFirstChild`, `FlatLastChild`, `FlatNextSibling`, `FlatPreviousSibling`, `FlatChildren` and `FlatDescendants`. All of them are O(1) per step and allocate nothing.
+- `SerializeOptions` and the `Document.SerializeChildren` and `Document.SerializeNode` overloads that write serializable (or listed) shadow roots as `<template shadowrootmode>`, as `getHTML` does.
+- Lossless edits inside shadow roots and on the light children of hosts; saved edits for nodes in a shadow tree find the node by its source bytes or go stale.
+- `docs/shadow-dom.md`.
+
 ## [1.7.0] - 2026-11-30
 
 The stable release of 1.7.0-preview.3, with no changes since it. Compared with 1.6.0:

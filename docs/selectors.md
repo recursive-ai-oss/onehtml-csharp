@@ -87,7 +87,13 @@ to a pseudo-class, `:where` is zero, pseudo-elements count in C.
 - `:defined` matches every element that is not a custom element (no script runs, so custom elements are never defined).
 - `:link`/`:any-link`: `a` and `area` with an `href`. `:visited`, `:local-link`, `:autofill`, `:popover-open`, `:modal`
   never match.
-- `:lang()` uses the nearest `lang` (or `xml:lang` in foreign content) and extended filtering; `:lang("")` matches an
+- `:lang()` matches the language of HTML 3.2.6.2: an element's `lang` in the XML namespace wins over its `lang` in no namespace (which
+  counts on HTML and SVG elements); otherwise the parent's (a shadow root's host for the top of a shadow tree); at the top, the
+  `<meta http-equiv=content-language>` pragma (a value with a comma names no language), then `ParseOptions.ContentLanguage`, the transport
+  `Content-Language` the caller supplies. The HTML parser keeps `xml:lang` on an HTML element as a plain attribute that has no effect, as
+  the standard says; when `ParseOptions.ContentType` is an XML type (`application/xhtml+xml`, `application/xml`, `text/xml`, `+xml`) it reads as
+  the XML-namespace attribute, so XHTML test pages behave. `Node.Language` gives the same value, and the accessibility tree's language
+  uses it. Extended filtering is ASCII case-insensitive; `:lang("")` matches an
   element whose language is the empty string. `:dir()` follows `dir`, with `auto` read from the first strong character
   and otherwise inheriting; it is an approximation of the full bidi algorithm.
 - Dynamic pseudo-classes (`:hover`, `:focus`, `:focus-visible`, `:focus-within`, `:active`, `:target`,

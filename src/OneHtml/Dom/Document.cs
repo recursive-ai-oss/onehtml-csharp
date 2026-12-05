@@ -46,6 +46,13 @@ public sealed class ParseOptions
     /// <summary>The transport <c>Content-Type</c> header value, for parsing bytes. Default <see langword="null"/>.</summary>
     public string? ContentType { get; init; }
 
+    /// <summary>
+    /// The language the transport reports for the document (the <c>Content-Language</c> header value), the last fallback of HTML 3.2.6.2
+    /// "language of a node" after the <c>content-language</c> pragma. A value naming several languages (a comma) is ignored, as is a blank one.
+    /// Default <see langword="null"/>. An edit re-parses with the same value.
+    /// </summary>
+    public string? ContentLanguage { get; init; }
+
     /// <summary>The encoding used for bytes when nothing else decides. Default windows-1252.</summary>
     public WhatwgEncoding? DefaultEncoding { get; init; }
 
@@ -185,6 +192,36 @@ public sealed partial class Document
 
     /// <summary>The parser's scripting flag at the time of the parse; an edit re-parses with the same value.</summary>
     internal bool ScriptingEnabled { get; init; }
+
+    internal static string? NormalizeContentLanguage(string? value)
+    {
+        if (value is null || value.Contains(',', StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string t = value.Trim(' ', '\t', '\n', '\f', '\r');
+        return t.Length == 0 ? null : t;
+    }
+
+    internal static bool IsXmlContentType(string? contentType)
+    {
+        if (contentType is null)
+        {
+            return false;
+        }
+
+        int semi = contentType.IndexOf(';', StringComparison.Ordinal);
+        ReadOnlySpan<char> essence = (semi < 0 ? contentType.AsSpan() : contentType.AsSpan(0, semi)).Trim();
+        return essence.Equals("application/xml", StringComparison.OrdinalIgnoreCase) || essence.Equals("text/xml", StringComparison.OrdinalIgnoreCase)
+            || essence.EndsWith("+xml", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The transport language, trimmed, or null when it names no single language (see <see cref="ParseOptions.ContentLanguage"/>).</summary>
+    internal string? ContentLanguage { get; init; }
+
+    /// <summary>True when the parse was given an XML content type (<c>application/xhtml+xml</c>, <c>application/xml</c>, <c>text/xml</c> or <c>+xml</c>); <c>xml:lang</c> then counts for the language.</summary>
+    internal bool IsXmlContent { get; init; }
 
     /// <summary>The parser's "allow declarative shadow roots" flag at the time of the parse; an edit re-parses with the same value.</summary>
     internal bool DeclarativeShadowRoots { get; init; } = true;

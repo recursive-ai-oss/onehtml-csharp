@@ -462,6 +462,19 @@ The library has no layout, so which text the line or the letter covers, and whet
 the style exists whenever a rule styles it, as for `::before`. A `::first-letter` does not inherit from the `::first-line` of the same
 element. Through a `::part()` selector (`x::part(p)::first-line`) the scoped rules apply as for the other pseudo-elements.
 
+Pseudo-element names in selectors match ASCII case-insensitively (`div:bEfOre`, `p::FIRST-LINE`, `::-WEBKIT-Slider-Thumb`; Selectors 4, CSS 2
+section 5.1); the selector parser lower-cases them, so rule indexing, matching and serialization always see the canonical lower-case name.
+
+### Explicit `inherit`
+
+`ComputedStyle.IsExplicitInherit(property)` is true when the winning declaration of the property is the keyword `inherit` (CSS Cascade 5
+section 7.3), and false when the value is inherited only because the property inherits, or was `initial`, `unset` or `revert`. Longhands set by
+`all: inherit` or by a shorthand given `inherit` count; a logical property reads the physical one it maps to. A declaration whose `var()` produces
+a CSS-wide keyword is invalid at computed-value time and behaves as `unset` (CSS Variables 1 section 3.1), so it is not an explicit `inherit`.
+A renderer needs the difference inside `::first-line` (CSS 2 section 5.12.1): a value inherited by default follows the inline ancestors up to the
+block, while `span { color: inherit }` takes the block's own value, which is the style the `::first-line` rule set. It is the companion of
+`IsDeclared`, which is true for any declared keyword.
+
 ### Range slider parts: `::slider-thumb`, `::slider-track`, `::slider-fill`
 
 CSS Forms 1 names three parts of an `input` whose type state is Range (HTML Standard 4.10.5.1.13; `type` is matched ASCII

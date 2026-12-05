@@ -56,6 +56,8 @@ internal sealed partial class EditModel
         View = new Document(A, Names, baseDocument.Source, baseDocument.Mode, false, baseDocument.DocumentElementIndex, baseDocument.DoctypeIndex, baseDocument.DoctypePublicId, baseDocument.DoctypeSystemId, [])
         {
             ScriptingEnabled = baseDocument.ScriptingEnabled,
+            ContentLanguage = baseDocument.ContentLanguage,
+            IsXmlContent = baseDocument.IsXmlContent,
         };
         TouchedBy = new List<RegionKey>[editCount];
     }

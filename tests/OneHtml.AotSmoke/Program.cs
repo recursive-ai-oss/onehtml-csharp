@@ -373,8 +373,12 @@ bool ceScopedOk = ReferenceEquals(ceShadow.CustomElementRegistry, scoped) && Ref
     && ceDoc.CustomElements.ResolveConstructor(scoped.Get("x-smoke")!.ConstructorIdentity) is null;
 var ceStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(RecursiveAI.OneHtml.Document.Parse("<p id=p>x</p><style>p::first-line{color:red}</style>"));
 bool partOk = ceStyles.GetPseudoStyle(ceStyles.Document.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.FirstLine)?.GetPropertyValue("color") == "red";
-Console.WriteLine($"customElements={ceOk} scoped={ceScopedOk} firstLine={partOk}");
-ceOk = ceOk && ceScopedOk && partOk;
+var langDoc = RecursiveAI.OneHtml.Document.Parse("<style>p::FIRST-LINE{color:inherit}</style><p id=p>x</p>", new RecursiveAI.OneHtml.ParseOptions { ContentLanguage = "fr" });
+var langStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(langDoc);
+bool langOk = langDoc.GetElementById("p").Language == "fr"
+    && langStyles.GetPseudoStyle(langDoc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.FirstLine)!.IsExplicitInherit("color");
+Console.WriteLine($"customElements={ceOk} scoped={ceScopedOk} firstLine={partOk} lang={langOk}");
+ceOk = ceOk && ceScopedOk && partOk && langOk;
 mutationOk = mutationOk && ceOk;
 
 Console.WriteLine($"mutation={mutationOk} version={mdoc.Version}");

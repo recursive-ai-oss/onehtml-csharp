@@ -318,6 +318,8 @@ internal sealed partial class TreeBuilder
         {
             ScriptingEnabled = _scripting,
             DeclarativeShadowRoots = _options.DeclarativeShadowRoots,
+            ContentLanguage = Document.NormalizeContentLanguage(_options.ContentLanguage),
+            IsXmlContent = Document.IsXmlContentType(_options.ContentType),
         };
         if (_sawShadowRoot)
         {

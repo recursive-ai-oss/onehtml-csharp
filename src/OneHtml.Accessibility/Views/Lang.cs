@@ -14,25 +14,18 @@ internal static class Lang
     }
 
     /// <summary>
-    /// The value of the nearest <c>lang</c> attribute on the node or an ancestor element (HTML section 3.2.6.2), trimmed;
-    /// <see langword="null"/> when there is none, or when the nearest is empty, which declares the language unknown.
+    /// The language in effect at the node, trimmed: the rule of <see cref="Node.Language"/> (an XML-namespace <c>lang</c> before <c>lang</c>,
+    /// then the ancestors, then the <c>content-language</c> pragma and the transport language, HTML section 3.2.6.2). <see langword="null"/>
+    /// when it is unknown, which is also what an empty <c>lang</c> declares.
     /// </summary>
     public static string? Of(Node dom)
     {
-        Node cur = dom.Kind == NodeKind.Element ? dom : LangParent(dom);
-        while (!cur.IsNull && cur.IsElement)
-        {
-            if (cur.GetAttribute("lang") is { } l)
-            {
-                string t = TreeText.Trim(l);
-                return t.Length == 0 ? null : t;
-            }
-
-            cur = LangParent(cur);
-        }
-
-        return null;
+        string t = TreeText.Trim(dom.Language);
+        return t.Length == 0 ? null : t;
     }
+
+    private static bool DeclaresLanguage(Node el) =>
+        el.HasAttribute("lang") || el.HasAttribute("xml:lang") || el.HasAttribute(AttributeNamespace.Xml, "lang");
 
     /// <summary>
     /// Answers <see cref="Of"/> for many nodes of one document. Each element's answer is kept, so a page of nested elements
@@ -49,23 +42,31 @@ internal static class Lang
             Node cur = dom.Kind == NodeKind.Element ? dom : LangParent(dom);
             _path.Clear();
             string? result = null;
+            bool resolved = false;
             while (!cur.IsNull && cur.IsElement)
             {
                 if (_byElement.TryGetValue(cur.Index, out string? known))
                 {
                     result = known;
+                    resolved = true;
                     break;
                 }
 
                 _path.Add(cur.Index);
-                if (cur.GetAttribute("lang") is { } l)
+                if (DeclaresLanguage(cur))
                 {
-                    string t = TreeText.Trim(l);
-                    result = t.Length == 0 ? null : t;
+                    result = Lang.Of(cur);
+                    resolved = true;
                     break;
                 }
 
                 cur = LangParent(cur);
+            }
+
+            if (!resolved)
+            {
+                // No element declares a language: the document's default applies to all of them.
+                result = Lang.Of(dom);
             }
 
             foreach (int i in _path)

@@ -27,10 +27,10 @@ public class LimitsTests
         return sb.ToString();
     }
 
-    private static double Time(string html)
+    private static double Time(string html, int runs = 3)
     {
         double best = double.MaxValue;
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < runs; i++)
         {
             var sw = Stopwatch.StartNew();
             try
@@ -70,12 +70,11 @@ public class LimitsTests
     [MemberData(nameof(Shapes))]
     public void Hostile_shapes_take_time_linear_in_the_input(string name, string unit)
     {
-        const int Small = 4000;
-        Time(Repeat(unit, 500)); // warm up
-        double small = Time(Repeat(unit, Small));
-        double large = Time(Repeat(unit, Small * 8));
-        Assert.True(large < 200 + 24 * small, $"{name}: {Small} units took {small:F1} ms, {Small * 8} took {large:F1} ms");
-        Assert.True(large < 20_000, $"{name}: {large:F0} ms");
+        Scaling.AssertNearLinear(name, 4000, n =>
+        {
+            string html = Repeat(unit, n);
+            return () => Time(html, 1);
+        }, factor: 8, rounds: 5);
     }
 
     // HTML 13.2.3.5: a CR LF pair decodes to one LF. The decoder once converted all the input behind each line
@@ -90,11 +89,11 @@ public class LimitsTests
     [InlineData("a\rb\r\r\n")]
     public void Crlf_line_ends_decode_in_linear_time(string unit)
     {
-        const int Small = 20_000;
-        Time(Repeat(unit, 500)); // warm up
-        double small = Time(Repeat(unit, Small));
-        double large = Time(Repeat(unit, Small * 8));
-        Assert.True(large < 200 + 24 * small, $"{Small} units took {small:F1} ms, {Small * 8} took {large:F1} ms");
+        Scaling.AssertNearLinear("CRLF line ends", 20_000, n =>
+        {
+            string html = Repeat(unit, n);
+            return () => Time(html, 1);
+        }, factor: 8, rounds: 5);
     }
 
     [Fact]

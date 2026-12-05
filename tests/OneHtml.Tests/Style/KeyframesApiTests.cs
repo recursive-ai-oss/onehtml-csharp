@@ -200,18 +200,23 @@ public class KeyframesApiTests
     [Fact]
     public void Many_blocks_stay_cheap()
     {
-        var css = new System.Text.StringBuilder("@keyframes k {");
-        for (int i = 0; i < 20_000; i++)
+        // Resolving the blocks of one @keyframes rule must grow linearly with their number (a ratio between two sizes, not a fixed time).
+        Scaling.AssertNearLinear("keyframe blocks", 5_000, n =>
         {
-            css.Append((i / 201.0).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)).Append("% { opacity: .5; margin-left: ").Append(i).Append("px; color: var(--c) } ");
-        }
+            var css = new System.Text.StringBuilder("@keyframes k {");
+            for (int i = 0; i < n; i++)
+            {
+                css.Append((i / (n / 100.0)).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)).Append("% { opacity: .5; margin-left: ").Append(i).Append("px; color: var(--c) } ");
+            }
 
-        css.Append('}');
-        (DocumentStyles ds, Node el) = KeyframesChromeTests.Page([css.ToString()], "--c: red", "", "k");
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        ResolvedKeyframes k = ds.GetAnimationKeyframes(ds.GetStyle(el))[0]!;
-        Assert.True(k.Keyframes.Count >= 20_000);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), sw.Elapsed.ToString());
-        Assert.Equal(k.Keyframes.OrderBy(f => f.Offset).Select(f => f.Offset), k.Keyframes.Select(f => f.Offset));
+            css.Append('}');
+            (DocumentStyles ds, Node el) = KeyframesChromeTests.Page([css.ToString()], "--c: red", "", "k");
+            return () =>
+            {
+                ResolvedKeyframes k = ds.GetAnimationKeyframes(ds.GetStyle(el))[0]!;
+                Assert.True(k.Keyframes.Count >= n);
+                Assert.Equal(k.Keyframes.OrderBy(f => f.Offset).Select(f => f.Offset), k.Keyframes.Select(f => f.Offset));
+            };
+        });
     }
 }

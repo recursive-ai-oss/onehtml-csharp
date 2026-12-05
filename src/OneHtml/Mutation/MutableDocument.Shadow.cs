@@ -81,6 +81,10 @@ public sealed partial class MutableDocument
     private readonly HashSet<int> _signalSet = [];
     private readonly HashSet<int> _txnSlots = [];
     private readonly HashSet<int> _txnFlat = [];
+    // Slots signalled because their fallback content changed (reported while the slot has no assigned nodes), and the assigned nodes
+    // each signalled slot had when the transaction first changed it, so a slot whose nodes end as they began is not reported as flat-tree change.
+    private readonly HashSet<int> _txnFallback = [];
+    private readonly Dictionary<int, int[]> _txnAssignedBase = [];
     private readonly List<int> _txnRoots = [];
 
     /// <summary>
@@ -340,10 +344,13 @@ public sealed partial class MutableDocument
         return result;
     }
 
-    private void SignalSlot(int slot)
+    private void SignalSlot(int slot, bool fallback = false)
     {
         _txnSlots.Add(slot);
-        _txnFlat.Add(slot);
+        if (fallback)
+        {
+            _txnFallback.Add(slot);
+        }
         if (_quiet)
         {
             return;
@@ -388,6 +395,7 @@ public sealed partial class MutableDocument
             return;
         }
 
+        _txnAssignedBase.TryAdd(slot, before is null ? [] : before.ToArray());
         SignalSlot(slot);
         _assignedOf ??= [];
         _assignedLists ??= [];
@@ -466,7 +474,7 @@ public sealed partial class MutableDocument
 
         if (IsSlotElement(parent) && _kind[TreeRootOf(parent)] == (byte)NodeKind.ShadowRoot && AssignedCount(parent) == 0)
         {
-            SignalSlot(parent);
+            SignalSlot(parent, true);
         }
 
         if (SubtreeHasSlot(node))
@@ -508,6 +516,8 @@ public sealed partial class MutableDocument
         _slotMaps?.Remove(s);
         _txnFlat.Remove(s);
         _txnSlots.Remove(s);
+        _txnFallback.Remove(s);
+        _txnAssignedBase.Remove(s);
         if (_signalSet.Remove(s))
         {
             _signalSlots.Remove(s);
@@ -524,7 +534,7 @@ public sealed partial class MutableDocument
 
         if (IsSlotElement(parent) && _kind[TreeRootOf(parent)] == (byte)NodeKind.ShadowRoot && AssignedCount(parent) == 0)
         {
-            SignalSlot(parent);
+            SignalSlot(parent, true);
         }
 
         if (SubtreeHasSlot(node))
@@ -825,6 +835,8 @@ public sealed partial class MutableDocument
             _quiet = false;
             _txnSlots.Clear();
             _txnFlat.Clear();
+            _txnFallback.Clear();
+            _txnAssignedBase.Clear();
         }
     }
 
@@ -944,6 +956,17 @@ public sealed partial class MutableDocument
         var slots = new List<MutableNode>();
         foreach (int s in _txnSlots)
         {
+            // A slot is a flat-tree change when its assigned nodes differ from the start of the transaction, or when it is unfilled and its
+            // fallback content changed. A slot given nodes and then back its old ones (or assigned the same nodes) is not.
+            if (_txnFallback.Contains(s) && AssignedCount(s) == 0)
+            {
+                AddFlat(s);
+            }
+            else if (!_txnAssignedBase.TryGetValue(s, out int[]? baseline) || !AssignedEquals(s, baseline))
+            {
+                AddFlat(s);
+            }
+
             if ((_flags[s] & FLive) != 0)
             {
                 slots.Add(Make(s));
@@ -961,7 +984,32 @@ public sealed partial class MutableDocument
 
         _txnFlat.Clear();
         _txnSlots.Clear();
+        _txnFallback.Clear();
+        _txnAssignedBase.Clear();
         _txnRoots.Clear();
         return (flat, slots, roots);
+    }
+
+    private bool AssignedEquals(int slot, int[] baseline)
+    {
+        if (_assignedLists is null || !_assignedLists.TryGetValue(slot, out List<int>? now))
+        {
+            return baseline.Length == 0;
+        }
+
+        if (now.Count != baseline.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < baseline.Length; i++)
+        {
+            if (now[i] != baseline[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

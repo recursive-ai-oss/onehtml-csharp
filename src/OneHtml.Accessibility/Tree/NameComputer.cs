@@ -1047,7 +1047,7 @@ internal sealed class NameComputer
         if (parent.IsElement)
         {
             DisplayValue pd = _styles.GetStyle(parent).Display;
-            if (pd.Kind == DisplayKind.Box && pd.Inside is DisplayInside.Flex or DisplayInside.Grid)
+            if (pd.Kind == DisplayKind.Box && pd.Inside is DisplayInside.Flex or DisplayInside.Grid or DisplayInside.GridLanes)
             {
                 return false;
             }

@@ -32,10 +32,13 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
     and appearance properties, and `column-width`, `font-stretch`, `grid-column-gap`, `grid-gap`, `grid-row-gap`,
     `stop-color`, `stop-opacity`, `word-wrap`.
   `PropertyTable.All.Where(p => p.InitialKind != PropertyInitialKind.Value)` lists them.
-- **Typed properties.** 33 properties have a typed parser (`TypedProperties.IsTyped`): the accessibility set
+- **Rows the extract lacks.** `tools/generate-css-properties.py` adds four rows (`OVERRIDES`): `flow-tolerance` (an alias of `fit-tolerance`),
+  `grid-lanes-direction`, `grid-lanes-pack` and the `grid-lanes` shorthand. Their sources are CSS Grid Layout 3 and the tentative
+  web-platform-tests parsing files; the generated table's header says so.
+- **Typed properties.** 37 properties have a typed parser (`TypedProperties.IsTyped`): the accessibility set
   (`display`, `visibility`, `content`, `color` and the other color properties, `background-image`, `opacity`, `font-size`,
   `font-weight`, `font-style`, `font-family`, `outline-*`, `clip`, `clip-path`, `position` (the five keywords and `running(<custom-ident>)`, see `cascade.md`) and the offsets,
-  `overflow-*`, `speak`, `speak-as`, `pointer-events`). Every other property keeps its value as component values.
+  `overflow-*`, `speak`, `speak-as`, `pointer-events`, and the grid lanes properties `grid-lanes-direction`, `grid-lanes-pack`, `fit-tolerance` and `flow-tolerance`, see `cascade.md`). Every other property keeps its value as component values.
 - **Licences.** See `THIRD-PARTY-NOTICES.md`.
 
 ## CSS-wide keywords and shorthands
@@ -50,7 +53,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   `padding`, `inset`, `scroll-margin`, `border-color`, `border-style`, `border-width` and the logical pairs) and
   the two-longhand pair shorthands; shorthands with exactly a `-width`, `-style` and `-color` longhand (`border` and its
   sides, `outline`, `column-rule`); and `text-decoration`, `list-style`, `font`, `background`, `background-position`,
-  `transition` and `animation`. `Shorthands.HasGrammar(name)` says which. Every other shorthand is `NotExpanded`.
+  `transition` and `animation`; and `grid-lanes`. `Shorthands.HasGrammar(name)` says which. Every other shorthand is `NotExpanded`.
 - Where the table's syntax ends in `{1,4}` or `{1,2}` the expansion uses the CSS rule for omitted sides.
 
 ## Numbers, units and math

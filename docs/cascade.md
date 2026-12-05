@@ -109,7 +109,7 @@ how `width: 100%; width: -webkit-fill-available` falls back to `100%` for an eng
   `style=""`. The same options reach overlays (`WithContext`) and restyle (`Restyle`, edit results), so they equal a fresh
   `DocumentStyles.Create` with the same validator, provided the callback is deterministic.
 - **Not consulted:** custom properties; values that are CSS-wide keywords; `all`; the user-agent sheet and presentational
-  hints (the library's own); the 33 typed properties, which keep their own parsers (the hook is additive and sees only
+  hints (the library's own); the 37 typed properties, which keep their own parsers (the hook is additive and sees only
   properties the library does not type); values containing `var()` (or any substitution), which are not known until
   computed-value time and stay invalid at computed-value time, as without a validator. The callback is also not consulted
   for the substituted value at computed-value time.
@@ -374,6 +374,37 @@ No loop follows input depth: gathering uses an explicit stack, ancestor chains a
 - `font-style: oblique` alone stays `oblique`; a written angle is kept; `oblique 0deg` serializes as `normal`.
 - `overflow-x`/`overflow-y`: `visible` computes to `auto` when the other axis is `hidden`, `scroll` or `auto`; the
   `overflow` shorthand serializes as one keyword when both axes are equal.
+
+## Grid lanes (CSS Grid Layout 3)
+
+Only the cascade side of grid lanes layout is here; placing and sizing items is the layout engine's.
+
+- **`display`.** `grid-lanes` and `inline-grid-lanes` are single keywords; the two-keyword forms are `[ block | inline | run-in ] grid-lanes`
+  in either order (`DisplayInside.GridLanes`). `grid-lanes` does not combine with `list-item`. The computed value serializes as Chrome
+  does for these keywords, which web-platform-tests `css/css-display/parsing/tentative/display-computed.html` records: `block grid-lanes`
+  is `grid-lanes`, and the inline form keeps its spelling: `inline-grid-lanes` stays `inline-grid-lanes`, while `inline grid-lanes` and
+  `grid-lanes inline` are `inline grid-lanes` (`DisplayValue` equality follows the serialization, so the two inline spellings differ
+  although both mean the same box). Blockification (CSS Display 3 section 2.7) turns either inline form into `grid-lanes` for a floated
+  element and for `position: absolute` or `fixed`. Children of flex, grid and grid lanes containers keep their declared `display`, as
+  `inline-grid` does (ComputedStyle.Display documents why).
+- **`fit-tolerance`** (`normal | <length-percentage [0,infinity]> | infinite`, initial `normal`, not inherited). The editor's draft of
+  21 October 2026 renamed `flow-tolerance` to `fit-tolerance`. The property table keeps `flow-tolerance` as an alias of it, which
+  the pinned web-platform-tests still use. The computed value is a keyword, a percentage kept as written, or a length in px; a
+  negative `calc()` clamps to `0px`. A `calc()` that mixes a percentage with lengths stays as written.
+- **`grid-lanes-direction`** (`normal | [ row | column ] [ fill-reverse || track-reverse ]?`, initial `normal`) and **`grid-lanes-pack`**
+  (`normal | dense`, initial `normal`) are not in the draft (its section 2.3 leaves the orientation property as "TBD", and dense packing
+  is `grid-auto-flow: dense` there). They are the properties the pinned web-platform-tests tentative tests define, so they are in the table
+  as additions of the generator (see `PropertyTableData.g.cs`'s header). Orientation comes first; each reverse keyword at most once; the
+  specified value keeps the written order and the computed value lists `fill-reverse` before `track-reverse`.
+- **`grid-lanes`** shorthand: the longhands are `grid-template-rows`, `grid-template-columns`, `grid-template-areas` and
+  `grid-lanes-direction`. The value is an optional area string, an optional track list (`<track-size>` and `[line names]` items, with
+  `repeat()`, `minmax()` and `fit-content()`), and an optional direction, in any order, or `none`. The tracks go to
+  `grid-template-rows` when the direction is `row` and to `grid-template-columns` otherwise; an omitted direction is `column` and an
+  explicit `normal` stays `normal`. With `row`, the area string names one track per word, so `"b b a"` becomes `"b" "b" "a"`. At most one
+  string is accepted; a reverse keyword without `row` or `column` is invalid; a `calc()` track size that folds to one length is written as
+  that length. Serialization is the area string, the tracks, then the direction, `none` when nothing but the default direction is set,
+  and the empty string when the longhands cannot be written as one value (tracks on the axis the direction does not use).
+  The area word count and the track count are not compared.
 
 ## Pseudo-element styles
 

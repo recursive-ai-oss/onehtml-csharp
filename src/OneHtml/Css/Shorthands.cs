@@ -141,6 +141,7 @@ public static partial class Shorthands
             Kind.BorderPair => BorderPair(r, info, slots),
             Kind.WhiteSpace => WhiteSpace(r, slots),
             Kind.TextWrap => TextWrap(r, slots),
+            Kind.GridLanes => GridLanes(r, slots),
             _ => false,
         };
         if (!ok)
@@ -189,6 +190,7 @@ public static partial class Shorthands
         BorderPair,
         WhiteSpace,
         TextWrap,
+        GridLanes,
     }
 
     private struct Slot
@@ -214,6 +216,7 @@ public static partial class Shorthands
             case "border-block" or "border-inline": return Kind.BorderPair;
             case "white-space": return Kind.WhiteSpace;
             case "text-wrap": return Kind.TextWrap;
+            case "grid-lanes": return Kind.GridLanes;
         }
 
         string[] l = info.Longhands;
@@ -540,6 +543,272 @@ public static partial class Shorthands
             ("text-wrap-style", (rr, k) => ValueKinds.Keyword(rr, k, TextWrapStyleWords)),
         };
         return Unordered(r, parts, slots);
+    }
+
+    // --- grid-lanes (CSS Grid Layout 3; the grammar is the one the web-platform-tests tentative parsing tests exercise) ---------------
+
+    // <'grid-template-areas'> (one string) || <track-list> || <'grid-lanes-direction'>, in any order, or the keyword none. The track list
+    // sets grid-template-rows when the direction starts with row and grid-template-columns otherwise (the lanes run along the grid
+    // axis, which the tracks define); an area string names the tracks, so for rows each name becomes its own one-name string. An
+    // omitted direction is column; an explicit normal stays normal.
+    private static bool GridLanes(TokenRange r, Dictionary<string, Slot> slots)
+    {
+        string? areas = null;
+        string? orientation = null;
+        bool fill = false, track = false, none = false;
+        var tracks = new List<TokenRange>();
+        int i = r.SkipWs(r.From);
+        while (i < r.To)
+        {
+            int next = r.Next(i);
+            switch (r.Kind(i))
+            {
+                case CssTokenKind.QuotedString:
+                    if (areas is not null)
+                    {
+                        return false;
+                    }
+
+                    areas = r.StringValue(i);
+                    break;
+                case CssTokenKind.Ident:
+                {
+                    string w = r.IdentString(i).AsciiLower();
+                    if (w is "row" or "column" or "normal")
+                    {
+                        if (orientation is not null)
+                        {
+                            return false;
+                        }
+
+                        orientation = w;
+                    }
+                    else if (w == "fill-reverse" && !fill)
+                    {
+                        fill = true;
+                    }
+                    else if (w == "track-reverse" && !track)
+                    {
+                        track = true;
+                    }
+                    else if (w == "none" && !none)
+                    {
+                        none = true;
+                    }
+                    else
+                    {
+                        tracks.Add(r.Sub(i, next));
+                    }
+
+                    break;
+                }
+
+                default:
+                    tracks.Add(r.Sub(i, next));
+                    break;
+            }
+
+            i = r.SkipWs(next);
+        }
+
+        if ((orientation is null || orientation == "normal") && (fill || track))
+        {
+            return false;
+        }
+
+        if (none)
+        {
+            if (areas is not null || tracks.Count > 0)
+            {
+                return false;
+            }
+        }
+        else if (areas is null && tracks.Count == 0)
+        {
+            return false;
+        }
+
+        string? trackText = null;
+        if (tracks.Count > 0)
+        {
+            if (!ValidTrackList(tracks))
+            {
+                return false;
+            }
+
+            var sb = new StringBuilder();
+            foreach (TokenRange t in tracks)
+            {
+                string text = t.RawText();
+                if (t.Kind(t.From) == CssTokenKind.Function && !text.StartsWith("repeat(", StringComparison.OrdinalIgnoreCase) && CssQuantity.TryParse(t, t.From, QuantityKinds.LengthPercentage, null, out CssQuantity q, out int e) && e == t.To)
+                {
+                    // A calc() that folded to one length serializes as that length.
+                    text = q.Calc is null && q.FromMath ? CssUnits.FormatNumber(q.Value) + CssUnits.GetName(q.Unit) : q.ToCss();
+                }
+
+                sb.Append(sb.Length == 0 ? string.Empty : " ").Append(text);
+            }
+
+            trackText = sb.ToString();
+        }
+
+        string direction = orientation ?? "column";
+        if (orientation is not null && orientation != "normal")
+        {
+            direction += (fill ? " fill-reverse" : string.Empty) + (track ? " track-reverse" : string.Empty);
+        }
+
+        bool rows = orientation == "row";
+        if (trackText is not null)
+        {
+            slots[rows ? "grid-template-rows" : "grid-template-columns"] = new Slot { Text = trackText };
+        }
+
+        if (areas is not null)
+        {
+            string[] names = areas.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (names.Length == 0)
+            {
+                return false;
+            }
+
+            var areaText = new StringBuilder();
+            if (rows)
+            {
+                foreach (string n in names)
+                {
+                    areaText.Append(areaText.Length == 0 ? string.Empty : " ").Append('"').Append(n).Append('"');
+                }
+            }
+            else
+            {
+                areaText.Append('"').Append(string.Join(' ', names)).Append('"');
+            }
+
+            slots["grid-template-areas"] = new Slot { Text = areaText.ToString() };
+        }
+
+        slots["grid-lanes-direction"] = new Slot { Text = direction };
+        return true;
+    }
+
+    private static bool ValidTrackList(List<TokenRange> items)
+    {
+        bool sizes = false;
+        bool lastWasNames = false;
+        foreach (TokenRange t in items)
+        {
+            int i = t.From;
+            if (t.Kind(i) == CssTokenKind.LeftBracket)
+            {
+                if (lastWasNames)
+                {
+                    return false;
+                }
+
+                lastWasNames = true;
+                int j = i + 1;
+                int close = t.Close(i);
+                while (j < close)
+                {
+                    if (t.Kind(j) == CssTokenKind.Whitespace)
+                    {
+                        j++;
+                        continue;
+                    }
+
+                    if (t.Kind(j) != CssTokenKind.Ident || t.IsIdent(j, "auto") || t.IsIdent(j, "span") || CssWideKeywords.FromName(t.Name(j, out _)) != CssWideKeyword.None)
+                    {
+                        return false;
+                    }
+
+                    j++;
+                }
+
+                continue;
+            }
+
+            lastWasNames = false;
+            if (!ValidTrackSize(t, i) && !ValidRepeat(t, i))
+            {
+                return false;
+            }
+
+            sizes = true;
+        }
+
+        return sizes;
+    }
+
+    private static bool ValidTrackBreadth(TokenRange r, int i, bool inflexibleOnly)
+    {
+        if (r.Kind(i) == CssTokenKind.Ident)
+        {
+            return r.IsIdent(i, "auto") || r.IsIdent(i, "min-content") || r.IsIdent(i, "max-content");
+        }
+
+        QuantityKinds kinds = QuantityKinds.LengthPercentage | QuantityKinds.UnitlessZeroLength | QuantityKinds.NonNegative | (inflexibleOnly ? 0 : QuantityKinds.Flex);
+        return CssQuantity.TryParse(r, i, kinds, null, out _, out int end) && end == r.Next(i);
+    }
+
+    private static bool ValidTrackSize(TokenRange t, int i)
+    {
+        if (t.Next(i) != t.To)
+        {
+            return false;
+        }
+
+        if (t.IsFunction(i, "minmax"))
+        {
+            List<TokenRange> args = SplitCommas(t.Inner(i));
+            if (args.Count != 2 || args[0].IsEmpty || args[1].IsEmpty)
+            {
+                return false;
+            }
+
+            return ValidTrackBreadth(args[0], args[0].From, inflexibleOnly: true) && ValidTrackBreadth(args[1], args[1].From, inflexibleOnly: false)
+                && args[0].Next(args[0].From) == args[0].To && args[1].Next(args[1].From) == args[1].To;
+        }
+
+        if (t.IsFunction(i, "fit-content"))
+        {
+            TokenRange inner = t.Inner(i).Trim();
+            return !inner.IsEmpty && inner.Next(inner.From) == inner.To && CssQuantity.TryParse(inner, inner.From, QuantityKinds.LengthPercentage | QuantityKinds.UnitlessZeroLength | QuantityKinds.NonNegative, null, out _, out _);
+        }
+
+        return ValidTrackBreadth(t, i, inflexibleOnly: false);
+    }
+
+    private static bool ValidRepeat(TokenRange t, int i)
+    {
+        if (!t.IsFunction(i, "repeat") || t.Next(i) != t.To)
+        {
+            return false;
+        }
+
+        List<TokenRange> args = SplitCommas(t.Inner(i));
+        if (args.Count != 2 || args[0].IsEmpty || args[1].IsEmpty)
+        {
+            return false;
+        }
+
+        TokenRange count = args[0];
+        bool auto = count.IsIdent(count.From, "auto-fill") || count.IsIdent(count.From, "auto-fit");
+        if (!auto && !(count.Kind(count.From) == CssTokenKind.Number && count.IsInteger(count.From) && count.Number(count.From) >= 1))
+        {
+            return false;
+        }
+
+        var inner = new List<TokenRange>();
+        int j = args[1].SkipWs(args[1].From);
+        while (j < args[1].To)
+        {
+            int n = args[1].Next(j);
+            inner.Add(args[1].Sub(j, n));
+            j = args[1].SkipWs(n);
+        }
+
+        return ValidTrackList(inner);
     }
 
     // --- text-decoration -----------------------------------------------------------------------------------------------

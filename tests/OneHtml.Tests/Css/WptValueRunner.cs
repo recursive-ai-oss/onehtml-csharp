@@ -581,6 +581,11 @@ internal sealed class WptValueRunner
 
         if (TypedProperties.IsTyped(prop))
         {
+            if (CssWideKeywords.Detect(list) != CssWideKeyword.None)
+            {
+                return null; // every property accepts the CSS-wide keywords (CSS Cascade 5 §7.3)
+            }
+
             if (!TypedProperties.IsValid(prop, list))
             {
                 return "does not parse";

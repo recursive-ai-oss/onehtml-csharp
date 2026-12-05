@@ -94,9 +94,14 @@ foreach (CssNode unused in Stylesheet.Parse(sheetBytes, WhatwgCssEncodingProvide
 }
 
 bool bytesOk = byteRules == 2; // the @charset rule and the style rule
+ExpandedLonghand[] laneLonghands = [.. Shorthands.Expand("grid-lanes", CssTree.ParseComponentValueList("\"a b\" 10px 20px row fill-reverse").Values).Longhands];
+bool gridLanesOk = DisplayValue.TryParse(CssTree.ParseComponentValueList("inline grid-lanes").Values, out DisplayValue laneDisplay)
+    && laneDisplay.Inside == DisplayInside.GridLanes && laneDisplay.ToCss() == "inline grid-lanes"
+    && TypedProperties.TrySerialize("grid-lanes-direction", CssTree.ParseComponentValueList("column track-reverse").Values, out string laneDirection) && laneDirection == "column track-reverse"
+    && laneLonghands.Length == 4 && SupportsCondition.Parse("(fit-tolerance: 1em)").Evaluate();
 Console.WriteLine($"var: {substituted.Status} [{substituted.Text}] bytes: {byteRules}");
-Console.WriteLine($"values: table={valuesOk} color={colorOk} calc={calcOk} var={varOk} shorthand={shorthandOk} media={mediaOk} supports={supportsOk} bytes={bytesOk}");
-bool valueApiOk = valuesOk && colorOk && calcOk && varOk && shorthandOk && mediaOk && supportsOk && bytesOk;
+Console.WriteLine($"values: table={valuesOk} color={colorOk} calc={calcOk} var={varOk} shorthand={shorthandOk} media={mediaOk} supports={supportsOk} bytes={bytesOk} gridLanes={gridLanesOk}");
+bool valueApiOk = valuesOk && colorOk && calcOk && varOk && shorthandOk && mediaOk && supportsOk && bytesOk && gridLanesOk;
 
 // Selectors and locators: query, match, validity with a pattern, then a locator verified against its target.
 RecursiveAI.OneHtml.Document qdoc = RecursiveAI.OneHtml.Document.Parse(Encoding.UTF8.GetBytes("<ul><li>a<li class=x>b<li><a href=/x>c</a></ul><form><input pattern='[a-z]+' value='abc'><input pattern='[a-z]+' value='123'></form>"));

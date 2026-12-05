@@ -198,15 +198,26 @@ public sealed partial class MutableDocument
 
     // ---- markup in, markup out ----
 
-    internal void SetInnerHtml(int slot, string html)
+    internal void SetInnerHtml(int slot, string html, bool declarative = false)
     {
-        if (_kind[slot] != (byte)NodeKind.Element)
+        if (_kind[slot] != (byte)NodeKind.Element && !(_kind[slot] == (byte)NodeKind.ShadowRoot && _owner[slot] >= 0))
         {
-            throw new DomException(DomExceptionKind.HierarchyRequest, "Only an element has inner HTML.");
+            throw new DomException(DomExceptionKind.HierarchyRequest, "Only an element or a shadow root has inner HTML.");
         }
 
-        MutableNode frag = ParseFragment(html, Make(slot));
+        // A shadow root's markup is parsed in the context of its host.
+        int context = _kind[slot] == (byte)NodeKind.ShadowRoot ? _owner[slot] : slot;
+        MutableNode frag = ParseFragment(html, Make(context), declarative);
         int target = AuxOf(slot) >= 0 ? _aux[slot] : slot;
+        if (MoOn)
+        {
+            // Replace all with the fragment itself, as the innerHTML setter does, so the record lists the parsed nodes.
+            MoPrecheck();
+            ReplaceAllObserved(target, [frag.Slot]);
+            ReleaseDetached(frag.Slot);
+            return;
+        }
+
         var kids = new List<int>();
         for (int c = _first[frag.Slot]; c >= 0; c = _next[c])
         {
@@ -259,6 +270,37 @@ public sealed partial class MutableDocument
         int s = Check(node);
         Document d = BuildArena(s, false, default, out _, out _);
         return d.SerializeChildren(d.GetNode(0), scriptingEnabled);
+    }
+
+    /// <summary>
+    /// <see cref="SerializeChildren(MutableNode, bool)"/> with shadow roots, as <c>getHTML</c> does (HTML 13.3): a host writes its root as a
+    /// <c>template shadowrootmode</c> before its children when the root is serializable and <paramref name="serializableShadowRoots"/> is set,
+    /// or the root is listed in <paramref name="shadowRoots"/>.
+    /// </summary>
+    /// <param name="node">A node of this document.</param>
+    /// <param name="serializableShadowRoots">Whether to write roots whose serializable flag is set.</param>
+    /// <param name="shadowRoots">Roots of this document to write whatever their flag, or <see langword="null"/>.</param>
+    /// <param name="scriptingEnabled">Whether <c>noscript</c> content is written as raw text.</param>
+    /// <exception cref="DomException">The node belongs to another document or was released.</exception>
+    public string GetHtml(MutableNode node, bool serializableShadowRoots = false, IReadOnlyCollection<MutableNode>? shadowRoots = null, bool scriptingEnabled = false)
+    {
+        int s = Check(node);
+        Document d = BuildArena(s, true, default, out int[]? idx, out _);
+        List<Node>? listed = null;
+        if (shadowRoots is not null)
+        {
+            listed = [];
+            foreach (MutableNode r in shadowRoots)
+            {
+                int rs = Check(r);
+                if (idx![rs] >= 0)
+                {
+                    listed.Add(d.GetNode(idx[rs]));
+                }
+            }
+        }
+
+        return d.SerializeChildren(d.GetNode(0), new SerializeOptions { ScriptingEnabled = scriptingEnabled, SerializableShadowRoots = serializableShadowRoots, ShadowRoots = listed });
     }
 
     /// <summary>The HTML fragment serialization algorithm of <paramref name="node"/> itself (its outer HTML).</summary>
@@ -404,7 +446,8 @@ public sealed partial class MutableDocument
             else if (kind == NodeKind.ShadowRoot)
             {
                 // The root's host is its owner; its properties travel in the column a root has no text for.
-                a.Aux[i] = _owner[s] >= 0 ? Map(idx, dict, _owner[s]) : -1;
+                // The host is in the arena unless the root itself is the top of it (serializing a root).
+                a.Aux[i] = s != root && _owner[s] >= 0 ? Map(idx, dict, _owner[s]) : -1;
                 a.DataOff[i] = _dataOff[s];
             }
             else if (kind is NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction)
@@ -435,6 +478,7 @@ public sealed partial class MutableDocument
         var doc = new Document(a, NamesForSnapshot(), s_emptySource, _mode, isFragment, documentElement, doctype, _publicId, _systemId, [])
         {
             ScriptingEnabled = _scripting,
+            ManualSlotAssignments = ManualAssignmentsFor(idx, dict),
         };
         if (wantMaps)
         {
@@ -481,6 +525,12 @@ public sealed partial class MutableDocument
         }
 
         DocumentChanges changes = Classify(new TxnBaseline(this), keys, _version, _version + 1);
+        if (_rootCount > 0 || _txnFlat.Count > 0 || changes.ChildListChanged.Count > 0)
+        {
+            (IReadOnlyList<MutableNode> flat, IReadOnlyList<MutableNode> slots, IReadOnlyList<MutableNode> roots) = TakeShadowTxn(changes.ChildListChanged);
+            changes = changes.WithShadow(flat, slots, roots);
+        }
+
         WorkingSnapshot? previous = _latest;
         _version++;
         _journal.Enqueue((_version, changes, keys));
@@ -594,8 +644,12 @@ public sealed partial class MutableDocument
         }
 
         var candidates = new List<ulong>();
+        var flatUnion = new List<MutableNode>();
+        var slotUnion = new List<MutableNode>();
+        var rootUnion = new List<MutableNode>();
+        var unionSeen = new HashSet<(int, ulong)>();
         long expected = earlier.Version + 1;
-        foreach ((long v, DocumentChanges _, ulong[] keys) in _journal)
+        foreach ((long v, DocumentChanges changesOfCommit, ulong[] keys) in _journal)
         {
             if (v < expected)
             {
@@ -608,6 +662,30 @@ public sealed partial class MutableDocument
             }
 
             candidates.AddRange(keys);
+            foreach (MutableNode n in changesOfCommit.FlatChildrenChanged)
+            {
+                if (unionSeen.Add((0, n.Key)) && Alive(n.Key))
+                {
+                    flatUnion.Add(n);
+                }
+            }
+
+            foreach (MutableNode n in changesOfCommit.SlotsChanged)
+            {
+                if (unionSeen.Add((1, n.Key)) && Alive(n.Key))
+                {
+                    slotUnion.Add(n);
+                }
+            }
+
+            foreach (MutableNode n in changesOfCommit.ShadowRootsAttached)
+            {
+                if (unionSeen.Add((2, n.Key)) && Alive(n.Key))
+                {
+                    rootUnion.Add(n);
+                }
+            }
+
             expected++;
         }
 
@@ -617,6 +695,7 @@ public sealed partial class MutableDocument
             return new DocumentChanges(earlier.Version, _version, [], [], [], [], [], [], [], [], all, true);
         }
 
-        return Classify(new SnapshotBaseline(earlier), candidates, earlier.Version, _version);
+        DocumentChanges classified = Classify(new SnapshotBaseline(earlier), candidates, earlier.Version, _version);
+        return flatUnion.Count + slotUnion.Count + rootUnion.Count == 0 ? classified : classified.WithShadow(flatUnion, slotUnion, rootUnion);
     }
 }

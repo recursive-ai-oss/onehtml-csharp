@@ -89,9 +89,20 @@ public sealed partial class MutableDocument
                 return false;
             }
 
-            while (_a.Parent[i] >= 0)
+            while (true)
             {
-                i = _a.Parent[i];
+                if (_a.Parent[i] >= 0)
+                {
+                    i = _a.Parent[i];
+                }
+                else if (_a.Kind[i] == (byte)NodeKind.ShadowRoot && _a.Aux[i] >= 0)
+                {
+                    i = _a.Aux[i];
+                }
+                else
+                {
+                    break;
+                }
             }
 
             return i == 0;
@@ -201,6 +212,12 @@ public sealed partial class MutableDocument
 
             path.Add(x);
             int p = _parent[x];
+            if (p < 0 && _kind[x] == (byte)NodeKind.ShadowRoot && _owner[x] >= 0)
+            {
+                // A shadow root is connected when its host is.
+                p = _owner[x];
+            }
+
             if (p < 0 || path.Count > _count)
             {
                 result = false;

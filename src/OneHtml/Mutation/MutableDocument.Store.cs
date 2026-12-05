@@ -109,6 +109,9 @@ public sealed partial class MutableDocument
         _atomStyle = names.Intern("style");
         _atomLink = names.Intern("link");
         _atomBase = names.Intern("base");
+        _atomSlot = names.Intern("slot");
+        _atomNameAttr = names.Intern("name");
+        _atomSlotAttr = _atomSlot;
     }
 
     /// <summary>Starts a working document from a parsed document; node <c>i</c> of <paramref name="source"/> gets the slot <c>i</c>, and version 0 of <see cref="Snapshot"/> is <paramref name="source"/> itself.</summary>
@@ -183,6 +186,7 @@ public sealed partial class MutableDocument
         }
 
         d.ComputeHeights();
+        d.InitializeShadowState();
         d._latest = WorkingSnapshot.Initial(d, source);
         d._lastNamesClone = null;
         return d;
@@ -541,7 +545,7 @@ public sealed partial class MutableDocument
     public MutableNode CreateElement(string localName, ElementNamespace ns = ElementNamespace.Html)
     {
         ArgumentNullException.ThrowIfNull(localName);
-        CheckName(localName);
+        CheckElementName(localName);
         string n = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
         int atom = InternName(n);
         int s = NewSlot(NodeKind.Element, ns, atom);
@@ -592,6 +596,11 @@ public sealed partial class MutableDocument
 
     private void ReleaseSlotNow(int s)
     {
+        if (_rootCount > 0)
+        {
+            ForgetShadowSlot(s);
+        }
+
         _flags[s] = 0;
         _live--;
         _free.Push(s);
@@ -602,6 +611,29 @@ public sealed partial class MutableDocument
         if (length > _opt.MaxValueLength)
         {
             throw new DomException(DomExceptionKind.LimitExceeded, "MaxValueLength (" + _opt.MaxValueLength + ") would be exceeded.");
+        }
+    }
+
+    // DOM "valid element local name": not empty; starts with an ASCII letter, ':', '_' or a non-ASCII character; has no ASCII whitespace,
+    // U+0000, '/' or '>'. (createElement's InvalidCharacterError.)
+    private static void CheckElementName(string name)
+    {
+        bool ok = name.Length > 0 && (name[0] is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or ':' or '_' or >= '\u0080');
+        if (ok)
+        {
+            foreach (char c in name)
+            {
+                if (c is '\t' or '\n' or '\f' or '\r' or ' ' or '\0' or '/' or '>')
+                {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+
+        if (!ok)
+        {
+            throw new DomException(DomExceptionKind.InvalidCharacterError, "The string is not a valid element local name.");
         }
     }
 
@@ -648,11 +680,19 @@ public sealed partial class MutableDocument
     /// <param name="deep">Whether to copy the descendants.</param>
     /// <exception cref="ArgumentException"><paramref name="source"/> is the null node or a document.</exception>
     /// <exception cref="DomException"><see cref="DomExceptionKind.LimitExceeded"/>.</exception>
-    public MutableNode Import(Node source, bool deep = true)
+    public MutableNode Import(Node source, bool deep = true) => ImportCore(source, deep, allRoots: false);
+
+    // DOM importNode copies the roots of clonable hosts; the fragment parser's results keep every root the parser attached.
+    private MutableNode ImportCore(Node source, bool deep, bool allRoots)
     {
         if (source.IsNull || source.Kind == NodeKind.Document)
         {
             throw new ArgumentException("The node must be a node of a document and not a document.", nameof(source));
+        }
+
+        if (source.Kind == NodeKind.ShadowRoot)
+        {
+            throw new DomException(DomExceptionKind.NotSupportedError, "A shadow root cannot be imported.");
         }
 
         int root = ImportShallow(source);
@@ -667,6 +707,11 @@ public sealed partial class MutableDocument
                 {
                     stack.Push((s.TemplateContent, _aux[d]));
                 }
+                else if (s.Kind == NodeKind.Element && !s.ShadowRoot.IsNull && (allRoots || s.ShadowRoot.Clonable) && _aux[d] < 0)
+                {
+                    int rd = ImportRoot(s.ShadowRoot, d);
+                    stack.Push((s.ShadowRoot, rd));
+                }
 
                 for (Node c = s.FirstChild; !c.IsNull; c = c.NextSibling)
                 {
@@ -678,6 +723,48 @@ public sealed partial class MutableDocument
         }
 
         return Make(root);
+    }
+
+    // Attaches a root with the properties of an imported one to the detached host and returns it.
+    private int ImportRoot(Node root, int host)
+    {
+        int r = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
+        _dataOff[r] = ShadowBitsOf(root);
+        _owner[r] = host;
+        _aux[host] = r;
+        _rootCount++;
+        return r;
+    }
+
+    private static int ShadowBitsOf(Node root)
+    {
+        int bits = ShadowBits.Declarative & (root.IsDeclarativeShadowRoot ? ~0 : 0);
+        if (root.ShadowRootMode == ShadowRootMode.Closed)
+        {
+            bits |= ShadowBits.Closed;
+        }
+
+        if (root.DelegatesFocus)
+        {
+            bits |= ShadowBits.DelegatesFocus;
+        }
+
+        if (root.Clonable)
+        {
+            bits |= ShadowBits.Clonable;
+        }
+
+        if (root.Serializable)
+        {
+            bits |= ShadowBits.Serializable;
+        }
+
+        if (root.SlotAssignment == SlotAssignmentMode.Manual)
+        {
+            bits |= ShadowBits.Manual;
+        }
+
+        return bits;
     }
 
     private int ImportShallow(Node n)
@@ -733,26 +820,51 @@ public sealed partial class MutableDocument
     public MutableNode CloneNode(MutableNode node, bool deep = false)
     {
         int src = Check(node);
-        int root = CloneShallow(src);
-        if (deep)
+        if (_kind[src] == (byte)NodeKind.ShadowRoot)
         {
-            var stack = new Stack<(int Src, int Dst)>();
-            stack.Push((src, root));
-            while (stack.Count > 0)
-            {
-                (int s, int d) = stack.Pop();
-                if (_aux[s] >= 0 && _aux[d] >= 0)
-                {
-                    stack.Push((_aux[s], _aux[d]));
-                }
+            throw new DomException(DomExceptionKind.NotSupportedError, "A shadow root cannot be cloned.");
+        }
 
-                for (int c = _first[s]; c >= 0; c = _next[c])
-                {
-                    int cd = CloneShallow(c);
-                    AppendRaw(d, cd);
-                    stack.Push((c, cd));
-                }
+        int root = CloneShallow(src);
+        var stack = new Stack<(int Src, int Dst, bool Children)>();
+        stack.Push((src, root, deep));
+        while (stack.Count > 0)
+        {
+            (int s, int d, bool children) = stack.Pop();
+            if (_aux[s] >= 0 && _aux[d] >= 0 && _kind[_aux[s]] == (byte)NodeKind.DocumentFragment)
+            {
+                stack.Push((_aux[s], _aux[d], children));
             }
+
+            // DOM 4.5: a shadow host whose root is clonable gets a clonable root with the same properties, and the root's children are cloned
+            // whether or not the subtree is (the copy is shallow only for the light tree).
+            int sr = RootOfHost(s);
+            if (sr >= 0 && (_dataOff[sr] & ShadowBits.Clonable) != 0 && RootOfHost(d) < 0)
+            {
+                int rd = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
+                _dataOff[rd] = _dataOff[sr] | ShadowBits.Clonable;
+                _owner[rd] = d;
+                _aux[d] = rd;
+                _rootCount++;
+                stack.Push((sr, rd, true));
+            }
+
+            if (!children)
+            {
+                continue;
+            }
+
+            for (int c = _first[s]; c >= 0; c = _next[c])
+            {
+                int cd = CloneShallow(c);
+                AppendRaw(d, cd);
+                stack.Push((c, cd, true));
+            }
+        }
+
+        if (_hooks is not null)
+        {
+            FireCloning(src, root, deep);
         }
 
         return Make(root);
@@ -822,7 +934,19 @@ public sealed partial class MutableDocument
     /// <exception cref="ArgumentNullException"><paramref name="html"/> is null.</exception>
     /// <exception cref="DomException"><see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>, <see cref="DomExceptionKind.HierarchyRequest"/> when the context is not an element; <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
     /// <exception cref="HtmlLimitExceededException">The markup exceeds <see cref="MutableDocumentOptions.FragmentLimits"/>.</exception>
-    public MutableNode ParseFragment(string html, MutableNode context)
+    public MutableNode ParseFragment(string html, MutableNode context) => ParseFragment(html, context, false);
+
+    /// <summary>
+    /// <see cref="ParseFragment(string, MutableNode)"/> with the parser's "allow declarative shadow roots" flag: false for <c>innerHTML</c>
+    /// and its relatives, true for <c>setHTMLUnsafe</c> and <c>parseHTMLUnsafe</c> (HTML 13.4, the fragment parsing algorithm). With it set, a
+    /// <c>template shadowrootmode</c> below the top level of the fragment becomes a shadow root of the element it sits in.
+    /// </summary>
+    /// <param name="html">The markup.</param>
+    /// <param name="context">The element the fragment would be the content of.</param>
+    /// <param name="declarativeShadowRoots">The flag.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="html"/> is null.</exception>
+    /// <exception cref="DomException">As for <see cref="ParseFragment(string, MutableNode)"/>.</exception>
+    public MutableNode ParseFragment(string html, MutableNode context, bool declarativeShadowRoots)
     {
         ArgumentNullException.ThrowIfNull(html);
         int c = Check(context);
@@ -842,15 +966,27 @@ public sealed partial class MutableDocument
         }
 
         var fc = new FragmentContext((ElementNamespace)_ns[c], _names.NameOf(_name[c]), inForm, (_flags[c] & FIntegration) != 0, _mode);
-        Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = false });
+        Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = declarativeShadowRoots, CustomElementDisablesShadow = CustomElementDisablesShadow });
         MutableNode frag = CreateDocumentFragment();
         for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
         {
-            MutableNode imported = Import(n, true);
+            MutableNode imported = ImportCore(n, true, allRoots: true);
             AppendRaw(frag.Slot, imported.Slot);
         }
 
         return frag;
+    }
+
+    // A node named as a child or reference child. One from another document is simply not a child of anything here, so it is a
+    // NotFoundError, not a WrongDocumentError (DOM 4.2.3 "pre-remove", "ensure pre-insertion validity" step 3).
+    internal int CheckChild(MutableNode node)
+    {
+        if (!node.IsNull && !ReferenceEquals(node.Document, this))
+        {
+            throw new DomException(DomExceptionKind.NotFoundError, "The node belongs to another document, so it is not a child of this node.");
+        }
+
+        return Check(node);
     }
 
     internal int Check(MutableNode node)

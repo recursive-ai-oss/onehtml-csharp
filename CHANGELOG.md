@@ -7,6 +7,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - **Declarative shadow roots are on by default.** `ParseOptions.DeclarativeShadowRoots` is true unless set otherwise, as the HTML Standard says for a document the browser navigates to. A `<template shadowrootmode=open|closed>` inside an element that can host a shadow root now becomes that element's shadow root, and the template element is not in the tree. Before, the template stayed an ordinary template whose content was template content. Set the option to false to parse as `innerHTML` does. The mutable layer's `innerHTML`, `outerHTML` and `insertAdjacentHTML` keep the old behaviour.
+- `AddClass`, `RemoveClass` and `ToggleClass` with an empty token throw `SyntaxError` (they threw `InvalidCharacter`); whitespace in a token is still `InvalidCharacter`.
+- `CreateElement` accepts exactly the DOM's valid element local names (a name that starts with a digit, `-` or `.` is `InvalidCharacter`; names with `<` or `}` inside are accepted).
+- A reference child, replaced child or removed child that belongs to another document is `NotFound` (it was `WrongDocument`).
+- `ReplaceChild` checks the parent type and ancestry before whether the child is a child, as the DOM orders them.
 
 ### Added
 
@@ -15,6 +19,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `SerializeOptions` and the `Document.SerializeChildren` and `Document.SerializeNode` overloads that write serializable (or listed) shadow roots as `<template shadowrootmode>`, as `getHTML` does.
 - Lossless edits inside shadow roots and on the light children of hosts; saved edits for nodes in a shadow tree find the node by its source bytes or go stale.
 - `docs/shadow-dom.md`.
+- `MutationObserver` over the mutable layer (DOM Standard 4.3): `MutationObserver`, `MutationObserverInit`, `MutationRecord`, transient registered observers, and a host-driven delivery entry point, `MutableDocument.NotifyMutationObservers()`, with `HasPendingMutationObservers`, `MutationObserverMicrotaskRequested` and `MutationObserverExceptionReporter`. A document with no observer allocates nothing extra per edit. `MutableDocumentOptions.MaxQueuedMutationRecords` bounds queued records. See `docs/mutation-observer.md`.
+- `MutableNode.AppendData`, `InsertData`, `DeleteData`, `ReplaceData` and `Normalize`.
+- Synchronous mutation hooks at the DOM Standard's insertion, post-connection, removing, children changed, cloning and attribute change steps (and a reserved adopting step): `MutationHooks` and `MutableDocument.AddMutationHooks`, filtered by element local name and namespace. A document with no hooks allocates nothing extra per edit.
+- `MutableDocument.TreeVersion` and `GetAttributeVersion(name)`: cheap monotonic change counters, readable mid-transaction.
+- `DomExceptionKind` members for every DOM exception name (`HierarchyRequestError`, `NotFoundError`, `InvalidCharacterError`, `WrongDocumentError` as aliases of the existing members, and new `IndexSizeError`, `SyntaxError`, `NamespaceError`, `InvalidStateError`, `NotSupportedError`, `InUseAttributeError`, `InvalidNodeTypeError`, `NotAllowedError`, `TypeError`), and `DomException.Name`. See `docs/mutation-hooks.md`, which also lists the exception each mutating method throws and the order of its checks.
+
+### Fixed
+
+- Inserting an element or fragment with one element into a document with a doctype and no element, with no reference child, was refused as if a doctype followed the reference.
 
 ## [1.7.0] - 2026-11-30
 

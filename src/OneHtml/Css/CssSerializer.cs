@@ -45,12 +45,18 @@ public static class CssSerializer
 
     /// <summary>Serializes a list of component values (CSS Syntax §9), collapsing whitespace and dropping comments.</summary>
     /// <param name="list">The values.</param>
-    public static string Serialize(ComponentValueList list)
+    public static string Serialize(ComponentValueList list) => Serialize(list, keepQuotes: false);
+
+    /// <summary>
+    /// As <see cref="Serialize(ComponentValueList)"/>; with <paramref name="keepQuotes"/> a string written in single quotes stays in
+    /// single quotes. A selector item that is kept only as written (an invalid item of a forgiving list) uses it.
+    /// </summary>
+    internal static string Serialize(ComponentValueList list, bool keepQuotes)
     {
         var sb = new StringBuilder();
         if (list.TryGetBounds(out CssTree? tree, out int from, out int to))
         {
-            WriteTokens(sb, tree!, from, to);
+            WriteTokens(sb, tree!, from, to, keepQuotes);
         }
 
         return sb.ToString();
@@ -333,7 +339,7 @@ public static class CssSerializer
         }
     }
 
-    private static void WriteTokens(StringBuilder sb, CssTree tree, int from, int to)
+    private static void WriteTokens(StringBuilder sb, CssTree tree, int from, int to, bool keepQuotes = false)
     {
         var pendingClosers = new Stack<char>();
         Cat prev = Cat.Other;
@@ -354,7 +360,7 @@ public static class CssSerializer
                 sb.Append("/**/");
             }
 
-            WriteToken(sb, tree, i);
+            WriteToken(sb, tree, i, keepQuotes);
             prev = cat;
             havePrev = true;
             switch (t.Kind)
@@ -389,7 +395,7 @@ public static class CssSerializer
         }
     }
 
-    private static void WriteToken(StringBuilder sb, CssTree tree, int i)
+    private static void WriteToken(StringBuilder sb, CssTree tree, int i, bool keepQuotes = false)
     {
         var tok = new CssToken(tree, i);
         ref readonly Token t = ref tree.Tokens[i];
@@ -411,7 +417,7 @@ public static class CssSerializer
                 AppendIdentifier(sb, tok.Value, identStart: tok.IsHashId);
                 break;
             case CssTokenKind.QuotedString:
-                AppendString(sb, tok.Value);
+                AppendString(sb, tok.Value, keepQuotes && tok.Raw.Length > 0 && tok.Raw[0] == '\'' ? '\'' : '"');
                 break;
             case CssTokenKind.Url:
                 // Kept as a url token when the value can be written unquoted (so the token kinds survive a reparse);
@@ -541,9 +547,9 @@ public static class CssSerializer
         sb.Append('\\').Append(((int)c).ToString("x", CultureInfo.InvariantCulture)).Append(' ');
 
     // CSSOM "serialize a string".
-    private static void AppendString(StringBuilder sb, string value)
+    private static void AppendString(StringBuilder sb, string value, char quote = '"')
     {
-        sb.Append('"');
+        sb.Append(quote);
         for (int i = 0; i < value.Length; i++)
         {
             char c = value[i];
@@ -555,7 +561,7 @@ public static class CssSerializer
             {
                 AppendHexEscape(sb, c);
             }
-            else if (c is '"' or '\\')
+            else if (c == quote || c == '\\')
             {
                 sb.Append('\\').Append(c);
             }
@@ -573,6 +579,6 @@ public static class CssSerializer
             }
         }
 
-        sb.Append('"');
+        sb.Append(quote);
     }
 }

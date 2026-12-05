@@ -812,4 +812,298 @@ public class ScopedRegistryTests
         el.Remove();
         Assert.Null(el.CustomElementRegistry);
     }
+
+    // ---- scoped-registry-define-upgrade-criteria.html (the single-document tests) ----
+
+    private static int s_names;
+
+    private static string NextName() => "test-element-" + System.Threading.Interlocked.Increment(ref s_names);
+
+    private static MutableNode AttachShadowForTest(MutableDocument d, CustomElementRegistry? registry, bool set = true)
+    {
+        MutableNode host = d.CreateElement("div");
+        MutableNode shadow = host.AttachShadow(Open(registry, set));
+        Body(d).AppendChild(host);
+        return shadow;
+    }
+
+    private static MutableNode InsertNewElementIntoShadow(MutableNode shadow, string name)
+    {
+        shadow.SetInnerHtml("<" + name + "></" + name + ">");
+        return Q(shadow, name);
+    }
+
+    [Fact]
+    public void Defining_in_a_scoped_registry_upgrades_the_nodes_associated_with_it()
+    {
+        MutableDocument d = Page("");
+        string name = NextName();
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        MutableNode candidate = Body(d).AppendChild(d.CreateElement(name, ElementNamespace.Html, null, registry));
+        var def = new Plain(name);
+        registry.Define(def);
+        Assert.True(IsInstance(d, candidate, def));
+    }
+
+    [Fact]
+    public void Defining_in_the_global_registry_does_not_touch_roots_that_use_a_scoped_registry()
+    {
+        MutableDocument d = Page("");
+        string name = NextName();
+        Body(d).AppendChild(d.CreateElement(name));
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        MutableNode shadow = AttachShadowForTest(d, registry);
+        InsertNewElementIntoShadow(shadow, name);
+        var def = new Plain(name);
+        d.CustomElements.Define(def);
+        Assert.True(IsInstance(d, Q(Body(d), name), def));
+        Assert.False(IsInstance(d, Q(shadow, name), def));
+    }
+
+    [Fact]
+    public void Defining_in_the_global_registry_affects_roots_that_also_use_the_global_registry()
+    {
+        MutableDocument d = Page("");
+        string name = NextName();
+        MutableNode shadow1 = AttachShadowForTest(d, d.CustomElements);
+        shadow1.AppendChild(d.CreateElement(name));
+        MutableNode shadow2 = AttachShadowForTest(d, null, set: false);
+        shadow2.AppendChild(d.CreateElement(name));
+        var def = new Plain(name);
+        d.CustomElements.Define(def);
+        Assert.True(IsInstance(d, Q(shadow1, name), def));
+        Assert.True(IsInstance(d, Q(shadow2, name), def));
+    }
+
+    [Fact]
+    public void Defining_in_a_scoped_registry_affects_all_its_roots_and_no_other_tree()
+    {
+        MutableDocument d = Page("");
+        string name = NextName();
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        Body(d).AppendChild(d.CreateElement(name));
+        MutableNode shadow1 = AttachShadowForTest(d, registry);
+        InsertNewElementIntoShadow(shadow1, name);
+        MutableNode shadow2 = AttachShadowForTest(d, registry);
+        InsertNewElementIntoShadow(shadow2, name);
+        MutableNode shadow3 = AttachShadowForTest(d, d.CreateScopedCustomElementRegistry());
+        InsertNewElementIntoShadow(shadow3, name);
+        MutableNode shadow4 = AttachShadowForTest(d, null, set: false);
+        InsertNewElementIntoShadow(shadow4, name);
+        var def = new Plain(name);
+        registry.Define(def);
+        Assert.True(IsInstance(d, Q(shadow1, name), def));
+        Assert.True(IsInstance(d, Q(shadow2, name), def));
+        Assert.False(IsInstance(d, Q(shadow3, name), def)); // another registry
+        Assert.False(IsInstance(d, Q(shadow4, name), def)); // the global registry
+        Assert.False(IsInstance(d, Q(Body(d), name), def)); // not the document tree scope
+    }
+
+    [Fact]
+    public void Defining_in_a_scoped_registry_upgrades_nodes_moved_to_another_tree()
+    {
+        MutableDocument d = Page("");
+        string name = NextName();
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        MutableNode node = Body(d).AppendChild(d.CreateElement(name, ElementNamespace.Html, null, registry));
+        AttachShadowForTest(d, registry).AppendChild(node);
+        var def = new Plain(name);
+        registry.Define(def);
+        Assert.True(IsInstance(d, node, def)); // moved into a separate shadow tree
+
+        string name2 = NextName();
+        CustomElementRegistry r1 = d.CreateScopedCustomElementRegistry();
+        MutableNode shadow1 = AttachShadowForTest(d, r1);
+        MutableNode node2 = InsertNewElementIntoShadow(shadow1, name2);
+        AttachShadowForTest(d, d.CreateScopedCustomElementRegistry()).AppendChild(node2);
+        var def2 = new Plain(name2);
+        r1.Define(def2);
+        Assert.True(IsInstance(d, node2, def2)); // moved to a shadow tree using a different registry
+    }
+
+    [Fact]
+    public void Defining_in_a_scoped_registry_does_not_upgrade_disconnected_elements()
+    {
+        MutableDocument d = Page("");
+        string name = NextName();
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        MutableNode shadow = AttachShadowForTest(d, registry);
+        MutableNode node = InsertNewElementIntoShadow(shadow, name);
+        shadow.Host.Remove();
+        var def = new Plain(name);
+        registry.Define(def);
+        Assert.False(IsInstance(d, node, def));
+    }
+
+    // ---- scoped-registry-define-upgrade-order.html (the single-document tests) ----
+
+    private sealed class Logging(string name, List<string?> log) : CustomElementDefinition(name)
+    {
+        public override MutableNode Construct(MutableDocument document)
+        {
+            MutableNode e = document.CustomElements.ConstructHtmlElement(this);
+            log.Add(e.GetAttribute("id"));
+            return e;
+        }
+    }
+
+    [Fact]
+    public void Upgrade_order_is_tree_order_in_one_tree_scope_and_shadow_including_across_scopes()
+    {
+        MutableDocument d = Page("");
+        string name = NextName();
+        var log = new List<string?>();
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        MutableNode shadow = AttachShadowForTest(d, registry);
+        shadow.SetInnerHtml($"<{name} id=\"a\"></{name}><{name} id=\"b\"></{name}><{name} id=\"c\"></{name}>");
+        registry.Define(new Logging(name, log));
+        Assert.Equal(["a", "b", "c"], log); // in tree order in the same tree scope
+
+        string name2 = NextName();
+        var log2 = new List<string?>();
+        CustomElementRegistry r2 = d.CreateScopedCustomElementRegistry();
+        MutableNode s1 = AttachShadowForTest(d, r2);
+        s1.SetInnerHtml($"<{name2} id=\"a\"></{name2}>");
+        MutableNode host2 = d.CreateElement("div");
+        MutableNode s2 = host2.AttachShadow(Open(r2));
+        s1.AppendChild(host2);
+        s2.SetInnerHtml($"<{name2} id=\"b\"></{name2}>");
+        MutableNode s3 = AttachShadowForTest(d, r2);
+        s3.SetInnerHtml($"<{name2} id=\"c\"></{name2}>");
+        r2.Define(new Logging(name2, log2));
+        Assert.Equal(["a", "b", "c"], log2); // in shadow-including tree order across tree scopes
+
+        string name3 = NextName();
+        var log3 = new List<string?>();
+        CustomElementRegistry r3 = d.CreateScopedCustomElementRegistry();
+        MutableNode t1 = AttachShadowForTest(d, r3);
+        t1.SetInnerHtml($"<{name3} id=\"a\"></{name3}>");
+        MutableNode t2 = AttachShadowForTest(d, r3);
+        t2.SetInnerHtml($"<{name3} id=\"b\"></{name3}>");
+        MutableNode host3 = d.CreateElement("div");
+        MutableNode t3 = host3.AttachShadow(Open(r3));
+        t1.AppendChild(host3);
+        t3.SetInnerHtml($"<{name3} id=\"c\"></{name3}>");
+        r3.Define(new Logging(name3, log3));
+        Assert.Equal(["a", "c", "b"], log3); // the order does not depend on the order the roots were attached
+    }
+
+    // ---- scoped-registry-initialize-upgrades.html (elements with a null registry stand for those of a document with no browsing context) ----
+
+    [Fact]
+    public void Initialize_upgrades_the_element_it_is_given_and_only_elements_of_the_registry()
+    {
+        MutableDocument d = Page("");
+        MutableNode element = d.CreateElement("a-b", ElementNamespace.Html, null, null);
+        Assert.Null(element.CustomElementRegistry);
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var def = new Plain("a-b");
+        registry.Define(def);
+        Assert.Null(element.CustomElementRegistry);
+        registry.Initialize(element);
+        Same(registry, element);
+        Assert.True(IsInstance(d, element, def));
+
+        // Elements are upgraded in tree order, and the constructor sees the registry.
+        MutableNode container = d.CreateElement("div", ElementNamespace.Html, null, null);
+        container.SetInnerHtml("<a-b id=\"ab1\"></a-b><a-b id=\"ab2\"></a-b>");
+        CustomElementRegistry r2 = d.CreateScopedCustomElementRegistry();
+        var seen = new List<CustomElementRegistry?>();
+        var def2 = new Plain("a-b") { OnConstruct = e => seen.Add(e.CustomElementRegistry) };
+        r2.Define(def2);
+        Assert.Empty(seen);
+        r2.Initialize(container);
+        Assert.Equal(2, seen.Count);
+        Assert.All(seen, r => Assert.Same(r2, r));
+
+        // Only elements belonging to the registry are upgraded.
+        MutableNode undefined1 = d.CreateElement("a-b", ElementNamespace.Html, null, null);
+        CustomElementRegistry r3 = d.CreateScopedCustomElementRegistry();
+        var def3 = new Plain("a-b");
+        r3.Define(def3);
+        CustomElementRegistry r4 = d.CreateScopedCustomElementRegistry();
+        MutableNode undefined2 = d.CreateElement("a-b", ElementNamespace.Html, null, r4);
+        undefined1.AppendChild(undefined2);
+        r3.Initialize(undefined1);
+        Assert.True(IsInstance(d, undefined1, def3));
+        Same(r4, undefined2);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(undefined2));
+    }
+
+    [Fact]
+    public void Initialize_upgrades_already_initialized_elements_and_declarative_and_imperative_roots()
+    {
+        MutableDocument d = Page("<div id=declarative-host><template shadowrootmode=open shadowrootclonable=true shadowrootcustomelementregistry><a-b></a-b></template></div><div id=imperative-host></div>");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        MutableNode element = d.CreateElement("a-b", ElementNamespace.Html, null, registry);
+        var def = new Plain("a-b");
+        registry.Define(def);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(element)); // disconnected: define does not reach it
+        registry.Initialize(element);
+        Assert.True(IsInstance(d, element, def)); // initialize upgrades an element that already belongs to the registry
+
+        CustomElementRegistry r2 = d.CreateScopedCustomElementRegistry();
+        MutableNode declarative = Q(Id(d, "declarative-host").ShadowRoot, "a-b");
+        Assert.Null(declarative.CustomElementRegistry);
+        r2.Initialize(Id(d, "declarative-host").ShadowRoot);
+        Same(r2, declarative);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(declarative));
+        var def2 = new Plain("a-b");
+        r2.Define(def2);
+        Assert.True(IsInstance(d, declarative, def2)); // initialize before define
+
+        CustomElementRegistry r3 = d.CreateScopedCustomElementRegistry();
+        MutableNode shadow = Id(d, "imperative-host").AttachShadow(Open(r3));
+        shadow.SetInnerHtml("<a-b></a-b>");
+        MutableNode imperative = Q(shadow, "a-b");
+        Same(r3, imperative);
+        var def3 = new Plain("a-b");
+        r3.Define(def3);
+        Assert.True(IsInstance(d, imperative, def3)); // inserted before define
+    }
+
+    // ---- scoped-registry-registry-define-get-etc.html (the synchronous tests) ----
+
+    [Fact]
+    public void Scoped_registries_do_not_inherit_names_or_classes_and_may_reuse_a_global_name()
+    {
+        MutableDocument d = Page("");
+        object ctor = new();
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        registry.Define(new Cls("test-element-a", ctor));
+        Assert.Equal("test-element-a", registry.GetName(ctor)); // get and getName in a scoped registry
+
+        object ctor2 = new();
+        d.CustomElements.Define(new Cls("test-element-b", ctor2));
+        Assert.NotNull(d.CustomElements.Get("test-element-b"));
+        Assert.Null(registry.Get("test-element-b"));
+        Assert.Null(registry.GetName(ctor2));
+        registry.Define(new Cls("test-element-b-scoped", new object()));
+        Assert.NotSame(d.CustomElements.Get("test-element-b"), registry.Get("test-element-b-scoped"));
+
+        // A name that exists in the global registry can be registered in a scoped one with another class.
+        object ctor3 = new();
+        object ctor4 = new();
+        d.CustomElements.Define(new Cls("test-element-c", ctor3));
+        registry.Define(new Cls("test-element-c", ctor4));
+        Assert.Equal("test-element-c", d.CustomElements.GetName(ctor3));
+        Assert.Null(d.CustomElements.GetName(ctor4));
+        Assert.Equal("test-element-c", registry.GetName(ctor4));
+        Assert.Null(registry.GetName(ctor3));
+    }
+
+    [Fact]
+    public void Scoped_registries_call_the_defined_hook_for_their_own_definitions_only()
+    {
+        MutableDocument d = Page("");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var scopedSeen = new List<string>();
+        var globalSeen = new List<string>();
+        registry.Defined = x => scopedSeen.Add(x.Name);
+        d.CustomElements.Defined = x => globalSeen.Add(x.Name);
+        registry.Define(new Plain("x-scoped"));
+        d.CustomElements.Define(new Plain("x-global"));
+        Assert.Equal(["x-scoped"], scopedSeen); // whenDefined of a scoped registry does not resolve for global names
+        Assert.Equal(["x-global"], globalSeen);
+    }
 }

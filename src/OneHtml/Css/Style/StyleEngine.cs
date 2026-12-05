@@ -1607,7 +1607,41 @@ internal sealed class StyleEngine
     // that read the same attribute values still share one style.
     private readonly ConcurrentDictionary<(StyleValue, string), StyleValue> _attrBound = new();
 
-    private StyleValue BindAttrs(Node el, StyleValue v) => _attrBound.GetOrAdd((v, AttrSignature(el, v)), static (k, e) => k.Item1.ForElement(e), el);
+    // The common value reads one attribute (the user-agent sheet's `size` is one): it is looked up by the attribute's text as a span, so a restyle that
+    // finds the value already bound allocates nothing. Values that read several attributes, or an attribute that holds an attr() of its own, take the
+    // signature string.
+    private sealed class SingleAttrBinds
+    {
+        public readonly ConcurrentDictionary<string, StyleValue> ByValue = new(StringComparer.Ordinal);
+        public StyleValue? Absent;
+    }
+
+    private readonly ConcurrentDictionary<StyleValue, SingleAttrBinds> _attrBoundSingle = new();
+
+    private StyleValue BindAttrs(Node el, StyleValue v)
+    {
+        if (v.AttrNames is { Length: 1 } one)
+        {
+            SingleAttrBinds binds = _attrBoundSingle.GetOrAdd(v, static _ => new SingleAttrBinds());
+            if (!el.TryGetAttributeValue(one[0], out ReadOnlySpan<char> text))
+            {
+                return binds.Absent ??= v.ForElement(el);
+            }
+
+            if (!text.Contains("attr(", StringComparison.OrdinalIgnoreCase))
+            {
+                var lookup = binds.ByValue.GetAlternateLookup<ReadOnlySpan<char>>();
+                if (lookup.TryGetValue(text, out StyleValue? hit))
+                {
+                    return hit;
+                }
+
+                return binds.ByValue.GetOrAdd(text.ToString(), static (_, a) => a.v.ForElement(a.el), (v, el));
+            }
+        }
+
+        return _attrBound.GetOrAdd((v, AttrSignature(el, v)), static (k, e) => k.Item1.ForElement(e), el);
+    }
 
     // The attribute values an attr() in the value can read, as one string: the named attributes (the lengths keep one value from running into the next), or
     // every attribute when the names are not known from the tokens or an attribute value holds an attr() of its own, which can name any other.

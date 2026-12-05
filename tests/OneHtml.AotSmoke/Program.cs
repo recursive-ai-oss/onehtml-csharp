@@ -764,7 +764,13 @@ bool anchorOk = anStyle.Left.NeedsAnchorResolution && anStyle.Left.AnchorText ==
     && anStyle.GetComputedValue("left") == "anchor(--a right, 5px)";
 Console.WriteLine($"anchor: {anchorOk}");
 
-return kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk ? 0 : 1;
+// attr() substituted at computed-value time: typed, with a fallback, and a unit keyword.
+RecursiveAI.OneHtml.Document attrDoc = RecursiveAI.OneHtml.Document.Parse("<style>#a{width:attr(data-w type(<length>), 1px);height:attr(data-h px);color:attr(data-c type(<color>), blue)}</style><div id=a data-w=5em data-h=7 data-c=bad>");
+var attrStyle = RecursiveAI.OneHtml.Css.DocumentStyles.Create(attrDoc).GetStyle(attrDoc.GetElementById("a"));
+bool attrOk = attrStyle.GetComputedValue("width") == "5em" && attrStyle.GetComputedValue("height") == "7px" && attrStyle.GetComputedValue("color") == "rgb(0, 0, 255)";
+Console.WriteLine($"attr: {attrOk}");
+
+return kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

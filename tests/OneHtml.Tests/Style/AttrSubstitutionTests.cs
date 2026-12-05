@@ -221,6 +221,40 @@ public class AttrSubstitutionTests
     }
 
     [Fact]
+    public void Live_restyle_after_an_attribute_change_equals_a_fresh_computation_including_pseudo_elements_and_slotted_elements()
+    {
+        var d = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse(
+            "<style>#t{width:attr(data-w type(<length>), 1px)} #t::before{content:attr(data-w)} #t>i{height:attr(data-h type(<length>), 2px)}</style>" +
+            "<div id=t data-w=5px><i id=c data-h=7px></i></div>" +
+            "<div id=host><template shadowrootmode=open><style>::slotted(*){width:attr(data-w type(<length>), 3px)}</style><slot></slot></template><span id=s data-w=30px></span></div>");
+        var s0 = d.Snapshot();
+        LiveDocumentStyles live = LiveDocumentStyles.Create(DocumentStyles.Create(s0.Document));
+        string[] ids = ["t", "c", "s"];
+        string[] attrs = ["data-w", "data-h", "data-w"];
+        string[] values = ["9px", "11px", "40px"];
+        var prev = s0;
+        for (int i = 0; i < ids.Length; i++)
+        {
+            var node = Mutation.MutableDocumentTests.Find(d, ids[i]);
+            node.SetAttribute(attrs[i], values[i]);
+            var c = d.Commit();
+            RestyleResult rr = live.ToSnapshot().Restyle(c);
+            RebaseResult rb = LiveDocumentStyles.Rebase(live, rr, prev, c.Snapshot);
+            DocumentStyles fresh = DocumentStyles.Create(c.Snapshot.Document);
+            foreach (Node e in c.Snapshot.Document.Root.DescendantElements)
+            {
+                Assert.Null(rb.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+            }
+
+            Node t = c.Snapshot.Document.GetElementById("t");
+            Assert.Equal("\"9px\"", rb.Styles.GetPseudoStyle(t, PseudoElementKind.Before)!.GetPropertyValue("content"));
+            Assert.Equal(values[i], rb.Styles.GetStyle(c.Snapshot.Document.GetElementById(ids[i])).GetComputedValue(i == 1 ? "height" : "width"));
+            live = rb.Styles;
+            prev = c.Snapshot;
+        }
+    }
+
+    [Fact]
     public void Descendants_inherit_the_substituted_value()
     {
         Document d = Document.Parse("<style>#t{font-size:attr(data-s type(<length>), 10px)}</style><div id=t data-s=20px><i id=c></i></div>");

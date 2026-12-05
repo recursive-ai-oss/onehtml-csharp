@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- **A NativeAOT program that only parses is about 70 KB smaller** (1,970,672 B against 2,041,040 B for `MutableDocument.Parse("<p>x</p>")` on linux-x64): attributes of parser-created elements no longer go through the checkedness hook, which is a no-op for an element that is not yet in a tree, so the radio-group and form-state code is no longer reachable from `Parse`. No behaviour change.
 - **Manually assigned slot nodes survive adoption.** `slot.assign()` assignments follow a node or slot adopted into another document and back, at their old position in the list (`docs/dom-node-model.md` section 6). A live `matches`/`querySelectorAll` after an `assign` no longer reads a stale list, so `:has-slotted` matches a slot with a manually assigned node.
 - **A `form` attribute names a form only while its control is connected** (HTML 4.10.18.3); an unconnected control with the attribute uses its nearest ancestor form.
 - **`:has-slotted` rules restyle after a host's light children change.** A live restyle after an insertion, removal or move now compares the rules that mention `:has-slotted` between the old and the new document, so a slot's sibling and descendant rules (`slot:not(:has-slotted) + p`) follow the assignment, as CSS Scoping 1 section 3.4 asks. Before, only the slot itself was marked and its dependents kept the old style until a full recompute.
@@ -31,6 +32,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **`CustomPropertyOverrides`** and `GetStyle(Node, CustomPropertyOverrides?)` on `DocumentStyles` and `LiveDocumentStyles`: values for custom properties in the animation or transition origin of the cascade, so a host that animates registered properties gets `var()` in standard properties, registered-property computation (under the element's `color-scheme`), invalid-at-computed-value-time handling and inheritance into descendants right. Reads with no overrides cost nothing (`docs/cascade.md`).
+- **`ComputedStyle.Zoom`**, `TypedProperties.TryParseZoom`: `zoom` computes to a number (a percentage converted), is not inherited and starts at 1. Its effect on layout is the renderer's.
 - **`MutableNode.FormOwner`** (HTML 4.10.18.3): the form owner of a form-associated element on a live tree, with the `form` attribute (connected controls only) and reference targets; the live read API now sees reference targets, so labels and ID references through them work mid-transaction too.
 - **`PseudoElementKind.Backdrop`**: `GetPseudoStyle` serves `::backdrop` for an element the form state says is in the top layer (`PopoverOpen` or `Modal`), inheriting from the originating element (`docs/cascade.md`).
 - **Popovers in sequential focus order**: a showing popover's focusable contents follow its invoker in `Focus.SequentialOrder` and `Focus.NextSequential`, and in the new `ShadowDom.SequentialFocusOrder` and `NextSequentialFocus` overloads that take `FormStateOverrides` (`docs/events.md` section 6).

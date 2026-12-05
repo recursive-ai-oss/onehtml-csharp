@@ -11,7 +11,7 @@ public sealed partial class ComputedStyle
     private const int KDisplay = 0, KVisibility = 1, KOpacity = 2, KBackgroundColor = 3, KOutlineColor = 4, KFontStyle = 5, KFontFamily = 6,
         KPosition = 7, KTop = 8, KRight = 9, KBottom = 10, KLeft = 11, KOverflowX = 12, KOverflowY = 13, KPointerEvents = 14, KSpeak = 15,
         KContent = 16, KClip = 17, KOutlineStyle = 18, KOutlineWidth = 19, KOutlineOffset = 20, KClipPath = 21, KBackgroundImage = 22,
-        KSpeakAs = 23, KRunningName = 24, KCount = 25;
+        KSpeakAs = 23, KRunningName = 24, KZoom = 25, KCount = 26;
 
     internal const int DeclColor = 1, DeclFontSize = 2, DeclFontWeight = 4;
 
@@ -79,6 +79,12 @@ public sealed partial class ComputedStyle
 
     /// <summary>The element's <c>opacity</c> in 0 to 1 (clamped); 1 by default.</summary>
     public double Opacity => Parse<double>(PropertyIds.Opacity, KOpacity, TypedProperties.TryParseOpacity, 1, "1");
+
+    /// <summary>
+    /// The element's <c>zoom</c> (CSS Viewport 1, "zoom"): a number, with a percentage converted to the equivalent number; 1 by default. The property does
+    /// not inherit. Its effect on box sizes (the effective zoom a box is laid out at) belongs to layout, which this library does not do.
+    /// </summary>
+    public double Zoom => Parse<double>(PropertyIds.Get("zoom"), KZoom, TypedProperties.TryParseZoom, 1, "1");
 
     /// <summary>
     /// The element's <c>position</c>. <c>running(&lt;custom-ident&gt;)</c> (CSS GCPM 3 §1) is <see cref="PositionValue.Running"/>, with the name
@@ -428,6 +434,8 @@ public sealed partial class ComputedStyle
                 return Visibility.ToString().AsciiLower();
             case "opacity":
                 return CssUnits.FormatNumber(Opacity);
+            case "zoom":
+                return CssUnits.FormatNumber(Zoom);
             case "position":
                 return TypedProperties.PositionToCss(Position, RunningName);
             case "top":

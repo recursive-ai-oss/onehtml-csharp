@@ -339,6 +339,28 @@ public sealed class DocumentStyles
     }
 
     /// <summary>
+    /// The computed style of an element when the caller supplies values for some custom properties (see <see cref="CustomPropertyOverrides"/>):
+    /// animated values that sit in the animation origin of the cascade, so <c>var()</c> in standard properties, registered-property computation and
+    /// inheritance into descendants all follow them. Elements the overrides do not reach (not an overridden element and not below one) return the
+    /// plain style. With <see langword="null"/> or an empty set this is <see cref="GetStyle(Node)"/>.
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="overrides">The overrides, made for elements of this document; null for none.</param>
+    /// <exception cref="ArgumentException">The node is not an element of this document, or the overrides name elements of another document.</exception>
+    public ComputedStyle GetStyle(Node element, CustomPropertyOverrides? overrides)
+    {
+        ComputedStyle plain = GetStyle(element);
+        if (overrides is null || overrides.Count == 0)
+        {
+            return plain;
+        }
+
+        return overrides.Resolve(this, 0, _doc, _engine, _match, null, _styleOf ??= StyleOf, element.Index);
+    }
+
+    private Func<int, ComputedStyle>? _styleOf;
+
+    /// <summary>
     /// The computed style of a generated box of an element (CSS Pseudo-Elements 4): <c>::before</c>, <c>::after</c>,
     /// <c>::marker</c>, <c>::selection</c> or <c>::placeholder</c>. It inherits from the element's style. The result is
     /// <see langword="null"/> when no rule styles that pseudo-element, which also means no box is generated for <c>::before</c> and

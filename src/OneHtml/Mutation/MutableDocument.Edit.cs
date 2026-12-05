@@ -1041,7 +1041,17 @@ public sealed partial class MutableDocument
     }
 
     // checkName is false for the attributes of a parser's token: "create an element for a token" appends them without setAttribute's name check.
-    internal void SetAttrValue(int e, AttributeNamespace ns, string name, string value, bool checkName = true)
+    internal void SetAttrValue(int e, AttributeNamespace ns, string name, string value, bool checkName = true) =>
+        SetAttrValueFor<FormHook>(e, ns, name, value, checkName);
+
+    // The attributes of an element the parser has just created. Nothing can be in its radio group or have form state yet, so the checkedness hook that
+    // SetAttrValue runs for `checked` and `selected` would do nothing here, and leaving it out keeps the form-state code out of a program that only
+    // parses (the hook is a type argument rather than a flag so that this path has no reference to it at all).
+    internal void SetParserAttrValue(int e, AttributeNamespace ns, string name, string value) =>
+        SetAttrValueFor<NoFormHook>(e, ns, name, value, checkName: false);
+
+    private void SetAttrValueFor<THook>(int e, AttributeNamespace ns, string name, string value, bool checkName)
+        where THook : struct, IAttrHook
     {
         if (_kind[e] != (byte)NodeKind.Element)
         {
@@ -1059,17 +1069,38 @@ public sealed partial class MutableDocument
         int i = ns == AttributeNamespace.None ? FindAttrByName(e, n) : FindAttr(e, ns, InternName(n));
         if (i >= 0)
         {
-            SetAttrValueCore(e, i, AttrNs(i), _aName[i], value, 0, 0, 0);
+            SetAttrValueCore<THook>(e, i, AttrNs(i), _aName[i], value, 0, 0, 0);
         }
         else
         {
-            SetAttrValueCore(e, -1, ns, InternName(n), value, 0, 0, 0);
+            SetAttrValueCore<THook>(e, -1, ns, InternName(n), value, 0, 0, 0);
         }
     }
 
     // Changes the attribute at row i of element e (absolute index into the rows), or adds one when i is -1. attachExt, when not zero, is an
     // attribute-extension entry that becomes the row's identity (setAttributeNode); the row it replaces is detached with its old value.
-    private void SetAttrValueCore(int e, int i, AttributeNamespace ns, int atom, string value, int uriIdx, int prefixPlus1, int attachExt)
+    private void SetAttrValueCore(int e, int i, AttributeNamespace ns, int atom, string value, int uriIdx, int prefixPlus1, int attachExt) =>
+        SetAttrValueCore<FormHook>(e, i, ns, atom, value, uriIdx, prefixPlus1, attachExt);
+
+    private interface IAttrHook
+    {
+        static abstract void Changed(MutableDocument d, int e, int atom);
+    }
+
+    private readonly struct FormHook : IAttrHook
+    {
+        public static void Changed(MutableDocument d, int e, int atom) => d.FormAttributeChanged(e, atom, true);
+    }
+
+    private readonly struct NoFormHook : IAttrHook
+    {
+        public static void Changed(MutableDocument d, int e, int atom)
+        {
+        }
+    }
+
+    private void SetAttrValueCore<THook>(int e, int i, AttributeNamespace ns, int atom, string value, int uriIdx, int prefixPlus1, int attachExt)
+        where THook : struct, IAttrHook
     {
         string n = _names.NameOf(atom);
         bool idIndexed = _idIndexes is not null && ns == AttributeNamespace.None && atom == N.Id;
@@ -1166,7 +1197,7 @@ public sealed partial class MutableDocument
 
         if (ns == AttributeNamespace.None && (atom == _atomChecked || atom == N.Selected))
         {
-            FormAttributeChanged(e, atom, true);
+            THook.Changed(this, e, atom);
         }
 
         if (hooked)

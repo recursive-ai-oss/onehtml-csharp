@@ -712,7 +712,18 @@ bool hostSeamsBackdrop = hostSeamsStyles.GetPseudoStyle(hostSeamsDialog, Recursi
 bool hostSeamsOk = hostSeamsTemplate && hostSeamsCe && hostSeamsForm && hostSeamsFocus && hostSeamsBackdrop;
 Console.WriteLine($"hostSeams={hostSeamsOk}");
 
-return hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+// Custom property overrides: an animated registered property reaches var() on the element and, by inheritance, its child; zoom is a number.
+var overrideDoc = RecursiveAI.OneHtml.Document.Parse(Encoding.UTF8.GetBytes("<!doctype html><style>@property --w{syntax:'<length>';inherits:true;initial-value:1px}div{width:var(--w);zoom:150%}</style><div id=a><p id=b></p></div>"));
+var overrideStyles = DocumentStyles.Create(overrideDoc);
+var overrideSet = new CustomPropertyOverrides();
+overrideSet.Set(overrideDoc.GetElementById("a"), "--w", "calc(2px + 3px)");
+bool overrideOk = overrideStyles.GetStyle(overrideDoc.GetElementById("a"), overrideSet).GetComputedValue("width") == "5px"
+    && overrideStyles.GetStyle(overrideDoc.GetElementById("b"), overrideSet).GetPropertyValue("--w") == "5px"
+    && overrideStyles.GetStyle(overrideDoc.GetElementById("a")).GetComputedValue("width") == "1px"
+    && overrideStyles.GetStyle(overrideDoc.GetElementById("a")).Zoom == 1.5;
+Console.WriteLine($"customPropertyOverrides={overrideOk}");
+
+return overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

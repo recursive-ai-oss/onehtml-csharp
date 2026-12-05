@@ -479,6 +479,28 @@ public sealed class LiveDocumentStyles
     }
 
     /// <summary>
+    /// The computed style of an element under the current state when the caller supplies values for some custom properties; see
+    /// <see cref="DocumentStyles.GetStyle(Node, CustomPropertyOverrides?)"/>. The result is not part of this view: <see cref="ChangedElementIndices"/>
+    /// and the other reads are unaffected, and a later state change makes the next read compute again.
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="overrides">The overrides; null for none.</param>
+    /// <exception cref="ArgumentException">The node is not an element of this document, or the overrides name elements of another document.</exception>
+    public ComputedStyle GetStyle(Node element, CustomPropertyOverrides? overrides)
+    {
+        ComputedStyle plain = GetStyle(element);
+        if (overrides is null || overrides.Count == 0)
+        {
+            return plain;
+        }
+
+        return overrides.Resolve(this, _generation, _doc, _engine, _cur, _staticMatches, _styleOfIndex ??= i => _styles[i]!, element.Index);
+    }
+
+    private Func<int, ComputedStyle>? _styleOfIndex;
+    private long _generation;
+
+    /// <summary>
     /// The value of a property for an element, by ids: the shared object of the style table, as <see cref="ComputedStyle.GetValue(int)"/> reads it.
     /// Allocation-free.
     /// </summary>
@@ -1109,6 +1131,7 @@ public sealed class LiveDocumentStyles
             }
 
             _styles[idx] = fresh;
+            _generation++;
             if (_changedCount == _changed.Length)
             {
                 Array.Resize(ref _changed, _changed.Length * 2);

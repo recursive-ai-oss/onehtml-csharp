@@ -70,7 +70,8 @@ For every element and property the winner is the declaration with the greatest k
 
 1. **Tier:** normal declarations rank user agent < user < presentational hint < author < inline `style`; `!important`
    reverses origins: author important < inline important < user important < user agent important. Transitions and
-   animations are not evaluated.
+   animations are not evaluated; a caller can supply custom property values for those two origins (see
+   "Custom property overrides").
 2. **Layer:** layers are ranked in a post-order of the layer tree per origin (unlayered last); for important declarations
    the rank is reversed.
 3. **Specificity** (Selectors 4; `:is()` and `:not()` take their most specific argument).
@@ -94,6 +95,51 @@ parse time for well-formed `var()` syntax; the fallback of a `var()` may not con
 
 **Provenance.** Each winning value keeps the declaration that supplied it (`DeclarationSource`). For rules from an inline
 `style` attribute or a presentational hint, `Owner` is the null node, because rules are shared by text between elements.
+
+## Custom property overrides (animation and transition origins)
+
+A host that runs animations animates custom properties itself (CSS Properties and Values API 1 with Web Animations) and needs every standard property that
+reads `var(--x)` to follow the animated value. The library has no clock, so the caller hands the interpolated values in:
+
+```csharp
+var overrides = new CustomPropertyOverrides();
+overrides.Set(element, "--angle", "45deg");                                   // animation origin
+overrides.Set(element, "--x", "10px", CustomPropertyOverrideOrigin.Transition);
+ComputedStyle s = styles.GetStyle(descendant, overrides);                    // DocumentStyles or LiveDocumentStyles
+```
+
+The design is a set of declared values per element, not a lookup callback, because the style table shares a computed style between elements whose
+winning declarations are the same objects, and an override is one more winning declaration with a stable identity.
+
+- **Where it sits (Cascade 5 section 6.4).** After ranking, before computed-value time. The animation origin beats every normal declaration of every
+  origin and loses to an `!important` declaration of any origin (user agent, user or author, inline included). The transition origin beats everything.
+  Both exist per element and name; an element with both for one name takes the transition one.
+- **What it goes through.** An override is a declared value: `var()` in it is substituted, a registered property computes it to its typed form under
+  the element's own font size, viewport and used `color-scheme` (so `light-dark()` follows the element), and a value that does not match the registered
+  syntax is invalid at computed-value time, so the property is `unset` (the inherited value if it inherits, else the initial value) and the author's
+  declaration does not come back. A CSS-wide keyword works as in a declaration. A cycle through the override makes the property guaranteed-invalid.
+  The value must be a valid custom property value (no top-level `;`, no unmatched closing bracket, no bad string or url); `Set` throws otherwise.
+- **Inheritance.** The overridden element's computed result inherits like an authored one, so descendants (through the flat tree in a document with shadow
+  roots) see it in `var()` and in the registered property's value. A registered property that does not inherit is not passed down.
+- **Cost.** Reads without overrides (`null`, an empty set, or an element that is neither overridden nor below an overridden element) return the plain style
+  object and allocate nothing. Below an overridden element, the elements on the path from it to the one asked for are computed once: the overridden element
+  runs the cascade again, the others look up the shared style for the same winning declarations under the new parent. The results are kept in the
+  `CustomPropertyOverrides` object (per view; `LiveDocumentStyles` drops them when any style of the view changes, `Set`, `Remove` and `Clear` drop them
+  too), so reading again allocates nothing. Several threads may read; changing the overrides while others read is not supported.
+- **Not changed.** `GetPseudoStyle`, `GetAnimationKeyframes` and the change reporting of `LiveDocumentStyles` read the plain styles. Keyframe values still
+  resolve `var()` against the element's own custom properties without animations.
+
+Checked against the computed-style cases of css-properties-values-api/animation: an inherited variable animated on a parent shows in a standard
+property of its child (`custom-property-animation-inherited-used-by-standard-property`), a non-inherited one on the element itself
+(`...non-inherited-used-by-standard-property`), the transition forms, and a zoomed element (`custom-property-animation-with-zoom`).
+
+## `zoom`
+
+`zoom` is a standard property (CSS Viewport 1), generated into the property table from the spec index like any other: initial `1`, not inherited,
+`<number [0,inf]> | <percentage [0,inf]>`, computed as a number with a percentage converted (`150%` computes to `1.5`). `ComputedStyle.Zoom` reads it typed
+(an invalid value is dropped at parse time, so the earlier declaration stands; `calc()` works). It is not a registered custom property and does not touch
+registered-property handling: `zoom: var(--z)` works with a registered `<number>` property. What zoom does to boxes (the effective zoom a box is laid
+out at, which multiplies down the tree even though the property does not inherit) is layout, which this library does not do; the renderer applies it.
 
 ## `env()`
 

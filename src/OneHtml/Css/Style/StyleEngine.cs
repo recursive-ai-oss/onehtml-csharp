@@ -968,7 +968,7 @@ internal sealed class StyleEngine
     // ---- the cascade for one element ----
 
     /// <summary>Computes (or finds the shared) style of an element, given its parent element's style.</summary>
-    public ComputedStyle Compute(Node el, ComputedStyle? parent, SelectorMatchOptions? options, RuleSel[]?[]? staticMatches = null)
+    public ComputedStyle Compute(Node el, ComputedStyle? parent, SelectorMatchOptions? options, RuleSel[]?[]? staticMatches = null, List<(StyleValue Value, bool Transition)>? overrides = null)
     {
         CascadeScratch s = GetScratch();
         if (++s.Epoch == int.MaxValue)
@@ -1017,8 +1017,37 @@ internal sealed class StyleEngine
         // 4. Roll back where a winner is revert, revert-layer or revert-rule.
         ResolveRollbacks(s, mode);
 
+        if (overrides is not null)
+        {
+            ApplyOverrides(s, overrides);
+        }
+
         s.Touched.Sort();
         return Finish(el, s, parent, mode);
+    }
+
+    // Caller-supplied custom property values sit in the animation and transition origins (CSS Cascade 5 section 6.4): the animation origin beats every
+    // normal declaration but loses to an important one of any origin, the transition origin beats everything.
+    private static void ApplyOverrides(CascadeScratch s, List<(StyleValue Value, bool Transition)> overrides)
+    {
+        for (int pass = 0; pass < 2; pass++)
+        {
+            foreach ((StyleValue v, bool transition) in overrides)
+            {
+                if (transition != (pass == 1))
+                {
+                    continue;
+                }
+
+                string name = v.CustomName!;
+                if (!transition && s.Custom.TryGetValue(name, out Cand won) && won.Tier >= 4)
+                {
+                    continue;
+                }
+
+                s.Custom[name] = new Cand { V = v };
+            }
+        }
     }
 
     /// <summary>

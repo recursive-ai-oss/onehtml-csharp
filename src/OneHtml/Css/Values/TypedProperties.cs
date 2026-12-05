@@ -401,6 +401,27 @@ public static class TypedProperties
         return true;
     }
 
+    /// <summary>Parses <c>zoom</c> (CSS Viewport 1): a non-negative number or percentage; the result is the computed value, a number (a percentage is divided by 100).</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="zoom">The number.</param>
+    public static bool TryParseZoom(ComponentValueList value, out double zoom)
+    {
+        zoom = 1;
+        if (!CssQuantity.TryParse(value, QuantityKinds.Number | QuantityKinds.Percentage, out CssQuantity q))
+        {
+            return false;
+        }
+
+        double v = q.Calc is not null ? q.Calc.Resolve(LengthContext.Default, 1) : q.Unit == CssUnit.Percent ? q.Value / 100 : q.Value;
+        if (v < 0)
+        {
+            return false;
+        }
+
+        zoom = double.IsNaN(v) ? 0 : v;
+        return true;
+    }
+
     /// <summary>Parses a color-valued property (<c>color</c>, <c>background-color</c>, <c>outline-color</c>, ...). <c>currentcolor</c> is accepted.</summary>
     /// <param name="value">The value.</param>
     /// <param name="color">The color.</param>
@@ -1167,7 +1188,7 @@ public static class TypedProperties
     }
 
     private static readonly FrozenSet<string> TypedNames = ValueKinds.Set(
-        "display", "visibility", "content", "color", "background-color", "background-image", "opacity", "font-size", "font-weight",
+        "display", "visibility", "content", "color", "background-color", "background-image", "opacity", "zoom", "font-size", "font-weight",
         "font-style", "font-family", "outline-width", "outline-style", "outline-color", "outline-offset", "clip", "clip-path", "position",
         "top", "right", "bottom", "left", "inset-block-start", "inset-block-end", "inset-inline-start", "inset-inline-end",
         "overflow-x", "overflow-y", "overflow-block", "overflow-inline", "speak", "speak-as", "pointer-events",
@@ -1198,6 +1219,9 @@ public static class TypedProperties
                 return true;
             case "opacity" when TryParseOpacity(value, out double o):
                 css = CssUnits.FormatNumber(o);
+                return true;
+            case "zoom" when TryParseZoom(value, out double z):
+                css = CssUnits.FormatNumber(z);
                 return true;
             case "position" when TryParsePosition(value, out PositionValue pos, out string? runName):
                 css = PositionToCss(pos, runName);

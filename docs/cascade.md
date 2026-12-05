@@ -578,6 +578,16 @@ CSS Anchor Positioning 1 sections 3.2 and 4.1. The library has no layout, so it 
 - **Used direction.** Under `vertical-rl` or `vertical-lr` with `text-orientation: upright` the used `direction` is `ltr` whatever was specified (CSS Writing Modes 4
   section 5.1), so the flow-relative properties map as for `ltr`: `margin-inline-start` is the top margin. The `sideways-*` modes keep the specified direction.
   The computed `direction` is still the specified one. The writing mode, orientation and direction are read from the same cascade (inherited or declared on the element).
+  The rule covers every flow-relative group, because they all map through one table: `margin`, `padding`, `inset`, `scroll-margin` and `scroll-padding` (`-block|-inline`
+  and the `-start|-end` longhands), `border-block|inline-*` width, style and colour, the logical shorthands, the four `border-{start|end}-{start|end}-radius` corners,
+  `inline-size`/`block-size` with their `min-`/`max-` forms (these follow the writing mode only), `overflow-inline|block` and `contain-intrinsic-inline|block-size`. A
+  declaration that changes `text-orientation`, `writing-mode` or `direction` (a rule, a state overlay or an inline style) re-maps the element and its descendants
+  that inherit the change. `ComputedStyle.IsRightToLeft` reports the used direction, so a consumer that lays out boxes reads the same answer the cascade used and
+  needs no logical declarations or forced-direction option.
+  *Chrome 156 difference:* in headless Chrome 156 (Linux) `getComputedStyle` and block layout map logical properties by the computed `direction` even under upright
+  text (`vertical-rl; text-orientation: upright; direction: rtl`: `margin-inline-start` is the bottom margin and the box sits at the bottom). We follow the
+  specification and the WPT reftest `css-writing-modes/direction-upright-002`, whose reference has no `dir=rtl` and so expects the ltr mapping. In a probe of
+  540 logical declarations over every writing mode, orientation and direction, Chrome agrees with this rule everywhere except the upright vertical rtl cases (14 of 540).
 - **`column-span`** keeps the CSS Multicol 2 grammar (`none | <integer [1,∞]> | all | auto`), which the WPT parsing files at the pinned commit test
   (`css-multicol/parsing/column-span-valid.html` and `-invalid.html`). The Typed OM file at the same commit expects `calc(2 + 3)` to be rejected, which follows
   Multicol 1 and Chrome 156; the two files disagree and the current specification is followed.

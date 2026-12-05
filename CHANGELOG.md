@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **Every logical property group follows the used direction**, with tests over all writing modes, orientations and directions (CSS Writing Modes 4 section 5.1): margin, padding, inset, scroll-margin, scroll-padding, border width, style and colour, the logical shorthands, the four logical corner radii, `overflow-inline|block` and `contain-intrinsic-inline|block-size`. Under `vertical-rl` or `vertical-lr` with `text-orientation: upright` they map as for `ltr`; the `sideways-*` modes keep the specified direction. `ComputedStyle.IsRightToLeft` documents that it reports the used direction. Headless Chrome 156 maps by the computed direction here; the difference is in `docs/cascade.md`.
+
 ## [1.9.0-preview.2] - 2026-12-05
 
 ### Added

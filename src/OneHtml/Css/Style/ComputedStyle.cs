@@ -273,7 +273,10 @@ public sealed partial class ComputedStyle
     /// <summary>A number unique among the styles of one <see cref="DocumentStyles"/>, for telling shared styles apart.</summary>
     public int Id { get; }
 
-    /// <summary>True when the element's <c>direction</c> is <c>rtl</c>.</summary>
+    /// <summary>
+    /// True when the element's used direction is right-to-left: its <c>direction</c> is <c>rtl</c>, except that under <c>vertical-rl</c> or <c>vertical-lr</c> with
+    /// <c>text-orientation: upright</c> the used direction is always <c>ltr</c> (CSS Writing Modes 4 section 5.1). The computed <c>direction</c> value is unaffected.
+    /// </summary>
     public bool IsRightToLeft => (_mode & 1) != 0;
 
     /// <summary>The element's <c>writing-mode</c> keyword (<c>horizontal-tb</c>, <c>vertical-rl</c>, …).</summary>

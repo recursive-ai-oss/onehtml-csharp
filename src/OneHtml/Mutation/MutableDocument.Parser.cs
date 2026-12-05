@@ -50,6 +50,19 @@ public sealed partial class MutableDocument
 
     internal int ParserDataLength(int s) => _dataLen[s];
 
+    internal bool ParserHasElementChild(int s)
+    {
+        for (int c = _first[s]; c >= 0; c = _next[c])
+        {
+            if (_kind[c] == (byte)NodeKind.Element)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal int ParserAttributeCount(int s) => _attrCount[s];
 
     internal void ParserSetDoctype(QuirksMode mode, string publicId, string systemId)

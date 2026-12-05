@@ -828,6 +828,12 @@ internal sealed partial class TreeBuilder
 
     private void InsertNode(int parent, int before, int node, bool fostered)
     {
+        if (_doc is not null && _a.Kind[node] == (byte)NodeKind.Element && _a.Kind[parent] == (byte)NodeKind.Document && _doc.ParserHasElementChild(RealOf(parent)))
+        {
+            // HTML 13.2.6.1: an element cannot go into a document that already has one; it is made and pushed but not inserted.
+            return;
+        }
+
         LinkInsert(parent, before, node);
         if (fostered)
         {

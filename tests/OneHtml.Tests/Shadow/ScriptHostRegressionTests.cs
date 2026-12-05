@@ -200,4 +200,38 @@ public class ScriptHostRegressionTests
         s.Assign();
         Assert.False(s.Matches(":has-slotted"));
     }
+
+    // HTML 4.10.18.3: the form attribute of a control in a shadow tree names a form of that tree, once the tree is connected.
+    [Fact]
+    public void A_form_attribute_in_a_shadow_tree_applies_only_while_the_tree_is_connected()
+    {
+        MutableDocument d = MutableDocument.Parse("<!doctype html><div id=tc></div>");
+        MutableNode tc = Find(d, "tc");
+        MutableNode host = d.CreateElement("div");
+        MutableNode root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
+        MutableNode form = root.AppendChild(d.CreateElement("form"));
+        form.SetAttribute("id", "f");
+        MutableNode input = root.AppendChild(d.CreateElement("input"));
+        input.SetAttribute("form", "f");
+        Assert.True(BuiltInActivation.FormOwner(input).IsNull);
+        host = tc.AppendChild(host);
+        Assert.Equal(form, BuiltInActivation.FormOwner(input));
+        tc.RemoveChild(host);
+        Assert.True(BuiltInActivation.FormOwner(input).IsNull);
+    }
+
+    // HTML 4.13.7: the root a parser made from a declarative template is available to the host's element internals, also when the element is
+    // upgraded later and takes its internals in the constructor.
+    [Fact]
+    public void A_declarative_root_is_available_to_the_internals_of_an_upgraded_host()
+    {
+        MutableDocument d = MutableDocument.Parse("<!doctype html><custom-element id=ce><template shadowrootmode=open></template></custom-element>");
+        ElementInternals? internals = null;
+        var def = new Mutation.CustomElementTests.Def("custom-element") { OnConstruct = e => internals = d.CustomElements.AttachInternals(e) };
+        d.CustomElements.Define(def);
+        Assert.NotNull(internals);
+        MutableNode host = Find(d, "ce");
+        Assert.False(internals!.ShadowRoot.IsNull);
+        Assert.Equal(host.ShadowRoot, internals.ShadowRoot);
+    }
 }

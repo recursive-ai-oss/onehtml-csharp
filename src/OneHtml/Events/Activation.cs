@@ -354,7 +354,9 @@ internal static class BuiltInActivation
         }
 
         string? attr = control.GetAttribute("form");
-        if (attr is not null)
+        // HTML 4.10.18.3 "reset the form owner": a form attribute counts only while the control is connected (the lookup is in the control's own
+        // tree); an unconnected control with the attribute falls back to its nearest ancestor form.
+        if (attr is not null && control.IsConnected)
         {
             MutableNode byId = FindById(RootOf(control), attr);
             return !byId.IsNull && byId.Kind == NodeKind.Element && byId.Namespace == ElementNamespace.Html && byId.LocalName == "form" ? byId : default;

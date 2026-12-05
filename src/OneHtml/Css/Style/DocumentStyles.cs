@@ -88,6 +88,14 @@ public enum PseudoElementKind : byte
     /// <c>::part(x)::details-content</c> styles it for slotted or exported elements.
     /// </summary>
     DetailsContent = 24,
+
+    /// <summary>
+    /// <c>::backdrop</c> (CSS Positioned Layout 4 section 5.2, Fullscreen), the box painted just below an element in the top layer: a <c>dialog</c> shown modally, a
+    /// popover that is showing, or a fullscreen element. Served only while the element is in the top layer according to the form state the
+    /// <see cref="StyleContext"/> or live state carries (<see cref="FormStateOverrides.WithPopoverOpen"/>, <see cref="FormStateOverrides.WithModal"/>); null otherwise.
+    /// It inherits from the originating element, as the current specification text says.
+    /// </summary>
+    Backdrop = 25,
 }
 
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>
@@ -358,7 +366,7 @@ public sealed class DocumentStyles
         }
 
         string name = PseudoNames.Of(kind);
-        if (!_engine.Db.PseudoIndex.ContainsKey(name) || PseudoNames.IsMissingBox(element, kind))
+        if (!_engine.Db.PseudoIndex.ContainsKey(name) || PseudoNames.IsMissingBox(element, kind) || (kind == PseudoElementKind.Backdrop && !PseudoNames.InTopLayer(element, _match)))
         {
             return null;
         }

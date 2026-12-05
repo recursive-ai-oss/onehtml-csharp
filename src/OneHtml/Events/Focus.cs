@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
 
 namespace RecursiveAI.OneHtml.Events;
 
@@ -14,6 +15,9 @@ namespace RecursiveAI.OneHtml.Events;
 public static class Focus
 {
     private static readonly EventHostHooks s_defaults = new();
+
+    // A popover that is showing is in the top layer state the host reported (MutableDocument.SetFormState with FormStateKind.PopoverOpen).
+    private static Func<MutableNode, bool>? PopoverTest(MutableDocument doc) => !doc.HasFormStates ? null : n => doc.GetFormState(n, FormStateKind.PopoverOpen) is true;
 
     /// <summary>
     /// The markup-only test for a focusable area (HTML 6.6.2): an element with a valid tabindex, or a link with an href, a button,
@@ -56,7 +60,7 @@ public static class Focus
         ArgumentNullException.ThrowIfNull(into);
         hooks ??= root.Document!.EventHooks ?? s_defaults;
         into.Clear();
-        FocusAlgo<MutableNode, MutableNav>.SequentialOrder(root, hooks.IsFocusable, into, maxItems);
+        FocusAlgo<MutableNode, MutableNav>.SequentialOrder(root, hooks.IsFocusable, into, maxItems, PopoverTest(root.Document!));
     }
 
     /// <summary>
@@ -71,7 +75,7 @@ public static class Focus
     public static MutableNode NextSequential(MutableNode root, MutableNode start, bool forward = true, EventHostHooks? hooks = null)
     {
         hooks ??= root.Document!.EventHooks ?? s_defaults;
-        return FocusAlgo<MutableNode, MutableNav>.NextSequential(root, start, forward, hooks.IsFocusable);
+        return FocusAlgo<MutableNode, MutableNav>.NextSequential(root, start, forward, hooks.IsFocusable, PopoverTest(root.Document!));
     }
 
     /// <summary>The element that has focus in the document, or the null node; a focused element that was released or left the document is not reported.</summary>

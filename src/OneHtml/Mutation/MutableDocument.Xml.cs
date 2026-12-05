@@ -30,7 +30,7 @@ public sealed partial class MutableDocument
     /// well-formed does not throw: the result is the error document, a document whose only element is <c>parsererror</c> in
     /// <see cref="ParserErrorNamespace"/> holding the message, with <see cref="XmlError"/> set. Nothing is fetched: an external subset
     /// or entity is not loaded, and one of the XHTML public identifiers makes the HTML named character references available as entities.
-    /// Scripts are inert text. Text before parsing reads CR LF and CR as LF and a lone surrogate as U+FFFD.
+    /// Scripts are inert text. The document is a window's: it has the global custom element registry, so defining a name upgrades the parsed elements. Text before parsing reads CR LF and CR as LF and a lone surrogate as U+FFFD.
     /// </summary>
     /// <param name="xml">The XML text.</param>
     /// <param name="contentType">An XML media type: <c>application/xml</c>, <c>text/xml</c>, <c>application/xhtml+xml</c>, <c>image/svg+xml</c> or any other <c>+xml</c> type; ASCII case-insensitive. It becomes <see cref="ContentType"/>.</param>
@@ -38,7 +38,12 @@ public sealed partial class MutableDocument
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="contentType"/> is not an XML media type.</exception>
     /// <exception cref="DomException"><see cref="DomExceptionKind.LimitExceeded"/> when the text or its entity expansion is over a limit (<see cref="MutableDocumentOptions.MaxXmlInputLength"/>, <see cref="MutableDocumentOptions.MaxEntityExpansionChars"/>, <see cref="MutableDocumentOptions.MaxEntityNesting"/>, the node, depth and attribute limits).</exception>
-    public static MutableDocument ParseXml(string xml, string contentType = "application/xml", MutableDocumentOptions? options = null)
+    public static MutableDocument ParseXml(string xml, string contentType = "application/xml", MutableDocumentOptions? options = null) =>
+        ParseXmlCore(xml, contentType, options, windowDocument: true);
+
+    // A parsed document is the one a window browses to and has the global custom element registry (DOM 4.5 Document, HTML 4.13.4), like Parse does
+    // for HTML; DOMParser.parseFromString makes documents without a browsing context, which have none.
+    internal static MutableDocument ParseXmlCore(string xml, string contentType, MutableDocumentOptions? options, bool windowDocument)
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(contentType);
@@ -61,6 +66,11 @@ public sealed partial class MutableDocument
         }
 
         MutableDocument d = NewEmpty(options, QuirksMode.NoQuirks, true, ct);
+        if (windowDocument)
+        {
+            d._ceDocMode = RegMode.Global;
+        }
+
         d.SealFirstVersion();
         XmlParseError? error = XmlParser.Parse(d, xml);
         if (error is null)
@@ -71,6 +81,11 @@ public sealed partial class MutableDocument
         }
 
         MutableDocument e = NewEmpty(options, QuirksMode.NoQuirks, true, ct);
+        if (windowDocument)
+        {
+            e._ceDocMode = RegMode.Global;
+        }
+
         e.SealFirstVersion();
         MutableNode root = e.XmlNewElement(ParserErrorNamespace, null, "parsererror");
         e.Root.AppendChild(root);

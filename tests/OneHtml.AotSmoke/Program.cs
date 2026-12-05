@@ -683,7 +683,36 @@ bool askFocus = RecursiveAI.OneHtml.Events.Focus.FocusElement(askInput) && askHo
 bool askOk = askTrusted && askClonedOk && askBuiltin.Uris.Count == 2 && askBuiltin.Uris[0] == "urn:example:ns" && askHierarchy && askFocus;
 Console.WriteLine($"conformanceAsks={askOk}");
 
-return u97Ok && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+// Script-host defects: a root a script attached beats a declarative template, XML window documents have the global registry, assign() takes foreign
+// nodes, the live form owner, ::backdrop and popovers in the focus order.
+var u104Parser = new RecursiveAI.OneHtml.Parsing.IncrementalParser();
+RecursiveAI.OneHtml.Parsing.ParserResult u104R = u104Parser.Feed("<div id=h><script>x</script><template shadowrootmode=open>x</template></div>".AsSpan());
+if (u104R.Status == RecursiveAI.OneHtml.Parsing.ParserStatus.ScriptReady)
+{
+    u104R.Script.Parent.AttachShadow(new RecursiveAI.OneHtml.Mutation.ShadowRootInit(RecursiveAI.OneHtml.ShadowRootMode.Closed));
+    u104R = u104Parser.Resume();
+}
+
+bool u104Template = u104Parser.End().Status == RecursiveAI.OneHtml.Parsing.ParserStatus.EndOfDocument && u104Parser.Document.GetElementById("h").ShadowRoot.FirstChild.IsNull;
+RecursiveAI.OneHtml.Mutation.MutableDocument u104Xml = RecursiveAI.OneHtml.Mutation.MutableDocument.ParseXml("<html xmlns='http://www.w3.org/1999/xhtml'><body><x-smoke id='a'/></body></html>", "application/xhtml+xml");
+var u104Def = new SmokeDefinition();
+u104Xml.CustomElements.Define(u104Def);
+bool u104Ce = u104Def.Log.Contains("constructed");
+RecursiveAI.OneHtml.Mutation.MutableDocument u104Doc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<form id=f></form><input id=i form=f><div id=ho><template shadowrootmode=open shadowrootslotassignment=manual><slot></slot></template></div><button id=inv popovertarget=p>o</button><button id=nx>n</button><div popover id=p><button id=in>i</button></div>");
+bool u104Form = u104Doc.GetElementById("i").FormOwner.GetAttribute("id") == "f";
+RecursiveAI.OneHtml.Mutation.MutableDocument u104Other = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<p id=x>t</p>");
+u104Doc.GetElementById("ho").ShadowRoot.FirstChild.Assign(u104Other.GetElementById("x"));
+u104Doc.SetFormState(u104Doc.GetElementById("p"), RecursiveAI.OneHtml.Selectors.FormStateKind.PopoverOpen, true);
+RecursiveAI.OneHtml.Mutation.MutableNode u104Next = RecursiveAI.OneHtml.Events.Focus.NextSequential(u104Doc.Root, u104Doc.GetElementById("inv"));
+bool u104Focus = u104Next.GetAttribute("id") == "in";
+RecursiveAI.OneHtml.Document u104Snap = RecursiveAI.OneHtml.Document.Parse("<dialog id=t open>x</dialog>");
+RecursiveAI.OneHtml.Node u104Dialog = u104Snap.GetElementById("t");
+RecursiveAI.OneHtml.Css.DocumentStyles u104Styles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(u104Snap, new RecursiveAI.OneHtml.Css.StyleContext { FormState = RecursiveAI.OneHtml.Selectors.FormStateOverrides.Empty.WithModal(u104Dialog, true) });
+bool u104Backdrop = u104Styles.GetPseudoStyle(u104Dialog, RecursiveAI.OneHtml.Css.PseudoElementKind.Backdrop) is not null;
+bool u104Ok = u104Template && u104Ce && u104Form && u104Focus && u104Backdrop;
+Console.WriteLine($"u104={u104Ok}");
+
+return u104Ok && u97Ok && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

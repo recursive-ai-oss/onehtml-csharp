@@ -241,24 +241,130 @@ internal static class FocusAlgo<T, TNav>
 
     // ---- sequential focus navigation order (HTML 6.6.5) ----
 
-    private static bool IsScopeOwner(T n) => TNav.Kind(n) == NodeKind.Element && (!TNav.IsNull(TNav.ShadowRootOf(n)) || TNav.IsHtml(n, "slot"));
+    // The invokers of the popovers that are showing during one call: each owns a scope that holds its popover (HTML 6.6.2 "focus navigation owner").
+    // Per thread and per instantiation, so the helpers below stay free of an extra argument; set and cleared by the two entry points.
+    [ThreadStatic]
+    private static HashSet<T>? s_invokers;
 
-    public static void SequentialOrder(T root, Func<T, bool> isFocusable, List<T> output, int maxItems)
+    private static bool IsScopeOwner(T n) =>
+        TNav.Kind(n) == NodeKind.Element && (!TNav.IsNull(TNav.ShadowRootOf(n)) || TNav.IsHtml(n, "slot") || (s_invokers is not null && s_invokers.Contains(n)));
+
+    public static void SequentialOrder(T root, Func<T, bool> isFocusable, List<T> output, int maxItems, Func<T, bool>? isShowingPopover = null)
     {
-        var buckets = new Dictionary<T, List<T>>();
-        Build(root, buckets, null);
-        FlattenScope(root, buckets, isFocusable, output, maxItems);
+        Dictionary<T, T>? invokers = FindInvokers(root, isShowingPopover);
+        s_invokers = invokers is null ? null : [.. invokers.Values];
+        try
+        {
+            var buckets = new Dictionary<T, List<T>>();
+            Build(root, buckets, null, invokers);
+            FlattenScope(root, buckets, isFocusable, output, maxItems);
+        }
+        finally
+        {
+            s_invokers = null;
+        }
+    }
+
+    // HTML 6.6.2: a popover that is showing belongs to the scope of its invoker, the button whose popovertarget names it, so that Tab goes from the
+    // invoker into the popover and on to what follows the invoker. The invoker is taken as the first such button in tree order, in the popover's own
+    // tree, that is not inside the popover and does not ask to hide it. Returns null when nothing is showing.
+    private static Dictionary<T, T>? FindInvokers(T root, Func<T, bool>? isShowingPopover)
+    {
+        if (isShowingPopover is null)
+        {
+            return null;
+        }
+
+        Dictionary<T, T>? result = null;
+        var trees = new Stack<T>();
+        trees.Push(root);
+        var ids = new Dictionary<string, T>(StringComparer.Ordinal);
+        var buttons = new List<(T Button, string Target)>();
+        while (trees.Count > 0)
+        {
+            T treeRoot = trees.Pop();
+            ids.Clear();
+            buttons.Clear();
+            for (T n = NextInScope(treeRoot, treeRoot); !TNav.IsNull(n); n = NextInScope(n, treeRoot))
+            {
+                if (TNav.Kind(n) != NodeKind.Element)
+                {
+                    continue;
+                }
+
+                T sr = TNav.ShadowRootOf(n);
+                if (!TNav.IsNull(sr))
+                {
+                    trees.Push(sr);
+                }
+
+                string? id = TNav.GetAttribute(n, "id");
+                if (!string.IsNullOrEmpty(id))
+                {
+                    ids.TryAdd(id, n);
+                }
+
+                string? target = TNav.GetAttribute(n, "popovertarget");
+                if (target is not null && IsInvokerButton(n) && !string.Equals(TNav.GetAttribute(n, "popovertargetaction"), "hide", StringComparison.OrdinalIgnoreCase))
+                {
+                    buttons.Add((n, target));
+                }
+            }
+
+            foreach ((T button, string target) in buttons)
+            {
+                if (!ids.TryGetValue(target, out T popover) || TNav.GetAttribute(popover, "popover") is null || !isShowingPopover(popover) || (result is not null && result.ContainsKey(popover)))
+                {
+                    continue;
+                }
+
+                bool inside = false;
+                for (T a = button; !TNav.IsNull(a); a = TNav.Parent(a))
+                {
+                    if (a.Equals(popover))
+                    {
+                        inside = true;
+                        break;
+                    }
+                }
+
+                if (!inside)
+                {
+                    (result ??= [])[popover] = button;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    // HTML 4.10.6 / 4.10.5.1.18: the popover target attributes apply to a button and to an input in the button, submit, reset or image state.
+    private static bool IsInvokerButton(T n)
+    {
+        if (TNav.IsHtml(n, "button"))
+        {
+            return true;
+        }
+
+        if (!TNav.IsHtml(n, "input"))
+        {
+            return false;
+        }
+
+        string? type = TNav.GetAttribute(n, "type");
+        return type is not null && (string.Equals(type, "button", StringComparison.OrdinalIgnoreCase) || string.Equals(type, "submit", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(type, "reset", StringComparison.OrdinalIgnoreCase) || string.Equals(type, "image", StringComparison.OrdinalIgnoreCase));
     }
 
     // Buckets every element under its focus navigation owner (HTML 6.6.2). The key is the owner node; the root is the default owner.
-    private static void Build(T root, Dictionary<T, List<T>> buckets, Dictionary<T, T>? ownerOf)
+    private static void Build(T root, Dictionary<T, List<T>> buckets, Dictionary<T, T>? ownerOf, Dictionary<T, T>? invokers)
     {
         var trees = new Stack<(T Root, T Owner)>();
         trees.Push((root, root));
         while (trees.Count > 0)
         {
             (T treeRoot, T treeOwner) = trees.Pop();
-            Walk(treeRoot, treeOwner, buckets, trees, ownerOf);
+            Walk(treeRoot, treeOwner, buckets, trees, ownerOf, invokers);
         }
     }
 
@@ -295,11 +401,25 @@ internal static class FocusAlgo<T, TNav>
     /// placed by tree order within its own scope, then within the scope of the owner it climbs to, as browsers do: from the end of a
     /// shadow tree focus goes on to what follows the host. Null when nothing is left in that direction.
     /// </summary>
-    public static T NextSequential(T root, T start, bool forward, Func<T, bool> isFocusable)
+    public static T NextSequential(T root, T start, bool forward, Func<T, bool> isFocusable, Func<T, bool>? isShowingPopover = null)
+    {
+        Dictionary<T, T>? invokers = FindInvokers(root, isShowingPopover);
+        s_invokers = invokers is null ? null : [.. invokers.Values];
+        try
+        {
+            return NextSequentialCore(root, start, forward, isFocusable, invokers);
+        }
+        finally
+        {
+            s_invokers = null;
+        }
+    }
+
+    private static T NextSequentialCore(T root, T start, bool forward, Func<T, bool> isFocusable, Dictionary<T, T>? invokers)
     {
         var buckets = new Dictionary<T, List<T>>();
         var ownerOf = new Dictionary<T, T>();
-        Build(root, buckets, ownerOf);
+        Build(root, buckets, ownerOf, invokers);
         var flat = new List<T>();
         FlattenScope(root, buckets, isFocusable, flat, int.MaxValue);
         int at = flat.IndexOf(start);
@@ -392,7 +512,7 @@ internal static class FocusAlgo<T, TNav>
     }
 
     // Walks one tree depth-first, giving each element its focus navigation owner; hosts push their shadow root's tree as a new frame.
-    private static void Walk(T treeRoot, T treeOwner, Dictionary<T, List<T>> buckets, Stack<(T Root, T Owner)> trees, Dictionary<T, T>? ownerMap)
+    private static void Walk(T treeRoot, T treeOwner, Dictionary<T, List<T>> buckets, Stack<(T Root, T Owner)> trees, Dictionary<T, T>? ownerMap, Dictionary<T, T>? invokers)
     {
         bool inShadowTree = TNav.IsShadowRoot(treeRoot);
         T cur = TNav.FirstChild(treeRoot);
@@ -415,6 +535,11 @@ internal static class FocusAlgo<T, TNav>
             else
             {
                 owner = inherited;
+            }
+
+            if (invokers is not null && TNav.Kind(cur) == NodeKind.Element && invokers.TryGetValue(cur, out T invoker))
+            {
+                owner = invoker;
             }
 
             if (TNav.Kind(cur) == NodeKind.Element)

@@ -162,6 +162,34 @@ public readonly partial struct MutableNode
     }
 
     /// <summary>
+    /// For a form-associated element (<c>button</c>, <c>fieldset</c>, <c>input</c>, <c>object</c>, <c>output</c>, <c>select</c>, <c>textarea</c>), its form
+    /// owner (HTML 4.10.18.3, the <c>form</c> property): the form its <c>form</c> attribute names in the element's tree scope, a shadow host standing
+    /// for the form its root's reference target resolves to, or else the nearest <c>form</c> ancestor. A <c>form</c> attribute counts only while the
+    /// element is connected; an unconnected element with one falls back to its nearest <c>form</c> ancestor. The null node when there is none and for
+    /// every other node.
+    /// </summary>
+    /// <exception cref="DomException">The node was released.</exception>
+    public MutableNode FormOwner
+    {
+        get
+        {
+            D.Check(this);
+            if (Kind != NodeKind.Element || Namespace != ElementNamespace.Html || LocalName is not ("button" or "fieldset" or "input" or "object" or "output" or "select" or "textarea"))
+            {
+                return default;
+            }
+
+            if (HasAttribute("form") && !IsConnected)
+            {
+                return BuiltInActivation.FormOwner(this);
+            }
+
+            int owner = ElementState.FormOwner(D.LiveNode(this));
+            return owner < 0 ? default : D.Make(owner);
+        }
+    }
+
+    /// <summary>
     /// The reset algorithm (HTML 4.10.18.4 and 4.10.21.4): on a <c>form</c>, resets every control it owns; on an <c>input</c> or <c>option</c>, sets the checkedness or
     /// selectedness back to what the content attribute says and clears the dirty flag; on a <c>select</c>, resets its options. The user-interacted flag
     /// the host fed is cleared too. The dirty value of an <c>input</c> or <c>textarea</c> is cleared too. Does nothing for other nodes. Dispatching <c>reset</c> from a button calls this

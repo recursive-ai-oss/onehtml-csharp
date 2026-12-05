@@ -190,6 +190,8 @@ public sealed partial class MutableDocument
         SetFormFlag(element.Key, kind, value);
     }
 
+    internal bool HasFormStates => _formStates is { Count: > 0 };
+
     private void SetFormFlag(ulong key, FormStateKind kind, bool? value)
     {
         ushort cur = 0;
@@ -293,6 +295,8 @@ public sealed partial class MutableDocument
         a.AttrPrefix = _aPfx;
         a.Uris = UrisForArena();
         a.Side = _pool;
+        // Reference targets are read by the node read API (the form owner, labels, ID references), so the live arena shares the table.
+        a.RefTargets = _refTargets;
         a.SideLen = _poolLen;
         (string livePublicId, string liveSystemId) = DocumentDoctypeIds();
         Document d = _liveDoc ??= new Document(a, _names, s_emptySource, _mode, _kind[0] == (byte)NodeKind.DocumentFragment, -1, -1, livePublicId, liveSystemId, [])

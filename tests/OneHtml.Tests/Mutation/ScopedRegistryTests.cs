@@ -1992,14 +1992,13 @@ public class ScopedRegistryTests
     }
 
     // ---- scoped-custom-element-registry-customelementregistry-attribute-in-xhtml.xhtml ----
-    // The file defines c-d from a script before the parser reaches the elements. A document made by ParseXml has no script, so the same two
+    // The file defines c-d from a script before the parser reaches the elements. A document made by ParseXml runs no script, so the same two
     // states are made by defining c-d on the parsed document afterwards: an element with the attribute stays a null-registry candidate.
 
     [Fact]
     public void The_XML_parser_gives_an_element_with_customelementregistry_a_null_registry()
     {
-        // A document made by ParseXml has no browsing context, so its registry is null whatever the attribute says (the file's page has the
-        // global one). What is left to check is that no definition upgrades the elements: the attribute and the document both say null.
+        // The attribute gives these elements a null registry that stays null, so a definition on the document's global registry never upgrades them.
         MutableDocument d = MutableDocument.ParseXml(
             "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><div id=\"container\"><a-b customelementregistry=\"\"/><c-d customelementregistry=\"\"/></div></body></html>",
             "application/xhtml+xml");
@@ -2015,8 +2014,7 @@ public class ScopedRegistryTests
     [Fact]
     public void The_XML_fragment_parser_gives_an_element_with_customelementregistry_a_null_registry()
     {
-        // The unmarked half of the file (the element gets the page's registry) needs a document with a global registry; a document made by
-        // ParseXml has none, so only the marked half is translated.
+        // Only the marked half of the file is translated here.
         MutableDocument d = MutableDocument.ParseXml("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><div id=\"container\"/></body></html>", "application/xhtml+xml");
         _ = d.CustomElements;
         CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();

@@ -1,6 +1,7 @@
 using System;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
 
 namespace RecursiveAI.OneHtml.Events;
 
@@ -478,6 +479,39 @@ public static class ShadowDom
             FocusAlgo<Node, SnapshotNav>.SequentialOrder(root, isFocusable ?? IsFocusableByMarkup, into, maxItems);
         }
     }
+
+    /// <summary>
+    /// <see cref="SequentialFocusOrder(Node, System.Collections.Generic.List{Node}, Func{Node, bool}?, int)"/> with the top layer taken from <paramref name="formState"/>:
+    /// a popover that is showing (<see cref="FormStateOverrides.GetPopoverOpen"/>) sits in the scope of its invoker, so its focusable contents come right after the
+    /// invoker (HTML 6.6.2). The invoker is the first <c>button</c> (or button-like <c>input</c>) in tree order whose <c>popovertarget</c> names the popover and that is
+    /// not inside it and does not have <c>popovertargetaction=hide</c>.
+    /// </summary>
+    /// <param name="root">The document node (or another tree root).</param>
+    /// <param name="into">Receives the elements in order; cleared first.</param>
+    /// <param name="isFocusable">The host's test for a focusable area; null uses <see cref="IsFocusableByMarkup(Node)"/>.</param>
+    /// <param name="maxItems">The most elements to return.</param>
+    /// <param name="formState">The top-layer state, or null for none.</param>
+    public static void SequentialFocusOrder(Node root, System.Collections.Generic.List<Node> into, Func<Node, bool>? isFocusable, int maxItems, FormStateOverrides? formState)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        into.Clear();
+        if (!root.IsNull)
+        {
+            FocusAlgo<Node, SnapshotNav>.SequentialOrder(root, isFocusable ?? IsFocusableByMarkup, into, maxItems, PopoverTest(formState));
+        }
+    }
+
+    /// <summary><see cref="NextSequentialFocus(Node, Node, bool, Func{Node, bool}?)"/> with showing popovers placed after their invokers, as <see cref="SequentialFocusOrder(Node, System.Collections.Generic.List{Node}, Func{Node, bool}?, int, FormStateOverrides?)"/> does.</summary>
+    /// <param name="root">The document node.</param>
+    /// <param name="start">The element that has focus.</param>
+    /// <param name="forward">True for Tab.</param>
+    /// <param name="isFocusable">The host's test for a focusable area; null uses <see cref="IsFocusableByMarkup(Node)"/>.</param>
+    /// <param name="formState">The top-layer state, or null for none.</param>
+    public static Node NextSequentialFocus(Node root, Node start, bool forward, Func<Node, bool>? isFocusable, FormStateOverrides? formState) =>
+        root.IsNull || start.IsNull ? default : FocusAlgo<Node, SnapshotNav>.NextSequential(root, start, forward, isFocusable ?? IsFocusableByMarkup, PopoverTest(formState));
+
+    private static Func<Node, bool>? PopoverTest(FormStateOverrides? formState) =>
+        formState is null ? null : n => formState.GetPopoverOpen(n) is true;
 
     /// <summary>
     /// The element Tab (<paramref name="forward"/>) or Shift+Tab goes to from <paramref name="start"/> over a snapshot (HTML 6.6.5), or the

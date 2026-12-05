@@ -27,14 +27,14 @@ internal static class StateBuilder
         // Chromium states an ancestor's disabled state only on the descendants that can take focus (a link, a control, an element with a
         // tabindex), and an explicit aria-disabled=false on the element itself ends it (profile entry disabled-inheritance). An option of
         // a disabled select or optgroup is disabled too.
-        string? ownDisabled = hasAria && el.GetAttribute("aria-disabled") is { } rawDisabled ? TreeText.AsciiLower(TreeText.Trim(rawDisabled)) : null;
+        string? ownDisabled = hasAria && AriaAttr(el, "aria-disabled") is { } rawDisabled ? TreeText.AsciiLower(TreeText.Trim(rawDisabled)) : null;
         s.Disabled = nativeDisabled || Aria(hasAria, el, role, "aria-disabled") == "true" || (ariaDisabledChain && markupFocusable && ownDisabled != "false")
             || (html && el.LocalName == "option" && InDisabledGroup(el));
 
         // ---- expanded ----
         // Chromium states aria-expanded on a list item too, which WAI-ARIA 1.2 does not allow it (profile entry expanded-list-item).
         string? expanded = Aria(hasAria, el, role, "aria-expanded") ?? Native(native, "aria-expanded")
-            ?? (roleName == "listitem" && hasAria && el.GetAttribute("aria-expanded") is { } rawExpanded && TreeText.AsciiLower(TreeText.Trim(rawExpanded)) is "true" or "false" ? TreeText.AsciiLower(TreeText.Trim(rawExpanded)) : null);
+            ?? (roleName == "listitem" && hasAria && AriaAttr(el, "aria-expanded") is { } rawExpanded && TreeText.AsciiLower(TreeText.Trim(rawExpanded)) is "true" or "false" ? TreeText.AsciiLower(TreeText.Trim(rawExpanded)) : null);
         if (expanded is "true" or "false")
         {
             s.Expanded = expanded == "true";
@@ -202,7 +202,7 @@ internal static class StateBuilder
         // WAI-ARIA 1.2 aria-haspopup: true is menu; a missing, false or unknown value is none. Chromium states it on any element (not only the
         // roles that support it), and gives every combobox a listbox popup unless the author names another (a drop-down select opens a menu;
         // profile entry has-popup). A text field's aria-autocomplete adds none.
-        string? popup = hasAria && el.GetAttribute("aria-haspopup") is { } rawPopup ? TreeText.AsciiLower(TreeText.Trim(rawPopup)) : null;
+        string? popup = hasAria && AriaAttr(el, "aria-haspopup") is { } rawPopup ? TreeText.AsciiLower(TreeText.Trim(rawPopup)) : null;
         if (popup is "true")
         {
             popup = "menu";
@@ -243,7 +243,7 @@ internal static class StateBuilder
             s.AutoComplete = "list";
         }
 
-        if (hasAria && el.GetAttribute("aria-keyshortcuts") is { } ks && TreeText.Trim(ks).Length > 0 && Supported(role, "aria-keyshortcuts"))
+        if (hasAria && AriaAttr(el, "aria-keyshortcuts") is { } ks && TreeText.Trim(ks).Length > 0 && Supported(role, "aria-keyshortcuts"))
         {
             s.KeyShortcuts = TreeText.Trim(ks);
         }
@@ -255,7 +255,7 @@ internal static class StateBuilder
         }
 
         // Chromium leaves the description out of a generic element and of a presentational one (profile entry roledescription-roles).
-        if (hasAria && el.GetAttribute("aria-roledescription") is { } rd && TreeText.Trim(rd).Length > 0 && roleName is not (null or "generic" or "none" or "presentation"))
+        if (hasAria && AriaAttr(el, "aria-roledescription") is { } rd && TreeText.Trim(rd).Length > 0 && roleName is not (null or "generic" or "none" or "presentation"))
         {
             s.RoleDescription = TreeText.Trim(rd);
         }
@@ -347,7 +347,7 @@ internal static class StateBuilder
     {
         if (!el.HasAttributes)
         {
-            return false;
+            return el.Document!.HasElementInternalsAria(el);
         }
 
         foreach (var a in el.Attributes)
@@ -358,8 +358,11 @@ internal static class StateBuilder
             }
         }
 
-        return false;
+        return el.Document!.HasElementInternalsAria(el);
     }
+
+    // An aria-* attribute of the page, else the default a custom element's class set through ElementInternals (HTML 4.13.7); the attribute wins.
+    internal static string? AriaAttr(Node el, string name) => el.GetAttribute(name) ?? el.Document!.GetElementInternalsAriaDefault(el, name);
 
     private static string? Native(List<ImplicitProperty> native, string name)
     {
@@ -392,7 +395,7 @@ internal static class StateBuilder
     private static string? Aria(bool hasAria, Node el, AriaRole? role, string name)
     {
         // Every name asked for starts with "aria-", so an element with no such attribute needs no lookups.
-        string? v = hasAria ? el.GetAttribute(name) : null;
+        string? v = hasAria ? AriaAttr(el, name) : null;
         if (v is null || !Supported(role, name))
         {
             return null;
@@ -413,7 +416,7 @@ internal static class StateBuilder
         double? now = Num(Aria(hasAria, el, role, "aria-valuenow"));
         double? min = Num(Aria(hasAria, el, role, "aria-valuemin"));
         double? max = Num(Aria(hasAria, el, role, "aria-valuemax"));
-        string? text = hasAria ? el.GetAttribute("aria-valuetext") : null;
+        string? text = hasAria ? AriaAttr(el, "aria-valuetext") : null;
         if (text is not null && TreeText.Trim(text).Length > 0)
         {
             s.ValueText = text;

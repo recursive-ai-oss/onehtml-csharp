@@ -1354,6 +1354,7 @@ public sealed partial class MutableDocument
 
         var undefined = new System.Collections.BitArray(order.Count);
         Dictionary<int, string[]>? states = null;
+        Dictionary<int, KeyValuePair<string, string>[]>? aria = null;
         for (int i = 0; i < order.Count; i++)
         {
             int s = order[i];
@@ -1364,12 +1365,20 @@ public sealed partial class MutableDocument
 
             CustomElementState st = CeState(s);
             undefined[i] = st is not (CustomElementState.Uncustomized or CustomElementState.Custom);
-            if (CeGet(s)?.Internals is { States.Count: > 0 } ints)
+            if (CeGet(s)?.Internals is { } ints)
             {
-                (states ??= [])[i] = [.. ints.States];
+                if (ints.States.Count > 0)
+                {
+                    (states ??= [])[i] = [.. ints.States];
+                }
+
+                if (ints.AriaDefaults.Count > 0)
+                {
+                    (aria ??= [])[i] = [.. ints.AriaDefaults];
+                }
             }
         }
 
-        return new CustomElementFacts(undefined, states);
+        return new CustomElementFacts(undefined, states, aria);
     }
 }

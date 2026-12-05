@@ -256,6 +256,11 @@ public sealed class DocumentChanges
             Add(a.Element, NodeChanges.Attributes);
         }
 
+        foreach (MutableNode c in CustomElementsChanged)
+        {
+            Add(c, NodeChanges.Attributes);
+        }
+
         foreach (TextChange t in Text)
         {
             Add(t.Node, NodeChanges.Data);

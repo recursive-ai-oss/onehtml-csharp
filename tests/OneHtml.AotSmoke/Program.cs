@@ -422,7 +422,24 @@ RecursiveAI.OneHtml.Editing.ReplayResult scopedEditReplay = RecursiveAI.OneHtml.
 bool scopedEditOk = scopedEditJson.Contains("\"scope\"", StringComparison.Ordinal) && scopedEditReplay.Succeeded;
 Console.WriteLine($"scopedEdit={scopedEditOk}");
 
-return mutableShadowOk && scopedEditOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk ? 0 : 1;
+// Live queries: a detached subtree, a shadow root, the id table and a live collection, with edits pending and nothing committed.
+var lqDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><html><body><section id=host class=h></section></body></html>");
+RecursiveAI.OneHtml.Mutation.MutableNode lqDiv = lqDoc.CreateElement("div");
+RecursiveAI.OneHtml.Mutation.MutableNode lqP = lqDoc.CreateElement("p");
+lqP.SetAttribute("class", "x");
+lqDiv.AppendChild(lqP);
+RecursiveAI.OneHtml.Mutation.MutableNode lqRoot = lqDoc.GetElementById("host").AttachShadow(new RecursiveAI.OneHtml.Mutation.ShadowRootInit(RecursiveAI.OneHtml.ShadowRootMode.Open));
+RecursiveAI.OneHtml.Mutation.MutableNode lqIn = lqDoc.CreateElement("article");
+lqIn.SetAttribute("id", "in");
+lqRoot.AppendChild(lqIn);
+RecursiveAI.OneHtml.Mutation.LiveElementCollection lqPs = lqDiv.GetElementsByTagName("p");
+int lqBefore = lqPs.Count;
+lqDiv.AppendChild(lqDoc.CreateElement("p"));
+bool liveQueryOk = lqDiv.QuerySelector("div p.x") == lqP && lqP.Closest("div") == lqDiv && lqRoot.QuerySelector(":host(.h) > article") == lqIn
+    && lqRoot.GetElementById("in") == lqIn && lqDoc.GetElementById("in").IsNull && lqBefore == 1 && lqPs.Count == 2 && lqDoc.HasPendingChanges;
+Console.WriteLine($"liveQueries={liveQueryOk}");
+
+return mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

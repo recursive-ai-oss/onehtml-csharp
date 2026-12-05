@@ -192,7 +192,7 @@ public sealed partial class MutableDocument
             throw new ArgumentOutOfRangeException(nameof(index));
         }
 
-        AttrRec r = _attrs[_attrStart[s] + index];
+        AttrRec r = AttrRecAt(_attrStart[s] + index);
         return new MutableAttr(r.Ns, _names.NameOf(r.Name), new string(_pool, r.Off, r.Len));
     }
 
@@ -437,7 +437,7 @@ public sealed partial class MutableDocument
                 a.AttrCount[i] = _attrCount[s];
                 for (int k = 0; k < _attrCount[s]; k++)
                 {
-                    AttrRec r = _attrs[_attrStart[s] + k];
+                    AttrRec r = AttrRecAt(_attrStart[s] + k);
                     int ai = a.AddAttribute(r.Name, (byte)(AF.ValueSide | ((byte)r.Ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted), 0, 0);
                     a.AValOff[ai] = r.Off;
                     a.AValLen[ai] = r.Len;
@@ -573,6 +573,7 @@ public sealed partial class MutableDocument
 
         foreach (int s in _pendingFree)
         {
+            ClearDeadSlot(s);
             _free.Push(s);
         }
 

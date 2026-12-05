@@ -110,7 +110,7 @@ public sealed partial class MutableDocument
             var list = new BaseAttr[_attrCount[e]];
             for (int k = 0; k < list.Length; k++)
             {
-                AttrRec a = _attrs[_attrStart[e] + k];
+                AttrRec a = AttrRecAt(_attrStart[e] + k);
                 list[k] = new BaseAttr(a.Ns, _names.NameOf(a.Name), new string(_pool, a.Off, a.Len));
             }
 
@@ -348,6 +348,11 @@ public sealed partial class MutableDocument
             return;
         }
 
+        if (_idIndexes is not null)
+        {
+            IdUnlinking(p, n);
+        }
+
         BaseRec r = TouchStruct(n);
         RecordLinks(_prev[n]);
         RecordLinks(_next[n]);
@@ -391,6 +396,7 @@ public sealed partial class MutableDocument
             OnUnlinked(p, n);
         }
         _treeVersion++;
+        _structVersion++;
     }
 
     private void LinkBefore(int p, int n, int reference)
@@ -450,7 +456,13 @@ public sealed partial class MutableDocument
         {
             OnLinked(p, n);
         }
+        if (_idIndexes is not null)
+        {
+            IdLinked(n);
+        }
+
         _treeVersion++;
+        _structVersion++;
     }
 
     internal void InsertNode(int parent, int node, int reference, int replacing = -1, bool suppress = false)
@@ -884,7 +896,7 @@ public sealed partial class MutableDocument
         int st = _attrStart[e];
         for (int k = 0; k < _attrCount[e]; k++)
         {
-            ref AttrRec r = ref _attrs[st + k];
+            AttrRec r = AttrRecAt(st + k);
             if (r.Name == atom && r.Ns == ns)
             {
                 return st + k;
@@ -907,7 +919,7 @@ public sealed partial class MutableDocument
         int st = _attrStart[e];
         for (int k = 0; k < _attrCount[e]; k++)
         {
-            ref AttrRec r = ref _attrs[st + k];
+            AttrRec r = AttrRecAt(st + k);
             if (r.Ns != AttributeNamespace.None)
             {
                 continue;
@@ -946,14 +958,14 @@ public sealed partial class MutableDocument
 
             int newCap = Math.Min(Math.Max(4, _attrCap[e] * 2), _opt.MaxAttributesPerElement);
             EnsureAttrs(newCap);
-            Array.Copy(_attrs, _attrStart[e], _attrs, _attrLen, _attrCount[e]);
+            CopyAttrRows(_attrStart[e], _attrLen, _attrCount[e]);
             _attrDead += _attrCap[e];
             _attrStart[e] = _attrLen;
             _attrCap[e] = newCap;
             _attrLen += newCap;
         }
 
-        _attrs[_attrStart[e] + _attrCount[e]] = new AttrRec { Name = atom, Ns = ns, Off = off, Len = value.Length };
+        SetAttrRow(_attrStart[e] + _attrCount[e], atom, ns, off, value.Length);
         _attrCount[e]++;
         _attrLive++;
     }
@@ -970,14 +982,16 @@ public sealed partial class MutableDocument
         CheckValue(value.Length);
         int atom = InternName(n);
         int i = FindAttr(e, ns, atom);
+        bool idIndexed = _idIndexes is not null && ns == AttributeNamespace.None && atom == N.Id;
+        string? oldIdForIndex = idIndexed && i >= 0 ? IdOf(e) : null;
         string? previous = _rootCount > 0 && ns == AttributeNamespace.None && (atom == _atomSlotAttr || atom == _atomNameAttr) && i >= 0
-            ? new string(_pool, _attrs[i].Off, _attrs[i].Len)
+            ? new string(_pool, _aOff[i], _aLen[i])
             : null;
         bool hooked = _hooks is not null;
         string? oldValue = null;
         if (i >= 0 && (hooked || MoOn))
         {
-            oldValue = new string(_pool, _attrs[i].Off, _attrs[i].Len);
+            oldValue = new string(_pool, _aOff[i], _aLen[i]);
         }
 
         if (MoOn && (i >= 0 || (_attrCount[e] < _opt.MaxAttributesPerElement && _attrLive < _opt.MaxTotalAttributes)))
@@ -989,7 +1003,7 @@ public sealed partial class MutableDocument
 
         if (i >= 0)
         {
-            if (_pool.AsSpan(_attrs[i].Off, _attrs[i].Len).SequenceEqual(value))
+            if (_pool.AsSpan(_aOff[i], _aLen[i]).SequenceEqual(value))
             {
                 // The same value still counts as a change for the version counters and the attribute change steps (DOM 4.9 "change").
                 BumpAttribute(atom);
@@ -1003,15 +1017,20 @@ public sealed partial class MutableDocument
 
             TouchAttrs(e);
             int off = PoolAdd(value);
-            PoolKill(_attrs[i].Len);
+            PoolKill(_aLen[i]);
             i = FindAttr(e, ns, atom);
-            _attrs[i].Off = off;
-            _attrs[i].Len = value.Length;
+            _aOff[i] = off;
+            _aLen[i] = value.Length;
         }
         else
         {
             TouchAttrs(e);
             AddAttrCore(e, ns, atom, value);
+        }
+
+        if (idIndexed)
+        {
+            IdChanging(e, oldIdForIndex, value.Length == 0 ? null : value);
         }
 
         _dirty = true;
@@ -1038,17 +1057,22 @@ public sealed partial class MutableDocument
         if (MoOn)
         {
             MoPrecheck();
-            MoQueueAttribute(e, _attrs[i].Ns, _names.NameOf(_attrs[i].Name), new string(_pool, _attrs[i].Off, _attrs[i].Len));
+            MoQueueAttribute(e, AttrNs(i), _names.NameOf(_aName[i]), new string(_pool, _aOff[i], _aLen[i]));
         }
 
         TouchAttrs(e);
         int idx = i - _attrStart[e];
-        int removedAtom = _attrs[i].Name;
-        AttributeNamespace removedNs = _attrs[i].Ns;
-        string? removedValue = _hooks is not null || _rootCount > 0 ? new string(_pool, _attrs[i].Off, _attrs[i].Len) : null;
-        PoolKill(_attrs[i].Len);
+        int removedAtom = _aName[i];
+        AttributeNamespace removedNs = AttrNs(i);
+        string? removedValue = _hooks is not null || _rootCount > 0 ? new string(_pool, _aOff[i], _aLen[i]) : null;
+        if (_idIndexes is not null && removedAtom == N.Id && removedNs == AttributeNamespace.None)
+        {
+            IdChanging(e, IdOf(e), null);
+        }
+
+        PoolKill(_aLen[i]);
         int count = _attrCount[e];
-        Array.Copy(_attrs, i + 1, _attrs, i, count - idx - 1);
+        CopyAttrRows(i + 1, i, count - idx - 1);
         _attrCount[e] = count - 1;
         _attrLive--;
         _attrDead++;
@@ -1070,7 +1094,7 @@ public sealed partial class MutableDocument
     internal string? AttrValue(int e, string name)
     {
         int i = FindAttrByName(e, name);
-        return i < 0 ? null : new string(_pool, _attrs[i].Off, _attrs[i].Len);
+        return i < 0 ? null : new string(_pool, _aOff[i], _aLen[i]);
     }
 
     // ---- class list (DOM DOMTokenList over the class attribute) ----
@@ -1255,7 +1279,7 @@ public sealed partial class MutableDocument
 
                 for (int k = 0; k < _attrCount[s]; k++)
                 {
-                    PoolKill(_attrs[_attrStart[s] + k].Len);
+                    PoolKill(_aLen[_attrStart[s] + k]);
                 }
 
                 _attrLive -= _attrCount[s];
@@ -1278,6 +1302,10 @@ public sealed partial class MutableDocument
             _live--;
             _pendingFree.Add(s);
         }
+
+        // Collections rooted in or holding the released subtree must notice it is gone.
+        _structVersion++;
+        _liveEpoch++;
 
         // Remember which released nodes had a sheet-relevant node in their subtree, so a commit can still classify the removal after the
         // slots are gone. Children come after their parent in the pre-order list, so one reverse pass propagates upward (cost: the subtree).

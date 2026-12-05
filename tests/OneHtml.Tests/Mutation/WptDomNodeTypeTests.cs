@@ -324,14 +324,14 @@ public class WptDomNodeTypeTests
 
     // ---- Node-compareDocumentPosition ----
 
-    private sealed class Nodes
+    internal sealed class Nodes
     {
         public readonly Dictionary<string, MutableNode> ByName = [];
         public readonly Dictionary<string, MutableAttrNode> Attrs = [];
     }
 
     // The node set of dom/common.js: the page, a detached tree, a foreign HTML document and an XML document, with text, comments, a processing instruction and CDATA.
-    private static Nodes BuildSet()
+    internal static Nodes BuildSet()
     {
         var set = new Nodes();
         MutableDocument document = Html();

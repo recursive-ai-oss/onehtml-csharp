@@ -423,7 +423,7 @@ public sealed partial class MutableDocument
             CompactPool();
         }
 
-        if (_liveChars + text.Length > _opt.MaxValueStoreChars)
+        if (_liveChars + _detachedChars + text.Length > _opt.MaxValueStoreChars)
         {
             throw new DomException(DomExceptionKind.LimitExceeded, "MaxValueStoreChars (" + _opt.MaxValueStoreChars + ") would be exceeded.");
         }

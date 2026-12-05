@@ -48,6 +48,9 @@ public sealed partial class MutableDocument
     private int _aextLive;
     private Dictionary<int, (string Public, string System)>? _doctypeIds;
 
+    // Characters held by detached attribute nodes, which keep their value as a string outside the pool; they count against MaxValueStoreChars.
+    private long _detachedChars;
+
     /// <summary>
     /// True for a document made by <see cref="ImplementationCreateDocument"/>: names are case sensitive, <c>createElement</c> makes elements with
     /// no namespace (or the HTML namespace for the XHTML content type), and CDATA sections are allowed (DOM 4.5 "XMLDocument").
@@ -223,7 +226,7 @@ public sealed partial class MutableDocument
 
         x.Live = false;
         x.Gen++;
-        x.Value = null;
+        SetDetachedValue(ref x, null);
         _aextLive--;
         _aextFree.Push(idx);
     }
@@ -242,6 +245,19 @@ public sealed partial class MutableDocument
         x.Owner = -1;
         x.Name = row.Name;
         x.Ns = row.Ns;
+        SetDetachedValue(ref x, value);
+    }
+
+    // Keeps the detached characters counted, and refuses a value that would take the document past its limit.
+    private void SetDetachedValue(ref AttrExtRec x, string? value)
+    {
+        long delta = (value?.Length ?? 0) - (x.Value?.Length ?? 0);
+        if (delta > 0 && _liveChars + _detachedChars + delta > _opt.MaxValueStoreChars)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "MaxValueStoreChars (" + _opt.MaxValueStoreChars + ") would be exceeded.");
+        }
+
+        _detachedChars += delta;
         x.Value = value;
     }
 
@@ -562,7 +578,7 @@ public sealed partial class MutableDocument
         int row = AttrRowOf(idx);
         if (row < 0)
         {
-            _aext[idx].Value = value;
+            SetDetachedValue(ref _aext[idx], value);
             return;
         }
 
@@ -699,7 +715,19 @@ public sealed partial class MutableDocument
         }
 
         string value = x.Value ?? string.Empty;
-        SetAttrValueCore(e, existing, ns, atom, value, x.Uri, x.Prefix, idx);
+        // The value moves into the pool, so the detached copy stops counting first (and counts again if the move is refused).
+        SetDetachedValue(ref _aext[idx], null);
+        try
+        {
+            SetAttrValueCore(e, existing, ns, atom, value, x.Uri, x.Prefix, idx);
+        }
+        catch
+        {
+            _aext[idx].Value = value;
+            _detachedChars += value.Length;
+            throw;
+        }
+
         return old;
     }
 
@@ -729,7 +757,7 @@ public sealed partial class MutableDocument
         int idx = NewExt(-1, ns == AttributeNamespace.Other ? UriIndex(uri) : 0, ns == AttributeNamespace.Other && prefix is not null ? InternName(prefix.AsSpan()) + 1 : 0, true);
         _aext[idx].Name = InternName(local);
         _aext[idx].Ns = ns;
-        _aext[idx].Value = value;
+        SetDetachedValue(ref _aext[idx], value);
         MutableAttrNode moved = MakeAttr(idx);
         src.FreeExt(si);
         NotifyAttrAdopted(a, moved, src);

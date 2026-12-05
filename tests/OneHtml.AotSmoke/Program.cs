@@ -422,7 +422,27 @@ RecursiveAI.OneHtml.Editing.ReplayResult scopedEditReplay = RecursiveAI.OneHtml.
 bool scopedEditOk = scopedEditJson.Contains("\"scope\"", StringComparison.Ordinal) && scopedEditReplay.Succeeded;
 Console.WriteLine($"scopedEdit={scopedEditOk}");
 
-return mutableShadowOk && scopedEditOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk ? 0 : 1;
+// The node model of a script runtime: namespaces and prefixes, attribute nodes, adoption between documents, doctype and token lists.
+RecursiveAI.OneHtml.Mutation.MutableDocument nmA = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><body><div id=src><p>one</p></div>");
+RecursiveAI.OneHtml.Mutation.MutableDocument nmB = RecursiveAI.OneHtml.Mutation.MutableDocument.CreateHtmlDocument("t");
+RecursiveAI.OneHtml.Mutation.MutableNode nmFoo = nmA.CreateElementNS("urn:foo", "f:bar");
+nmFoo.SetAttributeNS("urn:foo", "f:attr", "v");
+RecursiveAI.OneHtml.Mutation.MutableAttrNode nmAttr = nmFoo.GetAttributeNodeNS("urn:foo", "attr");
+nmFoo.Part.Add("a", "b");
+RecursiveAI.OneHtml.Mutation.MutableNode nmDiv = nmA.DocumentElement.LastChild.FirstChild;
+nmDiv.AppendChild(nmFoo);
+RecursiveAI.OneHtml.Mutation.MutableNode nmMoved = nmB.DocumentElement.LastChild.AppendChild(nmDiv);
+nmB.Commit();
+RecursiveAI.OneHtml.Node nmSnap = nmB.Snapshot().Document.DocumentElement.LastChild.FirstChild.LastChild;
+RecursiveAI.OneHtml.Mutation.MutableDocument nmXml = RecursiveAI.OneHtml.Mutation.MutableDocument.ImplementationCreateDocument("urn:root", "r:root", nmB.CreateDocumentType("root", "p", "s"));
+bool nodeModelOk = nmDiv.IsStale && nmMoved.Document == nmB && nmAttr.IsStale
+    && nmMoved.LastChild.NamespaceUri == "urn:foo" && nmMoved.LastChild.Prefix == "f" && nmMoved.LastChild.GetAttributeNS("urn:foo", "attr") == "v"
+    && nmSnap.NamespaceURI == "urn:foo" && nmSnap.QualifiedName == "f:bar" && nmB.SerializeNode(nmMoved).StartsWith("<div id=\"src\"><p>one</p><f:bar ", StringComparison.Ordinal)
+    && nmMoved.LastChild.Part.Value == "a b" && nmXml.IsXmlDocument && nmXml.Doctype.PublicId == "p" && nmXml.DocumentElement.TagName == "r:root"
+    && nmXml.Root.CompareDocumentPosition(nmMoved) != RecursiveAI.OneHtml.DocumentPosition.None && nmMoved.IsEqualNode(nmMoved.CloneNode(true)) && nmXml.Root.LookupNamespaceUri("r") == "urn:root";
+Console.WriteLine($"nodeModel={nodeModelOk}");
+
+return nodeModelOk && mutableShadowOk && scopedEditOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

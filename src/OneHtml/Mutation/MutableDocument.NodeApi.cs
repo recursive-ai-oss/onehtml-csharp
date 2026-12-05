@@ -367,19 +367,39 @@ public sealed partial class MutableDocument
                     return false;
                 }
 
+                // Many attributes: index the other element's by (namespace, local name) so the comparison stays linear.
+                Dictionary<(string?, string), int>? index = null;
+                if (da._attrCount[a] > 8)
+                {
+                    index = new Dictionary<(string?, string), int>(db._attrCount[b]);
+                    for (int k = 0; k < db._attrCount[b]; k++)
+                    {
+                        AttrRec rb = db._attrs[db._attrStart[b] + k];
+                        index.TryAdd((db.AttrUriOfRow(rb, 0), db._names.NameOf(rb.Name)), db._attrStart[b] + k);
+                    }
+                }
+
                 for (int i = 0; i < da._attrCount[a]; i++)
                 {
                     AttrRec ra = da._attrs[da._attrStart[a] + i];
                     string local = da._names.NameOf(ra.Name);
                     string? uri = da.AttrUriOfRow(ra, 0);
                     bool found = false;
-                    for (int k = 0; k < db._attrCount[b]; k++)
+                    if (index is not null)
                     {
-                        AttrRec rb = db._attrs[db._attrStart[b] + k];
-                        if (db._names.NameOf(rb.Name) == local && string.Equals(db.AttrUriOfRow(rb, 0), uri, StringComparison.Ordinal))
+                        found = index.TryGetValue((uri, local), out int row)
+                            && da._pool.AsSpan(ra.Off, ra.Len).SequenceEqual(db._pool.AsSpan(db._attrs[row].Off, db._attrs[row].Len));
+                    }
+                    else
+                    {
+                        for (int k = 0; k < db._attrCount[b]; k++)
                         {
-                            found = da._pool.AsSpan(ra.Off, ra.Len).SequenceEqual(db._pool.AsSpan(rb.Off, rb.Len));
-                            break;
+                            AttrRec rb = db._attrs[db._attrStart[b] + k];
+                            if (db._names.NameOf(rb.Name) == local && string.Equals(db.AttrUriOfRow(rb, 0), uri, StringComparison.Ordinal))
+                            {
+                                found = da._pool.AsSpan(ra.Off, ra.Len).SequenceEqual(db._pool.AsSpan(rb.Off, rb.Len));
+                                break;
+                            }
                         }
                     }
 

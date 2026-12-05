@@ -730,7 +730,7 @@ public sealed partial class MutableDocument
         int idx = NewExt(-1, ns == AttributeNamespace.Other ? UriIndex(uri) : 0, ns == AttributeNamespace.Other && prefix is not null ? InternName(prefix.AsSpan()) + 1 : 0, true);
         _aext[idx].Name = InternName(local);
         _aext[idx].Ns = ns;
-        _aext[idx].Value = value;
+        SetDetachedValue(ref _aext[idx], value);
         return MakeAttr(idx);
     }
 

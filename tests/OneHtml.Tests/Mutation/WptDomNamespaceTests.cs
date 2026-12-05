@@ -86,9 +86,54 @@ public static class WptNodes
         return rows;
     }
 
+    /// <summary>The rows of a table of arrays of any width, one array per line.</summary>
+    public static List<string?[]> ReadTable(string file, string startMarker, string endMarker)
+    {
+        string text = System.IO.File.ReadAllText(File(file));
+        int a = text.IndexOf(startMarker, StringComparison.Ordinal);
+        int b = text.IndexOf(endMarker, a, StringComparison.Ordinal);
+        var rows = new List<string?[]>();
+        foreach (string raw in text[a..b].Split('\n'))
+        {
+            string line = raw.Trim();
+            if (!line.StartsWith('[') || !(line.EndsWith("],", StringComparison.Ordinal) || line.EndsWith(']')))
+            {
+                continue;
+            }
+
+            var p = new JsReader(line);
+            p.Expect('[');
+            var row = new List<string?>();
+            while (true)
+            {
+                row.Add(p.Value().Value);
+                if (!p.NextIsComma())
+                {
+                    break;
+                }
+            }
+
+            rows.Add([.. row]);
+        }
+
+        return rows;
+    }
+
     private sealed class JsReader(string s)
     {
         private int _i;
+
+        public bool NextIsComma()
+        {
+            SkipWs();
+            if (s[_i] == ',')
+            {
+                _i++;
+                return true;
+            }
+
+            return false;
+        }
 
         public void Expect(char c)
         {
@@ -404,6 +449,31 @@ public class WptDomNamespaceTests
     }
 
     // ---- DOMImplementation.createDocumentType ----
+
+    [Fact]
+    public void CreateDocumentType_rows_of_the_page()
+    {
+        List<string?[]> rows = WptNodes.ReadTable("DOMImplementation-createDocumentType.html", "var tests = [", "\n  ]");
+        Assert.True(rows.Count > 70, "rows: " + rows.Count);
+        MutableDocument doc = MutableDocument.CreateHtmlDocument("title");
+        foreach (string?[] row in rows)
+        {
+            string label = string.Join(" | ", row);
+            if (row[3] is not null)
+            {
+                WptNodes.Throws(WptNodes.KindOf(row[3]!), () => doc.CreateDocumentType(row[0]!, row[1]!, row[2]!));
+                continue;
+            }
+
+            MutableNode dt = doc.CreateDocumentType(row[0]!, row[1]!, row[2]!);
+            Assert.True(dt.NodeType == 10, label);
+            Assert.Equal(row[0], dt.NodeName);
+            Assert.Equal(row[1], dt.PublicId);
+            Assert.Equal(row[2], dt.SystemId);
+            Assert.Same(doc, dt.Document);
+            Assert.True(dt.IsSameNode(dt));
+        }
+    }
 
     [Fact]
     public void CreateDocumentType_validates_the_name_and_keeps_the_identifiers()

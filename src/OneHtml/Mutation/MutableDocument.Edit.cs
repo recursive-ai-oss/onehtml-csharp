@@ -111,7 +111,7 @@ public sealed partial class MutableDocument
             for (int k = 0; k < list.Length; k++)
             {
                 AttrRec a = _attrs[_attrStart[e] + k];
-                list[k] = new BaseAttr(a.Ns, _names.NameOf(a.Name), new string(_pool, a.Off, a.Len));
+                list[k] = new BaseAttr(a.Ns, _names.NameOf(a.Name), new string(_pool, a.Off, a.Len), a.Ns == AttributeNamespace.Other ? AttrUriOfRow(a, 0) : null);
             }
 
             r.Attrs = list;
@@ -1032,9 +1032,11 @@ public sealed partial class MutableDocument
                     ExtDetach(replacedRow.Ext, replacedRow, replacedValue!);
                 }
 
+                // The attribute that replaces it may be in the same namespace under another prefix, which only the entry holds.
+                _attrs[i].Ns = ns;
                 _attrs[i].Ext = attachExt;
                 _aext[attachExt].Owner = e;
-                _aext[attachExt].Value = null;
+                SetDetachedValue(ref _aext[attachExt], null);
             }
         }
         else
@@ -1051,7 +1053,7 @@ public sealed partial class MutableDocument
 
                 _attrs[row].Ext = attachExt;
                 _aext[attachExt].Owner = e;
-                _aext[attachExt].Value = null;
+                SetDetachedValue(ref _aext[attachExt], null);
             }
         }
 

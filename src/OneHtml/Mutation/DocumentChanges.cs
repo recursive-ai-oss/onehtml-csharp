@@ -54,7 +54,11 @@ public readonly record struct MovedNode(MutableNode Node, MutableNode OldParent,
 /// <param name="LocalName">The local name.</param>
 /// <param name="Old">The value before, or <see langword="null"/> when it was absent.</param>
 /// <param name="New">The value after, or <see langword="null"/> when it is absent.</param>
-public readonly record struct AttributeDelta(AttributeNamespace Namespace, string LocalName, string? Old, string? New);
+public readonly record struct AttributeDelta(AttributeNamespace Namespace, string LocalName, string? Old, string? New)
+{
+    /// <summary>The namespace URI when <see cref="Namespace"/> is <see cref="AttributeNamespace.Other"/>; <see langword="null"/> otherwise (the enum names the namespace then).</summary>
+    public string? NamespaceUri { get; init; }
+}
 
 /// <summary>An element whose attributes changed.</summary>
 /// <param name="Element">The element.</param>

@@ -4,6 +4,7 @@ using System.Threading;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Editing;
 using RecursiveAI.OneHtml.Encodings;
+using RecursiveAI.OneHtml.Parsing;
 
 namespace RecursiveAI.OneHtml.Mutation;
 
@@ -28,8 +29,28 @@ public sealed partial class MutableDocument
         public int Len;
     }
 
-    private const byte FLive = 1;
-    private const byte FIntegration = 2;
+    private AttrRec AttrRecAt(int row) => new() { Name = _aName[row], Ns = AttrNs(row), Off = _aOff[row], Len = _aLen[row] };
+
+    private AttributeNamespace AttrNs(int row) => (AttributeNamespace)((_aFlags[row] & AF.NsMask) >> AF.NsShift);
+
+    private void SetAttrRow(int row, int name, AttributeNamespace ns, int off, int len)
+    {
+        _aName[row] = name;
+        _aFlags[row] = (byte)(AF.ValueSide | ((byte)ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted);
+        _aOff[row] = off;
+        _aLen[row] = len;
+    }
+
+    private void CopyAttrRows(int from, int to, int count)
+    {
+        Array.Copy(_aName, from, _aName, to, count);
+        Array.Copy(_aFlags, from, _aFlags, to, count);
+        Array.Copy(_aOff, from, _aOff, to, count);
+        Array.Copy(_aLen, from, _aLen, to, count);
+    }
+
+    private const ushort FLive = 0x4000;
+    private const ushort FIntegration = F.IntegrationPoint;
 
     private readonly MutableDocumentOptions _opt;
     private readonly NameTable _names;
@@ -44,7 +65,7 @@ public sealed partial class MutableDocument
     // Node columns, indexed by slot.
     private byte[] _kind;
     private byte[] _ns;
-    private byte[] _flags;
+    private ushort[] _flags;
     private int[] _name;
     private int[] _parent;
     private int[] _first;
@@ -68,7 +89,11 @@ public sealed partial class MutableDocument
     private int _sheetNodes;
 
     // Attribute rows and the character pool.
-    private AttrRec[] _attrs = new AttrRec[16];
+    // Attribute rows as columns, in the layout of the arena's attribute columns, so the live query view can read them in place.
+    private int[] _aName = new int[16];
+    private byte[] _aFlags = new byte[16];
+    private int[] _aOff = new int[16];
+    private int[] _aLen = new int[16];
     private int _attrLen;
     private long _attrDead;
     private int _attrLive;
@@ -90,7 +115,7 @@ public sealed partial class MutableDocument
         capacity = Math.Max(capacity, 16);
         _kind = new byte[capacity];
         _ns = new byte[capacity];
-        _flags = new byte[capacity];
+        _flags = new ushort[capacity];
         _name = new int[capacity];
         _parent = new int[capacity];
         _first = new int[capacity];
@@ -136,14 +161,14 @@ public sealed partial class MutableDocument
         {
             d._kind[i] = a.Kind[i];
             d._ns[i] = a.Ns[i];
-            d._flags[i] = (byte)(FLive | ((a.Flags[i] & F.IntegrationPoint) != 0 ? FIntegration : 0));
+            d._flags[i] = (ushort)(FLive | (a.Flags[i] & F.IntegrationPoint) | (a.Kind[i] is (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction ? F.DataSide : 0));
             d._name[i] = a.Name[i];
             d._parent[i] = a.Parent[i];
             d._first[i] = a.First[i];
             d._last[i] = a.Last[i];
             d._next[i] = a.Next[i];
             d._prev[i] = a.Prev[i];
-            d._aux[i] = a.Kind[i] == (byte)NodeKind.Element ? a.Aux[i] : -1;
+            d._aux[i] = a.Kind[i] is (byte)NodeKind.Element or (byte)NodeKind.ShadowRoot ? a.Aux[i] : -1;
             d._owner[i] = -1;
             d._gen[i] = 1;
             if (a.Kind[i] == (byte)NodeKind.ShadowRoot)
@@ -167,7 +192,7 @@ public sealed partial class MutableDocument
             {
                 var at = new Attr(source, a.AttrStart[i] + k);
                 ReadOnlySpan<char> v = at.Value;
-                d._attrs[d._attrLen++] = new AttrRec { Name = a.AName[a.AttrStart[i] + k], Ns = at.Namespace, Off = d.PoolAdd(v), Len = v.Length };
+                d.SetAttrRow(d._attrLen++, a.AName[a.AttrStart[i] + k], at.Namespace, d.PoolAdd(v), v.Length);
             }
 
             d._attrLive += ac;
@@ -179,7 +204,7 @@ public sealed partial class MutableDocument
 
         for (int i = 0; i < a.Count; i++)
         {
-            if (d._aux[i] >= 0)
+            if (d._aux[i] >= 0 && a.Kind[i] == (byte)NodeKind.Element)
             {
                 d._owner[d._aux[i]] = i;
             }
@@ -308,7 +333,7 @@ public sealed partial class MutableDocument
 
         _kind[s] = (byte)kind;
         _ns[s] = (byte)ns;
-        _flags[s] = FLive;
+        _flags[s] = (ushort)(FLive | (kind is NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction ? F.DataSide : 0));
         _name[s] = name;
         _parent[s] = -1;
         _first[s] = -1;
@@ -465,10 +490,10 @@ public sealed partial class MutableDocument
             int st = _attrStart[s];
             for (int k = 0; k < _attrCount[s]; k++)
             {
-                ref AttrRec r = ref _attrs[st + k];
-                Array.Copy(_pool, r.Off, fresh, len, r.Len);
-                r.Off = len;
-                len += r.Len;
+                int row = st + k;
+                Array.Copy(_pool, _aOff[row], fresh, len, _aLen[row]);
+                _aOff[row] = len;
+                len += _aLen[row];
             }
         }
 
@@ -483,15 +508,23 @@ public sealed partial class MutableDocument
     private void EnsureAttrs(int extra)
     {
         long need = (long)_attrLen + extra;
-        if (need > _attrs.Length)
+        if (need > _aName.Length)
         {
-            Array.Resize(ref _attrs, (int)Math.Min(Math.Max(need, (long)_attrs.Length * 2), Array.MaxLength));
+            int cap = (int)Math.Min(Math.Max(need, (long)_aName.Length * 2), Array.MaxLength);
+            Array.Resize(ref _aName, cap);
+            Array.Resize(ref _aFlags, cap);
+            Array.Resize(ref _aOff, cap);
+            Array.Resize(ref _aLen, cap);
         }
     }
 
     private void CompactAttrs()
     {
-        var fresh = new AttrRec[Math.Max(16, _attrLive + _attrLive / 2 + 16)];
+        int freshCap = Math.Max(16, _attrLive + _attrLive / 2 + 16);
+        var freshName = new int[freshCap];
+        var freshFlags = new byte[freshCap];
+        var freshOff = new int[freshCap];
+        var freshLen = new int[freshCap];
         int len = 0;
         for (int s = 0; s < _count; s++)
         {
@@ -506,13 +539,19 @@ public sealed partial class MutableDocument
                 continue;
             }
 
-            Array.Copy(_attrs, _attrStart[s], fresh, len, _attrCount[s]);
+            Array.Copy(_aName, _attrStart[s], freshName, len, _attrCount[s]);
+            Array.Copy(_aFlags, _attrStart[s], freshFlags, len, _attrCount[s]);
+            Array.Copy(_aOff, _attrStart[s], freshOff, len, _attrCount[s]);
+            Array.Copy(_aLen, _attrStart[s], freshLen, len, _attrCount[s]);
             _attrStart[s] = len;
             _attrCap[s] = _attrCount[s];
             len += _attrCount[s];
         }
 
-        _attrs = fresh;
+        _aName = freshName;
+        _aFlags = freshFlags;
+        _aOff = freshOff;
+        _aLen = freshLen;
         _attrLen = len;
         _attrDead = 0;
     }
@@ -594,6 +633,25 @@ public sealed partial class MutableDocument
         return Make(s);
     }
 
+    // A dead slot reads as an empty comment with no links, so tables the live view builds over every slot never follow stale pointers into
+    // slots that have since been reused.
+    private void ClearDeadSlot(int s)
+    {
+        _kind[s] = (byte)NodeKind.Comment;
+        _parent[s] = -1;
+        _first[s] = -1;
+        _last[s] = -1;
+        _next[s] = -1;
+        _prev[s] = -1;
+        _attrCount[s] = 0;
+        _dataLen[s] = 0;
+        _aux[s] = -1;
+        _owner[s] = -1;
+        _idIndexes?.Remove(s);
+        _liveEpoch++;
+        _structVersion++;
+    }
+
     private void ReleaseSlotNow(int s)
     {
         if (_rootCount > 0)
@@ -602,6 +660,7 @@ public sealed partial class MutableDocument
         }
 
         _flags[s] = 0;
+        ClearDeadSlot(s);
         _live--;
         _free.Push(s);
     }
@@ -732,6 +791,7 @@ public sealed partial class MutableDocument
         _dataOff[r] = ShadowBitsOf(root);
         _owner[r] = host;
         _aux[host] = r;
+        _aux[r] = host;
         _rootCount++;
         return r;
     }
@@ -845,6 +905,7 @@ public sealed partial class MutableDocument
                 _dataOff[rd] = _dataOff[sr] | ShadowBits.Clonable;
                 _owner[rd] = d;
                 _aux[d] = rd;
+                _aux[rd] = d;
                 _rootCount++;
                 stack.Push((sr, rd, true));
             }
@@ -877,10 +938,10 @@ public sealed partial class MutableDocument
         {
             case NodeKind.Element:
                 d = CreateElementAtom((ElementNamespace)_ns[s], _name[s]);
-                _flags[d] |= (byte)(_flags[s] & FIntegration);
+                _flags[d] |= (ushort)(_flags[s] & FIntegration);
                 for (int k = 0; k < _attrCount[s]; k++)
                 {
-                    AttrRec r = _attrs[_attrStart[s] + k];
+                    AttrRec r = AttrRecAt(_attrStart[s] + k);
                     AddAttrCore(d, r.Ns, r.Name, _pool.AsSpan(r.Off, r.Len));
                 }
 

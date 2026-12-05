@@ -14,6 +14,10 @@ internal ref struct MatchCtx
     public int Scope;
 
     public InteractionState? State;
+
+    /// <summary>Answers <c>:defined</c> and <c>:state()</c> for a live tree; null reads the attributes only (every element is defined, no state matches).</summary>
+    public ICustomElementProbe? Custom;
+
     public bool Quirks;
 
     /// <summary>True for a query over many elements, which makes per-query caches worthwhile.</summary>
@@ -317,12 +321,12 @@ internal static class SelectorMatcher
     public static Node QueryFirst(Node context, SelectorList list, SelectorMatchOptions? options)
     {
         Document doc = context.Document!;
-        MatchCtx c = Create(context, options, false);
+        MatchCtx c = Create(context, options, doc.IsLive);
         Arena a = c.A;
         int idCandidate = IdFastPath(ref c, context, list);
         if (idCandidate != -2)
         {
-            for (int e = idCandidate; e >= 0; e = doc.Index.NextWithSameId(e))
+            for (int e = idCandidate; e >= 0; e = doc.IsLive ? -1 : doc.Index.NextWithSameId(e))
             {
                 if (e != context.Index && context.Contains(new Node(doc, e)) && MatchList(ref c, list, e))
                 {
@@ -352,7 +356,7 @@ internal static class SelectorMatcher
         int idCandidate = IdFastPath(ref c, context, list);
         if (idCandidate != -2)
         {
-            for (int e = idCandidate; e >= 0; e = doc.Index.NextWithSameId(e))
+            for (int e = idCandidate; e >= 0; e = doc.IsLive ? -1 : doc.Index.NextWithSameId(e))
             {
                 if (e != context.Index && context.Contains(new Node(doc, e)) && MatchList(ref c, list, e))
                 {
@@ -378,7 +382,19 @@ internal static class SelectorMatcher
     /// </summary>
     private static int IdFastPath(ref MatchCtx c, Node context, SelectorList list)
     {
-        if (list.Count != 1 || c.Quirks || list.Items[0].Key.Kind != SelectorKeyKind.Id || c.TreeRoot != 0)
+        if (list.Count != 1 || c.Quirks || list.Items[0].Key.Kind != SelectorKeyKind.Id)
+        {
+            return -2;
+        }
+
+        if (c.Doc.LiveOwner is { } live)
+        {
+            // The live tree keeps an id table per tree scope; an id held by several elements is answered by scanning, so the walk down the
+            // duplicates (each step ordering them by tree position) cannot become quadratic.
+            return live.LiveIdCandidate(c.TreeRoot, list.Items[0].Key.Name);
+        }
+
+        if (c.TreeRoot != 0)
         {
             return -2;
         }
@@ -390,7 +406,7 @@ internal static class SelectorMatcher
     {
         Document doc = context.Document!;
         Arena a = doc.Arena;
-        Node scopeNode = options is not null && !options.Scope.IsNull ? options.Scope : context;
+        Node scopeNode = options is not null && !options.ScopeOverride.IsNull ? options.ScopeOverride : options is not null && !options.Scope.IsNull ? options.Scope : context;
         int scope = -1;
         if (ReferenceEquals(scopeNode.Document, doc))
         {
@@ -405,12 +421,13 @@ internal static class SelectorMatcher
             }
         }
 
-        return new MatchCtx
+        MatchCtx created = new()
         {
             Doc = doc,
             A = a,
             Scope = scope,
             State = options?.State,
+            Custom = options?.Custom,
             Scratch = options?.Scratch,
             Quirks = doc.Mode == QuirksMode.Quirks,
             Bulk = bulk,
@@ -420,6 +437,22 @@ internal static class SelectorMatcher
             SlottedEl = -1,
             PartEl = -1,
         };
+
+        if (doc.LiveOwner is { HasShadowRoots: true })
+        {
+            // A query made from inside a shadow tree runs in that tree's scope: the root's host is the contextual parent of the tree's top level
+            // elements, so ":host > div" and ":host-context(...) p" can match (CSS Scoping 1 §3.2). The host itself is never a result.
+            int r = Node.RootIndex(a, context.Index);
+            if (a.Kind[r] == (byte)NodeKind.ShadowRoot)
+            {
+                created.ScopeRoot = r;
+                created.HostEl = a.Aux[r];
+                created.ElScope = r;
+                created.ElScopeKnown = true;
+            }
+        }
+
+        return created;
     }
 
     // ---- lists and complex selectors ----
@@ -1092,25 +1125,40 @@ internal static class SelectorMatcher
                 return true;
 
             case PseudoKind.FirstChild:
-                return c.Doc.Index.Siblings.Position[el] <= 1;
+            {
+                SiblingPosition(ref c, el, false, out int pos, out _);
+                return pos <= 1;
+            }
+
             case PseudoKind.LastChild:
             {
-                DocumentIndex.SiblingTable t = c.Doc.Index.Siblings;
-                return t.Position[el] >= t.Total[el];
+                SiblingPosition(ref c, el, false, out int pos, out int total);
+                return pos >= total;
             }
 
             case PseudoKind.OnlyChild:
-                return c.Doc.Index.Siblings.Total[el] <= 1;
+            {
+                SiblingPosition(ref c, el, false, out _, out int total);
+                return total <= 1;
+            }
+
             case PseudoKind.FirstOfType:
-                return c.Doc.Index.Types.Position[el] <= 1;
+            {
+                SiblingPosition(ref c, el, true, out int pos, out _);
+                return pos <= 1;
+            }
+
             case PseudoKind.LastOfType:
             {
-                DocumentIndex.SiblingTable t = c.Doc.Index.Types;
-                return t.Position[el] >= t.Total[el];
+                SiblingPosition(ref c, el, true, out int pos, out int total);
+                return pos >= total;
             }
 
             case PseudoKind.OnlyOfType:
-                return c.Doc.Index.Types.Total[el] <= 1;
+            {
+                SiblingPosition(ref c, el, true, out _, out int total);
+                return total <= 1;
+            }
 
             case PseudoKind.HasSlotted:
                 // CSS Scoping 1 §3.4: a slot that has flattened assigned nodes, a nested slot's own assigned (or fallback) nodes included.
@@ -1118,7 +1166,7 @@ internal static class SelectorMatcher
             case PseudoKind.Scope:
                 return c.Scope >= 0 && c.Scope == el;
             case PseudoKind.Defined:
-                return ElementState.IsDefined(n);
+                return c.Custom is { } probe ? probe.IsDefined(n) : ElementState.IsDefined(n);
             case PseudoKind.Link:
             case PseudoKind.AnyLink:
                 return ElementState.IsLink(n);
@@ -1178,6 +1226,9 @@ internal static class SelectorMatcher
                 return ElementState.IsOpen(n);
             case PseudoKind.HeadingAny:
                 return ElementState.HeadingLevel(n) > 0;
+            case PseudoKind.Never:
+                // :state() parses as a never-matching class for the cascade; a live tree whose elements have custom states answers it.
+                return c.Custom is { } states && s.Name == "state" && s.ArgText is { } stateName && states.HasCustomState(n, stateName);
             default:
                 return false;
         }
@@ -1304,20 +1355,76 @@ internal static class SelectorMatcher
         return r;
     }
 
+    /// <summary>
+    /// The 1-based position of an element among its element siblings (or those of its type) and how many there are; 0 for a non-element.
+    /// A snapshot reads a table built once. A live tree changes between calls, so a single match (<c>Matches</c>, <c>Closest</c>) walks the
+    /// siblings instead and a query over many elements builds the table once, after which the tree is not edited until the query returns.
+    /// An element with no parent is its own only sibling (Selectors 4 §14.1).
+    /// </summary>
+    private static void SiblingPosition(ref MatchCtx c, int el, bool byType, out int pos, out int total)
+    {
+        Arena a = c.A;
+        if (!c.Doc.IsLive)
+        {
+            DocumentIndex.SiblingTable t = byType ? c.Doc.Index.Types : c.Doc.Index.Siblings;
+            pos = t.Position[el];
+            total = t.Total[el];
+            return;
+        }
+
+        if (a.Kind[el] != (byte)NodeKind.Element)
+        {
+            pos = 0;
+            total = 0;
+            return;
+        }
+
+        int parent = a.Parent[el];
+        if (parent < 0)
+        {
+            pos = 1;
+            total = 1;
+            return;
+        }
+
+        if (c.Bulk)
+        {
+            DocumentIndex.SiblingTable t = byType ? c.Doc.Index.Types : c.Doc.Index.Siblings;
+            pos = t.Position[el];
+            total = t.Total[el];
+            return;
+        }
+
+        pos = 0;
+        total = 0;
+        for (int x = a.First[parent]; x >= 0; x = a.Next[x])
+        {
+            if (a.Kind[x] != (byte)NodeKind.Element || (byType && (a.Ns[x] != a.Ns[el] || a.Name[x] != a.Name[el])))
+            {
+                continue;
+            }
+
+            total++;
+            if (x == el)
+            {
+                pos = total;
+            }
+        }
+    }
+
     private static bool MatchNth(ref MatchCtx c, Simple s, int el)
     {
         Arena a = c.A;
         bool fromEnd = s.Nth is NthKind.LastChild or NthKind.LastOfType;
         if (s.Sub is null)
         {
-            DocumentIndex.SiblingTable t = s.Nth is NthKind.Child or NthKind.LastChild ? c.Doc.Index.Siblings : c.Doc.Index.Types;
-            int pos = t.Position[el];
+            SiblingPosition(ref c, el, s.Nth is not (NthKind.Child or NthKind.LastChild), out int pos, out int total);
             if (pos == 0)
             {
                 return false;
             }
 
-            return AnB(s.A, s.B, fromEnd ? t.Total[el] - pos + 1 : pos);
+            return AnB(s.A, s.B, fromEnd ? total - pos + 1 : pos);
         }
 
         // "of S": the element must match S and is counted among the siblings that do.

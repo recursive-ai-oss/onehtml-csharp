@@ -10,7 +10,7 @@ namespace RecursiveAI.OneHtml.Mutation;
 /// until the node is released. Reads are live (they see pending edits) and belong to the writer thread; <see cref="Key"/>, equality
 /// and <see cref="IsNull"/> need no synchronization.
 /// </summary>
-public readonly struct MutableNode : IEquatable<MutableNode>
+public readonly partial struct MutableNode : IEquatable<MutableNode>
 {
     private readonly MutableDocument? _doc;
     // The index is declared after the other int on purpose: with the index in the low half of a struct passed by value, a
@@ -105,7 +105,7 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     /// <summary>The DOM <c>textContent</c>: the data of character data, otherwise the data of all descendant text nodes concatenated (not into <c>template</c> content).</summary>
     public string TextContent => D.TextContentOf(S);
 
-    /// <summary><c>getElementById</c> of a tree scope: the first element in tree order below this node (a document, fragment, shadow root or element) whose id is exactly <paramref name="id"/>, or the null node. Never looks into a shadow root or template content.</summary>
+    /// <summary><c>getElementById</c> of a tree scope: the first element in tree order below this node (a document, fragment, shadow root or element) whose id is exactly <paramref name="id"/>, or the null node. Never looks into a shadow root or template content. For a document, fragment or shadow root the answer comes from a table kept current as nodes are inserted, removed and re-identified (built on the first call for that tree), so it costs the same however large the tree is; for an element it walks the subtree.</summary>
     /// <param name="id">An id; the empty string never matches.</param>
     public MutableNode GetElementById(string id)
     {
@@ -113,6 +113,13 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         if (id.Length == 0)
         {
             return default;
+        }
+
+        // The root of a tree scope is answered from the id table the document keeps current; an element walks its own subtree.
+        int self = S;
+        if (D.KindOf(self) is (byte)NodeKind.Document or (byte)NodeKind.DocumentFragment or (byte)NodeKind.ShadowRoot)
+        {
+            return D.Make(D.FirstElementWithId(self, id));
         }
 
         for (MutableNode n = FirstChild; !n.IsNull;)

@@ -545,7 +545,28 @@ bool liveQueryOk = lqDiv.QuerySelector("div p.x") == lqP && lqP.Closest("div") =
     && lqRoot.GetElementById("in") == lqIn && lqDoc.GetElementById("in").IsNull && lqBefore == 1 && lqPs.Count == 2 && lqDoc.HasPendingChanges;
 Console.WriteLine($"liveQueries={liveQueryOk}");
 
-return nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+// Form control state on the node: checkedness with its dirty flag, a disabled control that ignores a click, the submit hook, host-fed state and the narrow restyle.
+var formDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<form><input id=c type=checkbox checked><input id=d type=checkbox disabled><div id=p popover>x</div><button id=s>go</button></form>");
+var formHooks = new FormProbe();
+formDoc.EventHooks = formHooks;
+var formC = formDoc.Root.QuerySelector("#c");
+formC.DispatchEvent(new RecursiveAI.OneHtml.Events.MouseEvent("click", bubbles: true, cancelable: true, composed: true));
+var formD = formDoc.Root.QuerySelector("#d");
+formD.DispatchEvent(new RecursiveAI.OneHtml.Events.MouseEvent("click", bubbles: true, cancelable: true, composed: true));
+formDoc.Root.QuerySelector("#s").DispatchEvent(new RecursiveAI.OneHtml.Events.MouseEvent("click", bubbles: true, cancelable: true, composed: true));
+formDoc.SetFormState(formDoc.Root.QuerySelector("#p"), RecursiveAI.OneHtml.Selectors.FormStateKind.PopoverOpen, true);
+RecursiveAI.OneHtml.Mutation.WorkingSnapshot formSnap = formDoc.Snapshot();
+var formChanges = new List<RecursiveAI.OneHtml.Selectors.FormStateChange>();
+int formTaken = formDoc.TakeFormStateChanges(formSnap, formChanges);
+var formStyles = RecursiveAI.OneHtml.Css.LiveDocumentStyles.Create(RecursiveAI.OneHtml.Css.DocumentStyles.Create(formSnap.Document, new RecursiveAI.OneHtml.Css.StyleContext { FormState = formDoc.GetFormStateOverrides(formSnap) }));
+RecursiveAI.OneHtml.Events.Focus.FocusElementWithSource(formC, RecursiveAI.OneHtml.Css.FocusSource.Keyboard);
+formStyles.ApplyState(formDoc.GetElementStateChange(formSnap));
+bool formOk = !formC.Checked && formC.CheckednessIsDirty && formC.HasAttribute("checked") && !formD.Checked && formHooks.Log == "before-submit"
+    && formTaken > 0 && formDoc.Root.QuerySelector("#p").Matches(":popover-open") && formStyles.GetStyle(formSnap.ToNode(formDoc.Root.QuerySelector("#p"))).GetPropertyValue("display") != "none"
+    && formStyles.Focus.Equals(formSnap.ToNode(formC));
+Console.WriteLine($"formState={formOk}");
+
+return formOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {
@@ -585,4 +606,15 @@ internal sealed class SmokeDefinition : RecursiveAI.OneHtml.Mutation.CustomEleme
     public override void Disconnected(RecursiveAI.OneHtml.Mutation.MutableNode element) => Log.Add("disconnected");
 
     public override void AttributeChanged(RecursiveAI.OneHtml.Mutation.MutableNode element, string localName, string? oldValue, string? newValue, RecursiveAI.OneHtml.AttributeNamespace ns) => Log.Add("attr:" + (newValue ?? oldValue));
+}
+
+internal sealed class FormProbe : RecursiveAI.OneHtml.Events.EventHostHooks
+{
+    public string Log { get; private set; } = string.Empty;
+
+    public override bool BeforeSubmit(RecursiveAI.OneHtml.Mutation.MutableNode form, RecursiveAI.OneHtml.Mutation.MutableNode submitter)
+    {
+        Log = "before-submit";
+        return false;
+    }
 }

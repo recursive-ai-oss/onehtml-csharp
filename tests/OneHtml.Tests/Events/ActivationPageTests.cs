@@ -82,7 +82,7 @@ public class ActivationPageTests
                     }
                     else if (tag == "input")
                     {
-                        n.AddEventListener("input", _ => { if (n.HasAttribute("checked")) { activated.Add(id); } });
+                        n.AddEventListener("input", _ => { if (n.Checked) { activated.Add(id); } });
                     }
                 }
 
@@ -147,20 +147,20 @@ public class ActivationPageTests
         MutableDocument d = EV.Doc("<input id=a type=checkbox><input id=b type=checkbox><input id=c type=checkbox>");
         MutableNode a = EV.In(d, "a"), b = EV.In(d, "b"), c = EV.In(d, "c");
         bool checkedInHandler = false;
-        a.SetEventHandler("click", _ => checkedInHandler = a.HasAttribute("checked"));
+        a.SetEventHandler("click", _ => checkedInHandler = a.Checked);
         a.Click();
         Assert.True(checkedInHandler);
         checkedInHandler = true;
-        b.SetEventHandler("click", _ => checkedInHandler = b.HasAttribute("checked"));
+        b.SetEventHandler("click", _ => checkedInHandler = b.Checked);
         b.DispatchEvent(new DomEvent("click", bubbles: true)); // not a MouseEvent
         Assert.False(checkedInHandler);
-        Assert.False(b.HasAttribute("checked"));
+        Assert.False(b.Checked);
         MutableNode child = d.CreateTextNode("x");
         c.AppendChild(child);
         child.DispatchEvent(new MouseEvent("click")); // does not bubble: the parent control is not an activation target
-        Assert.False(c.HasAttribute("checked"));
+        Assert.False(c.Checked);
         child.DispatchEvent(new MouseEvent("click", bubbles: true));
-        Assert.True(c.HasAttribute("checked"));
+        Assert.True(c.Checked);
     }
 
     [Fact] // legacy-pre-activation-behavior.window.js

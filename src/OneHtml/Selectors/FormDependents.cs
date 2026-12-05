@@ -27,6 +27,23 @@ internal static class FormDependents
                 }
             }
         }
+        else if (kind == FormStateKind.Valid)
+        {
+            // A form or fieldset is :valid when none of its controls is invalid, so a control's validity reaches its ancestor fieldsets and its form owner.
+            for (Node a = element.ParentElement; !a.IsNull; a = a.ParentElement)
+            {
+                if (ElementState.IsHtml(a, "fieldset") || ElementState.IsHtml(a, "form"))
+                {
+                    into.Add(a.Index);
+                }
+            }
+
+            int owner = ElementState.FormOwner(element);
+            if (owner >= 0)
+            {
+                into.Add(owner);
+            }
+        }
         else if (kind == FormStateKind.Checked && element.Document!.Index.Forms.RadioGroupOf.TryGetValue(element.Index, out int group))
         {
             foreach (int member in element.Document.Index.Forms.RadioGroupMembers[group])

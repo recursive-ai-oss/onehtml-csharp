@@ -38,17 +38,17 @@ Not here: hit testing, the UI Events input state machine and default actions (th
 
 DOM 2.9 activation: for a `click` `MouseEvent` the activation target is the target if it has activation behaviour, else the first item of the path with it that sees the event (an item with a null shadow-adjusted target only when the event bubbles). Legacy-pre-activation runs before the path is walked, canceled-activation after a canceled dispatch, activation behaviour after an uncanceled one.
 
-OneHtml owns the parts that only change DOM state (form state is the attribute, `checked`, as everywhere in this library, so toggling is an attribute edit and shows in change sets):
+OneHtml owns the parts that only change DOM state. Checkedness and selectedness are kept on the node with their dirty flag, apart from the `checked` and `selected` attributes (`mutable-document.md` section 15), so toggling is not an attribute edit and shows in no change set. A disabled form control has no activation behaviour at all:
 
 | Element | Behaviour |
 |---|---|
-| `input` checkbox | pre-activation toggles `checked`; canceled restores it; activation fires `input` (bubbles, composed) and `change` (bubbles) when connected |
-| `input` radio | pre-activation checks it and unchecks its group (same form owner, tree and non-empty name); canceled restores the previously checked radio or unchecks this one; activation as for checkbox |
-| `label` | forwards a synthetic untrusted `click` to its control (`for`, else first labelable descendant) unless the click came from the control or interactive content inside the label |
+| `input` checkbox | pre-activation toggles checkedness and sets the dirty flag; canceled restores both; activation fires `input` (bubbles, composed) and `change` (bubbles) when connected |
+| `input` radio | pre-activation checks it and unchecks its group (same form owner, tree and non-empty name); canceled restores this radio and the previously checked one; activation as for checkbox |
+| `label` | calls `FocusLabeledControl`, then forwards a synthetic untrusted `click` to its enabled control (`for`, else first labelable descendant) unless the click came from the control or interactive content inside the label |
 | `summary` | the first summary of a `details` toggles its `open` attribute (the `toggle` event is the host's task) |
-| submit and reset buttons (`input`, `button`) | resolve the form owner (`form` attribute, else nearest ancestor), fire a cancelable `submit` (`SubmitEvent`) or `reset` event, then call the host |
+| submit and reset buttons (`input`, `button`) | resolve the form owner (`form` attribute, else nearest ancestor), ask `BeforeSubmit`, fire a cancelable `submit` (`SubmitEvent`) or `reset` event, then reset the controls' state (reset) and call the host |
 
-Host callbacks (`EventHostHooks`): `FollowHyperlink` (`a`, `area` with `href`), `SubmitForm`, `ResetForm`. Anything else (select popups, caret placement, custom controls) is a host-registered `ActivationBehavior` per element (`SetActivationBehavior`), run after the built-in behaviour. A disabled form control ignores submit, reset and button activation; `node.Click()` does nothing on a disabled control, while `dispatchEvent` of a click reaches it (HTML 4.10.18.5 limits real clicks and `click()` only).
+Host callbacks (`EventHostHooks`): `FollowHyperlink` (`a`, `area` with `href`), `BeforeSubmit`, `SubmitForm`, `ResetForm`, `FocusLabeledControl`, `FocusChanged`. Anything else (select popups, caret placement, custom controls) is a host-registered `ActivationBehavior` per element (`SetActivationBehavior`), run after the built-in behaviour. A disabled form control ignores submit, reset and button activation; `node.Click()` does nothing on a disabled control, while `dispatchEvent` of a click reaches it (HTML 4.10.18.5 limits real clicks and `click()` only).
 
 ## 5. slotchange
 

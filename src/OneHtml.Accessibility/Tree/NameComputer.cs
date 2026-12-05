@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Selectors;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -586,7 +587,7 @@ internal sealed class NameComputer
         Finish(f, AxTextSource.Contents);
     }
 
-    private static string? EmbeddedValue(Node n, AriaRole role)
+    private string? EmbeddedValue(Node n, AriaRole role)
     {
         bool html = n.Namespace == ElementNamespace.Html;
         switch (role.Name)
@@ -608,7 +609,7 @@ internal sealed class NameComputer
             case "listbox":
                 if (html && n.LocalName == "select")
                 {
-                    return SelectedOptionsText(n);
+                    return SelectedOptionsText(n, _styles.Context.HasFormState ? _styles.Context.FormState : null);
                 }
 
                 if (html && n.LocalName == "input")
@@ -652,7 +653,7 @@ internal sealed class NameComputer
         return label is { Length: > 0 } ? label : TreeText.Collapse(option.TextContent ?? string.Empty);
     }
 
-    internal static string SelectedOptionsText(Node select)
+    internal static string SelectedOptionsText(Node select, FormStateOverrides? form = null)
     {
         var sb = new StringBuilder();
         Node firstEnabled = default;
@@ -671,7 +672,7 @@ internal sealed class NameComputer
                 firstEnabled = d;
             }
 
-            if (d.HasAttribute("selected"))
+            if ((form?.GetChecked(d) ?? d.HasAttribute("selected")))
             {
                 lastSelected = d;
                 if (multiple)

@@ -1159,6 +1159,11 @@ public sealed partial class MutableDocument
             OnAttributeChanged(e, atom, previous, value);
         }
 
+        if (ns == AttributeNamespace.None && (atom == _atomChecked || atom == N.Selected))
+        {
+            FormAttributeChanged(e, atom, true);
+        }
+
         if (hooked)
         {
             FireAttribute(e, n, ns, oldValue, value, nsUri);
@@ -1230,6 +1235,11 @@ public sealed partial class MutableDocument
         if (_rootCount > 0 && (removedAtom == _atomSlotAttr || removedAtom == _atomNameAttr))
         {
             OnAttributeChanged(e, removedAtom, removedValue, null);
+        }
+
+        if (removedNs == AttributeNamespace.None && (removedAtom == _atomChecked || removedAtom == N.Selected))
+        {
+            FormAttributeChanged(e, removedAtom, false);
         }
 
         if (_hooks is not null)

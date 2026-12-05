@@ -34,12 +34,12 @@ public class ActivationTests
         MutableDocument d = EV.Doc("<input id=c type=checkbox>");
         MutableNode c = EV.In(d, "c");
         var log = new List<string>();
-        c.AddEventListener("click", e => log.Add("click:" + c.HasAttribute("checked")));
+        c.AddEventListener("click", e => log.Add("click:" + c.Checked));
         c.AddEventListener("input", e => log.Add("input:" + e.EventPhase));
         c.AddEventListener("change", _ => log.Add("change"));
         c.DispatchEvent(new MouseEvent("click", bubbles: true, cancelable: true));
         EV.Is(log, "click:True", "input:AtTarget", "change");
-        Assert.True(c.HasAttribute("checked"));
+        Assert.True(c.Checked);
     }
 
     [Fact] // legacy-canceled-activation: canceling reverts
@@ -49,14 +49,14 @@ public class ActivationTests
         EV.In(d, "c").AddEventListener("click", e => e.PreventDefault());
         EV.In(d, "r2").AddEventListener("click", e => e.PreventDefault());
         Click(d, "c");
-        Assert.False(EV.In(d, "c").HasAttribute("checked"));
+        Assert.False(EV.In(d, "c").Checked);
         Click(d, "r2");
-        Assert.True(EV.In(d, "r1").HasAttribute("checked"));
-        Assert.False(EV.In(d, "r2").HasAttribute("checked"));
+        Assert.True(EV.In(d, "r1").Checked);
+        Assert.False(EV.In(d, "r2").Checked);
         EV.In(d, "r2").RemoveAllEventListeners();
         Click(d, "r2");
-        Assert.False(EV.In(d, "r1").HasAttribute("checked"));
-        Assert.True(EV.In(d, "r2").HasAttribute("checked"));
+        Assert.False(EV.In(d, "r1").Checked);
+        Assert.True(EV.In(d, "r2").Checked);
     }
 
     [Fact] // Event-dispatch-single-activation-behavior: only the innermost activation target runs
@@ -100,12 +100,12 @@ public class ActivationTests
         EV.In(d, "c").AddEventListener("click", e => { clicks++; Assert.False(e.IsTrusted); });
         Click(d, "t");
         Assert.Equal(1, clicks);
-        Assert.True(EV.In(d, "c").HasAttribute("checked"));
+        Assert.True(EV.In(d, "c").Checked);
         Click(d, "b");
         Click(d, "c"); // a click on the control itself is not forwarded again
         Assert.Equal(2, clicks);
         Click(d, "l2");
-        Assert.True(EV.In(d, "c2").HasAttribute("checked"));
+        Assert.True(EV.In(d, "c2").Checked);
     }
 
     [Fact] // summary activation toggles details

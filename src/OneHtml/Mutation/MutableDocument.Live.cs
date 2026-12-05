@@ -38,7 +38,8 @@ public sealed partial class MutableDocument
     private MutableNode _active;
     private MutableNode _target;
     private bool _focusVisible = true;
-    private Dictionary<ulong, (bool? Checked, bool? Disabled, bool? Indeterminate)>? _formStates;
+    // Form state the host or an activation set, two bits per FormStateKind (as FormStateOverrides packs it): 0 none, 1 true, 2 false.
+    private Dictionary<ulong, ushort>? _formStates;
     private FormStateOverrides? _formOverrides;
 
     private const int SelectorCacheLimit = 512;
@@ -97,37 +98,76 @@ public sealed partial class MutableDocument
     }
 
     /// <summary>
-    /// Overrides what the attributes say about an element's checkedness for <c>:checked</c> (and the radio group rules that follow from it); null
-    /// goes back to the attribute. The override lives until set to null, the element is released or <see cref="ClearFormStateOverrides"/> runs.
+    /// Sets the checkedness of an <c>input</c> checkbox or radio button, or the selectedness of an <c>option</c>, to a value that no longer follows the
+    /// <c>checked</c> or <c>selected</c> attribute: the element's dirty checkedness flag is set (HTML 4.10.5.4). <see langword="null"/> clears the
+    /// flag and goes back to the attribute. The state lives until cleared, the element is released or <see cref="ClearFormStateOverrides"/> runs.
+    /// This sets the one element only; <see cref="MutableNode.Checked"/> also unchecks the rest of a radio group.
     /// </summary>
     /// <param name="element">An element of this document.</param>
     /// <param name="value">The checkedness, or null to read the attribute.</param>
     /// <exception cref="DomException">The element is stale or belongs to another document.</exception>
     /// <exception cref="ArgumentException">The node is not an element.</exception>
-    public void SetCheckedOverride(MutableNode element, bool? value) => SetForm(element, value, 0);
+    public void SetCheckedOverride(MutableNode element, bool? value)
+    {
+        SetFormState(element, FormStateKind.Checked, value);
+        SetDirtyChecked(element, value is not null);
+    }
 
     /// <summary>Overrides what the attributes and ancestor fieldsets say about whether an element is disabled; null reads them again.</summary>
     /// <param name="element">An element of this document.</param>
     /// <param name="value">The disabledness, or null.</param>
     /// <exception cref="DomException">The element is stale or belongs to another document.</exception>
     /// <exception cref="ArgumentException">The node is not an element.</exception>
-    public void SetDisabledOverride(MutableNode element, bool? value) => SetForm(element, value, 1);
+    public void SetDisabledOverride(MutableNode element, bool? value) => SetFormState(element, FormStateKind.Disabled, value);
 
     /// <summary>Overrides the <c>indeterminate</c> property of an element for <c>:indeterminate</c>; null reads the attributes again.</summary>
     /// <param name="element">An element of this document.</param>
     /// <param name="value">The property value, or null.</param>
     /// <exception cref="DomException">The element is stale or belongs to another document.</exception>
     /// <exception cref="ArgumentException">The node is not an element.</exception>
-    public void SetIndeterminateOverride(MutableNode element, bool? value) => SetForm(element, value, 2);
+    public void SetIndeterminateOverride(MutableNode element, bool? value) => SetFormState(element, FormStateKind.Indeterminate, value);
 
-    /// <summary>Drops every form state override.</summary>
+    /// <summary>Drops every form state override, host-fed validity, interaction, popover and modal state, and every dirty flag.</summary>
     public void ClearFormStateOverrides()
     {
+        if (_formStates is not null)
+        {
+            foreach (ulong key in _formStates.Keys)
+            {
+                NoteFormChange(key);
+            }
+        }
+
         _formStates = null;
         _formOverrides = null;
+        _formDirty = null;
     }
 
-    private void SetForm(MutableNode element, bool? value, int which)
+    /// <summary>
+    /// One piece of form state of an element: the dirty-checkedness-aware checkedness, a disabled or indeterminate override, the validity and
+    /// user-interacted flag the host fed, or the popover and modal state the host fed. Null means no state is set, so the attributes (or the default) apply.
+    /// </summary>
+    /// <param name="element">An element of this document.</param>
+    /// <param name="kind">Which state.</param>
+    /// <returns>The state, or null.</returns>
+    /// <exception cref="DomException">The element is stale or belongs to another document.</exception>
+    public bool? GetFormState(MutableNode element, FormStateKind kind)
+    {
+        Check(element);
+        return _formStates is not null && _formStates.TryGetValue(element.Key, out ushort f) ? DecodeForm(f, kind) : null;
+    }
+
+    /// <summary>
+    /// Sets one piece of form state of an element, literally (nothing else changes with it), and records the change for
+    /// <see cref="TakeFormStateChanges"/>. For <see cref="FormStateKind.Valid"/> and <see cref="FormStateKind.UserInteracted"/> this is how the host reports constraint
+    /// validation and user edits; for <see cref="FormStateKind.PopoverOpen"/> and <see cref="FormStateKind.Modal"/>, the top layer.
+    /// </summary>
+    /// <param name="element">An element of this document.</param>
+    /// <param name="kind">Which state.</param>
+    /// <param name="value">The value, or null to clear it.</param>
+    /// <exception cref="DomException">The element is stale or belongs to another document.</exception>
+    /// <exception cref="ArgumentException">The node is not an element.</exception>
+    public void SetFormState(MutableNode element, FormStateKind kind, bool? value)
     {
         int s = Check(element);
         if (_kind[s] != (byte)NodeKind.Element)
@@ -135,25 +175,38 @@ public sealed partial class MutableDocument
             throw new ArgumentException("The node is not an element.", nameof(element));
         }
 
-        _formStates ??= [];
-        _formStates.TryGetValue(element.Key, out (bool? Checked, bool? Disabled, bool? Indeterminate) cur);
-        cur = which switch
+        SetFormFlag(element.Key, kind, value);
+    }
+
+    private void SetFormFlag(ulong key, FormStateKind kind, bool? value)
+    {
+        ushort cur = 0;
+        _formStates?.TryGetValue(key, out cur);
+        int shift = (int)kind * 2;
+        ushort now = (ushort)((cur & ~(3 << shift)) | ((value is null ? 0 : value.Value ? 1 : 2) << shift));
+        if (now == cur)
         {
-            0 => (value, cur.Disabled, cur.Indeterminate),
-            1 => (cur.Checked, value, cur.Indeterminate),
-            _ => (cur.Checked, cur.Disabled, value),
-        };
-        if (cur.Checked is null && cur.Disabled is null && cur.Indeterminate is null)
+            return;
+        }
+
+        if (now == 0)
         {
-            _formStates.Remove(element.Key);
+            _formStates!.Remove(key);
         }
         else
         {
-            _formStates[element.Key] = cur;
+            (_formStates ??= [])[key] = now;
         }
 
         _formOverrides = null;
+        NoteFormChange(key);
     }
+
+    private static bool? DecodeForm(ushort flags, FormStateKind kind) => ((flags >> ((int)kind * 2)) & 3) switch { 1 => true, 2 => false, _ => null };
+
+    // The state of an element for the code that reads it (activation, focusability): the override, or null.
+    internal bool? FormFlag(MutableNode element, FormStateKind kind) =>
+        _formStates is not null && _formStates.TryGetValue(element.Key, out ushort f) ? DecodeForm(f, kind) : null;
 
     private MutableNode CheckOwn(MutableNode node)
     {
@@ -325,30 +378,32 @@ public sealed partial class MutableDocument
 
     private Node LiveHandle(MutableNode n) => n.IsNull || !Alive(n.Key) ? default : new Node(_liveDoc!, n.Slot);
 
-    private FormStateOverrides BuildFormOverrides()
+    private FormStateOverrides BuildFormOverrides() => BuildFormOverrides(_liveDoc!, null);
+
+    // The overrides as a document's nodes see them: through a snapshot's map when one is given, else by slot on the live view.
+    private FormStateOverrides BuildFormOverrides(Document doc, WorkingSnapshot? via)
     {
         var changes = new List<FormStateChange>();
-        foreach (KeyValuePair<ulong, (bool? Checked, bool? Disabled, bool? Indeterminate)> kv in _formStates!)
+        foreach (KeyValuePair<ulong, ushort> kv in _formStates!)
         {
             if (!Alive(kv.Key))
             {
                 continue;
             }
 
-            var n = new Node(_liveDoc!, (int)(uint)kv.Key);
-            if (kv.Value.Checked is { } c)
+            int index = via is null ? (int)(uint)kv.Key : via.IndexOf(kv.Key);
+            if (index < 0)
             {
-                changes.Add(FormStateChange.Checked(n, c));
+                continue;
             }
 
-            if (kv.Value.Disabled is { } d)
+            var n = new Node(doc, index);
+            for (int k = 0; k <= (int)FormStateKind.Modal; k++)
             {
-                changes.Add(FormStateChange.Disabled(n, d));
-            }
-
-            if (kv.Value.Indeterminate is { } i)
-            {
-                changes.Add(FormStateChange.Indeterminate(n, i));
+                if (DecodeForm(kv.Value, (FormStateKind)k) is { } v)
+                {
+                    changes.Add(new FormStateChange(n, (FormStateKind)k, v));
+                }
             }
         }
 

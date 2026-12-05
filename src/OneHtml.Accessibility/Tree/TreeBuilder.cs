@@ -35,12 +35,15 @@ internal sealed class TreeBuilder
         _plan = plan;
         _doc = doc;
         _styles = styles;
-        _stateHelpers = new StateHelpers(doc, a => _roles[a].Role is { Name: "listbox" or "tablist" or "tree" or "treegrid" });
+        _stateHelpers = new StateHelpers(doc, a => _roles[a].Role is { Name: "listbox" or "tablist" or "tree" or "treegrid" })
+        {
+            Form = styles.Context.HasFormState ? styles.Context.FormState : null,
+        };
         _opt = options;
         _ct = ct;
         _layout = options.Facts is { } facts ? new LayoutRules(facts, styles) : null;
         // Made once per build, not per element: a lambda or method group converted for each call allocates each time.
-        _selectValue = e => TreeText.ApplyTextTransform(NameComputer.SelectedOptionsText(e), _styles.GetStyle(e).GetPropertyValue("text-transform"));
+        _selectValue = e => TreeText.ApplyTextTransform(NameComputer.SelectedOptionsText(e, _styles.Context.HasFormState ? _styles.Context.FormState : null), _styles.GetStyle(e).GetPropertyValue("text-transform"));
         _optionSelected = OptionSelected;
     }
 
@@ -1107,6 +1110,9 @@ internal sealed class TreeBuilder
     /// last option with the attribute, else, when the select shows one row, the first option that is not disabled. Null when the option
     /// belongs to no select (a datalist).
     /// </summary>
+    // The option's selectedness flag: the form state (a user or script chose it) over the selected attribute, HTML 4.10.7.
+    private bool OptionIsSelected(Node option) => _stateHelpers.Form?.GetChecked(option) ?? option.HasAttribute("selected");
+
     private bool? OptionSelected(Node option)
     {
         Node select = FlatTree.ParentElement(option);
@@ -1122,7 +1128,7 @@ internal sealed class TreeBuilder
 
         if (select.HasAttribute("multiple"))
         {
-            return option.HasAttribute("selected");
+            return OptionIsSelected(option);
         }
 
         if (!_selectedOption.TryGetValue(select.Index, out int chosen))
@@ -1137,7 +1143,7 @@ internal sealed class TreeBuilder
                     continue;
                 }
 
-                if (d.HasAttribute("selected"))
+                if (OptionIsSelected(d))
                 {
                     chosen = d.Index;
                 }

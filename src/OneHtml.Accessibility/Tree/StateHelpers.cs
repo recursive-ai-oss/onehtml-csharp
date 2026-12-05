@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Selectors;
 using System;
 using System.Collections.Generic;
 using RecursiveAI.OneHtml.Accessibility.Aria;
@@ -16,6 +17,12 @@ internal sealed class StateHelpers
     private Dictionary<(int Form, string Name), bool>? _radioGroups;
 
     private readonly Func<Node, bool> _isContainer;
+
+    /// <summary>The form state of the style context the tree is built under (checkedness a user or script set), or null for none.</summary>
+    public FormStateOverrides? Form { get; init; }
+
+    /// <summary>The checkedness of a checkbox or radio button: the form state when it has one, else the <c>checked</c> attribute.</summary>
+    public bool IsChecked(Node el) => Form?.GetChecked(el) ?? HtmlSemantics.Has(el, "checked");
 
     /// <summary>Creates the helpers for one tree build; <paramref name="isSelectionContainer"/> says whether an element is a list box, tab list or tree.</summary>
     public StateHelpers(Document doc, Func<Node, bool> isSelectionContainer)
@@ -136,7 +143,7 @@ internal sealed class StateHelpers
         string name = radio.GetAttribute("name") ?? string.Empty;
         if (name.Length == 0)
         {
-            return HtmlSemantics.Has(radio, "required") && !HtmlSemantics.Has(radio, "checked");
+            return HtmlSemantics.Has(radio, "required") && !IsChecked(radio);
         }
 
         return _radioGroups.TryGetValue((FormOf(radio), name), out bool missing) && missing;
@@ -178,7 +185,7 @@ internal sealed class StateHelpers
                 required.Add(key);
             }
 
-            if (HtmlSemantics.Has(e, "checked"))
+            if (IsChecked(e))
             {
                 checkedGroups.Add(key);
             }

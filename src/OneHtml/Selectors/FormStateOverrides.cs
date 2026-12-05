@@ -15,6 +15,25 @@ public enum FormStateKind : byte
 
     /// <summary>The <c>indeterminate</c> state of a checkbox (<c>:indeterminate</c>).</summary>
     Indeterminate = 2,
+
+    /// <summary>
+    /// The constraint validity of a control, <c>form</c> or <c>fieldset</c> as the host computed it (HTML 4.10.20): true is valid, false is invalid.
+    /// Constraint validation itself (custom validity, script-set values) is the host's; without an override the attribute-based approximation answers
+    /// (<c>:valid</c>, <c>:invalid</c>, <c>:user-valid</c>, <c>:user-invalid</c>).
+    /// </summary>
+    Valid = 3,
+
+    /// <summary>
+    /// The user-interacted flag of a control (Selectors 4 6.3: the user has edited the control, or tried to submit its form). True lets
+    /// <c>:user-valid</c> and <c>:user-invalid</c> match according to the control's validity.
+    /// </summary>
+    UserInteracted = 4,
+
+    /// <summary>The popover showing state of an element with a <c>popover</c> attribute, or a <c>dialog</c> shown as a popover (<c>:popover-open</c>); fed by the host.</summary>
+    PopoverOpen = 5,
+
+    /// <summary>Whether an element is in the top layer as a modal (a <c>dialog</c> shown with <c>showModal()</c>, or fullscreen) for <c>:modal</c>; fed by the host.</summary>
+    Modal = 6,
 }
 
 /// <summary>
@@ -57,6 +76,26 @@ public readonly struct FormStateChange
     /// <param name="element">The element.</param>
     /// <param name="value">The value, or <see langword="null"/> to read the attributes (not indeterminate).</param>
     public static FormStateChange Indeterminate(Node element, bool? value) => new(element, FormStateKind.Indeterminate, value);
+
+    /// <summary>Sets the constraint validity the host computed for a control, form or fieldset.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True for valid, false for invalid, or <see langword="null"/> to use the attribute-based approximation.</param>
+    public static FormStateChange Valid(Node element, bool? value) => new(element, FormStateKind.Valid, value);
+
+    /// <summary>Sets the user-interacted flag of a control.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">The flag, or <see langword="null"/> for false.</param>
+    public static FormStateChange UserInteracted(Node element, bool? value) => new(element, FormStateKind.UserInteracted, value);
+
+    /// <summary>Sets whether a popover is showing.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">The state, or <see langword="null"/> for not showing.</param>
+    public static FormStateChange PopoverOpen(Node element, bool? value) => new(element, FormStateKind.PopoverOpen, value);
+
+    /// <summary>Sets whether an element is a modal in the top layer.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">The state, or <see langword="null"/> for not modal.</param>
+    public static FormStateChange Modal(Node element, bool? value) => new(element, FormStateKind.Modal, value);
 }
 
 /// <summary>
@@ -83,8 +122,10 @@ public readonly struct FormStateChange
 /// disabled <c>fieldset</c> disables the controls in it (except in its first <c>legend</c>) and a disabled <c>optgroup</c> its options;
 /// <c>:read-only</c> and <c>:read-write</c> follow disabledness; a radio button is <c>:indeterminate</c> when no member of its named group is
 /// checked (its own checkedness when it has no name). Not following: <c>:default</c> (it reads content attributes), <c>:required</c>,
-/// <c>:optional</c>, <c>:placeholder-shown</c> and the constraint-validation pseudo-classes <c>:valid</c>, <c>:invalid</c>, <c>:in-range</c> and
-/// <c>:out-of-range</c>, which keep reading attributes (script-set values and custom validity are not modelled).
+/// <c>:optional</c>, <c>:placeholder-shown</c>, <c>:in-range</c> and <c>:out-of-range</c>, which keep reading attributes (script-set values
+/// and custom validity are not modelled). <c>:valid</c> and <c>:invalid</c> read attributes too unless the host states a validity with
+/// <see cref="FormStateKind.Valid"/>; <c>:user-valid</c> and <c>:user-invalid</c> also need <see cref="FormStateKind.UserInteracted"/>; <c>:popover-open</c>
+/// and <c>:modal</c> read <see cref="FormStateKind.PopoverOpen"/> and <see cref="FormStateKind.Modal"/>.
 /// </para>
 /// </remarks>
 public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
@@ -92,18 +133,22 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     private const int CheckedShift = 0;
     private const int DisabledShift = 2;
     private const int IndeterminateShift = 4;
+    private const int ValidShift = 6;
+    private const int UserInteractedShift = 8;
+    private const int PopoverOpenShift = 10;
+    private const int ModalShift = 12;
 
     /// <summary>No overrides.</summary>
     public static FormStateOverrides Empty { get; } = new(null, null);
 
     private readonly Document? _doc;
-    private readonly Dictionary<int, byte>? _sparse;
-    private readonly byte[]? _dense;
+    private readonly Dictionary<int, ushort>? _sparse;
+    private readonly ushort[]? _dense;
     private Dictionary<int, int>? _deltaSparse;
     private int[]? _deltaDense;
     private int _count;
 
-    private FormStateOverrides(Document? doc, Dictionary<int, byte>? sparse)
+    private FormStateOverrides(Document? doc, Dictionary<int, ushort>? sparse)
     {
         _doc = doc;
         _sparse = sparse;
@@ -113,7 +158,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     private FormStateOverrides(Document doc)
     {
         _doc = doc;
-        _dense = new byte[doc.NodeCount];
+        _dense = new ushort[doc.NodeCount];
         _deltaDense = new int[doc.Index.Forms.RadioGroupMembers.Length];
     }
 
@@ -135,6 +180,22 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <param name="element">The element.</param>
     public bool? GetIndeterminate(Node element) => Decode(Read(element), IndeterminateShift);
 
+    /// <summary>The host-computed validity override of an element, or <see langword="null"/> when it reads its attributes.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetValid(Node element) => Decode(Read(element), ValidShift);
+
+    /// <summary>The user-interacted flag of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetUserInteracted(Node element) => Decode(Read(element), UserInteractedShift);
+
+    /// <summary>The popover-open state of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetPopoverOpen(Node element) => Decode(Read(element), PopoverOpenShift);
+
+    /// <summary>The modal state of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetModal(Node element) => Decode(Read(element), ModalShift);
+
     /// <summary>These overrides with one checkedness changed.</summary>
     /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
     /// <param name="value">The value, or <see langword="null"/> to remove the override.</param>
@@ -152,6 +213,30 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <param name="value">The value, or <see langword="null"/> to remove the override.</param>
     /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
     public FormStateOverrides WithIndeterminate(Node element, bool? value) => With(FormStateChange.Indeterminate(element, value));
+
+    /// <summary>These overrides with one host-computed validity changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">True for valid, false for invalid, or <see langword="null"/> to remove the override.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithValid(Node element, bool? value) => With(FormStateChange.Valid(element, value));
+
+    /// <summary>These overrides with one user-interacted flag changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The flag, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithUserInteracted(Node element, bool? value) => With(FormStateChange.UserInteracted(element, value));
+
+    /// <summary>These overrides with one popover-open state changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithPopoverOpen(Node element, bool? value) => With(FormStateChange.PopoverOpen(element, value));
+
+    /// <summary>These overrides with one modal state changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithModal(Node element, bool? value) => With(FormStateChange.Modal(element, value));
 
     /// <summary>These overrides with one change applied.</summary>
     /// <param name="change">The change.</param>
@@ -174,7 +259,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
             return this;
         }
 
-        var copy = new FormStateOverrides(doc, _sparse is null ? [] : new Dictionary<int, byte>(_sparse));
+        var copy = new FormStateOverrides(doc, _sparse is null ? [] : new Dictionary<int, ushort>(_sparse));
         if (_deltaSparse is not null)
         {
             copy._deltaSparse = new Dictionary<int, int>(_deltaSparse);
@@ -212,7 +297,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
             return false;
         }
 
-        foreach ((int index, byte flags) in Entries())
+        foreach ((int index, ushort flags) in Entries())
         {
             if (other.Get(index) != flags)
             {
@@ -230,7 +315,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     public override int GetHashCode()
     {
         int h = _count;
-        foreach ((int index, byte flags) in Entries())
+        foreach ((int index, ushort flags) in Entries())
         {
             h += index * 31 + flags;
         }
@@ -242,21 +327,40 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
 
     internal static FormStateOverrides CreateLive(Document doc) => new(doc);
 
-    internal byte Get(int index)
+    internal ushort Get(int index)
     {
         if (_dense is not null)
         {
-            return (uint)index < (uint)_dense.Length ? _dense[index] : (byte)0;
+            return (uint)index < (uint)_dense.Length ? _dense[index] : (ushort)0;
         }
 
-        return _sparse is not null && _sparse.TryGetValue(index, out byte f) ? f : (byte)0;
+        return _sparse is not null && _sparse.TryGetValue(index, out ushort f) ? f : (ushort)0;
     }
 
-    internal static bool? CheckedOf(byte flags) => Decode(flags, CheckedShift);
+    internal static bool? CheckedOf(ushort flags) => Decode(flags, CheckedShift);
 
-    internal static bool? DisabledOf(byte flags) => Decode(flags, DisabledShift);
+    internal static bool? DisabledOf(ushort flags) => Decode(flags, DisabledShift);
 
-    internal static bool? IndeterminateOf(byte flags) => Decode(flags, IndeterminateShift);
+    internal static bool? IndeterminateOf(ushort flags) => Decode(flags, IndeterminateShift);
+
+    internal static bool? ValidOf(ushort flags) => Decode(flags, ValidShift);
+
+    internal static bool? UserInteractedOf(ushort flags) => Decode(flags, UserInteractedShift);
+
+    internal static bool? PopoverOpenOf(ushort flags) => Decode(flags, PopoverOpenShift);
+
+    internal static bool? ModalOf(ushort flags) => Decode(flags, ModalShift);
+
+    private static int ShiftOf(FormStateKind kind) => kind switch
+    {
+        FormStateKind.Checked => CheckedShift,
+        FormStateKind.Disabled => DisabledShift,
+        FormStateKind.Indeterminate => IndeterminateShift,
+        FormStateKind.Valid => ValidShift,
+        FormStateKind.UserInteracted => UserInteractedShift,
+        FormStateKind.PopoverOpen => PopoverOpenShift,
+        _ => ModalShift,
+    };
 
     /// <summary>The checked members a radio group gains (or loses, when negative) from the overrides, relative to its attributes.</summary>
     internal int GroupDelta(int group)
@@ -276,10 +380,10 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <summary>Applies one change in place; true when it changed anything. Only for instances this class created for in-place use, and for building a copy.</summary>
     internal bool Set(int index, FormStateKind kind, bool? value)
     {
-        int shift = kind switch { FormStateKind.Checked => CheckedShift, FormStateKind.Disabled => DisabledShift, _ => IndeterminateShift };
+        int shift = ShiftOf(kind);
         int v = value is null ? 0 : value.Value ? 1 : 2;
-        byte old = Get(index);
-        byte now = (byte)((old & ~(3 << shift)) | (v << shift));
+        ushort old = Get(index);
+        ushort now = (ushort)((old & ~(3 << shift)) | (v << shift));
         if (old == now)
         {
             return false;
@@ -329,10 +433,10 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         return true;
     }
 
-    private static int EffectiveChecked(byte flags, bool attribute) => Decode(flags, CheckedShift) is { } b ? (b ? 1 : 0) : (attribute ? 1 : 0);
+    private static int EffectiveChecked(ushort flags, bool attribute) => Decode(flags, CheckedShift) is { } b ? (b ? 1 : 0) : (attribute ? 1 : 0);
 
     /// <summary>The elements with overrides and their flag bytes, in no defined order.</summary>
-    internal IEnumerable<(int Index, byte Flags)> Entries()
+    internal IEnumerable<(int Index, ushort Flags)> Entries()
     {
         if (_dense is not null)
         {
@@ -346,7 +450,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
         else if (_sparse is not null)
         {
-            foreach (KeyValuePair<int, byte> kv in _sparse)
+            foreach (KeyValuePair<int, ushort> kv in _sparse)
             {
                 yield return (kv.Key, kv.Value);
             }
@@ -362,7 +466,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
 
         var copy = new FormStateOverrides(_doc, []);
-        foreach ((int index, byte flags) in Entries())
+        foreach ((int index, ushort flags) in Entries())
         {
             copy.SetFlags(index, flags);
         }
@@ -384,7 +488,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
 
         var copy = new FormStateOverrides(newDoc, []);
-        foreach ((int index, byte flags) in Entries())
+        foreach ((int index, ushort flags) in Entries())
         {
             int to = oldToNew is null ? index : index < oldToNew.Length ? oldToNew[index] : -1;
             if (to >= 0 && to < newDoc.NodeCount && newDoc.Arena.Kind[to] == (byte)NodeKind.Element)
@@ -399,32 +503,36 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <summary>Applies every override of <paramref name="other"/> (same document) to this in-place instance.</summary>
     internal void CopyFrom(FormStateOverrides other)
     {
-        foreach ((int index, byte flags) in other.Entries())
+        foreach ((int index, ushort flags) in other.Entries())
         {
             SetFlags(index, flags);
         }
     }
 
     internal bool? ValueOf(int index, FormStateKind kind) =>
-        Decode(Get(index), kind switch { FormStateKind.Checked => CheckedShift, FormStateKind.Disabled => DisabledShift, _ => IndeterminateShift });
+        Decode(Get(index), ShiftOf(kind));
 
-    private void SetFlags(int index, byte flags)
+    private void SetFlags(int index, ushort flags)
     {
         Set(index, FormStateKind.Checked, Decode(flags, CheckedShift));
         Set(index, FormStateKind.Disabled, Decode(flags, DisabledShift));
         Set(index, FormStateKind.Indeterminate, Decode(flags, IndeterminateShift));
+        Set(index, FormStateKind.Valid, Decode(flags, ValidShift));
+        Set(index, FormStateKind.UserInteracted, Decode(flags, UserInteractedShift));
+        Set(index, FormStateKind.PopoverOpen, Decode(flags, PopoverOpenShift));
+        Set(index, FormStateKind.Modal, Decode(flags, ModalShift));
     }
 
-    private static bool? Decode(byte flags, int shift) => ((flags >> shift) & 3) switch { 1 => true, 2 => false, _ => null };
+    private static bool? Decode(ushort flags, int shift) => ((flags >> shift) & 3) switch { 1 => true, 2 => false, _ => null };
 
-    private byte Read(Node element)
+    private ushort Read(Node element)
     {
         if (element.IsNull || !element.IsElement)
         {
             throw new ArgumentException("The node is not an element.", nameof(element));
         }
 
-        return _count == 0 || !ReferenceEquals(element.Document, _doc) ? (byte)0 : Get(element.Index);
+        return _count == 0 || !ReferenceEquals(element.Document, _doc) ? (ushort)0 : Get(element.Index);
     }
 
     private static void Check(Node element, ref Document? doc)

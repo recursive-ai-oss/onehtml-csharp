@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Selectors;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -34,7 +35,7 @@ public static class HtmlImplicitProperties
     }
 
     /// <summary>Appends what <see cref="Get"/> lists to a list the caller owns, so a caller that reads it at once can reuse one list.</summary>
-    internal static void Fill(Node element, List<ImplicitProperty> result)
+    internal static void Fill(Node element, List<ImplicitProperty> result, FormStateOverrides? form = null)
     {
         if (!HtmlSemantics.IsHtml(element))
         {
@@ -62,7 +63,8 @@ public static class HtmlImplicitProperties
         // att-checked, att-checked-absent: input type=checkbox or radio.
         if (type is HtmlInputType.Checkbox or HtmlInputType.Radio)
         {
-            bool on = HtmlSemantics.Has(element, "checked");
+            // The checkedness, not the attribute: a user or script that changed it set the dirty flag (HTML 4.10.5.4).
+            bool on = form?.GetChecked(element) ?? HtmlSemantics.Has(element, "checked");
             result.Add(new ImplicitProperty("aria-checked", on ? "true" : "false", on ? "checked" : "checked-absent"));
         }
 
@@ -99,7 +101,7 @@ public static class HtmlImplicitProperties
         // att-selected
         if (local == "option")
         {
-            result.Add(new ImplicitProperty("aria-selected", HtmlSemantics.Has(element, "selected") ? "true" : "false", "selected"));
+            result.Add(new ImplicitProperty("aria-selected", (form?.GetChecked(element) ?? HtmlSemantics.Has(element, "selected")) ? "true" : "false", "selected"));
         }
 
         // att-list: the datalist the list attribute names.

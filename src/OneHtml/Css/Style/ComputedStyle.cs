@@ -415,7 +415,7 @@ public sealed partial class ComputedStyle
             return SerializeGridLanes();
         }
 
-        return null;
+        return SerializePlacementShorthand(property);
     }
 
     // The grid-lanes shorthand as its longhands form it: the area string, the track list, then the direction. The tracks of the axis the

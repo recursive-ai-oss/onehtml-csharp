@@ -278,6 +278,16 @@ public static class DeclarationSupport
         }
 
         PropertyInfo target = PropertyTable.ResolveAlias(info);
+        if (target.Name is "font-variant-ligatures" or "font-variant-alternates" or "font-variant-numeric" or "font-variant-east-asian")
+        {
+            return Shorthands.IsFontVariantLonghand(target.Name, r);
+        }
+
+        if (target.Name is "grid-row-start" or "grid-row-end" or "grid-column-start" or "grid-column-end")
+        {
+            return Shorthands.IsGridLine(r);
+        }
+
         if (AnimationGrammar.Handles(target.Name))
         {
             return AnimationGrammar.IsValid(target.Name, r);
@@ -322,7 +332,7 @@ public static class DeclarationSupport
     private const string Baseline = "[ first | last ]? baseline";
     private const string Overflow = "[ unsafe | safe ]";
 
-    private static string? AlignmentGrammar(string name) => name switch
+    internal static string? AlignmentGrammar(string name) => name switch
     {
         "align-items" => "normal | stretch | " + Baseline + " | " + Overflow + "? [ normal | " + SelfPosition + " ]",
         "justify-items" => "normal | stretch | " + Baseline + " | " + Overflow + "? [ normal | " + SelfPosition + " | left | right ] | legacy | legacy && [ left | right | center ]",

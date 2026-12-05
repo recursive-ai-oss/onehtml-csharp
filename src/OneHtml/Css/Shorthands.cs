@@ -68,7 +68,8 @@ public sealed class ShorthandExpansion
 /// Shorthand expansion (CSS Cascade 5 §3.1 and the shorthands' own grammars). Real grammars exist for the
 /// box-model shorthands (<c>margin</c>, <c>padding</c>, <c>inset</c>, <c>border-*</c>, <c>overflow</c>, <c>gap</c>), <c>outline</c>,
 /// <c>border-block</c> and <c>border-inline</c>, <c>text-decoration</c>, <c>list-style</c>, <c>white-space</c>, <c>text-wrap</c>, <c>font</c>,
-/// <c>background</c> (and <c>background-position</c>), <c>transition</c> and <c>animation</c>. Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
+/// <c>background</c> (and <c>background-position</c>), <c>transition</c> and <c>animation</c>, <c>place-content</c>, <c>place-items</c>, <c>place-self</c>,
+/// <c>columns</c>, <c>grid-area</c>, <c>grid-row</c>, <c>grid-column</c>, <c>font-variant</c> and <c>font-synthesis</c>. Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
 /// </summary>
 public static partial class Shorthands
 {
@@ -142,6 +143,11 @@ public static partial class Shorthands
             Kind.WhiteSpace => WhiteSpace(r, slots),
             Kind.TextWrap => TextWrap(r, slots),
             Kind.GridLanes => GridLanes(r, slots),
+            Kind.Place => Place(r, info, slots),
+            Kind.Columns => Columns(r, slots),
+            Kind.GridPlacement => GridPlacement(r, info, slots),
+            Kind.FontVariant => FontVariant(r, slots),
+            Kind.FontSynthesis => FontSynthesis(r, slots),
             _ => false,
         };
         if (!ok)
@@ -191,6 +197,11 @@ public static partial class Shorthands
         WhiteSpace,
         TextWrap,
         GridLanes,
+        Place,
+        Columns,
+        GridPlacement,
+        FontVariant,
+        FontSynthesis,
     }
 
     private struct Slot
@@ -217,6 +228,11 @@ public static partial class Shorthands
             case "white-space": return Kind.WhiteSpace;
             case "text-wrap": return Kind.TextWrap;
             case "grid-lanes": return Kind.GridLanes;
+            case "place-content" or "place-items" or "place-self": return Kind.Place;
+            case "columns": return Kind.Columns;
+            case "grid-area" or "grid-row" or "grid-column": return Kind.GridPlacement;
+            case "font-variant": return Kind.FontVariant;
+            case "font-synthesis": return Kind.FontSynthesis;
         }
 
         string[] l = info.Longhands;
@@ -277,7 +293,7 @@ public static partial class Shorthands
 
     private static void Leaves(PropertyInfo info, CssWideKeyword keyword, List<ExpandedLonghand> output, int depth)
     {
-        foreach (string l in info.Longhands.Concat2(info.ResetLonghands))
+        foreach (string l in info.Longhands.Concat2(info.ResetLonghands).Concat2(ExtraLonghands(info)))
         {
             if (depth < 4 && PropertyTable.TryGet(l, out PropertyInfo? p) && p.IsShorthand)
             {
@@ -290,7 +306,7 @@ public static partial class Shorthands
         }
     }
 
-    private static IEnumerable<string> Concat2(this string[] a, string[] b)
+    private static IEnumerable<string> Concat2(this IEnumerable<string> a, string[] b)
     {
         foreach (string s in a)
         {
@@ -932,7 +948,8 @@ public static partial class Shorthands
         int first = r.SkipWs(r.From);
         if (r.Kind(first) == CssTokenKind.Ident && ValueKinds.In(SystemFonts, r.Name(first, out _)) && r.SkipWs(first + 1) >= r.To)
         {
-            return false; // system fonts set every longhand from the platform; not expandable here
+            SystemFont(slots);
+            return true;
         }
 
         string style = "font-style", variant = "font-variant", weight = "font-weight", stretch = info.Longhands.Length > 3 ? info.Longhands[3] : "font-stretch";

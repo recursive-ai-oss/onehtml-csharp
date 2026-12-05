@@ -77,7 +77,7 @@ For every element and property the winner is the declaration with the greatest k
 4. **Order of appearance** (rule order across sheets, then the declaration's position).
 
 Shorthands are expanded before they are compared (`Shorthands.Expand`); a shorthand with no grammar in the library
-(`NotExpanded`, for example `box-shadow`) is kept as its own token list and does not override earlier longhands.
+(`NotExpanded`, for example `box-shadow` or `flex`) is kept as its own token list and does not override earlier longhands.
 `all` accepts only a CSS-wide keyword and sets every property except `direction`, `unicode-bidi` and custom properties.
 Logical properties are merged with their physical counterparts using the element's `writing-mode` and `direction` (the
 later in the cascade wins). Inheritance follows the property table. CSS-wide keywords: `initial`, `inherit`, `unset`;
@@ -94,6 +94,52 @@ parse time for well-formed `var()` syntax; the fallback of a `var()` may not con
 
 **Provenance.** Each winning value keeps the declaration that supplied it (`DeclarationSource`). For rules from an inline
 `style` attribute or a presentational hint, `Owner` is the null node, because rules are shared by text between elements.
+
+## Alignment, grid placement, multi-column and font-feature shorthands
+
+`place-content`, `place-items`, `place-self`, `columns`, `grid-area`, `grid-row`, `grid-column`, `font-variant`, `font-synthesis` and the system-font
+form of `font` expand to their longhands like the other shorthands: a CSS-wide keyword reaches every longhand, a value with `var()` waits for
+substitution, an omitted part resets to `initial`, and an invalid value drops the declaration. The longhand text each one sets is canonical
+(lower-case keywords, `first baseline` as `baseline`).
+
+- **`place-*`** (Box Alignment 3 section 8): `<'align-X'> <'justify-X'>?`. The value is cut after each component and both halves are matched against the
+  two longhands' value definitions (the same ones `align-content` etc. use), so `safe normal unsafe normal`, `last baseline flex-start` and
+  `stretch right legacy` (`legacy right` for `justify-items`) split correctly. One value is copied to the second longhand, except that a baseline
+  position in `place-content` gives `start` there (`justify-content` has no baseline); `place-items` and `place-self` copy it. A copy that the second
+  longhand does not accept makes the declaration invalid (`place-content: left`).
+- **`columns`** (Multi-column 1 section 3, with the Multi-column 2 `column-height` after `/`): `[ <'column-width'> || <'column-count'> ] [ / <'column-height'> ]?`.
+  `auto` stands for whichever of width and count is still unset; `columns: auto 3` is width `auto`, count `3`. A count is an integer of at least 1.
+- **`grid-area`, `grid-row`, `grid-column`** (Grid 2 section 8.4): `<grid-line> [ / <grid-line> ]{0,3}` (`{0,1}` for row and column). A line is `auto`, a custom
+  identifier, a non-zero integer with an optional identifier, or `span` with an integer of at least 1 and/or an identifier (`span` alone, `0`, an
+  identifier with `auto` and a CSS-wide keyword are invalid). It is written as the longhands serialize it: integer before identifier, `span` first,
+  and a span of 1 dropped when an identifier follows (`span 1 i` is `span i`). An omitted line copies the preceding line (row-start, then column-start)
+  when that is a lone custom identifier, else it is `auto`. The same line grammar now validates `grid-row-start`, `grid-row-end`, `grid-column-start` and
+  `grid-column-end`.
+- **`font-variant`** (Fonts 4 section 6.6): `normal`, `none` (ligatures `none`, the rest `normal`), or keywords and functions in any order, each assigned to
+  the sub-property that owns it (ligatures, caps, alternates, numeric, east-asian, position, emoji); the sub-properties not named reset to `normal`. A sub-property's
+  value is checked by `Shorthands.IsFontVariantLonghand` (each opposite pair or function once, `normal` and `none` only alone, feature-name arguments),
+  which also validates `font-variant-ligatures`, `-alternates`, `-numeric` and `-east-asian` themselves, since their value definitions name types the matcher
+  does not define. The `font` shorthand still sets only `font-variant-caps`.
+- **`font-synthesis`** (Fonts 4 section 6.3): `none | [ weight || [ style | oblique-only ] || small-caps || position ]`. A listed kind is `auto` (`oblique-only` for
+  style when spelled so), an unlisted one `none`. The generated property table lists three longhands; `font-synthesis-position` is also set and reset
+  (`Shorthands.ExtraLonghands`).
+- **System fonts** (Fonts 4 section 2.3): `font: caption | icon | menu | message-box | small-caption | status-bar` sets `font-style`, `font-weight`, `font-stretch` and
+  `line-height` to `normal`, `font-size` to `13.3333px` (the size headless Chrome on Linux gives menus and form controls; one size for all six keywords) and
+  leaves `font-family` at `initial`, which reads as `StyleContext.DefaultFontFamily`. The other font longhands reset as for any `font` value.
+- **Serialization.** `GetPropertyValue` and `GetComputedValue` write these shorthands back from their longhands in the shortest form: `place-*` as one value when the two
+  longhands are equal; `columns` as width, count, `/ height` without the `auto` parts; `grid-row` and `grid-column` without an end that is `auto` (or equals a lone
+  identifier start); `grid-area` without trailing lines that follow from the earlier ones; `font-synthesis` as the kinds that are `auto`, or `none`; `font-variant` as `normal`,
+  `none` or the sub-properties' values in order. Longhands that cannot form one value (`font-variant-ligatures: none` beside other sub-properties) give the empty string.
+
+### WPT parsing replay
+
+`WptCssParsingTests` replays `test_valid_value`, `test_invalid_value` and `test_shorthand_value` from the `*valid*` and `*shorthand*` files of the `parsing/`
+directories of 43 module directories at the pinned commit (`testdata/wpt/css-parsing`, fetched by `tools/wpt/fetch_css_parsing.py`). A value is valid when
+`DeclarationSupport.IsSupported` accepts it; when the test names a canonical serialization and the specified value (math functions simplified) reads differently, the call counts as
+"serialization differs", not as a failure, because canonicalizing every property's specified value (CSSOM) is not part of the library; those are listed with both texts in the
+run's `wpt-css-parsing-serialization.txt`. Shorthand tests compare each longhand's text. Failures are listed with reasons in `testdata/wpt/css-parsing/expectations.txt`: nearly all
+are invalid values accepted by properties whose value definition is missing or names a type the matcher does not define, valid values the check rejects, and shorthands without
+a grammar (`flex`, `flex-flow`, `grid`, `grid-template`, `mask`, `border-image`, `animation-range`, `size`, `text-box`).
 
 ## Declaration validators
 

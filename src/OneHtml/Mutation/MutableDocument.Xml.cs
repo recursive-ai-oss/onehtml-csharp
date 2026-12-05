@@ -142,4 +142,50 @@ public sealed partial class MutableDocument
 
         return fragment;
     }
+
+    /// <summary>
+    /// <c>Range.createContextualFragment</c> (HTML 13.4) for the start node of a range: parses <paramref name="markup"/> in the context of the nearest
+    /// element and returns a detached fragment. An XML document uses the XML fragment parsing algorithm, so <c>html</c>, <c>head</c> and <c>body</c> elements
+    /// in the markup stay; any other document uses the HTML fragment parser. The start node's element is the node itself, or the parent element of a text or
+    /// comment node; with none, or with an HTML document's <c>html</c> element, the context is a new <c>body</c> element.
+    /// </summary>
+    /// <param name="startNode">The range's start node.</param>
+    /// <param name="markup">HTML or XML text, by the document's kind.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="markup"/> is null.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.SyntaxError"/> for XML that is not well-formed; <see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>; <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    /// <exception cref="HtmlLimitExceededException">HTML markup exceeds <see cref="MutableDocumentOptions.FragmentLimits"/>.</exception>
+    public MutableNode CreateContextualFragment(MutableNode startNode, string markup)
+    {
+        ArgumentNullException.ThrowIfNull(markup);
+        int s = Check(startNode);
+        int element = -1;
+        if (_kind[s] == (byte)NodeKind.Element)
+        {
+            element = s;
+        }
+        else if (_kind[s] is (byte)NodeKind.Text or (byte)NodeKind.Comment)
+        {
+            int p = _parent[s];
+            element = p >= 0 && _kind[p] == (byte)NodeKind.Element ? p : -1;
+        }
+
+        MutableNode body = default;
+        if (element < 0 || (!_xml && _ns[element] == (byte)ElementNamespace.Html && _name[element] == N.Html))
+        {
+            body = CreateElement("body");
+            element = body.Slot;
+        }
+
+        try
+        {
+            return _xml ? ParseXmlFragment(markup, element) : ParseFragmentCore(markup, element, false, CeContextSel(element));
+        }
+        finally
+        {
+            if (!body.IsNull)
+            {
+                ReleaseDetached(body.Slot);
+            }
+        }
+    }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Selectors;
 
 namespace RecursiveAI.OneHtml.Mutation;
 
@@ -772,6 +773,7 @@ public sealed partial class MutableDocument
             if (definition.CapturedFormAssociated)
             {
                 (_ceFaces ??= []).Add(s);
+                CeStartValid(s);
             }
 
             return Make(s);
@@ -1196,6 +1198,7 @@ public sealed partial class MutableDocument
         if (def.CapturedFormAssociated)
         {
             (_ceFaces ??= []).Add(s);
+            CeStartValid(s);
             d.FormOwner = CeFormOwnerSlot(s);
             if (d.FormOwner >= 0)
             {
@@ -1740,6 +1743,19 @@ public sealed partial class MutableDocument
 
         return false;
     }
+
+    // A form-associated custom element is a candidate for constraint validation and valid until setValidity says otherwise (HTML 4.13.7.4); the
+    // selectors read that from the Valid form state, so the element takes it on when it becomes form-associated.
+    private void CeStartValid(int s)
+    {
+        MutableNode h = Make(s);
+        if (FormFlag(h, FormStateKind.Valid) is null)
+        {
+            SetFormFlag(h.Key, FormStateKind.Valid, true);
+        }
+    }
+
+    internal void CeSetFaceValid(int s, bool valid) => SetFormFlag(Make(s).Key, FormStateKind.Valid, valid);
 
     internal bool CeWillValidate(int s)
     {

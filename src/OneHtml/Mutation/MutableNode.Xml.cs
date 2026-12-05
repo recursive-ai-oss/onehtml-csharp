@@ -32,4 +32,27 @@ public readonly partial struct MutableNode
     /// <param name="requireWellFormed">As for <see cref="SerializeToXml"/>; set by default, as for <c>innerHTML</c>.</param>
     /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidStateError"/> as for <see cref="SerializeToXml"/>.</exception>
     public string SerializeChildrenToXml(bool requireWellFormed = true) => XmlTreeWriter.SerializeChildren(this, requireWellFormed);
+
+    /// <summary>
+    /// <c>insertAdjacentHTML</c> in an XML document (DOM Parsing 5.3 with the XML fragment parsing algorithm, HTML 14.4): parses <paramref name="xml"/> as XML
+    /// in the context of the element the nodes will go into, with the namespace prefixes in scope there, and inserts the nodes at <paramref name="position"/>.
+    /// <see cref="InsertAdjacentHtml"/> stays the HTML parser in every document.
+    /// </summary>
+    /// <param name="position">Where to insert.</param>
+    /// <param name="xml">XML content.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="xml"/> is null.</exception>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.SyntaxError"/> when the text is not well-formed (nothing changes); <see cref="DomExceptionKind.HierarchyRequest"/> when the node is not an element or has no element to be the context.</exception>
+    public void InsertAdjacentXml(InsertPosition position, string xml)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            D.InsertAdjacentHtml(S, position, xml, true);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+    }
 }

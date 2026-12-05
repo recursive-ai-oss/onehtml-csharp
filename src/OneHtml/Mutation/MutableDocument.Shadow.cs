@@ -213,6 +213,7 @@ public sealed partial class MutableDocument
 
         SetRefTarget(root, value);
         _dirty = true;
+        _liveEpoch++; // the live view caches what reference targets resolve to
     }
 
     internal bool RootFlag(int s, int bit) => _kind[s] == (byte)NodeKind.ShadowRoot && (_dataOff[s] & bit) != 0;
@@ -709,16 +710,27 @@ public sealed partial class MutableDocument
         return Make(root);
     }
 
-    internal void AssignManually(int slot, ReadOnlySpan<int> nodes)
+    // DOM 4.2.2.4 "assign": any slottables are accepted. A node of another document cannot be a child of this document's host yet, so the list keeps a
+    // token entry for it (see ManualTransfer) that turns into a local index when the node is adopted here.
+    internal void AssignManually(int slot, MutableNode[] nodes)
     {
         if (!IsSlotElement(slot))
         {
             throw new DomException(DomExceptionKind.HierarchyRequest, "Only a slot element can take manually assigned nodes.");
         }
 
-        foreach (int n in nodes)
+        var owners = new MutableDocument[nodes.Length];
+        var slots = new int[nodes.Length];
+        for (int i = 0; i < nodes.Length; i++)
         {
-            if (!IsSlottable((NodeKind)_kind[n]))
+            if (nodes[i].IsNull)
+            {
+                throw new ArgumentException("The node is the null node.", nameof(nodes));
+            }
+
+            owners[i] = nodes[i].Document!;
+            slots[i] = owners[i].Check(nodes[i]);
+            if (!IsSlottable((NodeKind)owners[i]._kind[slots[i]]))
             {
                 throw new ArgumentException("Only an element or a text node can be assigned to a slot.", nameof(nodes));
             }
@@ -730,7 +742,11 @@ public sealed partial class MutableDocument
         {
             foreach (int n in old)
             {
-                if (_manualOf.TryGetValue(n, out int s) && s == slot)
+                if (n < 0)
+                {
+                    TokenOfEntry(n)?.Holders.Remove((this, slot));
+                }
+                else if (_manualOf.TryGetValue(n, out int s) && s == slot)
                 {
                     _manualOf.Remove(n);
                 }
@@ -738,11 +754,20 @@ public sealed partial class MutableDocument
         }
 
         var set = new List<int>();
-        foreach (int n in nodes)
+        for (int i = 0; i < nodes.Length; i++)
         {
-            if (!IsSlottable((NodeKind)_kind[n]))
+            int n = slots[i];
+            if (!ReferenceEquals(owners[i], this))
             {
-                throw new ArgumentException("Only an element or a text node can be assigned to a slot.", nameof(nodes));
+                ManualToken t = owners[i].TokenFor(n);
+                int entry = EntryFor(t);
+                if (!set.Contains(entry))
+                {
+                    set.Add(entry);
+                    t.Holders.Add((this, slot));
+                }
+
+                continue;
             }
 
             if (!set.Contains(n))
@@ -755,6 +780,11 @@ public sealed partial class MutableDocument
         List<int>? priorTrees = null;
         foreach (int n in set)
         {
+            if (n < 0)
+            {
+                continue;
+            }
+
             if (_manualOf.TryGetValue(n, out int prior) && _manualLists.TryGetValue(prior, out List<int>? pl))
             {
                 pl.Remove(n);

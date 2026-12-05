@@ -60,6 +60,12 @@ internal sealed partial class TreeBuilder
             return false;
         }
 
+        // The live host may have a shadow root the parser's own arena doesn't know of (a script attached one earlier in this parse).
+        if (_doc is not null && _doc.ParserShadowBlocked(RealOf(host)))
+        {
+            return false;
+        }
+
         int template = CreateElement(ref t, Html, t.Name, Adjust.None);
 
         // The content fragment CreateElement made for the template becomes the shadow root.

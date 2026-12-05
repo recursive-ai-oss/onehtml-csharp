@@ -252,6 +252,22 @@ public sealed partial class MutableDocument
         _treeVersion++;
     }
 
+    // HTML 13.2.6.4.4, the template start tag with a shadowrootmode attribute: the steps that attach a shadow root fail, and the template is an
+    // ordinary one, when the host already has a shadow root (made by a script that ran earlier in the parse) or attaching would throw. The
+    // parser asks first, so that no exception from here ever leaves the parse unfinished. Each condition mirrors a throw in AttachShadowRoot.
+    internal bool ParserShadowBlocked(int host)
+    {
+        if (_kind[host] != (byte)NodeKind.Element || _ns[host] != (byte)ElementNamespace.Html || RootOfHost(host) >= 0 || CeShadowDisabled(host))
+        {
+            return true;
+        }
+
+        string name = _names.NameOf(_name[host]);
+        return !IsValidShadowHostName(name)
+            || (IsValidCustomName(name) && CustomElementDisablesShadow is { } disables && disables(name))
+            || ShadowIncludingDepth(host) + 1 > _opt.MaxDepth;
+    }
+
     // DOM 4.2.14 "attach a shadow root", for a declarative shadow root (HTML 13.2.6.4.4): the same steps as attachShadow, with the declarative flag.
     internal int ParserAttachShadow(int host, int bits, string? referenceTarget, string? adoptedSpecs)
     {

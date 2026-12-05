@@ -259,7 +259,7 @@ public sealed partial class MutableDocument
         string m = AsciiLower(mimeType);
         if (m is "application/xml" or "text/xml" or "application/xhtml+xml" or "image/svg+xml")
         {
-            return ParseXml(html, m, options);
+            return ParseXmlCore(html, m, options, windowDocument: false);
         }
 
         if (m != "text/html")

@@ -502,7 +502,7 @@ public sealed class LiveDocumentStyles
     {
         ComputedStyle style = GetStyle(element);
         string name = PseudoNames.Of(kind);
-        if (!_engine.Db.PseudoIndex.ContainsKey(name) || PseudoNames.IsMissingBox(element, kind))
+        if (!_engine.Db.PseudoIndex.ContainsKey(name) || PseudoNames.IsMissingBox(element, kind) || (kind == PseudoElementKind.Backdrop && !PseudoNames.InTopLayer(element, _cur)))
         {
             return null;
         }

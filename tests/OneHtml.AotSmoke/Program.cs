@@ -631,23 +631,23 @@ bool cssomOk = cssomSheetOk && cssomSelectorOk && cssomSupportOk && cssomRegiste
 Console.WriteLine($"cssom={cssomOk} sheet={cssomSheetOk} selector={cssomSelectorOk} support={cssomSupportOk} registered={cssomRegisteredOk}");
 
 // @counter-style rules, the new pseudo-elements and the functional :has-slotted().
-var u97Doc = RecursiveAI.OneHtml.Document.Parse("<style>@counter-style dots { system: cyclic; symbols: '*' x; suffix: ' '; } @counter-style decimal { system: cyclic; symbols: a; } " +
+var counterPseudoDoc = RecursiveAI.OneHtml.Document.Parse("<style>@counter-style dots { system: cyclic; symbols: '*' x; suffix: ' '; } @counter-style decimal { system: cyclic; symbols: a; } " +
     "input::file-selector-button{color:green} p::spelling-error{color:red} p::grammar-error{color:blue} div::scroll-button(*){content:'';color:red} div::scroll-marker-group{content:''}</style>" +
     "<input id=f type=file><p id=p>t</p><div id=d></div>" +
     "<div id=host><template shadowrootmode=open><style>slot{background:red} :has-slotted(em){background:green}</style><slot id=s></slot></template><em></em></div>");
-var u97Styles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(u97Doc);
-var dots = u97Styles.FindCounterStyleRule("dots");
-bool counterOk = u97Styles.GetCounterStyleRules().Count == 1 && dots is not null && dots.GetDescriptor("symbols")!.Value == "\"*\" x" && dots.GetDescriptor("suffix")!.Value == "\" \""
-    && u97Styles.FindCounterStyleRule("decimal") is null
-    && RecursiveAI.OneHtml.Css.CounterStyleFormatter.Create(u97Styles).Format("dots", 2) == "x"
-    && RecursiveAI.OneHtml.Css.CounterStyleFormatter.Create(u97Styles).Format("lower-roman", 14) == "xiv"
-    && RecursiveAI.OneHtml.Css.CounterStyleFormatter.Create(u97Styles).FormatMarker("dots", 3) == "* ";
-bool pseudoOk = u97Styles.GetPseudoStyle(u97Doc.GetElementById("f"), RecursiveAI.OneHtml.Css.PseudoElementKind.FileSelectorButton)?.GetPropertyValue("color") == "green"
-    && u97Styles.GetPseudoStyle(u97Doc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.SpellingError)?.GetPropertyValue("color") == "red"
-    && u97Styles.GetPseudoStyle(u97Doc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.GrammarError)?.GetPropertyValue("color") == "blue"
-    && u97Styles.GetPseudoStyle(u97Doc.GetElementById("d"), RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonNext)?.GetPropertyValue("color") == "red"
-    && u97Styles.GetPseudoStyle(u97Doc.GetElementById("d"), RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollMarkerGroup) is not null;
-bool hasSlottedOk = u97Styles.GetStyle(u97Doc.GetElementById("host").ShadowRoot.GetElementById("s")).GetPropertyValue("background-color") == "green"
+var counterPseudoStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(counterPseudoDoc);
+var dots = counterPseudoStyles.FindCounterStyleRule("dots");
+bool counterOk = counterPseudoStyles.GetCounterStyleRules().Count == 1 && dots is not null && dots.GetDescriptor("symbols")!.Value == "\"*\" x" && dots.GetDescriptor("suffix")!.Value == "\" \""
+    && counterPseudoStyles.FindCounterStyleRule("decimal") is null
+    && RecursiveAI.OneHtml.Css.CounterStyleFormatter.Create(counterPseudoStyles).Format("dots", 2) == "x"
+    && RecursiveAI.OneHtml.Css.CounterStyleFormatter.Create(counterPseudoStyles).Format("lower-roman", 14) == "xiv"
+    && RecursiveAI.OneHtml.Css.CounterStyleFormatter.Create(counterPseudoStyles).FormatMarker("dots", 3) == "* ";
+bool pseudoOk = counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementById("f"), RecursiveAI.OneHtml.Css.PseudoElementKind.FileSelectorButton)?.GetPropertyValue("color") == "green"
+    && counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.SpellingError)?.GetPropertyValue("color") == "red"
+    && counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.GrammarError)?.GetPropertyValue("color") == "blue"
+    && counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementById("d"), RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonNext)?.GetPropertyValue("color") == "red"
+    && counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementById("d"), RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollMarkerGroup) is not null;
+bool hasSlottedOk = counterPseudoStyles.GetStyle(counterPseudoDoc.GetElementById("host").ShadowRoot.GetElementById("s")).GetPropertyValue("background-color") == "green"
     && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(":has-slotted(.a)").ToString() == ":has-slotted(.a)";
 Console.WriteLine($"counterStyle={counterOk} newPseudo={pseudoOk} hasSlotted={hasSlottedOk}");
 // Declarative adopted style sheets: the resolver seam, a pending stand-in and its completion.
@@ -658,7 +658,7 @@ bool standIn = u100Root.AdoptedStyleSheets.Count == 1 && u100Root.AdoptedStyleSh
 u100Doc.CompleteAdoptedSheet("k", RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("i { color: red; }"));
 bool completed = u100Root.AdoptedStyleSheets[0].PendingKey is null && u100Root.AdoptedStyleSheets[0].Text == "i { color: red; }";
 Console.WriteLine($"adoptedSpecifiers={standIn && completed}");
-bool u97Ok = counterOk && pseudoOk && hasSlottedOk && standIn && completed;
+bool counterPseudoOk = counterOk && pseudoOk && hasSlottedOk && standIn && completed;
 
 // Conformance asks: trusted slotchange, a customized built-in made by its constructor, the namespace URI of attributeChanged, template-content
 // hierarchy checks and :focus on a shadow host.
@@ -683,7 +683,36 @@ bool askFocus = RecursiveAI.OneHtml.Events.Focus.FocusElement(askInput) && askHo
 bool askOk = askTrusted && askClonedOk && askBuiltin.Uris.Count == 2 && askBuiltin.Uris[0] == "urn:example:ns" && askHierarchy && askFocus;
 Console.WriteLine($"conformanceAsks={askOk}");
 
-return u97Ok && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+// Script-host defects: a root a script attached beats a declarative template, XML window documents have the global registry, assign() takes foreign
+// nodes, the live form owner, ::backdrop and popovers in the focus order.
+var hostSeamsParser = new RecursiveAI.OneHtml.Parsing.IncrementalParser();
+RecursiveAI.OneHtml.Parsing.ParserResult hostSeamsR = hostSeamsParser.Feed("<div id=h><script>x</script><template shadowrootmode=open>x</template></div>".AsSpan());
+if (hostSeamsR.Status == RecursiveAI.OneHtml.Parsing.ParserStatus.ScriptReady)
+{
+    hostSeamsR.Script.Parent.AttachShadow(new RecursiveAI.OneHtml.Mutation.ShadowRootInit(RecursiveAI.OneHtml.ShadowRootMode.Closed));
+    hostSeamsR = hostSeamsParser.Resume();
+}
+
+bool hostSeamsTemplate = hostSeamsParser.End().Status == RecursiveAI.OneHtml.Parsing.ParserStatus.EndOfDocument && hostSeamsParser.Document.GetElementById("h").ShadowRoot.FirstChild.IsNull;
+RecursiveAI.OneHtml.Mutation.MutableDocument hostSeamsXml = RecursiveAI.OneHtml.Mutation.MutableDocument.ParseXml("<html xmlns='http://www.w3.org/1999/xhtml'><body><x-smoke id='a'/></body></html>", "application/xhtml+xml");
+var hostSeamsDef = new SmokeDefinition();
+hostSeamsXml.CustomElements.Define(hostSeamsDef);
+bool hostSeamsCe = hostSeamsDef.Log.Contains("constructed");
+RecursiveAI.OneHtml.Mutation.MutableDocument hostSeamsDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<form id=f></form><input id=i form=f><div id=ho><template shadowrootmode=open shadowrootslotassignment=manual><slot></slot></template></div><button id=inv popovertarget=p>o</button><button id=nx>n</button><div popover id=p><button id=in>i</button></div>");
+bool hostSeamsForm = hostSeamsDoc.GetElementById("i").FormOwner.GetAttribute("id") == "f";
+RecursiveAI.OneHtml.Mutation.MutableDocument hostSeamsOther = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<p id=x>t</p>");
+hostSeamsDoc.GetElementById("ho").ShadowRoot.FirstChild.Assign(hostSeamsOther.GetElementById("x"));
+hostSeamsDoc.SetFormState(hostSeamsDoc.GetElementById("p"), RecursiveAI.OneHtml.Selectors.FormStateKind.PopoverOpen, true);
+RecursiveAI.OneHtml.Mutation.MutableNode hostSeamsNext = RecursiveAI.OneHtml.Events.Focus.NextSequential(hostSeamsDoc.Root, hostSeamsDoc.GetElementById("inv"));
+bool hostSeamsFocus = hostSeamsNext.GetAttribute("id") == "in";
+RecursiveAI.OneHtml.Document hostSeamsSnap = RecursiveAI.OneHtml.Document.Parse("<dialog id=t open>x</dialog>");
+RecursiveAI.OneHtml.Node hostSeamsDialog = hostSeamsSnap.GetElementById("t");
+RecursiveAI.OneHtml.Css.DocumentStyles hostSeamsStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(hostSeamsSnap, new RecursiveAI.OneHtml.Css.StyleContext { FormState = RecursiveAI.OneHtml.Selectors.FormStateOverrides.Empty.WithModal(hostSeamsDialog, true) });
+bool hostSeamsBackdrop = hostSeamsStyles.GetPseudoStyle(hostSeamsDialog, RecursiveAI.OneHtml.Css.PseudoElementKind.Backdrop) is not null;
+bool hostSeamsOk = hostSeamsTemplate && hostSeamsCe && hostSeamsForm && hostSeamsFocus && hostSeamsBackdrop;
+Console.WriteLine($"hostSeams={hostSeamsOk}");
+
+return hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

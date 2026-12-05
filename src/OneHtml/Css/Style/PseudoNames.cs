@@ -25,6 +25,7 @@ internal static class PseudoNames
         PseudoElementKind.GrammarError => "grammar-error",
         PseudoElementKind.FileSelectorButton => "file-selector-button",
         PseudoElementKind.DetailsContent => "details-content",
+        PseudoElementKind.Backdrop => "backdrop",
         >= PseudoElementKind.ScrollButtonUp and <= PseudoElementKind.ScrollButtonNext => ScrollButtonNames[kind - PseudoElementKind.ScrollButtonUp],
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
@@ -69,7 +70,7 @@ internal static class PseudoNames
     public static string? Canonical(string? selectorName) => selectorName switch
     {
         "before" or "after" or "marker" or "selection" or "placeholder" or "slider-thumb" or "slider-track" or "slider-fill" or "first-line" or "first-letter"
-            or "scroll-marker-group" or "spelling-error" or "grammar-error" or "file-selector-button" or "details-content" => selectorName,
+            or "scroll-marker-group" or "spelling-error" or "grammar-error" or "file-selector-button" or "details-content" or "backdrop" => selectorName,
         "-webkit-input-placeholder" => "placeholder",
         "-webkit-slider-thumb" or "-moz-range-thumb" => "slider-thumb",
         "-webkit-slider-runnable-track" or "-moz-range-track" => "slider-track",
@@ -86,6 +87,10 @@ internal static class PseudoNames
         PseudoElementKind.DetailsContent => !ElementState.IsDetails(element),
         _ => false,
     };
+
+    /// <summary>Whether the element is in the top layer, as far as the state says: a popover that is showing, or a modal dialog or fullscreen element (CSS Positioned Layout 4 section 5.2).</summary>
+    public static bool InTopLayer(Node element, SelectorMatchOptions? options) =>
+        options?.State?.FormState is { } f && (f.GetPopoverOpen(element) is true || f.GetModal(element) is true);
 
     public static long Key(int elementIndex, PseudoElementKind kind) => ((long)elementIndex << 6) | (long)kind;
 }

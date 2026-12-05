@@ -329,18 +329,11 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
     /// ignored. A node takes effect when its parent is the host of a shadow root in manual mode and this slot is in that root.
     /// </summary>
     /// <param name="nodes">The nodes.</param>
-    /// <exception cref="DomException">This is not a slot, or a node was released or belongs to another document.</exception>
+    /// <exception cref="DomException">This is not a slot, or a node was released.</exception>
     public void Assign(params MutableNode[] nodes)
     {
         ArgumentNullException.ThrowIfNull(nodes);
-        int slot = S;
-        var slots = new int[nodes.Length];
-        for (int i = 0; i < nodes.Length; i++)
-        {
-            slots[i] = D.Check(nodes[i]);
-        }
-
-        D.AssignManually(slot, slots);
+        D.AssignManually(S, nodes);
     }
 
     // ---- structure ----

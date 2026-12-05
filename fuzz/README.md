@@ -1,6 +1,6 @@
 # Fuzzing
 
-`OneHtml.Fuzz` holds the targets (`css`, `domsnapshot`, `edit`, `editjson`, `incremental`, `noop`, `selectors`, `style`, `tokenize`, `treebuilder`, `values`; `OneHtml.Fuzz --list` prints them); a target must never throw. Three ways to run one:
+`OneHtml.Fuzz` holds the targets (`css`, `domsnapshot`, `edit`, `editjson`, `incremental`, `noop`, `selectors`, `style`, `tokenize`, `treebuilder`, `values`, `xml`; `OneHtml.Fuzz --list` prints them); a target must never throw. Three ways to run one:
 
 - `OneHtml.Fuzz <target> <file>` runs it once on a file (replay a crash).
 - `OneHtml.Fuzz <target> --mutate <seconds> <seed-dir>` is a coverage-blind mutation loop for machines with no driver; it stops at the first exception and saves `crash-*.bin` in the working directory.

@@ -21,6 +21,7 @@ internal static class Targets
         ["tokenize"] = Tokenize,
         ["treebuilder"] = TreeBuilder,
         ["values"] = ValueTarget.Run,
+        ["xml"] = XmlTarget.Run,
     };
 
     // Small limits so hostile inputs reach the limit paths quickly.

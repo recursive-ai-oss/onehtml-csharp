@@ -197,7 +197,7 @@ public sealed partial class MutableDocument
 
     // ---- markup in, markup out ----
 
-    internal void SetInnerHtml(int slot, string html, bool declarative = false)
+    internal void SetInnerHtml(int slot, string html, bool declarative = false, bool xml = false)
     {
         if (_kind[slot] != (byte)NodeKind.Element && !(_kind[slot] == (byte)NodeKind.ShadowRoot && _owner[slot] >= 0))
         {
@@ -206,7 +206,7 @@ public sealed partial class MutableDocument
 
         // A shadow root's markup is parsed in the context of its host.
         int context = _kind[slot] == (byte)NodeKind.ShadowRoot ? _owner[slot] : slot;
-        MutableNode frag = ParseFragmentCore(html, context, declarative, CeContextSel(slot));
+        MutableNode frag = xml ? ParseXmlFragment(html, context) : ParseFragmentCore(html, context, declarative, CeContextSel(slot));
         int target = AuxOf(slot) >= 0 ? _aux[slot] : slot;
         if (MoOn)
         {
@@ -262,7 +262,7 @@ public sealed partial class MutableDocument
         ReleaseDetached(frag.Slot);
     }
 
-    /// <summary>The HTML fragment serialization algorithm (HTML Standard 13.3) of the children of <paramref name="node"/>.</summary>
+    /// <summary>The HTML fragment serialization algorithm (HTML Standard 13.3) of the children of <paramref name="node"/>. It is the HTML algorithm in every document, an XML document included; <see cref="MutableNode.SerializeChildrenToXml"/> is the XML one.</summary>
     /// <param name="node">A node of this document.</param>
     /// <param name="scriptingEnabled">Whether <c>noscript</c> content is written as raw text.</param>
     /// <exception cref="DomException">The node belongs to another document or was released.</exception>
@@ -304,7 +304,7 @@ public sealed partial class MutableDocument
         return d.SerializeChildren(d.GetNode(0), new SerializeOptions { ScriptingEnabled = scriptingEnabled, SerializableShadowRoots = serializableShadowRoots, ShadowRoots = listed });
     }
 
-    /// <summary>The HTML fragment serialization algorithm of <paramref name="node"/> itself (its outer HTML).</summary>
+    /// <summary>The HTML fragment serialization algorithm of <paramref name="node"/> itself (its outer HTML) (the HTML algorithm in every document; <see cref="MutableNode.SerializeToXml"/> is the XML one).</summary>
     /// <param name="node">A node of this document.</param>
     /// <param name="scriptingEnabled">Whether <c>noscript</c> content is written as raw text.</param>
     /// <exception cref="DomException">The node belongs to another document or was released.</exception>
@@ -509,6 +509,8 @@ public sealed partial class MutableDocument
             ScriptingEnabled = _scripting,
             ManualSlotAssignments = ManualAssignmentsFor(idx, dict),
             CustomFacts = CeBuildFacts(order),
+            IsXmlContent = _xml,
+            IsXmlTree = _xml,
         };
         if (wantMaps)
         {

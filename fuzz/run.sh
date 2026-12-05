@@ -2,7 +2,7 @@
 # Runs one fuzz target under SharpFuzz with the libFuzzer driver. Usage:
 #   fuzz/run.sh <target> <seconds> <seed-dir> <out-dir>
 # Targets are the names OneHtml.Fuzz --list prints (css, domsnapshot, edit, editjson, noop, selectors, style, tokenize,
-# treebuilder, values). Run fuzz/setup-worker.sh once first.
+# treebuilder, values, xml). Run fuzz/setup-worker.sh once first.
 # The seed directory is only read; libFuzzer works on a copy in <out-dir>/corpus. Crashes, timeouts and out-of-memory
 # inputs land in <out-dir>/crashes; the log and a few headline numbers (executions, coverage features, crash count)
 # in <out-dir>/fuzz.log and <out-dir>/result.txt.

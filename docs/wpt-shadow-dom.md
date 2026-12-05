@@ -40,12 +40,12 @@ Each later unit translates the testharness files listed for its area (full per-f
 | Events: dispatch, composed path, retargeting, slotchange | 18 | translate 18 | events unit |
 | MutationObserver across shadow trees | 1 | translate 1 | mutable layer / events unit |
 | Custom elements (registry, upgrade, reactions, :defined, ElementInternals) | 30 | translate 30 | custom elements unit |
-| Focus, delegatesFocus and sequential focus navigation | 63 | translate 63 | events and focus unit |
-| Selectors and cascade (:host, ::slotted, ::part, scoping, adopted sheets) | 209 | runnable 39, translate 170 | scoped cascade unit |
+| Focus, delegatesFocus and sequential focus navigation | 46 | translate 46 | events and focus unit |
+| Selectors and cascade (:host, ::slotted, ::part, scoping, adopted sheets) | 211 | runnable 39, translate 172 | scoped cascade unit |
 | Accessibility tree and ID references | 27 | translate 27 | accessibility unit |
 | Serialization and cloning (getHTML, innerHTML, cloneNode) | 13 | translate 13 | model unit (serialization) |
 | Declarative shadow DOM parsing | 14 | translate 14 | model unit (parsing) |
-| Layout, hit testing and rendering (onerender) | 128 | translate 128 | onerender; OneHtml's part is the style and tree build |
+| Layout, hit testing and rendering (onerender) | 143 | translate 143 | onerender; OneHtml's part is the style and tree build |
 | JavaScript-language behaviour | 6 | script 6 | later script runtime |
 
 ## Tests marked script, with reasons
@@ -204,9 +204,8 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/reference-target/tentative/gethtml-serialization.html`
 - `shadow-dom/slotchange-customelements.html`
 
-### Focus, delegatesFocus and sequential focus navigation (63)
+### Focus, delegatesFocus and sequential focus navigation (46)
 
-- `shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html`
 - `shadow-dom/focus-navigation/focus-navigation-slot-fallback-default-tabindex.html`
 - `shadow-dom/focus-navigation/focus-navigation-slot-fallback.html`
 - `shadow-dom/focus-navigation/focus-navigation-slot-nested-2levels.html`
@@ -227,10 +226,6 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/focus-navigation/focus-reverse-unassigned-slot.html`
 - `shadow-dom/focus-navigation/focus-unassignable-slot.html`
 - `shadow-dom/focus-navigation/focus-with-negative-index.html`
-- `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-delegatesFocus.html`
-- `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-interactive-child.html`
-- `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-tabindex.html`
-- `shadow-dom/focus-navigation/tentative/focus-scroller-layout-update.html`
 - `shadow-dom/focus-within-shadow.html`
 - `shadow-dom/focus/DocumentOrShadowRoot-activeElement.html`
 - `shadow-dom/focus/ShadowRoot-delegatesFocus.html`
@@ -238,20 +233,11 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/focus/click-focus-delegatesFocus-click.html`
 - `shadow-dom/focus/click-focus-delegatesFocus-tabindex-varies.html`
 - `shadow-dom/focus/click-focus-delegatesFocus-tabindex-zero.html`
-- `shadow-dom/focus/click-focus-slot-ancestor.html`
 - `shadow-dom/focus/delegatesFocus-tabindex-change.html`
 - `shadow-dom/focus/focus-autofocus.html`
-- `shadow-dom/focus/focus-click-on-shadow-host.html`
-- `shadow-dom/focus/focus-method-delegatesFocus-nested-browsing-context.html`
 - `shadow-dom/focus/focus-method-delegatesFocus.html`
 - `shadow-dom/focus/focus-method-with-delegatesFocus.html`
 - `shadow-dom/focus/focus-preserved-on-slot-reorder.html`
-- `shadow-dom/focus/focus-pseudo-matches-on-shadow-host.html`
-- `shadow-dom/focus/focus-scroll-under-delegatesFocus.html`
-- `shadow-dom/focus/focus-selector-delegatesFocus.html`
-- `shadow-dom/focus/focus-shadowhost-display-none.html`
-- `shadow-dom/focus/focus-slot-box-generated-tabindex-0.html`
-- `shadow-dom/focus/focus-tab-on-shadow-host.html`
 - `shadow-dom/focus/focus-tabindex-order-shadow-negative-delegatesFocus.html`
 - `shadow-dom/focus/focus-tabindex-order-shadow-negative.html`
 - `shadow-dom/focus/focus-tabindex-order-shadow-slot-one.html`
@@ -266,11 +252,8 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/focus/focus-tabindex-order-shadow-zero-host-one.html`
 - `shadow-dom/focus/focus-tabindex-order-shadow-zero-host-scrollable.html`
 - `shadow-dom/focus/focus-tabindex-order-shadow-zero.html`
-- `shadow-dom/focus/text-selection-with-delegatesFocus-on-slotted-content.html`
-- `shadow-dom/focus/text-selection-with-delegatesFocus-text-control.html`
-- `shadow-dom/focus/text-selection-with-delegatesFocus.html`
 
-### Selectors and cascade (:host, ::slotted, ::part, scoping, adopted sheets) (209)
+### Selectors and cascade (:host, ::slotted, ::part, scoping, adopted sheets) (211)
 
 - `css/css-shadow/css-scoping-shadow-assigned-node-with-before-after.html`
 - `css/css-shadow/css-scoping-shadow-assigned-node-with-rules.html`
@@ -476,6 +459,8 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/directionality-003-crash.html` (run)
 - `shadow-dom/event-inside-slotted-node.html`
 - `shadow-dom/event-on-pseudo-element-crash.html` (run)
+- `shadow-dom/focus/focus-pseudo-matches-on-shadow-host.html`
+- `shadow-dom/focus/focus-selector-delegatesFocus.html`
 - `shadow-dom/invalidate-shadow-dom-crash.html`
 - `shadow-dom/restyle-on-disconnected-child-after-attach-crash.html`
 - `shadow-dom/shadow-host-child-restyle-crash.html`
@@ -545,7 +530,7 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/declarative/move-template-before-closing-tag.html`
 - `shadow-dom/declarative/script-access.html`
 
-### Layout, hit testing and rendering (onerender) (128)
+### Layout, hit testing and rendering (onerender) (143)
 
 - `css/css-shadow/chrome-1492368-crash.html`
 - `css/css-shadow/font-face-001.html`
@@ -579,6 +564,7 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/directionality-001.tentative.html`
 - `shadow-dom/directionality-002.tentative.html`
 - `shadow-dom/execcommand-insertList-in-shadow.html`
+- `shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html`
 - `shadow-dom/focus-navigation/menu/tentative/focus-menu-elements.html`
 - `shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-014.html`
 - `shadow-dom/focus-navigation/reading-flow/grid-lanes-column-reading-flow-015.html`
@@ -633,9 +619,23 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/focus-navigation/reading-flow/tentative/normal.html`
 - `shadow-dom/focus-navigation/reading-flow/tentative/source-order-invalid.html`
 - `shadow-dom/focus-navigation/reading-flow/tentative/source-order-valid.html`
+- `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-delegatesFocus.html`
+- `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-interactive-child.html`
+- `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-tabindex.html`
+- `shadow-dom/focus-navigation/tentative/focus-scroller-layout-update.html`
+- `shadow-dom/focus/click-focus-slot-ancestor.html`
+- `shadow-dom/focus/focus-click-on-shadow-host.html`
+- `shadow-dom/focus/focus-method-delegatesFocus-nested-browsing-context.html`
 - `shadow-dom/focus/focus-pseudo-on-shadow-host-1.html`
 - `shadow-dom/focus/focus-pseudo-on-shadow-host-2.html`
 - `shadow-dom/focus/focus-pseudo-on-shadow-host-3.html`
+- `shadow-dom/focus/focus-scroll-under-delegatesFocus.html`
+- `shadow-dom/focus/focus-shadowhost-display-none.html`
+- `shadow-dom/focus/focus-slot-box-generated-tabindex-0.html`
+- `shadow-dom/focus/focus-tab-on-shadow-host.html`
+- `shadow-dom/focus/text-selection-with-delegatesFocus-on-slotted-content.html`
+- `shadow-dom/focus/text-selection-with-delegatesFocus-text-control.html`
+- `shadow-dom/focus/text-selection-with-delegatesFocus.html`
 - `shadow-dom/imperative-slot-api-cross-shadow-root.html`
 - `shadow-dom/imperative-slot-fallback-clear.html`
 - `shadow-dom/imperative-slot-initial-fallback.html`
@@ -1054,7 +1054,7 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 
 | File | Kind | Area | Class |
 |---|---|---|---|
-| `shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html` | testharness | focus | translate |
+| `shadow-dom/focus-navigation/delegatesFocus-highlight-sibling.html` | testharness | rendering | translate |
 | `shadow-dom/focus-navigation/focus-navigation-slot-fallback-default-tabindex.html` | testharness | focus | translate |
 | `shadow-dom/focus-navigation/focus-navigation-slot-fallback.html` | testharness | focus | translate |
 | `shadow-dom/focus-navigation/focus-navigation-slot-nested-2levels.html` | testharness | focus | translate |
@@ -1129,10 +1129,10 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 | `shadow-dom/focus-navigation/reading-flow/tentative/normal.html` | testharness | rendering | translate |
 | `shadow-dom/focus-navigation/reading-flow/tentative/source-order-invalid.html` | testharness | rendering | translate |
 | `shadow-dom/focus-navigation/reading-flow/tentative/source-order-valid.html` | testharness | rendering | translate |
-| `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-delegatesFocus.html` | testharness | focus | translate |
-| `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-interactive-child.html` | testharness | focus | translate |
-| `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-tabindex.html` | testharness | focus | translate |
-| `shadow-dom/focus-navigation/tentative/focus-scroller-layout-update.html` | testharness | focus | translate |
+| `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-delegatesFocus.html` | testharness | rendering | translate |
+| `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-interactive-child.html` | testharness | rendering | translate |
+| `shadow-dom/focus-navigation/tentative/focus-navigation-scroller-tabindex.html` | testharness | rendering | translate |
+| `shadow-dom/focus-navigation/tentative/focus-scroller-layout-update.html` | testharness | rendering | translate |
 
 ### `shadow-dom (top level)`
 
@@ -1150,23 +1150,23 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 | `shadow-dom/focus/click-focus-delegatesFocus-click.html` | testharness | focus | translate |
 | `shadow-dom/focus/click-focus-delegatesFocus-tabindex-varies.html` | testharness | focus | translate |
 | `shadow-dom/focus/click-focus-delegatesFocus-tabindex-zero.html` | testharness | focus | translate |
-| `shadow-dom/focus/click-focus-slot-ancestor.html` | testharness | focus | translate |
+| `shadow-dom/focus/click-focus-slot-ancestor.html` | testharness | rendering | translate |
 | `shadow-dom/focus/delegatesFocus-tabindex-change.html` | testharness | focus | translate |
 | `shadow-dom/focus/focus-autofocus.html` | testharness | focus | translate |
-| `shadow-dom/focus/focus-click-on-shadow-host.html` | testharness | focus | translate |
-| `shadow-dom/focus/focus-method-delegatesFocus-nested-browsing-context.html` | testharness | focus | translate |
+| `shadow-dom/focus/focus-click-on-shadow-host.html` | testharness | rendering | translate |
+| `shadow-dom/focus/focus-method-delegatesFocus-nested-browsing-context.html` | testharness | rendering | translate |
 | `shadow-dom/focus/focus-method-delegatesFocus.html` | testharness | focus | translate |
 | `shadow-dom/focus/focus-method-with-delegatesFocus.html` | testharness | focus | translate |
 | `shadow-dom/focus/focus-preserved-on-slot-reorder.html` | testharness | focus | translate |
-| `shadow-dom/focus/focus-pseudo-matches-on-shadow-host.html` | testharness | focus | translate |
+| `shadow-dom/focus/focus-pseudo-matches-on-shadow-host.html` | testharness | cascade | translate |
 | `shadow-dom/focus/focus-pseudo-on-shadow-host-1.html` (ref `/css/reference/ref-filled-green-100px-square.xht`) | reftest | rendering | translate |
 | `shadow-dom/focus/focus-pseudo-on-shadow-host-2.html` (ref `/css/reference/ref-filled-green-100px-square.xht`) | reftest | rendering | translate |
 | `shadow-dom/focus/focus-pseudo-on-shadow-host-3.html` (ref `/css/reference/ref-filled-green-100px-square.xht`) | reftest | rendering | translate |
-| `shadow-dom/focus/focus-scroll-under-delegatesFocus.html` | testharness | focus | translate |
-| `shadow-dom/focus/focus-selector-delegatesFocus.html` | testharness | focus | translate |
-| `shadow-dom/focus/focus-shadowhost-display-none.html` | testharness | focus | translate |
-| `shadow-dom/focus/focus-slot-box-generated-tabindex-0.html` | testharness | focus | translate |
-| `shadow-dom/focus/focus-tab-on-shadow-host.html` | testharness | focus | translate |
+| `shadow-dom/focus/focus-scroll-under-delegatesFocus.html` | testharness | rendering | translate |
+| `shadow-dom/focus/focus-selector-delegatesFocus.html` | testharness | cascade | translate |
+| `shadow-dom/focus/focus-shadowhost-display-none.html` | testharness | rendering | translate |
+| `shadow-dom/focus/focus-slot-box-generated-tabindex-0.html` | testharness | rendering | translate |
+| `shadow-dom/focus/focus-tab-on-shadow-host.html` | testharness | rendering | translate |
 | `shadow-dom/focus/focus-tabindex-order-shadow-negative-delegatesFocus.html` | testharness | focus | translate |
 | `shadow-dom/focus/focus-tabindex-order-shadow-negative.html` | testharness | focus | translate |
 | `shadow-dom/focus/focus-tabindex-order-shadow-slot-one.html` | testharness | focus | translate |
@@ -1181,9 +1181,9 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 | `shadow-dom/focus/focus-tabindex-order-shadow-zero-host-one.html` | testharness | focus | translate |
 | `shadow-dom/focus/focus-tabindex-order-shadow-zero-host-scrollable.html` | testharness | focus | translate |
 | `shadow-dom/focus/focus-tabindex-order-shadow-zero.html` | testharness | focus | translate |
-| `shadow-dom/focus/text-selection-with-delegatesFocus-on-slotted-content.html` | testharness | focus | translate |
-| `shadow-dom/focus/text-selection-with-delegatesFocus-text-control.html` | testharness | focus | translate |
-| `shadow-dom/focus/text-selection-with-delegatesFocus.html` | testharness | focus | translate |
+| `shadow-dom/focus/text-selection-with-delegatesFocus-on-slotted-content.html` | testharness | rendering | translate |
+| `shadow-dom/focus/text-selection-with-delegatesFocus-text-control.html` | testharness | rendering | translate |
+| `shadow-dom/focus/text-selection-with-delegatesFocus.html` | testharness | rendering | translate |
 
 ### `shadow-dom (top level)`
 

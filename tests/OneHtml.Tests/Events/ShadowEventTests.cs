@@ -333,4 +333,55 @@ public class ShadowEventTests
         target.DispatchEvent(new DomEvent("my-event", bubbles: true, composed: true));
         EV.Is(log, "host/host/cap", "#shadow-root/target/cap", "target/target/cap", "target/target/bub", "#shadow-root/target/bub", "host/host/bub");
     }
+
+    [Theory] // the path and related-target expectations of these pages, parsed from the vendored files and run in both modes
+    [InlineData("event-with-related-target.html")]
+    [InlineData("event-composed-path-with-related-target.html")]
+    [InlineData("event-composed-path.html")]
+    [InlineData("event-composed.html")]
+    public void Event_path_expectations_of_the_pages(string file)
+    {
+        string text = System.IO.File.ReadAllText(System.IO.Path.Combine(TestPaths.TestData, "wpt", "shadow", "shadow-dom", file));
+        int checkedCount = 0;
+        foreach (string mode in new[] { "open", "closed" })
+        {
+            foreach (string chunk in System.Text.RegularExpressions.Regex.Split(text, @"createFixedTestTree\(mode\)").Skip(1))
+            {
+                var call = System.Text.RegularExpressions.Regex.Match(chunk, @"dispatchEventWithEventLog\(nodes,\s*nodes(?:\.(\w+)|\['([\w-]+)'\]),\s*new (\w+)\('(\w+)',\s*\{([^}]*)\}\)\)");
+                if (!call.Success)
+                {
+                    continue;
+                }
+
+                string target = call.Groups[1].Success ? call.Groups[1].Value : call.Groups[2].Value;
+                string init = call.Groups[5].Value;
+                bool composed = System.Text.RegularExpressions.Regex.IsMatch(init, @"composed:\s*true");
+                bool bubbles = System.Text.RegularExpressions.Regex.IsMatch(init, @"bubbles:\s*true");
+                System.Text.RegularExpressions.Match rel = System.Text.RegularExpressions.Regex.Match(init, @"relatedTarget:\s*nodes(?:\.(\w+)|\['([\w-]+)'\])");
+                var t = new Tree(mode);
+                foreach (System.Text.RegularExpressions.Match rm in System.Text.RegularExpressions.Regex.Matches(chunk.Substring(0, call.Index), @"nodes\['([\w-]+)'\]\.removeChild\(nodes\.(\w+)\)"))
+                {
+                    t.Nodes[rm.Groups[2].Value].Remove();
+                }
+
+                DomEvent e = call.Groups[3].Value == "Event" ? new DomEvent(call.Groups[4].Value, bubbles, false, composed) : new MouseEvent(call.Groups[4].Value, bubbles, false, composed);
+                if (rel.Success)
+                {
+                    e.RelatedTarget = t.Nodes[rel.Groups[1].Success ? rel.Groups[1].Value : rel.Groups[2].Value];
+                }
+
+                var r = t.Run(target, e);
+                // Only this call's assertions: up to the next dispatch call.
+                foreach (System.Text.RegularExpressions.Match a in System.Text.RegularExpressions.Regex.Matches(chunk, @"assert_array_equals\(log\.(eventPath|relatedTargets),\s*\[([^\]]*)\]"))
+                {
+                    List<string> expected = System.Text.RegularExpressions.Regex.Matches(a.Groups[2].Value, @"'([\w-]+)'").Select(m => m.Groups[1].Value).ToList();
+                    List<string> got = a.Groups[1].Value == "eventPath" ? r.Path : r.Related;
+                    Assert.True(expected.SequenceEqual(got), $"{file} {mode} at {target} rel {rel.Value} {a.Groups[1].Value}: expected {string.Join(',', expected)} got {string.Join(',', got)}");
+                    checkedCount++;
+                }
+            }
+        }
+
+        Assert.True(checkedCount >= 8, file + ": " + checkedCount);
+    }
 }

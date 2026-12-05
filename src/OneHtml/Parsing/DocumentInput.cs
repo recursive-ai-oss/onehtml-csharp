@@ -31,12 +31,11 @@ public class DocumentOpenHost
 
     /// <summary>
     /// Steps 9 and 10: erase all event listeners and handlers of every shadow-including inclusive descendant of the document and, when the
-    /// document is the window's document, of the window. Runs before the document's children are replaced. Default: nothing.
+    /// document is the window's document, of the window. Runs before the document's children are replaced. Default:
+    /// <see cref="MutableDocument.EraseAllEventListeners"/> for the document and its <see cref="MutableDocument.EventWindow"/>.
     /// </summary>
     /// <param name="document">The document being opened.</param>
-    public virtual void EraseEventListeners(MutableDocument document)
-    {
-    }
+    public virtual void EraseEventListeners(MutableDocument document) => document.EraseAllEventListeners(includeWindow: true);
 
     /// <summary>Step 11, after the active parser was aborted: the host's part of "abort a parser" (readiness "interactive", then "complete"). Default: nothing.</summary>
     /// <param name="document">The document being opened.</param>

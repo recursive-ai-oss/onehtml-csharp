@@ -1991,6 +1991,48 @@ public class ScopedRegistryTests
         Same(d.CustomElements, candidate);
     }
 
+    // ---- scoped-custom-element-registry-customelementregistry-attribute-in-xhtml.xhtml ----
+    // The file defines c-d from a script before the parser reaches the elements. A document made by ParseXml has no script, so the same two
+    // states are made by defining c-d on the parsed document afterwards: an element with the attribute stays a null-registry candidate.
+
+    [Fact]
+    public void The_XML_parser_gives_an_element_with_customelementregistry_a_null_registry()
+    {
+        // A document made by ParseXml has no browsing context, so its registry is null whatever the attribute says (the file's page has the
+        // global one). What is left to check is that no definition upgrades the elements: the attribute and the document both say null.
+        MutableDocument d = MutableDocument.ParseXml(
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><div id=\"container\"><a-b customelementregistry=\"\"/><c-d customelementregistry=\"\"/></div></body></html>",
+            "application/xhtml+xml");
+        var def = new Plain("c-d");
+        d.CustomElements.Define(def);
+        MutableNode container = Id(d, "container");
+        Assert.Null(Q(container, "a-b").CustomElementRegistry);
+        MutableNode cd = Q(container, "c-d");
+        Assert.Null(cd.CustomElementRegistry);
+        Assert.False(IsInstance(d, cd, def));
+    }
+
+    [Fact]
+    public void The_XML_fragment_parser_gives_an_element_with_customelementregistry_a_null_registry()
+    {
+        // The unmarked half of the file (the element gets the page's registry) needs a document with a global registry; a document made by
+        // ParseXml has none, so only the marked half is translated.
+        MutableDocument d = MutableDocument.ParseXml("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><div id=\"container\"/></body></html>", "application/xhtml+xml");
+        _ = d.CustomElements;
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var def = new Plain("c-d");
+        registry.Define(def);
+        MutableNode container = Id(d, "container");
+        container.SetInnerXml("<a-b customelementregistry=\"\"><c-d/></a-b>");
+        Assert.Null(Q(container, "a-b").CustomElementRegistry);
+        Assert.Null(Q(container, "c-d").CustomElementRegistry); // inside a marked element
+        container.SetInnerXml("<c-d customelementregistry=\"\"/>");
+        Assert.Null(Q(container, "c-d").CustomElementRegistry);
+        Assert.False(IsInstance(d, Q(container, "c-d"), def));
+        registry.Initialize(container); // an explicit initialize still gives a null-registry tree its registry (HTML 4.13.4)
+        Same(registry, Q(container, "c-d"));
+    }
+
     // ---- the parser's hook (HTML 13.2.6.1) ----
 
     [Fact]

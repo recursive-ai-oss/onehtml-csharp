@@ -445,6 +445,23 @@ public sealed partial class MutableDocument
         }
     }
 
+    // The XML parser's "create an element for the token" (HTML 14.2, 13.2.6.1): an HTML element with a customelementregistry attribute gets a null
+    // registry and keeps it, and so does everything inside such an element. The parser has no registry to look up, so only this is recorded.
+    internal void CeXmlElementCreated(MutableNode element, MutableNode parent)
+    {
+        int s = element.Slot;
+        bool marker = _ns[s] == (byte)ElementNamespace.Html && _attrCount[s] > 0 && AttrValueOf(s, "customelementregistry") is not null;
+        bool inherited = !marker && !parent.IsNull && parent.Kind == NodeKind.Element && CeGet(parent.Slot) is { Mode: RegMode.Null };
+        if (marker || inherited)
+        {
+            CeSetSel(s, RegSel.Null);
+            if (marker)
+            {
+                CeEnsure(s).KeepNull = true;
+            }
+        }
+    }
+
     private void CeSetSel(int s, RegSel sel)
     {
         if (IsDocDefault(sel) && CeGet(s) is null)

@@ -1274,38 +1274,49 @@ internal static class ElementState
 
     // ---- :lang() ----
 
-    /// <summary>HTML 3.2.6 "language": the nearest lang/xml:lang, else the document's content-language pragma. A slice of the document text; allocation-free.</summary>
+    /// <summary>
+    /// HTML 3.2.6.2 "language of a node": an element's <c>lang</c> in the XML namespace wins over its <c>lang</c> in no namespace (the latter
+    /// only counts on HTML and SVG elements), then the parent element's, crossing from a shadow root to its host; then the
+    /// <c>content-language</c> pragma, then the transport language. A document parsed with an XML content type also reads the literal attribute
+    /// <c>xml:lang</c> as the XML-namespace one, since the HTML parser keeps it as a plain name; in an HTML document that attribute has no effect.
+    /// A slice of the document text; allocation-free.
+    /// </summary>
     public static bool TryGetLanguage(Node el, out ReadOnlySpan<char> language)
     {
-        for (Node n = el; !n.IsNull; n = Parent(n))
+        Document doc = el.Document!;
+        bool xmlContent = doc.IsXmlContent;
+        for (Node n = el.IsElement ? el : ParentAcrossRoot(el); !n.IsNull; n = ParentAcrossRoot(n))
         {
             AttributeList list = n.Attributes;
+            bool plainAllowed = n.Namespace is ElementNamespace.Html or ElementNamespace.Svg;
             bool haveXml = false;
+            bool havePlain = false;
             ReadOnlySpan<char> xml = default;
+            ReadOnlySpan<char> plain = default;
             for (int i = 0; i < list.Count; i++)
             {
                 Attr at = list[i];
-                if (at.Namespace == AttributeNamespace.None && at.LocalName == "lang")
+                if (at.Namespace == AttributeNamespace.None && at.LocalName == "lang" && plainAllowed && !havePlain)
                 {
-                    language = at.Value;
-                    return true;
+                    plain = at.Value;
+                    havePlain = true;
                 }
-
-                if (at.Namespace == AttributeNamespace.Xml && at.LocalName == "lang")
+                else if (!haveXml && ((at.Namespace == AttributeNamespace.Xml && at.LocalName == "lang")
+                    || (xmlContent && at.Namespace == AttributeNamespace.None && at.LocalName == "xml:lang")))
                 {
                     xml = at.Value;
                     haveXml = true;
                 }
             }
 
-            if (haveXml)
+            if (haveXml || havePlain)
             {
-                language = xml;
+                language = haveXml ? xml : plain;
                 return true;
             }
         }
 
-        string? pragma = el.Document!.Index.PragmaLanguage;
+        string? pragma = doc.Index.PragmaLanguage ?? doc.ContentLanguage;
         language = pragma ?? string.Empty;
         return pragma is not null;
     }

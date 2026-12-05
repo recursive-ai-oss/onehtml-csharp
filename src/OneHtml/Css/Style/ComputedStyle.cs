@@ -460,6 +460,42 @@ public sealed partial class ComputedStyle
         return false;
     }
 
+    /// <summary>
+    /// True when the cascade's winning declaration for the property is the CSS-wide keyword <c>inherit</c> (CSS Cascade 5 section 7.3), as
+    /// opposed to a value that is inherited only because the property inherits by default. Longhands set through <c>all: inherit</c> or a
+    /// shorthand given <c>inherit</c> count. A <c>var()</c> that substitutes to <c>inherit</c> does not: CSS Variables 1 section 3.1 makes that
+    /// declaration invalid at computed-value time, which behaves as <c>unset</c>. <c>unset</c> never counts. A renderer needs the
+    /// difference inside <c>::first-line</c> (CSS 2 section 5.12.1), where an inherited value follows the line's inline ancestors but an
+    /// explicit <c>inherit</c> takes the parent block's value.
+    /// </summary>
+    /// <param name="property">A property name, any ASCII case; a logical property reads the physical one it maps to here.</param>
+    /// <returns>False for an unknown name or a custom property.</returns>
+    public bool IsExplicitInherit(string property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        int id = PropertyIds.Get(property);
+        if (id < 0)
+        {
+            return false;
+        }
+
+        int physical = LogicalMap.Physical(id, _mode);
+        if (physical >= 0)
+        {
+            id = physical;
+        }
+
+        for (int i = 0; i < _keyIds.Length; i++)
+        {
+            if (_keyIds[i] == id)
+            {
+                return _keyVals[i].Keyword == CssWideKeyword.Inherit;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The computed value of a custom property (after <c>var()</c> substitution), or false when it is unset or guaranteed-invalid.</summary>
     /// <param name="name">The property name with its <c>--</c>; case-sensitive.</param>
     /// <param name="value">The value as CSS text.</param>

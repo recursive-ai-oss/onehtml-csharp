@@ -171,6 +171,15 @@ public readonly partial struct Node
         }
         : null;
 
+    /// <summary>
+    /// The language of the node (HTML 3.2.6.2 "language"), as the text of its BCP 47 tag: the node's own <c>lang</c> (an XML-namespace
+    /// <c>lang</c> first), else its parent's (a shadow root's host for the top of a shadow tree), else the <c>content-language</c> pragma,
+    /// else <see cref="ParseOptions.ContentLanguage"/>. The empty string means the language is unknown (including <c>lang=""</c>); the
+    /// value is not trimmed or validated. A node outside any element reads the document default. Allocates a string. This is the value
+    /// <c>:lang()</c> matches.
+    /// </summary>
+    public string Language => !IsNull && Selectors.ElementState.TryGetLanguage(this, out ReadOnlySpan<char> l) ? l.ToString() : string.Empty;
+
     /// <summary>The value of the <c>id</c> attribute, or the empty string (<c>Element.id</c>). Allocates a string.</summary>
     public string Id => IsElement ? FindAttr(N.Id) is int i && i >= 0 ? AttrValue(i).ToString() : string.Empty : string.Empty;
 

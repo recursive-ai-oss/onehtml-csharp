@@ -59,7 +59,7 @@ public class PseudoElementStyleTests
     {
         DocumentStyles s = DocumentStyles.Create(Document.Parse("<p id=a>x</p>"));
         Assert.Throws<System.ArgumentException>(() => s.GetPseudoStyle(s.Document.Root, PseudoElementKind.Before));
-        Assert.Throws<System.ArgumentOutOfRangeException>(() => s.GetPseudoStyle(s.Document.GetElementById("a"), (PseudoElementKind)10));
+        Assert.Throws<System.ArgumentOutOfRangeException>(() => s.GetPseudoStyle(s.Document.GetElementById("a"), (PseudoElementKind)200));
     }
 
     [Fact]

@@ -1193,7 +1193,26 @@ internal static class SelectorMatcher
 
             case PseudoKind.HasSlotted:
                 // CSS Scoping 1 §3.4: a slot that has flattened assigned nodes, a nested slot's own assigned (or fallback) nodes included.
-                return n.IsSlot && n.AssignedNodes(flatten: true).Count > 0;
+                if (s.Sub is null)
+                {
+                    return n.IsSlot && n.AssignedNodes(flatten: true).Count > 0;
+                }
+
+                // The functional form: some flattened assigned element matches the argument, tested in its own tree (text never matches).
+                if (!n.IsSlot)
+                {
+                    return false;
+                }
+
+                foreach (Node assigned in n.AssignedNodes(flatten: true))
+                {
+                    if (assigned.IsElement && PlainMatchList(ref c, s.Sub, assigned.Index))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             case PseudoKind.Scope:
                 return c.Scope >= 0 && c.Scope == el;
             case PseudoKind.Defined:

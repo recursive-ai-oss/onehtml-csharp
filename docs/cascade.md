@@ -439,8 +439,9 @@ No loop follows input depth: gathering uses an explicit stack, ancestor chains a
 
 ## Not supported
 
-- **Other pseudo-elements.** Styles are served for `::before`, `::after`, `::marker`, `::selection`, `::placeholder`, `::first-line`, `::first-letter` and the
-  range slider parts (see `PseudoElementKind`); rules with any other pseudo-element are parsed and never match.
+- **Other pseudo-elements.** Styles are served for `::before`, `::after`, `::marker`, `::selection`, `::spelling-error`, `::grammar-error`, `::placeholder`,
+  `::file-selector-button`, `::first-line`, `::first-letter`, `::scroll-button()`, `::scroll-marker-group` and the range slider parts (see `PseudoElementKind`);
+  rules with any other pseudo-element are parsed and never match.
 - `@scope` and `@container` rules are reported (`UnsupportedRule`) and skipped. `@property` registrations, `@starting-style`,
   animations and transitions are ignored (no clock; `@keyframes` rules are collected, see below). `ident()`, `if()` and container-query units are not implemented.
 - `var(--x, revert-layer)`: a substituted rollback keyword behaves as `unset` instead of rolling back.
@@ -492,8 +493,8 @@ Only the cascade side of grid lanes layout is here; placing and sizing items is 
 
 ## Pseudo-element styles
 
-`GetPseudoStyle(element, PseudoElementKind)` returns the computed style of the `::before`, `::after`, `::marker`, `::selection`,
-`::placeholder`, `::first-line`, `::first-letter` or range slider part (`::slider-thumb`, `::slider-track`, `::slider-fill`) of an element, or `null` when no rule styles it (then no box is generated for `::before` and `::after`). A selector is indexed
+`GetPseudoStyle(element, PseudoElementKind)` returns the computed style of the `::before`, `::after`, `::marker`, `::selection`, `::spelling-error`, `::grammar-error`,
+`::placeholder`, `::file-selector-button`, `::first-line`, `::first-letter`, `::scroll-button()`, `::scroll-marker-group` or range slider part (`::slider-thumb`, `::slider-track`, `::slider-fill`) of an element, or `null` when no rule styles it (then no box is generated for `::before` and `::after`). A selector is indexed
 only when the pseudo-element is the last simple selector of its last compound; it matches when everything before the
 pseudo-element matches the originating element (Selectors 4 section 3.6), with the originating element's specificity plus
 one type selector for the pseudo-element. The cascade is the element cascade restricted to those rules: no `style`
@@ -548,6 +549,60 @@ element. Through a `::part()` selector (`x::part(p)::first-line`) the scoped rul
 
 Pseudo-element names in selectors match ASCII case-insensitively (`div:bEfOre`, `p::FIRST-LINE`, `::-WEBKIT-Slider-Thumb`; Selectors 4, CSS 2
 section 5.1); the selector parser lower-cases them, so rule indexing, matching and serialization always see the canonical lower-case name.
+
+### `::spelling-error` and `::grammar-error`
+
+Highlight pseudo-elements (CSS Pseudo-Elements 4 section 3), served exactly like `::selection`: `HighlightProperties` only, highlight inheritance from the
+parent element's style of the same pseudo-element, null where neither the element nor an ancestor has a matching rule, and a separate style per pseudo-element (a
+`::spelling-error` rule never reaches `PseudoElementKind.GrammarError`). [Agent default] The list of properties that apply is `::selection`'s, which the spec
+gives to every highlight pseudo-element but for the text-decoration details it leaves to the user agent; Chrome 156 was measured for `::selection` only. Which text is
+in error, and how overlapping highlights paint (spelling over grammar over selection), is the renderer's. `RestyleResult.PseudoElementsMayDiffer` adds the
+descendants of an element that may differ when the sheets have a rule for either pseudo-element.
+
+### `::file-selector-button`
+
+CSS Pseudo-Elements 4 section 5 (`::-webkit-file-upload-button` is not an alias). `GetPseudoStyle(input, PseudoElementKind.FileSelectorButton)` is null for anything but an
+`input` whose type is File (ASCII case-insensitive); there it is a regular pseudo-element that inherits from the input, with the user-agent rule
+(`align-content: center`) and every author rule that ends in `::file-selector-button`, also through `::part()`. A floated or hidden button is layout's.
+
+### `::scroll-button()` and `::scroll-marker-group`
+
+CSS Overflow 5. `::scroll-button(<direction> | *)` takes `up`, `down`, `left`, `right`, `block-start`, `block-end`, `inline-start`, `inline-end`, `prev` or `next` (ASCII
+case-insensitive; the selector serializes them lower case) or `*`; any other argument, an empty one or none makes the selector invalid. `PseudoElementKind.ScrollButtonUp` to
+`ScrollButtonNext` are the ten directions, and a rule for `::scroll-button(*)` is indexed under all ten, with the specificity of any pseudo-element, so a rule for one direction
+wins over the star only by order or the part before the pseudo-element. `ScrollMarkerGroup` is `::scroll-marker-group`. They are regular generated boxes like
+`::before`: the style exists when a rule styles it (no check that the element scrolls; `content` decides whether a box exists), it inherits from the originating element, and
+the user-agent sheet gives no defaults. `::scroll-marker` is not served. A pseudo-element key is 6 bits wide (kind 0 to 63) so the kinds can grow.
+
+### `@counter-style` rules
+
+`DocumentStyles.GetCounterStyleRules(scope)` and `LiveDocumentStyles.GetCounterStyleRules(scope)` give the effective `@counter-style` rules (CSS Counter Styles 3 section 3) of the
+tree that holds `scope` (any node of it; the null node is the document tree), and `FindCounterStyleRule(name, scope)` resolves a name written in that tree. Counter values are
+not evaluated here: a renderer builds the representation from the descriptors.
+
+- **Name** (section 2.1): one custom identifier, case-sensitive, other than `none` (any case) and the CSS-wide keywords, `default` and, since the spec forbids redefining them (section 3),
+  `decimal`, `disc`, `circle`, `square`, `disclosure-open` and `disclosure-closed` (ASCII case-insensitive). Any other predefined name (`hebrew`, `lower-roman`) may be defined. A rule
+  with another prelude, with no block, or inside a style rule is ignored.
+- **Descriptors** are read one by one; a declaration that is unknown, `!important`, a custom property or whose value does not match its grammar is dropped alone and never makes the rule invalid;
+  of a repeated descriptor the last valid value wins. Grammars: `system` (`cyclic | numeric | alphabetic | symbolic | additive | fixed <integer>? | extends <name>`), `negative` (one or two
+  `<symbol>`), `prefix`, `suffix` (one `<symbol>`), `range` (`auto` or comma-separated pairs of `<integer> | infinite`, a pair whose lower bound exceeds its upper one makes the descriptor invalid),
+  `pad` (`<integer [0,inf]>` and `<symbol>`, either order), `fallback` and `speak-as` (`auto | bullets | numbers | words | spell-out | <name>`), `symbols` (one or more `<symbol>`), `additive-symbols`
+  (comma-separated `<integer [0,inf]>` and `<symbol>`, weights strictly descending). A `<symbol>` is a string, a custom identifier or an image (`url()`, `image()`, `image-set()`, `cross-fade()`, `element()`,
+  `paint()`, a gradient). [Agent default] An integer slot also accepts a math function (`calc()`, `min()`, `sign()`, ...), kept as written; ordering rules (descending weights, lower bound not above
+  the upper) are checked only between literals.
+- **Whether the rule defines a counter style** (sections 3.1 to 3.8): `symbols` with at least one entry for `cyclic`, `symbolic` and `fixed`, at least two for `numeric` and `alphabetic`,
+  `additive-symbols` with at least one tuple for `additive`, and neither `symbols` nor `additive-symbols` for `extends`; `system` defaults to `symbolic`. A rule that does not define one is valid CSS
+  but [Agent default] does not take part: it neither appears nor replaces an earlier rule of its name.
+- **Cascade.** Of rules with one name in one tree the later origin wins, then the later layer, then the later rule, and it replaces the others entirely. `@media`, `@supports` and `@layer` blocks
+  work as around style rules, under the `StyleContext`. A rule in a shadow tree's sheet belongs to that tree: `FindCounterStyleRule(name, scope)` looks in the tree of `scope`, then in the tree that
+  holds its host, out to the document (user-agent and user sheets' rules belong to the document), as for `@keyframes`. `GetCounterStyleRules(scope)` lists one rule per visible name, the inner tree's
+  rule shadowing an outer one, ordered by origin, then outer trees before inner ones, then layer, then source order. The user-agent sheet defines none; the predefined styles are the renderer's.
+- A `CounterStyleRule` gives `Name`, `Origin`, `LayerPath`, `Node` (the rule in its sheet), `Owner`, `Url`, `IsInShadowTree` and `Descriptors`. A `CounterStyleDescriptor` gives `Name`, `Components` (the value as
+  written, component values) and `Value`, the serialization a CSSOM reports: single spaces, `, ` between list entries, keywords lower case, strings double-quoted, an unquoted `url()` quoted, the integer first in
+  `pad` and `additive-symbols`.
+- The generated-content path of the accessibility tree (`counter()`, `list-style-type`) still formats only the predefined styles and does not look names up here. [Agent default] Evaluating custom
+  styles needs the algorithms of CSS Counter Styles 3 sections 3.1.x and the fallback, range and pad rules, and is left to a follow-up; a caller that has them can take the descriptors from here.
+- `MaxRules` also bounds the number of `@counter-style` rules kept.
 
 ### Explicit `inherit`
 
@@ -731,8 +786,9 @@ How the cascade treats a document with shadow roots. Spec references: CSS Scopin
 - **Layers are per tree.** Each root's layers live under their own node of the author origin, so `@layer a` in two trees is two layers, and unlayered rules of a root win over its layers. They are only compared within one context.
 - **Inheritance** follows the flat tree: a slotted node inherits from its slot (which is `display: contents` in the user-agent sheet), a root's top level from the host, fallback content from its slot. An element no slot takes has no flat parent and gets initial values. Custom properties and `inherit` follow the same parent.
 - **Interaction state** may name an element inside a root. `:hover`, `:active` and `:focus-within` match the element and its flat-tree ancestors (a slot, then its host, and so on). `:focus` and `:focus-visible` match the focused element, and a host whose root has `delegatesFocus` while focus is anywhere in its shadow-including descendants.
-- **`:has-slotted`.** True for a slot with flattened assigned nodes, text and whitespace included.
+- **`:has-slotted`.** True for a slot with flattened assigned nodes, text and whitespace included. The functional form `:has-slotted(<compound-selector>)` is true for a slot with a flattened assigned *element* that matches the argument, matched in the assigned element's own tree as for `::slotted()`; text never matches, so `:has-slotted(*)` is false for a slot with only text. The argument is a compound selector, optionally chained with `+` and `~` (the web-platform tests accept `div + div` and refuse `div > span`; [Agent default] a descendant combinator is refused too); sibling combinators look at the siblings in the light tree. Its specificity is a pseudo-class plus the argument's, as for `:host()`. A change to the slotted element (attribute, class, insertion, removal, reassignment) restyles the slot on every restyle path (tested over random edits).
 - **`@keyframes` are tree-scoped** (CSS Scoping 1 §3.5). A rule inside a root belongs to that root. An `animation-name` is looked up in the tree of the rule whose declaration won (for a `style` attribute, the element's own tree), then in the tree that holds that tree's host, and so on out to the document, which also holds the user-agent and user sheets' rules. So a root's names serve its own rules, including its `:host` and `::slotted()` rules on elements elsewhere, and do not leak out; the document's names are visible inside. The tree is part of the style's sharing key, so `GetAnimationKeyframes`, `ResolveKeyframes` and the pseudo-element styles resolve per style. `GetKeyframesRule(name)` and `KeyframesRules` list the document-level rules only. A restyle that moves node indices on a page with scoped keyframes recomputes every style.
 - **Adopted sheets through the change set.** `MutableNode.AdoptedStyleSheets` is a mutation: it makes the commit non-empty and is listed in `DocumentChanges.AdoptedStyleSheetsChanged` (the holders, once each); `ChangesSince` unions them. `Restyle(commit)` and `LiveDocumentStyles.Rebase` read the sheets the snapshot's version held (`MutableDocument.CreateStyleSourceOptions(snapshot)`), compare the old and new rule sets, and restyle what the added and removed rules reach, so callers do not rebuild `DocumentStyles`.
 - **Restyle reach in a document with roots.** The reach is found the same way as without roots (what changed, the rules that read it, the rule sets that differ, `:has()` and structure), with every tree's elements considered, and three additions: the elements whose scoped rules (`:host`, `::slotted()`, `::part()`) match differently under the old and new document or state; the elements whose parent in the flat tree changed (a slot removed or reassigned, a root attached); and, for a state change, the flat-tree ancestors of the old and new targets. A scoped rule that reads state is tested only for hosts, slotted elements and elements with a `part` name. Inheritance below every restyled element follows the flat tree. When the node indices move (an edit re-parses), the rule database is gathered again; the styles of untouched elements are carried over. `WithContext` for hover, active and target (not only focus) scans every element for the rules that read state, as it does without roots.
-- **Not supported.** `::details-content` and `::slotted(*)::details-content` (an anonymous box onerender styles), `::file-selector-button` and other pseudo-elements `GetPseudoStyle` does not serve, and the functional `:has-slotted(<compound>)`.
+- **`@counter-style` is tree-scoped** (CSS Counter Styles 3 section 2.1): see "`@counter-style` rules" below.
+- **Not supported.** `::details-content` and `::slotted(*)::details-content` (an anonymous box onerender styles), and other pseudo-elements `GetPseudoStyle` does not serve.

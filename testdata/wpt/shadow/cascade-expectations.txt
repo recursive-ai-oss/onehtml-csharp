@@ -3,13 +3,6 @@
 css/css-shadow/css-scoping-shadow-nested-slot-display-override.html	script sets an inline style on an inner slot after layout; covered by ShadowCascadeWptTests.Slot_fallback_nested_slot_display_override_and_reslot_inheritance
 css/css-shadow/css-scoping-shadow-slot-fallback.html	script builds the slot by assigning to a variable the page harness does not follow; covered by ShadowCascadeWptTests.Slot_fallback_nested_slot_display_override_and_reslot_inheritance
 css/css-shadow/css-scoping-shadow-slotted-nested.html	script clones template content into closed roots; covered by ShadowCascadeWptTests.Slotted_nested_closed_roots_style_every_slotted_span_green
-css/css-shadow/has-slotted-functional-001.tentative.html	tentative functional :has-slotted(<compound>) proposal; not in the specs
-css/css-shadow/has-slotted-functional-004.tentative.html	tentative functional :has-slotted(<compound>) proposal; not in the specs
-css/css-shadow/has-slotted-functional-006.tentative.html	tentative functional :has-slotted(<compound>) proposal; not in the specs
-css/css-shadow/has-slotted-functional-007.tentative.html	tentative functional :has-slotted(<compound>) proposal; not in the specs
-css/css-shadow/has-slotted-functional-flattened-001.tentative.html	tentative functional :has-slotted(<compound>) proposal; not in the specs
-css/css-shadow/has-slotted-functional-flattened-004.tentative.html	tentative functional :has-slotted(<compound>) proposal; not in the specs
-css/css-shadow/has-slotted-functional-flattened-006.tentative.html	tentative functional :has-slotted(<compound>) proposal; not in the specs
 css/css-shadow/part/animation-part.html	JavaScript class definition (custom element, u73); rendering of animations is onerender's
 css/css-shadow/part/exportparts-different-scope.html	JavaScript custom element definition builds the trees (custom elements, u73)
 css/css-shadow/part/interaction-with-nested-pseudo-class.html	focus event listener and screenshot hook; covered by ShadowCascadeWptTests.Part_rules_after_a_combinator_follow_the_ancestor_and_a_focused_part_matches_nested_is

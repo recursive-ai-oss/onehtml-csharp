@@ -1098,7 +1098,7 @@ internal sealed class StyleEngine
     /// else from the parent element's highlight style, else from the element's own style. Null when neither the element nor an ancestor has
     /// a matching rule. Parents are computed first with an explicit loop, so depth never recurses; every step is cached in <paramref name="cache"/>.
     /// </summary>
-    public ComputedStyle? ComputeHighlight(Node el, Func<int, ComputedStyle> styleOf, ConcurrentDictionary<long, ComputedStyle?> cache, SelectorMatchOptions? options)
+    public ComputedStyle? ComputeHighlight(Node el, PseudoElementKind kind, Func<int, ComputedStyle> styleOf, ConcurrentDictionary<long, ComputedStyle?> cache, SelectorMatchOptions? options)
     {
         Arena a = el.Document!.Arena;
         var chain = new List<int>();
@@ -1107,14 +1107,15 @@ internal sealed class StyleEngine
             chain.Add(i);
         }
 
+        string name = PseudoNames.Of(kind);
         ComputedStyle? parent = null;
         for (int k = chain.Count - 1; k >= 0; k--)
         {
             int idx = chain[k];
-            long key = PseudoNames.Key(idx, PseudoElementKind.Selection);
+            long key = PseudoNames.Key(idx, kind);
             if (!cache.TryGetValue(key, out ComputedStyle? own))
             {
-                own = cache.GetOrAdd(key, ComputePseudo(new Node(el.Document, idx), "selection", styleOf(idx), options, true, parent));
+                own = cache.GetOrAdd(key, ComputePseudo(new Node(el.Document, idx), name, styleOf(idx), options, true, parent));
             }
 
             parent = own;

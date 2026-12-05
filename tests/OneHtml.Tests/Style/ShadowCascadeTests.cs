@@ -125,13 +125,14 @@ public class ShadowRestyleTests
             ":host(.o){background:yellow} .in{color:orange} ::slotted(*){margin-top:2px}",
             ".in::before{content:'x';color:red} :host-context(div){opacity:.5}",
             "span{color:teal} :host(:hover) span{color:navy}",
+            "slot{display:block} slot:has-slotted(.o){background:red} slot:not(:has-slotted(i)){margin-left:3px} :has-slotted(*){color:blue}",
         ];
         int attached = 0;
         for (int step = 0; step < 40; step++)
         {
             List<MutableNode> hosts = Hosts(d);
             MutableNode host = hosts[r.Next(hosts.Count)];
-            switch (r.Next(8))
+            switch (r.Next(9))
             {
                 case 0 when host.ShadowRoot.IsNull:
                 {
@@ -197,6 +198,18 @@ public class ShadowRestyleTests
                 {
                     MutableNode adopter = host.ShadowRoot;
                     adopter.AdoptedStyleSheets = [ConstructedStyleSheet.Create(sheets[r.Next(sheets.Length)])];
+                    break;
+                }
+
+                case 7:
+                {
+                    // An attribute of a slotted element is read by :has-slotted(.o) in the slot's tree.
+                    MutableNode child = Find(d, Ids[r.Next(Ids.Length)]);
+                    if (!child.IsNull)
+                    {
+                        child.SetAttribute("class", r.Next(2) == 0 ? "o" : "");
+                    }
+
                     break;
                 }
 

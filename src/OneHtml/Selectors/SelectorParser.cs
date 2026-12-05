@@ -1410,6 +1410,29 @@ internal static class SelectorParser
                 };
             }
 
+            case "has-slotted":
+            {
+                // CSS Scoping 1 section 3.4: :has-slotted(<compound-selector>) matches a slot that has a flattened assigned element matching the
+                // argument. As for :host(), the pseudo-class adds its argument's specificity to its own. The web-platform tests also take sibling
+                // combinators (`div + div`, matched among the light-tree siblings) and refuse every other combinator, so the argument here is a compound
+                // selector optionally chained with + and ~.
+                SelectorList? sub = ParseList(st, args, 0, args.Length, ListKind.Normal, depth + 1, insideHas, false);
+                if (sub is null || sub.Count != 1 || sub.Items[0].Invalid || Array.Exists(sub.Items[0].Combs, c => c is not (Combinator.NextSibling or Combinator.SubsequentSibling)))
+                {
+                    return null;
+                }
+
+                return new Simple
+                {
+                    Kind = SimpleKind.PseudoClass,
+                    Pseudo = PseudoKind.HasSlotted,
+                    Name = lower,
+                    Sub = sub,
+                    Specificity = new Specificity(0, 1, 0) + sub.MaxSpecificity,
+                    Deps = sub.Dependencies,
+                };
+            }
+
             case "active-view-transition-type":
             {
                 var types = new List<string>();
@@ -1840,6 +1863,29 @@ internal static class SelectorParser
 
                 s.Strings = [args[a].Token.Value];
                 return s;
+
+            case "scroll-button":
+            {
+                // CSS Overflow 5: ::scroll-button( <direction> | * ), the direction keywords ASCII case-insensitively.
+                if (b - a != 1)
+                {
+                    return null;
+                }
+
+                if (IsDelim(args[a], '*'))
+                {
+                    s.ArgText = "*";
+                    return s;
+                }
+
+                if (!IsIdent(args[a]) || AsciiLower(args[a].Token.Value) is not ("up" or "down" or "left" or "right" or "block-start" or "block-end" or "inline-start" or "inline-end" or "prev" or "next"))
+                {
+                    return null;
+                }
+
+                s.ArgText = AsciiLower(args[a].Token.Value);
+                return s;
+            }
 
             default:
                 if (a >= b && !vendor)

@@ -1,0 +1,15 @@
+# Vendored web-platform-tests files that the style-level replay does not run, with the reason. Files ending in -ref.html and -notref.html are references.
+css/css-counter-styles/counter-name-case-sensitive.html	reftest of rendered list markers and counter() text; counters are evaluated by the renderer (the library exposes the rules, tests/OneHtml.Tests/Style/WptCounterStyleTests.cs checks the name rules)
+css/css-counter-styles/counter-style-at-rule/fallback.html	testharness over rendered marker text (needs the counter algorithms, which the library does not evaluate)
+css/css-counter-styles/counter-style-at-rule/dependent-builtin.html	reftest of rendered markers (extends a predefined style; needs the counter algorithms)
+css/css-counter-styles/counter-style-at-rule/broken-symbols.html	reftest of rendered markers; the rule-level part (a rule without usable symbols does not take part) is in Rules_that_define_no_counter_style_do_not_take_part
+css/css-counter-styles/counter-style-at-rule/redefine-attr-mapping.html	reftest of rendered markers for ol type=... attribute mappings; the name rules it relies on are in Builtin_names_that_cannot_be_redefined_are_dropped_and_the_others_take_part
+css/css-pseudo/file-selector-button-001.html	reftest comparing painted buttons; the pseudo-element's existence and style are in MorePseudoElementTests
+css/css-pseudo/file-selector-button-float.html	reftest on layout (a floated button must not vanish); no layout in the library
+css/css-pseudo/spelling-error-001.html	reftest needing a spell-checker and text painting; the style is in MorePseudoElementTests
+css/css-pseudo/spelling-error-006.html	reftest needing a spell-checker and decoration painting
+css/css-pseudo/grammar-error-001.html	reftest needing a grammar checker and text painting; the style is in MorePseudoElementTests
+css/css-pseudo/grammar-spelling-errors-001.html	reftest of overlay painting order (CSS Pseudo-Elements 4 highlight painting), a renderer concern
+css/css-pseudo/grammar-spelling-errors-002.html	reftest of overlay painting order, a renderer concern
+css/css-pseudo/CSSPseudoElement-scroll-button.html	script only: CSSPseudoElement objects and the scroll button's behaviour in a browser; the style side is in MorePseudoElementTests
+css/css-pseudo/scroll-button-pseudo-element-click.html	script only: a click on a generated scroll button scrolls the container (behaviour, not style)

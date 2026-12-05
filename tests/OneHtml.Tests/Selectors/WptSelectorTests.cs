@@ -458,7 +458,6 @@ internal static class WptSelectorExpectations
     {
         ["parse-class-prefix.tentative.html:*"] = "Tentative proposal (class prefix selectors) that is not in Selectors 4; not implemented.",
         ["parse-has-class-prefix.tentative.html:*"] = "Tentative proposal (class prefix selectors) that is not in Selectors 4; not implemented.",
-        ["parse-has-slotted.tentative.html:*"] = "Tentative proposal (functional :has-slotted(); the plain :has-slotted pseudo-class is implemented) that is not in the specs.",
     };
 
     public static bool Matches(string key, string name) =>

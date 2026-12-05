@@ -1,0 +1,113 @@
+using System.Collections.Generic;
+using System.Linq;
+using RecursiveAI.OneHtml.Events;
+using RecursiveAI.OneHtml.Tests.Events;
+using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
+using Xunit;
+
+namespace RecursiveAI.OneHtml.Tests.Shadow;
+
+/// <summary>
+/// Changing the light children of a shadow host restyles what <c>:has-slotted</c> reads in its shadow tree (CSS Scoping 1 section 3.4),
+/// through the live commit path a script runtime uses, and the result equals a fresh computation.
+/// </summary>
+public class ScriptHostRegressionTests
+{
+    private const string Page = "<!doctype html><div id=host><template shadowrootmode=open><style>p{color:rgb(0,255,0)} slot:not(:has-slotted)+p{color:rgb(0,0,255)}</style><slot></slot><p id=t>x</p></template></div>";
+
+    private static MutableNode Find(MutableDocument d, string id)
+    {
+        var stack = new Stack<MutableNode>();
+        stack.Push(d.Root);
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == id)
+            {
+                return n;
+            }
+
+            for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                stack.Push(c);
+            }
+
+            if (n.Kind == NodeKind.Element && !n.ShadowRoot.IsNull)
+            {
+                stack.Push(n.ShadowRoot);
+            }
+        }
+
+        return default;
+    }
+
+    private static string Color(WorkingSnapshot s, LiveDocumentStyles live)
+    {
+        Node t = s.Document.GetElementById("host").ShadowRoot.GetElementById("t");
+        return live.GetStyle(t).GetPropertyValue("color");
+    }
+
+    private static void Step(MutableDocument d, ref WorkingSnapshot from, ref LiveDocumentStyles live, out string fresh)
+    {
+        DocumentCommit c = d.Commit();
+        RestyleResult rr = live.ToSnapshot().Restyle(c);
+        RebaseResult rb = LiveDocumentStyles.Rebase(live, rr, from, c.Snapshot);
+        live = rb.Styles;
+        from = c.Snapshot;
+        fresh = DocumentStyles.Create(c.Snapshot.Document, null, d.CreateStyleSourceOptions(c.Snapshot))
+            .GetStyle(c.Snapshot.Document.GetElementById("host").ShadowRoot.GetElementById("t")).GetPropertyValue("color");
+    }
+
+    private static void Eq(string expected, string actual, string tag) => Assert.True(expected == actual, tag + ": expected " + expected + " but got " + actual);
+
+    [Fact]
+    public void Light_children_added_to_and_removed_from_the_host_restyle_has_slotted_dependents()
+    {
+        MutableDocument d = MutableDocument.Parse(Page);
+        WorkingSnapshot from = d.Commit().Snapshot;
+        LiveDocumentStyles live = LiveDocumentStyles.Create(DocumentStyles.Create(from.Document, null, d.CreateStyleSourceOptions(from)));
+        Eq("rgb(0,0,255)", Color(from, live), "a1");
+
+        MutableNode host = Find(d, "host");
+        host.AppendChild(d.CreateElement("div"));
+        Step(d, ref from, ref live, out string fresh);
+        Eq("rgb(0,255,0)", fresh, "a2");
+        Eq(fresh, Color(from, live), "a3");
+
+        host.RemoveChild(host.FirstChild);
+        Step(d, ref from, ref live, out fresh);
+        Eq("rgb(0,0,255)", fresh, "a4");
+        Eq(fresh, Color(from, live), "a5");
+
+        host.AppendChild(d.CreateTextNode(" "));
+        Step(d, ref from, ref live, out fresh);
+        Eq("rgb(0,255,0)", fresh, "a6");
+        Eq(fresh, Color(from, live), "a7");
+    }
+
+    // HTML 6.6.4 "focus delegate": a host that delegates focus hands focus to the first focusable area of its flat tree, whatever its own tabindex.
+    [Theory]
+    [InlineData(" tabindex=-1")]
+    [InlineData("")]
+    [InlineData(" tabindex=0")]
+    public void A_delegating_host_focuses_the_first_focusable_area_whatever_its_own_tabindex(string hostTabindex)
+    {
+        MutableDocument d = EV.Doc("<div id=h" + hostTabindex + "><template shadowrootmode=open shadowrootdelegatesfocus><div id=above tabindex=0>a</div><slot name=s1></slot><slot name=s2></slot><div id=below tabindex=0>b</div></template>"
+            + "<div id=c2 slot=s2 tabindex=0>c2</div><div id=c1 slot=s1 tabindex=0>c1</div></div><div id=outside tabindex=0>o</div>");
+        Assert.Equal("above", Focus.FocusDelegate(EV.In(d, "h")).GetAttribute("id"));
+        Assert.True(Focus.FocusElement(EV.In(d, "h")));
+        Assert.Equal("above", Focus.ActiveElement(EV.RootOf(d, "h")).GetAttribute("id"));
+        Assert.Equal("h", Focus.ActiveElement(d.Root).GetAttribute("id"));
+    }
+
+    // A label whose for attribute names a host reaches the control its shadow root's reference target designates (HTML reference target), and
+    // that control lists the label.
+    [Fact]
+    public void A_label_for_a_host_with_a_reference_target_labels_the_inner_control()
+    {
+        Document doc = Document.Parse("<!doctype html><label id=l for=h>L</label><div id=h><template shadowrootmode=open shadowrootreferencetarget=inner><input id=inner></template></div>"u8.ToArray());
+        Node inner = doc.GetElementById("h").ShadowRoot.GetElementById("inner");
+        Assert.Equal(["l"], inner.Labels.Select(n => n.GetAttribute("id")).ToArray());
+    }
+}

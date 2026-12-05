@@ -1372,3 +1372,37 @@ Columns: file, kind (testharness, reftest, crashtest), area, class. A reftest na
 |---|---|---|---|
 | `shadow-dom/user-agent-shadow-root-crash.html` | crashtest | mutation | runnable |
 | `shadow-dom/wheel-event-related-target.html` | testharness | rendering | translate |
+
+## Script-host run: the real test files
+
+The translated tests above run the library directly. This section is the other half of the bar: the original `shadow-dom/` and `css/css-shadow/` files, run unchanged (testharness.js files, `reftest-wait` and script-dependent reftests) in a headless host that provides script, the DOM bindings and rendering on top of this library. Pinned commit `ffc4686d117de150daf1287809302e3edea82dc6`; library 1.8.0-preview.5 plus the fix listed below. Per-file results, with the layer that owns each failure and the reason, are in `testdata/wpt/shadow/script-host-expectations.tsv`.
+
+| Directory | Files | Pass | Subtests | Subtests passing |
+|---|---:|---:|---:|---:|
+| `shadow-dom/` | 338 | 114 | 9851 | 2882 |
+| `css/css-shadow/` | 168 | 129 | 366 | 213 |
+
+A "file" is one test file; it passes when the harness completes and every subtest passes (reftests: the picture matches). The two directories together: 243 of 506 files pass.
+
+Failing files by the layer that owns the failure:
+
+| Layer | shadow-dom | css/css-shadow | What it means |
+|---|---:|---:|---|
+| script-bindings | 90 | 25 | the host lacks or mis-wires a script-facing API (for example `setHTMLUnsafe`, `CSS.supports`, `getComputedStyle` of some pseudo-elements, iframes); where the library has the behaviour, a unit test in `tests/OneHtml.Tests/Shadow/ScriptHostRegressionTests.cs` or the translated lists shows it |
+| script-engine | 0 | 3 | the script engine cannot iterate a platform collection |
+| rendering | 71 | 4 | needs layout, scrolling, hit testing or painting from the renderer (reading-flow, offset geometry, reftests) |
+| input-driver | 22 | 2 | needs pointer or keyboard input from the host (hover, click, drag, Tab) |
+| xml | 2 | 0 | the file is an XML document and the host parses it as HTML |
+| library | 38 | 0 | open in this library: declarative adopted style sheets (tentative, in progress) and manually assigned slot nodes across document adoption |
+| unverified | 1 | 1 | not yet isolated |
+| wpt-bug | 0 | 4 | a bug in the test file, excluded |
+
+### Excluded as test bugs
+
+The four `css/css-shadow/has-slotted-functional-changing-00{1,2,3,4}.tentative.html` files compare against `rgb(0, 0,  255)` with two spaces after the second comma. A computed colour serializes with single spaces (CSS Color 4 section 15.2, serialization of `rgb()`), so the comparison can never hold in any engine, and the files are excluded. Their intended behaviour, a slot restyling its siblings when its assigned nodes change, is covered by the first fix below and by the live-restyle test in `ScriptHostRegressionTests`.
+
+### Found by this run
+
+- Fixed: a live restyle after a host's light children changed did not restyle what `:has-slotted` feeds through sibling and descendant combinators (`slot:not(:has-slotted) + p`). The restyle now compares the `:has-slotted` rules between the old and the new document (`docs/cascade.md`, shadow section). `has-slotted-changing-001.html` passes now; `-002.html` still fails on script iteration of a platform collection (script engine).
+- Open: `slot.assign()` assignments are lost when a node or slot moves to another document (adoption copies the subtree into the target arena; `docs/dom-node-model.md` section 6). `imperative-slot-api.html` needs the assignment to survive a round trip.
+- Checked and fine in the library: the delegating-focus helper for hosts with `tabindex=-1` or none, targets cleared after dispatch, labels through a reference target, `ElementInternals.shadowRoot`, attach-shadow refusals.

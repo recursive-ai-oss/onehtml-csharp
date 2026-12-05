@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- **`:has-slotted` rules restyle after a host's light children change.** A live restyle after an insertion, removal or move now compares the rules that mention `:has-slotted` between the old and the new document, so a slot's sibling and descendant rules (`slot:not(:has-slotted) + p`) follow the assignment, as CSS Scoping 1 section 3.4 asks. Before, only the slot itself was marked and its dependents kept the old style until a full recompute.
 - **Accessibility tree: a slot that an author style gives a box** (`display: block` or `inline-block`, as Shoelace and Material Web do for the slot that holds a label) is the generic container it then is when rendered facts are supplied: exposed when it holds inline content, otherwise ignored, and with no node when nothing is assigned. Without facts, and for a slot with `display: contents`, nothing changes (profile entry `slot-with-box`).
 - `GrammarSoundnessTests` also counts the declarations the grammar accepts and the cascade check drops (`ONEHTML_SOUNDNESS_SUMMARY` names a file for the counts and the list).
 - Tooling: the component parity harness (`tools/components`, `OneHtml.Differential components`) loads Lit, Shoelace and Material Web pages in Chrome and compares computed styles and the accessibility tree per element; the numbers are in `docs/shadow-dom.md` section 11.

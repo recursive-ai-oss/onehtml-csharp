@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
+using RecursiveAI.OneHtml.Accessibility;
 using Xunit;
 
 namespace RecursiveAI.OneHtml.Accessibility.Tests;
@@ -330,5 +331,69 @@ public sealed class ShadowTreeTests
         Assert.True(steps > 100, "steps: " + steps);
         Assert.True(incremental > steps / 3, $"incremental {incremental} of {steps}");
         Assert.True(failures.Count == 0, string.Join("\n", failures));
+    }
+    [Fact]
+    public void The_reading_view_reads_the_flat_tree_in_order()
+    {
+        (_, AccessibilityTree tree) = Build(
+            "<x-card><template shadowrootmode=open><h2>Top</h2><slot name=a>fallback a</slot><p>middle</p><slot></slot></template><b>default slot</b><i slot=a>named slot</i><u slot=x>unassigned</u></x-card>");
+        string text = ReadingView.Create(tree).ToText();
+        int top = text.IndexOf("Top", StringComparison.Ordinal);
+        int named = text.IndexOf("named slot", StringComparison.Ordinal);
+        int middle = text.IndexOf("middle", StringComparison.Ordinal);
+        int dflt = text.IndexOf("default slot", StringComparison.Ordinal);
+        Assert.True(top >= 0 && top < named && named < middle && middle < dflt, text);
+        Assert.DoesNotContain("unassigned", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("fallback a", text, StringComparison.Ordinal);
+        Assert.All(ReadingView.Create(tree).Items, i => Assert.NotNull(i.Node));
+    }
+
+    [Fact]
+    public void Navigation_lists_and_the_page_outline_see_shadow_content_and_agree()
+    {
+        foreach ((string name, string html) in ShadowPages())
+        {
+            Document doc = Document.Parse(html);
+            DocumentStyles styles = DocumentStyles.Create(doc);
+            AccessibilityTree tree = AccessibilityTree.Build(doc, styles);
+            NavigationLists lists = tree.CreateNavigationLists();
+            PageOutline outline = PageOutline.Create(doc, styles);
+            Assert.True(
+                lists.Landmarks.Select(l => (l.Node.DomNode.Index, l.Role, l.Name, l.Depth)).SequenceEqual(outline.Landmarks.Select(l => (l.Node.Index, l.Role, l.Name, l.Depth))), name + ": landmarks");
+            Assert.True(
+                lists.Headings.Select(h => (h.Node.DomNode.Index, h.Level, h.Name)).SequenceEqual(outline.Headings.Select(h => (h.Node.Index, h.Level, h.Name))), name + ": headings");
+        }
+
+        (Document doc2, AccessibilityTree t2) = Build(
+            "<x-p><template shadowrootmode=open><nav aria-label=Menu><a href=/a>A</a></nav><main><h1>Title</h1><slot></slot></main></template><h2>Slotted</h2></x-p>");
+        NavigationLists nav = t2.CreateNavigationLists();
+        Assert.Equal("navigation,main", string.Join(",", nav.Landmarks.Select(l => l.Role)));
+        Assert.Equal("Title,Slotted", string.Join(",", nav.Headings.Select(h => h.Name)));
+        Assert.Single(nav.Links);
+        Assert.NotNull(doc2);
+    }
+
+    [Fact]
+    public void Diffs_report_changes_inside_roots_and_slot_reassignment()
+    {
+        const string html = "<x-a id=h><template shadowrootmode=open><button id=b>One</button><slot></slot></template><i id=i>light</i></x-a>";
+        Document doc = Document.Parse(html);
+        DocumentStyles styles = DocumentStyles.Create(doc);
+        AccessibilityTree before = AccessibilityTree.Build(doc, styles);
+        Node button = doc.GetElementById("h").ShadowRoot.GetElementById("b");
+        EditResult edited = doc.Apply([Edit.SetAttribute(button, "aria-label", "Two")]);
+        Assert.True(edited.Succeeded, edited.Failure);
+        AccessibilityTree after = AccessibilityTree.Build(edited.Document!, DocumentStyles.Create(edited.Document!));
+        TreeDiff diff = TreeDiff.Compute(before, after, edited.Changes);
+        AxNodeChange change = Assert.Single(diff.Changed);
+        Assert.Contains(change.Properties, p => p.Property == "name" && p.NewValue == "Two");
+        Assert.False(ReadingView.Create(before).Diff(ReadingView.Create(after), edited.Changes).IsEmpty);
+
+        // The slotted element stops being slotted: it leaves the tree.
+        EditResult moved = doc.Apply([Edit.SetAttribute(doc.GetElementById("i"), "slot", "nowhere")]);
+        Assert.True(moved.Succeeded, moved.Failure);
+        AccessibilityTree afterMove = AccessibilityTree.Build(moved.Document!, DocumentStyles.Create(moved.Document!));
+        TreeDiff d2 = TreeDiff.Compute(before, afterMove, moved.Changes);
+        Assert.True(d2.Removed.Count > 0 || d2.Changed.Count > 0);
     }
 }

@@ -8,8 +8,8 @@ namespace RecursiveAI.OneHtml.Accessibility.Tests;
 /// The WPT shadow-dom files filed under "accessibility tree and ID references", translated: tree-scoped lookups (the boundary of a
 /// shadow tree for ids, labels, form owners and document accessors), and what the accessibility tree builds from them. The pages those
 /// files build with script are written here as declarative shadow roots, which parse to the same tree.
-/// Not translated: shadow-dom/reference-target/tentative/* (15 files, ARIA reference target: Chrome does not ship it by default, see
-/// docs/accessibility-chromium-profile.md), the window named-property files (a property of the script global object, script-only), and
+/// Not translated: shadow-dom/reference-target/tentative/* (15 files, ARIA reference target: Chrome 156 applies it by default, the
+/// library does not model it yet; see profile entry reference-target in docs/accessibility-chromium-profile.md), the window named-property files (a property of the script global object, script-only), and
 /// the document.styleSheets and ShadowRoot.styleSheets assertions (the scoped cascade).
 /// </summary>
 public sealed class ShadowWptA11yTests

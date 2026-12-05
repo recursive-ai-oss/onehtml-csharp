@@ -712,7 +712,18 @@ bool hostSeamsBackdrop = hostSeamsStyles.GetPseudoStyle(hostSeamsDialog, Recursi
 bool hostSeamsOk = hostSeamsTemplate && hostSeamsCe && hostSeamsForm && hostSeamsFocus && hostSeamsBackdrop;
 Console.WriteLine($"hostSeams={hostSeamsOk}");
 
-return hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk ? 0 : 1;
+// Container queries: caller-supplied sizes, a width query, a container unit and a chained marker.
+RecursiveAI.OneHtml.Document cqDoc = RecursiveAI.OneHtml.Document.Parse("<style>#c{container-type:inline-size} #t{color:black;margin-left:10cqw} @container (width > 400px){#t{color:red}} li::before{content:'a'} li::before::marker{color:blue}</style><div id=c><p id=t>x</p></div><ul><li id=l>y</ul>");
+var cqSizes = RecursiveAI.OneHtml.Css.ContainerSizes.Empty.With(cqDoc.GetElementById("c"), new RecursiveAI.OneHtml.Css.ContainerSize(500, 100));
+var cqStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cqDoc, RecursiveAI.OneHtml.Css.StyleContext.Default.WithContainerSizes(cqSizes));
+var cqPlain = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cqDoc);
+bool containerOk = cqStyles.GetStyle(cqDoc.GetElementById("t")).GetPropertyValue("color") == "red"
+    && cqStyles.GetStyle(cqDoc.GetElementById("t")).GetComputedValue("margin-left") == "50px"
+    && cqPlain.GetStyle(cqDoc.GetElementById("t")).GetPropertyValue("color") == "black"
+    && cqStyles.GetPseudoStyle(cqDoc.GetElementById("l"), RecursiveAI.OneHtml.Css.PseudoElementKind.BeforeMarker)?.GetPropertyValue("color") == "blue";
+Console.WriteLine($"container: {containerOk}");
+
+return hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

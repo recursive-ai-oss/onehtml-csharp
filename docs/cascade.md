@@ -449,13 +449,25 @@ reported as a diagnostic (`LimitExceeded`, `ImportDepthExceeded`) and the excess
 No loop follows input depth: gathering uses an explicit stack, ancestor chains and the restyle worklist are iterative, and
 `var()` substitution has step and size limits. Selector complexity limits are those of `selectors.md`.
 
+## Container queries
+
+There is no layout, so the caller measures the containers and hands the sizes in (CSS Conditional 5 section 5, CSS Containment 3).
+
+- **API.** `ContainerSizes.Create`/`With`/`Without` build an immutable table of `ContainerSize(Width, Height)` in CSS pixels, the content box, physical axes. `StyleContext.WithContainerSizes` attaches it; `DocumentStyles.Create(doc, context)` evaluates `@container` rules and container units under it.
+- **Loop.** Lay out with the current styles, measure the containers, `WithContainerSizes`, `DocumentStyles.WithContext`, and lay out again until the sizes settle. `WithContext` recomputes only the flat-tree descendants of containers whose size was added, removed or changed, and the result equals a fresh full compute. `Rebind` carries the sizes to an edited document. `LiveDocumentStyles` uses the sizes of its starting context only.
+- **Unknown.** A container with no entry has an unknown size. A query that needs it is unknown and its rules do not apply (not even through `not`). The same holds for an unknown feature, a general-enclosed block and `scroll-state()`. With no eligible container at all the query is also unknown.
+- **Container selection.** The nearest flat-tree ancestor (a pseudo-element's own originating element included) whose `container-type` is eligible for every feature in the query and whose name matches, if one is given. Names are not scoped to a tree. `inline-size` containers answer only the inline axis (`width`/`inline-size` in horizontal writing modes, `height`/`block-size` in vertical ones); `size` answers both.
+- **Features.** `width`, `height`, `inline-size`, `block-size`, `aspect-ratio`, `orientation`, as plain, `min-`/`max-` and range forms. `em`/`rem` and `var()` in a size value resolve against the container, per container.
+- **`style()` queries** compare custom properties only, with `and`/`or`/`not` and `var()`. Registered properties compare by computed value. Range forms (`style(--a >= --b)`) are unknown. Other properties are unknown.
+- **Units.** `cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax` use the nearest container eligible for that axis, falling back to the small viewport unit per axis. A style that uses them is not shared in the style table. A length inherited as text (for example a `font-size` given in `cqw`) is resolved again at the inheriting element, where the spec inherits the computed value.
+
 ## Not supported
 
 - **Other pseudo-elements.** Styles are served for `::before`, `::after`, `::marker`, `::selection`, `::spelling-error`, `::grammar-error`, `::placeholder`,
   `::file-selector-button`, `::first-line`, `::first-letter`, `::scroll-button()`, `::scroll-marker-group` and the range slider parts (see `PseudoElementKind`);
   rules with any other pseudo-element are parsed and never match.
-- `@scope` and `@container` rules are reported (`UnsupportedRule`) and skipped. `@property` registrations, `@starting-style`,
-  animations and transitions are ignored (no clock; `@keyframes` rules are collected, see below). `ident()`, `if()` and container-query units are not implemented.
+- `@scope` rules are reported (`UnsupportedRule`) and skipped. `@property` registrations, `@starting-style`,
+  animations and transitions are ignored (no clock; `@keyframes` rules are collected, see below). `ident()` and `if()` are not implemented.
 - `var(--x, revert-layer)`: a substituted rollback keyword behaves as `unset` instead of rolling back.
 - Typed values cover the accessibility set only. `GetComputedValue` for any other property returns the cascaded text, so
   `box-shadow` is not reordered or normalized; layout-dependent values (percentages of a containing block, `auto` sizes)

@@ -42,6 +42,10 @@ public sealed partial class ComputedStyle
                 return h == "auto" ? left : left + " / " + h;
             }
 
+            case "border-radius":
+                return Shorthands.SerializeBorderRadius(ReadLonghand("border-top-left-radius", "0"), ReadLonghand("border-top-right-radius", "0"), ReadLonghand("border-bottom-right-radius", "0"), ReadLonghand("border-bottom-left-radius", "0"));
+            case "border-image":
+                return SerializeBorderImage(n => GetPropertyValue(n).Trim());
             case "text-box":
                 return SerializeTextBox();
             case "offset":
@@ -116,7 +120,37 @@ public sealed partial class ComputedStyle
     }
 
     // A line that is a lone identifier is copied into an omitted end, so it can be left out; any other end is left out only when it is auto.
-    private static bool IsLoneIdent(string line) => line.Length > 0 && line != "auto" && line.IndexOf(' ', StringComparison.Ordinal) < 0 && !char.IsAsciiDigit(line[0]) && line[0] != '-' && line[0] != '+' && line != "span" && !line.StartsWith("calc(", StringComparison.Ordinal);
+    // An escape such as `\31 23` holds a space that belongs to the identifier, so only a space outside an escape separates components.
+    private static bool IsLoneIdent(string line)
+    {
+        if (line.Length == 0 || line == "auto" || line == "span" || char.IsAsciiDigit(line[0]) || line[0] == '-' || line[0] == '+' || line.StartsWith("calc(", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < line.Length; i++)
+        {
+            if (line[i] == '\\')
+            {
+                int j = i + 1;
+                int hex = 0;
+                while (j < line.Length && hex < 6 && char.IsAsciiHexDigit(line[j]))
+                {
+                    j++;
+                    hex++;
+                }
+
+                // A hex escape ends at one optional space; any other escape is the next character itself.
+                i = hex > 0 ? (j < line.Length && line[j] == ' ' ? j : j - 1) : j;
+            }
+            else if (line[i] == ' ')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private string GridPair(string startName, string endName)
     {
@@ -402,7 +436,7 @@ public sealed partial class ComputedStyle
     {
         pairs = [];
         trailing = string.Empty;
-        if (rows.Contains("repeat(", StringComparison.OrdinalIgnoreCase) || rows.StartsWith("subgrid", StringComparison.Ordinal) || rows.StartsWith("masonry", StringComparison.Ordinal))
+        if (rows.Contains("repeat(", StringComparison.OrdinalIgnoreCase) || rows.StartsWith("subgrid", StringComparison.Ordinal))
         {
             return false;
         }
@@ -477,7 +511,7 @@ public sealed partial class ComputedStyle
             return rows == "none" && columns == "none" ? "none" : rows + " / " + columns;
         }
 
-        if (columns.Contains("repeat(", StringComparison.OrdinalIgnoreCase) || columns.StartsWith("subgrid", StringComparison.Ordinal) || columns.StartsWith("masonry", StringComparison.Ordinal))
+        if (columns.Contains("repeat(", StringComparison.OrdinalIgnoreCase) || columns.StartsWith("subgrid", StringComparison.Ordinal))
         {
             return string.Empty;
         }

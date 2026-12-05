@@ -4,6 +4,30 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **`color-mix()` mixes `currentcolor` with the element's color** (CSS Color 5): `ColorParseOptions.CurrentColor` is the new input, `ComputedStyle` supplies the element's color, and with none a `currentcolor` operand stays transparent black. A math function that computes to a percentage is a mix percentage (`calc(25% + 25%)`), clamped to 0..100%. Dark-scheme system colours inside a mix are covered by tests.
+- **`pointer-events: bounding-box`** (SVG 2) is a typed value, `PointerEventsValue.BoundingBox`.
+- **`font: caption | icon | menu | message-box | small-caption | status-bar`** computes to 16px Arial, as headless Chrome on Linux reports (it was 13.3333px and the context's default family); the form-control sheet keeps its own 13.3333px.
+- **Grid placement keeps identifier escapes** through `grid-area`, `grid-row` and `grid-column` expansion and serialization (`\31 23` stays `\31 23`; the space of the escape is no separator).
+- **Media features:** `-webkit-min-device-pixel-ratio` and `-webkit-max-device-pixel-ratio` (Compatibility Standard); `overflow-inline` is `none` in print (Media Queries 4). **`@supports (grid-template-columns: masonry)` is false**: `masonry` was a keyword of an early CSS Grid 3 draft and is no longer a track-list value (Behaviour change: `grid-template-rows|columns: masonry` is now invalid; use `display: grid-lanes`).
+- **Logical properties use the used direction**: with `text-orientation: upright` under `vertical-rl` or `vertical-lr` the used `direction` is `ltr` (CSS Writing Modes 4 section 5.1), so `margin-inline-start` maps to the top. The `sideways-*` modes keep the specified direction.
+- **Computed calculations are clamped to the property's range** (CSS Values 4 section 10.12): `width: calc(-5px)` computes to `0px`, and a calculation that folds to one value is that value without `calc()` (`animation-delay: calc(1s + 500ms)` is `1.5s`). `animation-duration: calc(-1s)` and `transition-duration: calc(-1s)` are valid and clamp, as in browsers.
+- **Animation and transition lists in computed values**: items are joined with `, `, durations and delays are in seconds, and `animation-delay` reads `0s` when unset instead of the empty string.
+- **`shape-image-threshold` computes to a number in [0,1]**, a percentage included.
+- **`border-radius` expands to its four corner longhands** (it used to stay under its own name, so the corners read `0px` and a later corner declaration did not override it). Behaviour change: the HTML Standard's `select { border-radius: 0.5em }` now reaches the cascade, so the control sheet resets it to `0px`, which is what Chrome computes.
+
+### Changed
+
+- **A NativeAOT program that only parses is about 70 KB smaller** (1,970,672 B against 2,041,040 B for `MutableDocument.Parse("<p>x</p>")` on linux-x64): attributes of parser-created elements no longer go through the checkedness hook, which is a no-op for an element that is not yet in a tree, so the radio-group and form-state code is no longer reachable from `Parse`. No behaviour change.
+
+### Added
+
+- **`CustomPropertyOverrides`** and `GetStyle(Node, CustomPropertyOverrides?)` on `DocumentStyles` and `LiveDocumentStyles`: values for custom properties in the animation or transition origin of the cascade, so a host that animates registered properties gets `var()` in standard properties, registered-property computation (under the element's `color-scheme`), invalid-at-computed-value-time handling and inheritance into descendants right. Reads with no overrides cost nothing (`docs/cascade.md`).
+- **`ComputedStyle.Zoom`**, `TypedProperties.TryParseZoom`: `zoom` computes to a number (a percentage converted), is not inherited and starts at 1. Its effect on layout is the renderer's.
+- **`ColorParseOptions.CurrentColor`** (additive) and **`PointerEventsValue.BoundingBox`** (additive).
+- **Computed values of the border shorthands**: `GetComputedValue` writes `border`, `border-top` and the other sides, `border-width|style|color`, `border-block`, `border-inline`, their logical side, width, style and color forms, `border-image` and `border-radius` from the computed longhands (`docs/cascade.md`).
+
 ## [1.8.0] - 2026-12-05
 
 ### Fixed
@@ -16,7 +40,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- **A NativeAOT program that only parses is about 70 KB smaller** (1,970,672 B against 2,041,040 B for `MutableDocument.Parse("<p>x</p>")` on linux-x64): attributes of parser-created elements no longer go through the checkedness hook, which is a no-op for an element that is not yet in a tree, so the radio-group and form-state code is no longer reachable from `Parse`. No behaviour change.
 - **Manually assigned slot nodes survive adoption.** `slot.assign()` assignments follow a node or slot adopted into another document and back, at their old position in the list (`docs/dom-node-model.md` section 6). A live `matches`/`querySelectorAll` after an `assign` no longer reads a stale list, so `:has-slotted` matches a slot with a manually assigned node.
 - **A `form` attribute names a form only while its control is connected** (HTML 4.10.18.3); an unconnected control with the attribute uses its nearest ancestor form.
 - **`:has-slotted` rules restyle after a host's light children change.** A live restyle after an insertion, removal or move now compares the rules that mention `:has-slotted` between the old and the new document, so a slot's sibling and descendant rules (`slot:not(:has-slotted) + p`) follow the assignment, as CSS Scoping 1 section 3.4 asks. Before, only the slot itself was marked and its dependents kept the old style until a full recompute.
@@ -32,8 +55,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- **`CustomPropertyOverrides`** and `GetStyle(Node, CustomPropertyOverrides?)` on `DocumentStyles` and `LiveDocumentStyles`: values for custom properties in the animation or transition origin of the cascade, so a host that animates registered properties gets `var()` in standard properties, registered-property computation (under the element's `color-scheme`), invalid-at-computed-value-time handling and inheritance into descendants right. Reads with no overrides cost nothing (`docs/cascade.md`).
-- **`ComputedStyle.Zoom`**, `TypedProperties.TryParseZoom`: `zoom` computes to a number (a percentage converted), is not inherited and starts at 1. Its effect on layout is the renderer's.
 - **`MutableNode.FormOwner`** (HTML 4.10.18.3): the form owner of a form-associated element on a live tree, with the `form` attribute (connected controls only) and reference targets; the live read API now sees reference targets, so labels and ID references through them work mid-transaction too.
 - **`PseudoElementKind.Backdrop`**: `GetPseudoStyle` serves `::backdrop` for an element the form state says is in the top layer (`PopoverOpen` or `Modal`), inheriting from the originating element (`docs/cascade.md`).
 - **Popovers in sequential focus order**: a showing popover's focusable contents follow its invoker in `Focus.SequentialOrder` and `Focus.NextSequential`, and in the new `ShadowDom.SequentialFocusOrder` and `NextSequentialFocus` overloads that take `FormStateOverrides` (`docs/events.md` section 6).

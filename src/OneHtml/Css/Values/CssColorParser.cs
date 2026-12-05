@@ -787,8 +787,8 @@ internal static class CssColorParser
 
         double alphaMult = sum < 100 ? sum / 100 : 1;
         double t = a2 / sum;
-        CssColor x = c1.IsCurrentColor ? CssColor.Transparent : c1;
-        CssColor y = c2.IsCurrentColor ? CssColor.Transparent : c2;
+        CssColor x = c1.IsCurrentColor ? opt.CurrentColor ?? CssColor.Transparent : c1;
+        CssColor y = c2.IsCurrentColor ? opt.CurrentColor ?? CssColor.Transparent : c2;
         CssColor m = ColorMath.Mix(x, y, t, space, hueMethod);
         if (m.Space is ColorSpace.Hsl or ColorSpace.Hwb)
         {
@@ -812,7 +812,20 @@ internal static class CssColorParser
         int colorIdx = -1;
         foreach (int g in group)
         {
-            if (inner.Kind(g) == CssTokenKind.Percentage)
+            if (inner.Kind(g) == CssTokenKind.Function && CalcParser.IsMathFunctionName(inner.Name(g, out _)))
+            {
+                // A math function is a <percentage> operand when it computes to one (Color 5 section 3.1 takes <percentage [0,100]>; Values 4 section 10.12
+                // clamps a calculation to the range instead of rejecting it).
+                if (percent is not null
+                    || !CssQuantity.TryParse(inner, g, QuantityKinds.Percentage, null, out CssQuantity pq, out _)
+                    || pq.Calc is not null || pq.Unit != CssUnit.Percent)
+                {
+                    return false;
+                }
+
+                percent = Math.Clamp(pq.Value, 0, 100);
+            }
+            else if (inner.Kind(g) == CssTokenKind.Percentage)
             {
                 if (percent is not null)
                 {

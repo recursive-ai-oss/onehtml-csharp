@@ -63,7 +63,7 @@ internal static class AnimationGrammar
         negative = false;
         if (i < r.To && CssQuantity.TryParse(r, i, QuantityKinds.Time, null, out CssQuantity q, out int next))
         {
-            negative = q.Calc is null && q.Value < 0;
+            negative = q.Calc is null && !q.FromMath && q.Value < 0;
             return next;
         }
 

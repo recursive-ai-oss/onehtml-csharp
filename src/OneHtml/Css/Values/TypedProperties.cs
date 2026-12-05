@@ -82,6 +82,9 @@ public enum PointerEventsValue : byte
 
     /// <summary><c>all</c>.</summary>
     All,
+
+    /// <summary><c>bounding-box</c> (SVG 2): the element's bounding box is the hit area.</summary>
+    BoundingBox,
 }
 
 /// <summary>What one layer of <c>background-image</c> is.</summary>
@@ -351,7 +354,7 @@ public static class TypedProperties
 {
     private static readonly FrozenSet<string> Visibilities = ValueKinds.Set("visible", "hidden", "collapse");
     private static readonly FrozenSet<string> Positions = ValueKinds.Set("static", "relative", "absolute", "fixed", "sticky", "-webkit-sticky");
-    private static readonly FrozenSet<string> Pointers = ValueKinds.Set("auto", "none", "visiblepainted", "visiblefill", "visiblestroke", "visible", "painted", "fill", "stroke", "all");
+    private static readonly FrozenSet<string> Pointers = ValueKinds.Set("auto", "none", "visiblepainted", "visiblefill", "visiblestroke", "visible", "painted", "fill", "stroke", "all", "bounding-box");
     private static readonly FrozenSet<string> FontSizeKeywords = ValueKinds.Set("xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large", "larger", "smaller", "math");
     private static readonly FrozenSet<string> ShapeFunctions = ValueKinds.Set("inset", "circle", "ellipse", "polygon", "path", "rect", "xywh", "shape");
     private static readonly FrozenSet<string> GeometryBoxes = ValueKinds.Set("margin-box", "border-box", "padding-box", "content-box", "fill-box", "stroke-box", "view-box");
@@ -533,6 +536,7 @@ public static class TypedProperties
             "painted" => PointerEventsValue.Painted,
             "fill" => PointerEventsValue.Fill,
             "stroke" => PointerEventsValue.Stroke,
+            "bounding-box" => PointerEventsValue.BoundingBox,
             _ => PointerEventsValue.All,
         };
         return true;
@@ -1274,6 +1278,7 @@ public static class TypedProperties
                     PointerEventsValue.VisiblePainted => "visiblePainted",
                     PointerEventsValue.VisibleFill => "visibleFill",
                     PointerEventsValue.VisibleStroke => "visibleStroke",
+                    PointerEventsValue.BoundingBox => "bounding-box",
                     _ => pe.ToString().AsciiLower(),
                 };
                 return true;

@@ -231,6 +231,13 @@ public sealed class ColorParseOptions
 
     /// <summary>When true, <c>light-dark(a, b)</c> yields <c>b</c>; the default is the light scheme.</summary>
     public bool DarkScheme { get; init; }
+
+    /// <summary>
+    /// The color that <c>currentcolor</c> stands for inside <c>color-mix()</c> operands (CSS Color 5 section 3: the mix is computed against the used
+    /// color). When null, a <c>currentcolor</c> operand mixes as transparent black, since no element color is known. A bare <c>currentcolor</c> outside
+    /// a mix stays the keyword either way.
+    /// </summary>
+    public CssColor? CurrentColor { get; init; }
 }
 
 internal static class ColorSerializer

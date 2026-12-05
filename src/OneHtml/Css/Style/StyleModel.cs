@@ -27,6 +27,7 @@ internal static class PropertyIds
     public static readonly int[] InheritedSlot = BuildInheritedSlots();
 
     public static readonly int Direction = Get("direction");
+    public static readonly int TextOrientation = Get("text-orientation");
     public static readonly int WritingMode = Get("writing-mode");
     public static readonly int Color = Get("color");
     public static readonly int FontSize = Get("font-size");

@@ -75,7 +75,9 @@ Console.WriteLine($"nodes={doc.NodeCount} elements={elements} lossless={lossless
 // CSS values: property table, colours, math, var(), shorthands, media queries, @supports, stylesheet bytes.
 bool valuesOk = PropertyTable.TryGet("margin", out PropertyInfo? margin) && margin.IsShorthand && PropertyTable.Count > 500;
 bool colorOk = CssColor.TryParse("color-mix(in oklch, hsl(120 30% 50%), rgb(from red r g b / 50%))", out CssColor mixed) && mixed.ToCss().Length > 0
-    && CssColor.TryParse("#336699", out CssColor hex) && hex.ToCss() == "rgb(51, 102, 153)";
+    && CssColor.TryParse("#336699", out CssColor hex) && hex.ToCss() == "rgb(51, 102, 153)"
+    && CssColor.TryParse("color-mix(in srgb, currentColor calc(25% + 25%), red)", out CssColor currentMix, new ColorParseOptions { CurrentColor = CssColor.FromRgb(0, 0, 255) }) && currentMix.ToCss() == "color(srgb 0.5 0 0.5)"
+    && TypedProperties.TryParsePointerEvents(CssTree.ParseComponentValueList("bounding-box").Values, out PointerEventsValue boundingBox) && boundingBox == PointerEventsValue.BoundingBox;
 bool calcOk = CssQuantity.TryParse(CssTree.ParseComponentValueList("clamp(1px, 2em + 10%, 100px)").Values, QuantityKinds.LengthPercentage, out CssQuantity length)
     && length.Resolve(LengthContext.Default, 200) == 52;
 var custom = new System.Collections.Generic.Dictionary<string, ComponentValueList> { ["--a"] = CssTree.ParseComponentValueList("1px var(--b, 2px)").Values };

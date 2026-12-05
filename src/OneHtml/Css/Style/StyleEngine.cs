@@ -1236,16 +1236,16 @@ internal sealed class StyleEngine
 
     private int ComputeMode(CascadeScratch s, ComputedStyle? parent)
     {
-        if (!s.Has(PropertyIds.WritingMode) && !s.Has(PropertyIds.Direction))
+        if (!s.Has(PropertyIds.WritingMode) && !s.Has(PropertyIds.Direction) && !s.Has(PropertyIds.TextOrientation))
         {
-            // Both properties are inherited and nothing declares them: the element has its parent's writing mode and direction (the initial
+            // The three properties are inherited and nothing declares them: the element has its parent's writing mode and direction (the initial
             // ones, horizontal-tb and ltr, under the root).
             return parent?.Mode ?? 0;
         }
 
         string wm = ModeKeyword(s, PropertyIds.WritingMode, parent);
         string dir = ModeKeyword(s, PropertyIds.Direction, parent);
-        return LogicalMap.ModeIndex(wm, dir == "rtl");
+        return LogicalMap.ModeIndex(wm, dir == "rtl", ModeKeyword(s, PropertyIds.TextOrientation, parent));
     }
 
     /// <summary>The keyword of a small keyword property (inherited) at this point of the cascade, with inheritance applied.</summary>

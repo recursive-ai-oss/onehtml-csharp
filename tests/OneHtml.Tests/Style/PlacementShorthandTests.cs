@@ -192,15 +192,16 @@ public class PlacementShorthandTests
         ComputedStyle s = Style("font: italic bold 20px/2 serif; font: " + keyword);
         Assert.Equal("normal", s.GetPropertyValue("font-style"));
         Assert.Equal("normal", s.GetPropertyValue("font-weight") == "400" ? "normal" : s.GetPropertyValue("font-weight"));
-        Assert.Equal("13.3333px", s.GetPropertyValue("font-size"));
+        Assert.Equal("16px", s.GetPropertyValue("font-size"));
         Assert.Equal("normal", s.GetPropertyValue("line-height"));
-        Assert.Equal("\"Times New Roman\"", s.GetComputedValue("font-family"));
+        Assert.Equal("Arial", s.GetComputedValue("font-family"));
     }
 
     [Fact]
-    public void System_font_family_follows_the_context()
+    public void System_font_family_is_the_platforms_not_the_contexts_default()
     {
         DocumentStyles s = DocumentStyles.Create(Document.Parse("<style>#t{font: menu}</style><div id=t></div>"), new StyleContext { DefaultFontFamily = "Cantarell" });
-        Assert.Equal("Cantarell", s.GetStyle(s.Document.GetElementById("t")).GetComputedValue("font-family"));
+        // The system font is what the platform names (Arial on Linux in Chrome), not the default font of ordinary text.
+        Assert.Equal("Arial", s.GetStyle(s.Document.GetElementById("t")).GetComputedValue("font-family"));
     }
 }

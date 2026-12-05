@@ -51,6 +51,8 @@ Nesting depth: the template stays on the stack of open elements while its conten
 - Assignment is computed when the snapshot is built (when the parse ends with a root in it; for other snapshots, on first use) and never changes. `node.AssignedSlot` is the slot "find a slot" returns with the open flag unset.
 - `slot.AssignedNodes(flatten)` and `AssignedElements(flatten)` follow DOM "find flattened slottables": with flatten, a slot with no assigned nodes uses its children that are slottables, and an assigned node that is itself a slot in a shadow tree is replaced by its own flattened slottables. The walk is iterative and allocates nothing. A non-slot, or a slot not in a shadow tree, gives an empty list.
 
+- **Manual assignment across documents.** `slot.assign()` assignments follow adoption: moving a slot or a listed node to another document and back keeps the link, restored at its old position in the slot's list (`docs/dom-node-model.md` section 6). While the two are in different documents the node is not slotted. A live query (`matches`, `querySelectorAll`) always reads the current manual lists.
+
 ## 4. The flat tree (CSS Scoping 2.2)
 
 The flat tree is the tree rendering and style inheritance use. Shadow roots are not in it; their children stand in for the host's children.

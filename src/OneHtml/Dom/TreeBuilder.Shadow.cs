@@ -55,7 +55,7 @@ internal sealed partial class TreeBuilder
             return false;
         }
 
-        if (_options.CustomElementDisablesShadow is { } disables && IsValidCustomElementName(_names.NameOf(_a.Name[host])) && disables(_names.NameOf(_a.Name[host])))
+        if ((_doc?.CustomElementDisablesShadow ?? _options.CustomElementDisablesShadow) is { } disables && IsValidCustomElementName(_names.NameOf(_a.Name[host])) && disables(_names.NameOf(_a.Name[host])))
         {
             return false;
         }

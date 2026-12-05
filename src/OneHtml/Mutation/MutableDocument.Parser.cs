@@ -207,15 +207,16 @@ public sealed partial class MutableDocument
         _treeVersion++;
     }
 
-    // DOM 4.2.14 "attach a shadow root", for a declarative shadow root: the root node holds the mode bits as the arena does.
+    // DOM 4.2.14 "attach a shadow root", for a declarative shadow root (HTML 13.2.6.4.4): the same steps as attachShadow, with the declarative flag.
     internal int ParserAttachShadow(int host, int bits)
     {
-        int root = NewSlot(NodeKind.ShadowRoot, ElementNamespace.Html, 0);
-        _dataOff[root] = bits;
-        _aux[host] = root;
-        _owner[root] = host;
-        _dirty = true;
-        _treeVersion++;
-        return root;
+        var init = new ShadowRootInit((bits & ShadowBits.Closed) != 0 ? ShadowRootMode.Closed : ShadowRootMode.Open)
+        {
+            DelegatesFocus = (bits & ShadowBits.DelegatesFocus) != 0,
+            Clonable = (bits & ShadowBits.Clonable) != 0,
+            Serializable = (bits & ShadowBits.Serializable) != 0,
+            SlotAssignment = (bits & ShadowBits.Manual) != 0 ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named,
+        };
+        return AttachShadowRoot(host, init, declarative: true).Slot;
     }
 }

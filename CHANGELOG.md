@@ -4,27 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Added
-
-- **`anchor()` and `anchor-size()` in the inset properties** (CSS Anchor Positioning 1 sections 3.2 and 4.1): `top`, `right`, `bottom`, `left`, the logical insets and the `inset` shorthands accept them alone, inside `calc()`, `min()`, `max()` and `clamp()`, with a fallback, and through `var()`; `anchor-size()` is also accepted in sizes and margins, and both are invalid in other properties and when malformed. `LengthPercentageOrAuto.NeedsAnchorResolution` and `AnchorText` tell the caller that the value needs anchors resolved (`Value` is NaN px); `GetComputedValue` keeps the text as written. Before, such declarations were dropped at parse time.
+## [1.9.0-preview.1] - 2026-12-05
 
 ### Fixed
 
 - **`@container style()` range queries** (CSS Conditional 5): `style(--x > 10px)`, `style(10 < --n <= 20)`, `style(1px <= 1em)`, with `var()`, `env()`, `attr()` and `calc()` on either side. Types must match (the number 0 is a zero length beside a length); an invalid side makes the range false. All 24 range cases of WPT `query-evaluation-style.html` pass, with the 40 custom-property cases of the same page.
 - **`slot.assign()` signals the slot** whenever its manually assigned nodes change, also when none of them is a child of the host and nothing is slotted (Chrome 156 does; DOM only signals when the assigned nodes change).
-
-### Changed
-
-- **Computed values are written as Chrome 156 writes them** (`docs/cascade.md`, "Computed forms as Chrome 156 writes them"; `testdata/chrome/computed-forms-156.tsv` holds the recorded rows). Behaviour changes toward Chrome and the specification:
-  - `GetComputedValue` of `margin`, `padding`, `inset`, `scroll-margin`, `scroll-padding`, their `-block` and `-inline` forms, `gap`, `overscroll-behavior`, `contain-intrinsic-size`, `flex`, `flex-flow`, `outline`, `column-rule`, `list-style`, `columns`, `container`, `text-decoration`, `animation`, `transition`, `font` and `background` is built from the computed longhands (these read empty or a wrong text before).
-  - Numbers in computed values, colors included, have six significant digits (they were full precision, and six decimals in colors): `1.23457px`, `color(srgb 0.00130719 ...)`, `1.23457e+06px`; an alpha below 1 that rounds to 255 keeps `rgba(..., 1)`.
-  - Colors in `border-*-color`, `column-rule-color`, `text-decoration-color`, `caret-color`, `accent-color`, `fill`, `stroke`, `scrollbar-color`, `flood-color`, `stop-color`, `lighting-color`, gradients, shadows and `filter` are computed colors (`red` is `rgb(255, 0, 0)`, `color-mix()` is its result, `lab(50% 20 -30)` is `lab(50 20 -30)`). `box-shadow` and `text-shadow` write color first and every length.
-  - `animation-duration` reads `0s` for `auto`; timing functions are canonical (`steps(4)`, `steps(1, start)`, `linear(0 0%, 1 100%)`); `font-stretch` is a percentage; a number or percentage `line-height` is px of the font size; `outline-offset`, `border-spacing`, `column-width` and `column-rule-width` are px; `background-*` longhands have one value per image layer with keyword positions as percentages; `aspect-ratio` writes both terms; `text-decoration-line` has a fixed keyword order.
-
-## [1.9.0-preview.1] - 2026-12-05
-
-### Fixed
-
 - **`color-mix()` mixes `currentcolor` with the element's color** (CSS Color 5): `ColorParseOptions.CurrentColor` is the new input, `ComputedStyle` supplies the element's color, and with none a `currentcolor` operand stays transparent black. A math function that computes to a percentage is a mix percentage (`calc(25% + 25%)`), clamped to 0..100%. Dark-scheme system colours inside a mix are covered by tests.
 - **`pointer-events: bounding-box`** (SVG 2) is a typed value, `PointerEventsValue.BoundingBox`.
 - **`font: caption | icon | menu | message-box | small-caption | status-bar`** computes to 16px Arial, as headless Chrome on Linux reports (it was 13.3333px and the context's default family); the form-control sheet keeps its own 13.3333px.
@@ -38,6 +23,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- **Computed values are written as Chrome 156 writes them** (`docs/cascade.md`, "Computed forms as Chrome 156 writes them"; `testdata/chrome/computed-forms-156.tsv` holds the recorded rows). Behaviour changes toward Chrome and the specification:
+  - `GetComputedValue` of `margin`, `padding`, `inset`, `scroll-margin`, `scroll-padding`, their `-block` and `-inline` forms, `gap`, `overscroll-behavior`, `contain-intrinsic-size`, `flex`, `flex-flow`, `outline`, `column-rule`, `list-style`, `columns`, `container`, `text-decoration`, `animation`, `transition`, `font` and `background` is built from the computed longhands (these read empty or a wrong text before).
+  - Numbers in computed values, colors included, have six significant digits (they were full precision, and six decimals in colors): `1.23457px`, `color(srgb 0.00130719 ...)`, `1.23457e+06px`; an alpha below 1 that rounds to 255 keeps `rgba(..., 1)`.
+  - Colors in `border-*-color`, `column-rule-color`, `text-decoration-color`, `caret-color`, `accent-color`, `fill`, `stroke`, `scrollbar-color`, `flood-color`, `stop-color`, `lighting-color`, gradients, shadows and `filter` are computed colors (`red` is `rgb(255, 0, 0)`, `color-mix()` is its result, `lab(50% 20 -30)` is `lab(50 20 -30)`). `box-shadow` and `text-shadow` write color first and every length.
+  - `animation-duration` reads `0s` for `auto`; timing functions are canonical (`steps(4)`, `steps(1, start)`, `linear(0 0%, 1 100%)`); `font-stretch` is a percentage; a number or percentage `line-height` is px of the font size; `outline-offset`, `border-spacing`, `column-width` and `column-rule-width` are px; `background-*` longhands have one value per image layer with keyword positions as percentages; `aspect-ratio` writes both terms; `text-decoration-line` has a fixed keyword order.
 - **A NativeAOT program that only parses is about 70 KB smaller** (1,970,672 B against 2,041,040 B for `MutableDocument.Parse("<p>x</p>")` on linux-x64): attributes of parser-created elements no longer go through the checkedness hook, which is a no-op for an element that is not yet in a tree, so the radio-group and form-state code is no longer reachable from `Parse`. No behaviour change.
 - **`@container` rules were skipped with a diagnostic; they are now evaluated.** Documents with no `@container` rule and no supplied sizes are unaffected.
 - The `container` shorthand expands to `container-name` and `container-type`.
@@ -45,6 +35,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **`anchor()` and `anchor-size()` in the inset properties** (CSS Anchor Positioning 1 sections 3.2 and 4.1): `top`, `right`, `bottom`, `left`, the logical insets and the `inset` shorthands accept them alone, inside `calc()`, `min()`, `max()` and `clamp()`, with a fallback, and through `var()`; `anchor-size()` is also accepted in sizes and margins, and both are invalid in other properties and when malformed. `LengthPercentageOrAuto.NeedsAnchorResolution` and `AnchorText` tell the caller that the value needs anchors resolved (`Value` is NaN px); `GetComputedValue` keeps the text as written. Before, such declarations were dropped at parse time.
 - **Custom properties in resolved keyframes**: `ResolvedKeyframe.CustomValues` and `ResolvedKeyframes.AnimatedCustomProperties`. A keyframe's custom property declarations are computed for the element: registered properties against their syntax (em and `calc()` resolved, colors resolved, `var()` substituted, invalid at computed-value time giving the registered initial value with a flag), unregistered ones as tokens after `var()` substitution. The values go straight into `CustomPropertyOverrides.Set` (`docs/cascade.md`). `KeyframesRule.Blocks` and `AnimatedProperties` are unchanged.
 - **`CustomPropertyOverrides`** and `GetStyle(Node, CustomPropertyOverrides?)` on `DocumentStyles` and `LiveDocumentStyles`: values for custom properties in the animation or transition origin of the cascade, so a host that animates registered properties gets `var()` in standard properties, registered-property computation (under the element's `color-scheme`), invalid-at-computed-value-time handling and inheritance into descendants right. Reads with no overrides cost nothing (`docs/cascade.md`).
 - **`ComputedStyle.Zoom`**, `TypedProperties.TryParseZoom`: `zoom` computes to a number (a percentage converted), is not inherited and starts at 1. Its effect on layout is the renderer's.

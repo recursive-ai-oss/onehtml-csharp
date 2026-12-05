@@ -552,9 +552,37 @@ public sealed partial class MutableDocument
     }
 
     // HTML 13.2.6.1 "create an element for a token".
-    internal MutableNode CeCreateForToken(string localName, ElementNamespace ns, IReadOnlyList<MutableAttr> attributes, bool forFragment)
+    internal MutableNode CeCreateForToken(string localName, ElementNamespace ns, IReadOnlyList<MutableAttr> attributes, bool forFragment, MutableNode registryParent = default, bool parentGiven = false)
     {
         CheckElementName(localName);
+        // The registry the parser gives the element: that of the node it is created for (HTML 13.2.6.1 step "looking up a custom element registry
+        // given targetParent"), the document's when there is none; null, and kept null, for an HTML element with a customelementregistry attribute.
+        RegSel sel = RegSel.Global;
+        if (parentGiven)
+        {
+            int p = Check(registryParent);
+            sel = _kind[p] switch
+            {
+                (byte)NodeKind.Element or (byte)NodeKind.ShadowRoot => CeContextSel(p),
+                (byte)NodeKind.Document => RegSel.Global,
+                _ => RegSel.Null,
+            };
+        }
+
+        bool keepNull = false;
+        if (ns == ElementNamespace.Html)
+        {
+            foreach (MutableAttr a in attributes)
+            {
+                if (a.Namespace == AttributeNamespace.None && a.LocalName == "customelementregistry")
+                {
+                    sel = RegSel.Null;
+                    keepNull = true;
+                    break;
+                }
+            }
+        }
+
         string name = ns == ElementNamespace.Html ? AsciiLower(localName) : localName;
         string? isValue = null;
         foreach (MutableAttr a in attributes)
@@ -567,7 +595,7 @@ public sealed partial class MutableDocument
         }
 
         CustomElementRegistry? reg = _ceRegistry;
-        CustomElementDefinition? def = CeLookup(reg, ns, name, isValue);
+        CustomElementDefinition? def = CeLookup(CeRegistryOfSel(sel), ns, name, isValue);
         bool willExecute = def is not null && !forFragment;
         if (willExecute)
         {
@@ -579,7 +607,12 @@ public sealed partial class MutableDocument
         MutableNode result;
         try
         {
-            int s = CeCreate(name, ns, isValue, willExecute, RegSel.Global);
+            int s = CeCreate(name, ns, isValue, willExecute, sel);
+            if (keepNull)
+            {
+                CeEnsure(s).KeepNull = true;
+            }
+
             result = Make(s);
             foreach (MutableAttr a in attributes)
             {

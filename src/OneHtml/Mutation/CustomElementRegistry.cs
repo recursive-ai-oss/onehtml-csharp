@@ -324,6 +324,26 @@ public sealed class CustomElementRegistry
     }
 
     /// <summary>
+    /// <see cref="CreateElementForToken(string, ElementNamespace, IReadOnlyList{MutableAttr}, bool)"/> for a parser that knows where the element will go: the
+    /// element gets the custom element registry of <paramref name="registryParent"/> (HTML 13.2.6.1, "looking up a custom element registry given
+    /// targetParent"): an element's or a shadow root's own, null in template content and in a plain fragment, the document's global one for the document.
+    /// An HTML element with a <c>customelementregistry</c> attribute gets a null registry and keeps it null, with either overload.
+    /// </summary>
+    /// <param name="localName">The token's tag name.</param>
+    /// <param name="ns">The namespace the element is created in.</param>
+    /// <param name="attributes">The token's attributes in order.</param>
+    /// <param name="registryParent">The node the element will be inserted into.</param>
+    /// <param name="forFragment">True when the parser was created for the fragment parsing algorithm.</param>
+    /// <returns>The new element, detached.</returns>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.InvalidCharacterError"/> for a bad name; <see cref="DomExceptionKind.WrongDocument"/>; <see cref="DomExceptionKind.StaleNode"/>; <see cref="DomExceptionKind.LimitExceeded"/>.</exception>
+    public MutableNode CreateElementForToken(string localName, ElementNamespace ns, IReadOnlyList<MutableAttr> attributes, MutableNode registryParent, bool forFragment = false)
+    {
+        ArgumentNullException.ThrowIfNull(localName);
+        ArgumentNullException.ThrowIfNull(attributes);
+        return Document.CeCreateForToken(localName, ns, attributes, forFragment, registryParent, parentGiven: true);
+    }
+
+    /// <summary>
     /// The element's CSS-visible custom state check for <c>:state(name)</c> (CSS Selectors 4 / HTML 4.13.7): true when the element's
     /// <see cref="ElementInternals.States"/> contains <paramref name="state"/>.
     /// </summary>

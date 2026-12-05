@@ -376,6 +376,41 @@ bool scopedOk = scopedStyles.GetStyle(scopedRoot.GetElementById("s")).GetPropert
     && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(":host(.a) ::slotted(p)").GetScope(0).HasSlotted;
 Console.WriteLine($"scoped={scopedOk}");
 
+// The incremental parser: bytes in pieces, a stop at a script, document.write, a nested script, a custom element hook.
+var incr = new RecursiveAI.OneHtml.Parsing.IncrementalParser();
+byte[] incrBytes = System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><meta charset=utf-8><body><p>h\u00e9llo<script>A</script>tail<div><template shadowrootmode=open><slot></slot></template></div>");
+int incrScripts = 0;
+void IncrRun(RecursiveAI.OneHtml.Parsing.ParserResult r)
+{
+    while (r.Status is RecursiveAI.OneHtml.Parsing.ParserStatus.ScriptReady or RecursiveAI.OneHtml.Parsing.ParserStatus.Yielded)
+    {
+        if (r.Status == RecursiveAI.OneHtml.Parsing.ParserStatus.ScriptReady)
+        {
+            incrScripts++;
+            if (r.Script.TextContent == "A")
+            {
+                IncrRun(incr.Write("<script>B</script><b>w</b>".AsSpan()));
+            }
+        }
+
+        r = incr.Resume();
+    }
+}
+
+for (int i = 0; i < incrBytes.Length; i += 7)
+{
+    IncrRun(incr.Feed(incrBytes.AsSpan(i, Math.Min(7, incrBytes.Length - i))));
+}
+
+IncrRun(incr.End());
+incr.Document.Commit();
+string incrHtml = incr.Document.SerializeChildren(incr.Document.DocumentElement.LastChild);
+bool incrOk = incr.IsFinished && incrScripts == 2 && incr.ScriptNestingLevel == 0
+    && incrHtml.StartsWith("<p>h\u00e9llo<script>A</script><script>B</script><b>w</b>tail</p><div>", StringComparison.Ordinal)
+    && incr.Document.Snapshot().Document.GetElementById("x").IsNull;
+Console.WriteLine($"incremental={incrOk} scripts={incrScripts}");
+
+
 // DOM events: dispatch through a shadow root with retargeting, handlers, a host target, focus delegation and slotchange.
 var evDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><html><body><div id=h><template shadowrootmode=closed shadowrootdelegatesfocus><input id=i><slot id=s></slot></template><b id=l></b></div></body></html>");
 var evSnap = evDoc.Snapshot();
@@ -439,7 +474,7 @@ bool liveQueryOk = lqDiv.QuerySelector("div p.x") == lqP && lqP.Closest("div") =
     && lqRoot.GetElementById("in") == lqIn && lqDoc.GetElementById("in").IsNull && lqBefore == 1 && lqPs.Count == 2 && lqDoc.HasPendingChanges;
 Console.WriteLine($"liveQueries={liveQueryOk}");
 
-return mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk ? 0 : 1;
+return mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

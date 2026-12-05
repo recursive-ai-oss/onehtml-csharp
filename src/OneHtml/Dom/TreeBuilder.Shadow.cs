@@ -55,7 +55,7 @@ internal sealed partial class TreeBuilder
             return false;
         }
 
-        if (_options.CustomElementDisablesShadow is { } disables && IsValidCustomElementName(_names.NameOf(_a.Name[host])) && disables(_names.NameOf(_a.Name[host])))
+        if ((_doc?.CustomElementDisablesShadow ?? _options.CustomElementDisablesShadow) is { } disables && IsValidCustomElementName(_names.NameOf(_a.Name[host])) && disables(_names.NameOf(_a.Name[host])))
         {
             return false;
         }
@@ -95,6 +95,10 @@ internal sealed partial class TreeBuilder
         }
 
         _a.DataOff[root] = bits;
+        if (_doc is not null)
+        {
+            AttachShadowLive(host, root, bits);
+        }
 
         // The root takes the template's tags as its source: its children are the bytes between them.
         _a.SrcStart[root] = _a.SrcStart[template];

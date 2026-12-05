@@ -266,7 +266,7 @@ internal static class BuiltInActivation
 
         // The host focuses the control first, as a click on the control itself would.
         hooks.FocusLabeledControl(label, control);
-        var click = new MouseEvent("click", bubbles: true, cancelable: true, composed: true);
+        PointerEvent click = PointerEvent.CreateSyntheticClick();
         if (e is MouseEvent me)
         {
             click.Modifiers = me.Modifiers;

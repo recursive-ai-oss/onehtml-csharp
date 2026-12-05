@@ -131,6 +131,15 @@ public class PointerEvent : MouseEvent
     {
     }
 
+    /// <summary>
+    /// A <c>click</c> as the HTML Standard's "fire a synthetic pointer event" makes it (<c>click()</c>, a label forwarding to its control, keyboard
+    /// activation): it bubbles, is cancelable and composed, has pointer id -1, an empty pointer type, is not primary and carries the other fields at their defaults.
+    /// The event is not trusted; a host that dispatches it for a real key press sets <see cref="DomEvent.IsTrusted"/>.
+    /// </summary>
+    /// <returns>A new event.</returns>
+    public static PointerEvent CreateSyntheticClick() =>
+        new("click", bubbles: true, cancelable: true, composed: true) { PointerId = -1 };
+
     /// <summary>The pointer id.</summary>
     public int PointerId { get; set; }
 

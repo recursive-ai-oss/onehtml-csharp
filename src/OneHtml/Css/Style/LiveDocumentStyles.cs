@@ -141,6 +141,7 @@ public sealed class LiveDocumentStyles
     // overwritten in place, so a change and the reads after it allocate nothing once every box has been built.
     private readonly Dictionary<long, PseudoSlot> _pseudo = [];
     private readonly object _pseudoGate = new();
+    private readonly Dictionary<string, int> _highlightNames = new(StringComparer.Ordinal);
     private int _stateVersion = 1;
 
     [ThreadStatic]
@@ -614,6 +615,76 @@ public sealed class LiveDocumentStyles
         }
 
         return parent;
+    }
+
+    /// <summary>
+    /// The computed style of an element's highlight pseudo-element under the current state, as <see cref="DocumentStyles.GetHighlightStyle"/> reads it:
+    /// <c>::highlight(name)</c>, or <c>"::selection"</c>, <c>"::spelling-error"</c>, <c>"::grammar-error"</c> or <c>"::target-text"</c>. Never null. Kept
+    /// while what it was built from is unchanged, like <see cref="GetPseudoStyle"/>; safe to call from several threads between state changes.
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="name">The highlight; see <see cref="DocumentStyles.GetHighlightStyle"/>.</param>
+    /// <exception cref="ArgumentException">The node is not an element of this document, or the name is empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    public ComputedStyle GetHighlightStyle(Node element, string name)
+    {
+        _ = GetStyle(element);
+        string indexName = PseudoNames.HighlightIndexNameOf(name);
+        int id;
+        lock (_pseudoGate)
+        {
+            if (!_highlightNames.TryGetValue(indexName, out id))
+            {
+                // Past the bound a name is computed each time and not kept, so a caller cannot make the view grow without limit.
+                id = _highlightNames.Count >= PseudoNames.MaxCachedHighlightNames ? -1 : _highlightNames[indexName] = _highlightNames.Count + 1;
+            }
+        }
+
+        List<int> chain = t_chain ??= [];
+        chain.Clear();
+        for (int i = element.Index; i >= 0 && _a.Kind[i] == (byte)NodeKind.Element; i = _a.Parent[i])
+        {
+            chain.Add(i);
+        }
+
+        ComputedStyle? parent = null;
+        for (int k = chain.Count - 1; k >= 0; k--)
+        {
+            int idx = chain[k];
+            ComputedStyle origin = _styles[idx]!;
+            long key = long.MinValue | ((long)idx << 16) | ((long)id << 1);
+            if (id < 0 || !TryCached(key, origin, parent, out ComputedStyle? own))
+            {
+                own = _engine.ComputePseudo(new Node(_doc, idx), indexName, origin, _cur, true, parent);
+                if (id >= 0)
+                {
+                    Store(key, own, origin, parent);
+                }
+            }
+
+            parent = own;
+        }
+
+        if (parent is not null)
+        {
+            return parent;
+        }
+
+        // No rule styles this highlight on the element or an ancestor: the default highlight style, built on the element's own style.
+        ComputedStyle self = _styles[element.Index]!;
+        long defaultKey = long.MinValue | ((long)element.Index << 16) | ((long)id << 1) | 1;
+        if (id >= 0 && TryCached(defaultKey, self, null, out ComputedStyle? cached))
+        {
+            return cached!;
+        }
+
+        ComputedStyle made = _engine.ComputePseudo(element, indexName, self, _cur, true, null, true)!;
+        if (id >= 0)
+        {
+            Store(defaultKey, made, self, null);
+        }
+
+        return made;
     }
 
     /// <summary>

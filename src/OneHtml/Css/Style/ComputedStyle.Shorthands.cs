@@ -33,6 +33,26 @@ public sealed partial class ComputedStyle
                 return GridPair("grid-column-start", "grid-column-end");
             case "grid-area":
                 return GridArea();
+            case "overflow":
+            {
+                // CSS Overflow 3 section 3.1: two equal values serialize as one. Section 3.2: when one axis is neither visible nor clip, a visible
+                // value computes to auto (a clip value stays, as in the WPT computed-value tests).
+                string x = ReadLonghand("overflow-x", "visible");
+                string y = ReadLonghand("overflow-y", "visible");
+                bool scrolls = x is not ("visible" or "clip") || y is not ("visible" or "clip");
+                if (scrolls)
+                {
+                    x = x == "visible" ? "auto" : x;
+                    y = y == "visible" ? "auto" : y;
+                }
+
+                return x == y ? x : x + " " + y;
+            }
+
+            case "text-decoration":
+                // CSS Text Decoration 4 section 2: line, style and colour; the thickness is left out while it is auto.
+                return ReadLonghand("text-decoration-line", "none") + " " + ReadLonghand("text-decoration-style", "solid") + " " + ReadLonghand("text-decoration-color", "currentcolor")
+                    + (ReadLonghand("text-decoration-thickness", "auto") is { } t && t != "auto" ? " " + t : string.Empty);
             case "columns":
             {
                 string w = ReadLonghand("column-width", "auto");

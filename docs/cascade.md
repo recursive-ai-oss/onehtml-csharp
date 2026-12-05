@@ -40,7 +40,8 @@ Gathered in this order, each with an origin and a position in the cascade order:
    `object`, `input type=image`, `table`, `td`, `th` (HTML §15.4.3), `aspect-ratio: auto W / H` from a `width` and `height` pair (on `img`, `video` and `input type=image` when both parse as dimensions and neither is a percentage; on `canvas` when both parse as non-negative integers; `canvas` gets no `width`/`height` hint), `nowrap`, and the `body` element's `link` attribute, which colours every `a[href]` and `area[href]` of the
    document (HTML Rendering, "Page"), with the legacy colour parser. **Left out:** `vlink`/`alink` (`:visited` never matches; `:active` is a
    context state),
-   `border`, `cellpadding`, `cellspacing`, `valign`, list `type`, `hr` attributes, `frame`/`rules`.
+   `border`, `cellpadding`, `cellspacing`, `valign`, list `type`, `hr` attributes, `frame`/`rules`. SVG elements have their own
+   hints, see "SVG presentation attributes" below.
 4. **Author sheets** in document order: `<style>` elements and `<link rel=stylesheet>` (bytes from
    `StyleSourceOptions.Resolver`, keyed by absolute URL: the document URL from `BaseUrl`, changed by the first `<base href>`).
    A `media` attribute that does not match the context's media, `disabled`, a non-CSS `type` and `rel=alternate` sheets
@@ -723,6 +724,53 @@ gives to every highlight pseudo-element but for the text-decoration details it l
 in error, and how overlapping highlights paint (spelling over grammar over selection), is the renderer's. `RestyleResult.PseudoElementsMayDiffer` adds the
 descendants of an element that may differ when the sheets have a rule for either pseudo-element.
 
+### `GetHighlightStyle`: `::highlight()`, `::target-text` and the named highlights
+
+`DocumentStyles.GetHighlightStyle(element, name)` and `LiveDocumentStyles.GetHighlightStyle(element, name)` give the computed style of one highlight
+pseudo-element of an element, by name, and never return null. The library holds no highlight registry: the caller (a renderer or a script host) says
+which names exist and which ranges they cover, and asks for the style of each.
+
+- **Names.** `"::selection"`, `"::spelling-error"`, `"::grammar-error"` and `"::target-text"` (colons required, ASCII case-insensitive) are the user
+  agent's highlights; anything else is a custom highlight, the `<custom-ident>` of `::highlight(name)`, which is case-sensitive (`"selection"` without
+  colons is a custom highlight named selection). An empty name is an `ArgumentException`. `::selection`, `::spelling-error` and `::grammar-error` give the
+  same object as `GetPseudoStyle` where that has a style. Rules for `::highlight(x)` are indexed by name, so `::highlight(x)` never reaches `::highlight(y)`.
+- **The same machinery as `::selection`.** Only `HighlightProperties` are taken from the rules (colours, text decoration, `text-shadow`, the SVG paints,
+  `stroke-width`, custom properties), and highlight inheritance comes from the parent element's style of the same highlight, not from the originating
+  element, for non-inherited properties too. Chrome 156 shows the same for every name: with `#d::highlight(x){color:red;background-color:yellow}` and
+  `#p::highlight(x){color:blue}` for a `p` in the `div`, a `span` in the `p` reads blue on yellow and a sibling `p` reads red on yellow.
+- **Custom properties** are the originating element's overlaid with those the highlight's own rules set, and are not inherited between highlights
+  (Chrome 156: a child's `::highlight(w2)` reads the element's `--k`, not its parent highlight's). `var()` in a highlight reads that overlay.
+- **The default style.** A name no rule uses, or an element none of whose ancestors have a rule for it, gets the default highlight style: the originating
+  element's inherited values, every highlight property that does not inherit at its initial value (`background-color: transparent`,
+  `text-decoration-line: none`). This differs from `GetPseudoStyle(..., Selection)`, which is null there. Chrome 156 answers
+  `getComputedStyle(el, "::highlight(unused)")` with the element's colour on a transparent background; asked for several elements in a row it
+  repeats the first element's answer for the others (a Chrome caching quirk the library does not copy).
+- **Caching.** Per name, per element, with the parent highlight's style as the dependency (`LiveDocumentStyles` rebuilds a level when its style, the
+  highlight above it or, for rules with a state pseudo-class, the state changed). At most 4096 distinct names are cached per view; a name past that is
+  computed on each call without being kept. `RestyleResult.PseudoElementsMayDiffer` adds the descendants of an element that may differ when the sheets
+  have a rule for any highlight pseudo-element.
+- **Not done:** which text each highlight covers, painting order and priority between highlights (the registry's `priority`), and `::highlight()` with a
+  pseudo-class or another pseudo-element after it.
+
+### Legacy `display: -webkit-box` and `-webkit-inline-box`
+
+The Compatibility Standard's legacy box values are `display` values: `-webkit-box` is `DisplayValue` with `Outside == Block` and
+`Inside == DisplayInside.WebkitBox`, `-webkit-inline-box` the same with `Outside == Inline`. They are single keywords (`block -webkit-box`,
+`-webkit-box flow` and `list-item -webkit-box` are invalid, as in Chrome 156) and serialize as written. Blockification (floats, absolutely positioned
+boxes) turns `-webkit-inline-box` into `-webkit-box`, as Chrome computes. `-webkit-flex` and `-webkit-inline-flex` are `flex` and `inline-flex`.
+
+The legacy properties have the grammar and initial values Chrome 156 shows (none inherits): `-webkit-box-orient: horizontal | vertical | inline-axis |
+block-axis` (initial `horizontal`; computed `inline-axis` is `horizontal` and `block-axis` is `vertical`), `-webkit-box-align: stretch | start | center | end
+| baseline`, `-webkit-box-pack: start | center | end | justify`, `-webkit-box-flex: <number>` (negative values accepted, initial 0),
+`-webkit-box-ordinal-group: <integer >= 1>`, `-webkit-box-direction: normal | reverse` and `-webkit-line-clamp: none | <integer >= 1>`. The
+property table gets them from the generator's `PROPERTY_PATCHES` because the pinned extract names them without defining them.
+
+**Legacy line clamping.** A `-webkit-box` or `-webkit-inline-box` whose `-webkit-line-clamp` is an integer and whose `-webkit-box-orient` is `vertical` or
+`block-axis` computes to `flow-root` (`inline-block` for the inline form), the way Chrome 156 reports it: the box is an ordinary block container that
+clamps its lines, and `ComputedStyle.IsLegacyLineClamp` says so (the clamp itself is the renderer's). With a horizontal orientation, `-webkit-line-clamp:
+none` or no clamp it stays `-webkit-box`; `display: block` is never changed. `line-clamp`, `max-lines` and `block-ellipsis` are CSS Overflow 4 properties that
+Chrome 156 does not ship; the library follows the specification's grammar for them (WPT `css-overflow/parsing/line-clamp-*` and `webkit-line-clamp-*`).
+
 ### `::file-selector-button`
 
 CSS Pseudo-Elements 4 section 5 (`::-webkit-file-upload-button` is not an alias). `GetPseudoStyle(input, PseudoElementKind.FileSelectorButton)` is null for anything but an
@@ -820,6 +868,69 @@ for the fill, so the fill has no defaults and exists only when a rule styles it 
 - Sizes: Chrome's computed `width` and `height` of the parts are used values from layout (16px for the thumb) and are not declared.
 - Blockification: Chrome reports `display: block` for a track an author set to `inline` (it is a flex item); the library keeps the author's value.
 - The container (`::-webkit-slider-container`) and the vertical orientation's `touch-action` and `min-*` swaps.
+
+## SVG presentation attributes
+
+On an element in the SVG namespace, the attributes below are presentational hints (SVG 2 section 6.6, CSS Cascade 5 section 6.3): author-level
+declarations of zero specificity that come before every author rule, lose to every rule that matches the element and to `style=""`, and inherit like
+the property they stand for. They are read from attributes in no namespace, by exact name (an HTML document has lowercased them already;
+`gradientTransform` and `patternTransform` keep their case). An HTML element, or an HTML element inside `foreignObject`, never gets them.
+
+**Mapping.** Attribute `x` sets property `x`, for these:
+
+- Everywhere: `alignment-baseline`, `baseline-shift`, `clip`, `clip-path`, `clip-rule`, `color`, `color-interpolation`, `color-interpolation-filters`,
+  `color-rendering`, `cursor`, `direction`, `display`, `dominant-baseline`, `fill`, `fill-opacity`, `fill-rule`, `filter`, `flood-color`,
+  `flood-opacity`, `font-family`, `font-size`, `font-size-adjust`, `font-stretch`, `font-style`, `font-variant`, `font-weight`,
+  `glyph-orientation-horizontal`, `glyph-orientation-vertical`, `image-rendering`, `letter-spacing`, `lighting-color`, `marker-start`,
+  `marker-mid`, `marker-end`, `mask`, `mask-type`, `opacity`, `overflow`, `paint-order`, `pointer-events`, `shape-rendering`, `stop-color`,
+  `stop-opacity`, `stroke`, `stroke-dasharray`, `stroke-dashoffset`, `stroke-linecap`, `stroke-linejoin`, `stroke-miterlimit`,
+  `stroke-opacity`, `stroke-width`, `text-anchor`, `text-decoration`, `text-overflow`, `text-rendering`, `transform-origin`, `unicode-bidi`,
+  `vector-effect`, `visibility`, `white-space`, `word-spacing`, `writing-mode`. The one exception: `fill` on `animate`, `animateMotion`,
+  `animateTransform` and `set` is the animation's fill mode, not a paint.
+- Geometry, on the elements that have it: `cx`, `cy` on `circle` and `ellipse`; `r` on `circle`; `rx`, `ry` on `rect` and `ellipse`;
+  `x`, `y` on `rect`, `image`, `foreignObject`, `svg`, `use`, `symbol` and `mask`; `width`, `height` on `rect`, `image` and `foreignObject` (not on
+  `svg`: svgwg issue 1057); `d` on `path`.
+- `transform` on every element except `pattern`, `linearGradient` and `radialGradient`; `patternTransform` on `pattern` and `gradientTransform` on
+  the two gradients, both setting `transform`.
+
+**Values.**
+
+- The value is trimmed, must not be empty, and is parsed as that property's value. One that does not parse is ignored, as an invalid declaration
+  would be, and does not hide the attributes around it. A value that could end its declaration or swallow the next ones (`;`, `!`, braces,
+  comments, escapes, unbalanced brackets or quotes) is invalid, so `fill="red !important"` and `fill="red;stroke:blue"` do nothing. `var()` is
+  substituted as in a declaration.
+- A bare number is a length in user units, so px, for `stroke-width`, `stroke-dashoffset`, `font-size`, `letter-spacing`, `word-spacing`,
+  `baseline-shift`, `cx`, `cy`, `r`, `rx`, `ry`, `x`, `y`, `width` and `height`, and for each number of `stroke-dasharray` and `transform-origin`
+  (`stroke-width="2"` is `2px`, `"+2"`, `".5"` and `"1e1"` are `2px`, `0.5px` and `10px`). Units and percentages are kept.
+- `stroke-width`, `font-size`, `r`, `rx`, `ry`, `width`, `height`, `stroke-dasharray` and `stroke-miterlimit` reject a negative value. `fill` and
+  `stroke` take `<paint>` (`none`, a colour, `url()` with an optional fallback, `context-fill`, `context-stroke`), which the value tables do not
+  define, so the attribute check does.
+- `transform` and its two spellings use the SVG transform list: `matrix`, `translate`, `scale`, `rotate` (with or without a centre), `skewX`,
+  `skewY`, numbers without units, whitespace or commas between arguments and between transforms. It is stored as the CSS transform it stands for
+  (`translate(10, 20)` is `translate(10px, 20px)`, `rotate(45 10 10)` is `translate(10px, 10px) rotate(45deg) translate(-10px, -10px)`,
+  `rotate(a)` is `rotate(adeg)`). A function with a unit (`scale(2px)`) or the wrong number of arguments makes the attribute invalid. The computed
+  value is the function list, not Chrome's `matrix()`.
+- `d` is path data (SVG 2 section 9.3.9). It is checked against that grammar (a first moveto, argument counts, arc flags) and stored as the
+  string the property takes (`none | <string>` in the property table). Data with an error is invalid, whole. Chrome computes `path("...")`.
+
+**Differences from Chrome 156** (from its computed values on a probe page; each is chosen from the specification or the WPT page named):
+
+- `text-overflow`, `white-space` and `font-size-adjust` attributes apply here (SVG 2 lists them; `svg/styling/presentation-attributes-*.html` expects
+  them); Chrome ignores them.
+- A negative `r`, `rx` or `ry` is invalid (`svg/geometry/parsing/negative-presentation-attribute-computed.svg`); Chrome keeps `-20px`.
+  `rx="auto"` is `auto`; Chrome computes `0px`.
+- Computed forms of untyped properties are the library's (`r` initial is `0`, not `0px`).
+
+**Restyle.** The hints of an element are derived from its attributes when it is first computed, in the snapshot being read, so an edit that sets or
+removes one of these attributes restyles the element and the elements that inherit from it exactly as an edit of `style=""` does, in `Restyle`,
+`LiveDocumentStyles.Rebase` and `AccessibilityTree.Update`; there is no separate dependency list.
+
+**Conformance.** `tests/OneHtml.Tests/Style/WptSvgPresentationAttributeTests.cs` runs the pages of `svg/styling/presentation-attributes-*` (the data is
+read from the vendored `presentation-attributes.js`; each page's script reads a property before and after setting the attribute, which here is two
+parsed documents), the negative geometry page and the `stroke-width` cases of `css/css-variables/variable-presentation-attribute.html`, at the pinned
+commit. Results: `relevant` 70 of 70, `irrelevant` 59 of 59, `unknown element` 59 of 59, special cases, every group (geometry elements, `d`, fill on
+animation elements, transform spellings), negative geometry 4 of 4, `var()` 3 of 3. No test is excluded. `testdata/wpt/svg-styling/expectations.txt` lists
+the vendored files and what each test checks.
 
 ## Conformance (web-platform-tests, pinned commit in the notices file)
 

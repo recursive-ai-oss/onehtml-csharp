@@ -275,12 +275,14 @@ public sealed class ElementInternals
             _flags = ValidationProblems.None;
             _message = string.Empty;
             _anchor = default;
+            _doc.CeSetFaceValid(_slot, true);
             return;
         }
 
         _flags = flags;
         _message = NormalizeNewlines(message!);
         _anchor = anchor;
+        _doc.CeSetFaceValid(_slot, false);
     }
 
     /// <summary>Sets or removes (null value) one reflected ARIA default: <c>role</c> or an <c>aria-*</c> name.</summary>

@@ -103,14 +103,46 @@ internal sealed class DocumentIndex
         return null;
     }
 
-    private IdTable BuildIds()
+    private Dictionary<int, IdTable>? _scopeIds;
+
+    /// <summary>The first element with the id in the tree scope whose root is <paramref name="root"/> (a document, fragment or shadow root), or -1.</summary>
+    public int FirstWithId(int root, System.ReadOnlySpan<char> id)
+    {
+        if (root == 0)
+        {
+            return FirstWithId(id);
+        }
+
+        if (id.Length == 0)
+        {
+            return -1;
+        }
+
+        return ScopeIds(root).Head.GetAlternateLookup<System.ReadOnlySpan<char>>().TryGetValue(id, out int i) ? i : -1;
+    }
+
+    private IdTable ScopeIds(int root)
+    {
+        lock (this)
+        {
+            _scopeIds ??= [];
+            if (!_scopeIds.TryGetValue(root, out IdTable? table))
+            {
+                table = BuildIds(root);
+                _scopeIds[root] = table;
+            }
+
+            return table;
+        }
+    }
+
+    private IdTable BuildIds(int rootIndex = 0)
     {
         Arena a = _doc.Arena;
         var head = new Dictionary<string, int>(System.StringComparer.Ordinal);
         var tail = new Dictionary<string, int>(System.StringComparer.Ordinal);
         var dup = new Dictionary<int, int>();
-        var root = new Node(_doc, 0);
-        for (int i = Node.NextPreorder(a, 0, 0); i >= 0; i = Node.NextPreorder(a, i, 0))
+        for (int i = Node.NextPreorder(a, rootIndex, rootIndex); i >= 0; i = Node.NextPreorder(a, i, rootIndex))
         {
             if (a.Kind[i] != (byte)NodeKind.Element)
             {
@@ -142,7 +174,6 @@ internal sealed class DocumentIndex
             }
         }
 
-        _ = root;
         return new IdTable(head, dup);
     }
 

@@ -297,4 +297,27 @@ bool mutationOk = mcommit.Changes.Inserted.Count == 1 && mcommit.Changes.Removed
     && mcommit.Snapshot.Document.SerializeNode(mcommit.Snapshot.ToNode(mlist)).Contains("opacity", StringComparison.Ordinal);
 Console.WriteLine($"mutation={mutationOk} version={mdoc.Version}");
 
-return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk ? 0 : 1;
+// Shadow DOM: a declarative root, named slots, the flat tree and serialization with roots.
+RecursiveAI.OneHtml.Document shadowDoc = RecursiveAI.OneHtml.Document.Parse("<my-card><template shadowrootmode=open shadowrootserializable><header><slot name=t>fb</slot></header><slot></slot></template><h2 slot=t>T</h2><p>body</p></my-card>");
+RecursiveAI.OneHtml.Node shadowHost = shadowDoc.Root.QuerySelector("my-card");
+int flatCount = 0;
+int slotted = 0;
+foreach (RecursiveAI.OneHtml.Node flat in shadowHost.FlatDescendants)
+{
+    flatCount++;
+    if (flat.IsSlot)
+    {
+        foreach (RecursiveAI.OneHtml.Node assigned in flat.AssignedNodes(flatten: true))
+        {
+            slotted += assigned.AssignedSlot.IsNull ? 0 : 1;
+        }
+    }
+}
+
+string shadowHtml = shadowDoc.SerializeChildren(shadowHost, new RecursiveAI.OneHtml.SerializeOptions { SerializableShadowRoots = true });
+bool shadowOk = shadowHost.IsShadowHost && shadowHost.ShadowRoot.Serializable && flatCount == 7 && slotted == 2
+    && shadowHtml.StartsWith("<template shadowrootmode=\"open\" shadowrootserializable=\"\">", StringComparison.Ordinal)
+    && shadowDoc.ToLosslessBytes().Length == shadowDoc.Source.Text.Length;
+Console.WriteLine($"shadow={shadowOk} flat={flatCount} slotted={slotted}");
+
+return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk ? 0 : 1;

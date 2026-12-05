@@ -107,7 +107,7 @@ namespace RecursiveAI.OneHtml
         /// For an HTML <c>template</c> element, the root of its content (kind <see cref="NodeKind.DocumentFragment"/>);
         /// the null node for every other node.
         /// </summary>
-        public Node TemplateContent => A.Kind[Index] == (byte)NodeKind.Element ? Make(A.Aux[Index]) : default;
+        public Node TemplateContent => A.Kind[Index] == (byte)NodeKind.Element && A.Aux[Index] >= 0 && A.Kind[A.Aux[Index]] == (byte)NodeKind.DocumentFragment ? Make(A.Aux[Index]) : default;
 
         /// <summary>The attributes in source order. Empty for anything but an element.</summary>
         public AttributeList Attributes => new(Document!, A.AttrStart[Index], A.AttrCount[Index]);

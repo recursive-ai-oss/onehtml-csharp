@@ -7,7 +7,7 @@ namespace RecursiveAI.OneHtml.Dom;
 /// <summary>The HTML fragment serialization algorithm (HTML 13.3), written without recursion.</summary>
 internal static class HtmlSerializer
 {
-    public static void WriteChildren(Document doc, int node, bool scripting, StringBuilder sb)
+    public static void WriteChildren(Document doc, int node, bool scripting, StringBuilder sb, SerializeOptions? options = null)
     {
         Arena a = doc.Arena;
         if (IsVoid(doc, node))
@@ -15,23 +15,23 @@ internal static class HtmlSerializer
             return;
         }
 
-        Walk(doc, a, ChildrenHolder(a, node), scripting, sb);
+        Walk(doc, a, ChildrenHolder(a, node), scripting, sb, options);
     }
 
-    public static void WriteNode(Document doc, int node, bool scripting, StringBuilder sb)
+    public static void WriteNode(Document doc, int node, bool scripting, StringBuilder sb, SerializeOptions? options = null)
     {
         Arena a = doc.Arena;
         switch ((NodeKind)a.Kind[node])
         {
             case NodeKind.Document:
             case NodeKind.DocumentFragment:
-                Walk(doc, a, node, scripting, sb);
+                Walk(doc, a, node, scripting, sb, options);
                 break;
             case NodeKind.Element:
                 WriteOpen(doc, a, node, sb);
                 if (!IsVoid(doc, node))
                 {
-                    Walk(doc, a, ChildrenHolder(a, node), scripting, sb);
+                    Walk(doc, a, ChildrenHolder(a, node), scripting, sb, options);
                     WriteClose(doc, a, node, sb);
                 }
 
@@ -48,10 +48,83 @@ internal static class HtmlSerializer
             ? a.Aux[node]
             : node;
 
-    private static void Walk(Document doc, Arena a, int holder, bool scripting, StringBuilder sb)
+    // HTML 13.3: a host's shadow root is written first, as a template, when the options ask for it. Returns the root or -1.
+    private static int RootToWrite(Arena a, int holder, SerializeOptions? options)
+    {
+        if (options is null || (!options.SerializableShadowRoots && options.ShadowRoots is null) || a.Kind[holder] != (byte)NodeKind.Element)
+        {
+            return -1;
+        }
+
+        int root = a.Aux[holder];
+        if (root < 0 || a.Kind[root] != (byte)NodeKind.ShadowRoot)
+        {
+            return -1;
+        }
+
+        if (options.SerializableShadowRoots && (a.DataOff[root] & ShadowBits.Serializable) != 0)
+        {
+            return root;
+        }
+
+        if (options.ShadowRoots is { } list)
+        {
+            foreach (Node n in list)
+            {
+                if (n.Index == root && !n.IsNull && ReferenceEquals(n.Document!.Arena, a))
+                {
+                    return root;
+                }
+            }
+        }
+
+        return -1;
+    }
+
+    private static void WriteRootOpen(Arena a, int root, StringBuilder sb)
+    {
+        int bits = a.DataOff[root];
+        sb.Append("<template shadowrootmode=\"").Append((bits & ShadowBits.Closed) != 0 ? "closed" : "open").Append('"');
+        if ((bits & ShadowBits.DelegatesFocus) != 0)
+        {
+            sb.Append(" shadowrootdelegatesfocus=\"\"");
+        }
+
+        if ((bits & ShadowBits.Serializable) != 0)
+        {
+            sb.Append(" shadowrootserializable=\"\"");
+        }
+
+        if ((bits & ShadowBits.Manual) != 0)
+        {
+            sb.Append(" shadowrootslotassignment=\"manual\"");
+        }
+
+        if ((bits & ShadowBits.Clonable) != 0)
+        {
+            sb.Append(" shadowrootclonable=\"\"");
+        }
+
+        sb.Append('>');
+    }
+
+    // The frames are element nodes, or the complement of a host (~host) while its shadow root template is being written.
+    private static void Walk(Document doc, Arena a, int holder, bool scripting, StringBuilder sb, SerializeOptions? options)
     {
         var stack = new List<int>();
-        int cur = a.First[holder];
+        int cur;
+        int firstRoot = RootToWrite(a, holder, options);
+        if (firstRoot >= 0)
+        {
+            WriteRootOpen(a, firstRoot, sb);
+            stack.Add(~holder);
+            cur = a.First[firstRoot];
+        }
+        else
+        {
+            cur = a.First[holder];
+        }
+
         while (true)
         {
             if (cur >= 0)
@@ -62,7 +135,19 @@ internal static class HtmlSerializer
                     if (!IsVoid(doc, cur))
                     {
                         stack.Add(cur);
-                        cur = a.First[ChildrenHolder(a, cur)];
+                        int h = ChildrenHolder(a, cur);
+                        int root = RootToWrite(a, h, options);
+                        if (root >= 0)
+                        {
+                            WriteRootOpen(a, root, sb);
+                            stack.Add(~h);
+                            cur = a.First[root];
+                        }
+                        else
+                        {
+                            cur = a.First[h];
+                        }
+
                         continue;
                     }
                 }
@@ -80,10 +165,18 @@ internal static class HtmlSerializer
                     return;
                 }
 
-                int parent = stack[^1];
+                int top = stack[^1];
                 stack.RemoveAt(stack.Count - 1);
-                WriteClose(doc, a, parent, sb);
-                cur = a.Next[parent];
+                if (top < 0)
+                {
+                    // The shadow root template ends; the host's own children follow.
+                    sb.Append("</template>");
+                    cur = a.First[~top];
+                    continue;
+                }
+
+                WriteClose(doc, a, top, sb);
+                cur = a.Next[top];
             }
         }
     }

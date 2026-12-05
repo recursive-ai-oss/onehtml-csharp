@@ -439,7 +439,7 @@ internal sealed partial class EditModel
             return error;
         }
 
-        frag = Document.ParseFragment(html, ctx, new ParseOptions { ScriptingEnabled = Base.ScriptingEnabled, Limits = Limits });
+        frag = Document.ParseFragment(html, ctx, new ParseOptions { ScriptingEnabled = Base.ScriptingEnabled, DeclarativeShadowRoots = Base.DeclarativeShadowRoots, Limits = Limits });
         return null;
     }
 
@@ -456,6 +456,16 @@ internal sealed partial class EditModel
                 if (el < 0)
                 {
                     error = "the fragment is not a template's content";
+                    return null;
+                }
+
+                break;
+            case NodeKind.ShadowRoot:
+                // DOM 4.8: a shadow root's markup is parsed in the context of its host.
+                el = A.Aux[parent];
+                if (el < 0)
+                {
+                    error = "the shadow root has no host";
                     return null;
                 }
 
@@ -548,7 +558,7 @@ internal sealed partial class EditModel
 
     private string? InsertInside(bool prepend, int t, string html)
     {
-        if (!IsElement(t))
+        if (!IsElement(t) && A.Kind[t] != (byte)NodeKind.ShadowRoot)
         {
             return "the target is not an element";
         }

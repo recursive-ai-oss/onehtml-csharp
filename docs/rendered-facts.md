@@ -99,7 +99,7 @@ A snapshot is refused (`DomSnapshotMapResult.Succeeded` is false, `Refusal` says
 
 Also refused: a snapshot document index that does not exist (`DocumentIndexOutOfRange`), a fragment document (`DocumentIsFragment`), and a snapshot document that does not start with a document node (`MalformedSnapshot`).
 
-Declarative shadow DOM written as `<template shadowrootmode>` in the source is consumed by Chrome, so a document parsed from the original bytes keeps the `template` element and is refused; parse the serialized DOM instead.
+Declarative shadow DOM written as `<template shadowrootmode>` in the source is consumed by Chrome and, since 1.8, by our parser too (`docs/shadow-dom.md`). The adapter does not map shadow roots yet, so for a page that has them build the facts from the serialized DOM, which has no `template` for them either.
 
 ## Building facts directly (`RenderedFactsBuilder`)
 

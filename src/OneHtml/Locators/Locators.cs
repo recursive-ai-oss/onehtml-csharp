@@ -176,8 +176,10 @@ public sealed class LocatorGenerator
     public bool TryGenerate(Node element, out string? locator)
     {
         locator = null;
-        if (!element.IsElement || !ReferenceEquals(element.Document, _document) || !element.IsConnected)
+        if (!element.IsElement || !ReferenceEquals(element.Document, _document) || _document.Arena.Kind[Node.RootIndex(_document.Arena, element.Index)] != (byte)NodeKind.Document)
         {
+            // A node in a shadow tree (or in template content) is not reachable by a selector run from the document: no locator,
+            // so a saved edit for it is found by its source bytes or reported stale, never matched to another element.
             return false;
         }
 

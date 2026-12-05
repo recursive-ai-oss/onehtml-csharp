@@ -230,6 +230,7 @@ internal static class EditEngine
             var parse = new ParseOptions
             {
                 ScriptingEnabled = doc.ScriptingEnabled,
+                DeclarativeShadowRoots = doc.DeclarativeShadowRoots,
                 Limits = src.Limits,
                 OverrideEncoding = bytes is not null ? src.Encoding : null,
             };

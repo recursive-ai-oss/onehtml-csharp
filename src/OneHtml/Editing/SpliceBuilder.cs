@@ -193,6 +193,10 @@ internal sealed class SpliceBuilder
             {
                 p = _m.ContentOwner(x);
             }
+            else if (p < 0 && _ba.Kind[x] == (byte)NodeKind.ShadowRoot)
+            {
+                p = _ba.Aux[x];
+            }
 
             x = p;
         }
@@ -838,6 +842,7 @@ internal sealed class SpliceBuilder
 
         var sb = new StringBuilder();
         _writer.WriteOpenTag(n, sb);
+        _writer.WriteShadowRoot(n, sb);
         cursor = start;
         into.Add(Make(cursor, cursor, sb.ToString()));
         int holder = _a.Ns[n] == (byte)ElementNamespace.Html && _a.Name[n] == N.Template && _a.Aux[n] >= 0 ? _a.Aux[n] : n;

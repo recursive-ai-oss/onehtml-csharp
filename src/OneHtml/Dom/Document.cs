@@ -25,6 +25,14 @@ public sealed class ParseOptions
     /// </summary>
     public bool RecordErrors { get; init; }
 
+    /// <summary>
+    /// Whether the parser attaches a shadow root for a <c>&lt;template shadowrootmode&gt;</c> start tag (the spec's "allow
+    /// declarative shadow roots" flag, HTML 13.2.6.4.4). Default <see langword="true"/>, as for a document the browser
+    /// navigates to; set it to <see langword="false"/> to parse as <c>innerHTML</c> does, which leaves such a template an
+    /// ordinary template element. A top-level template of a fragment never attaches to the fragment's context element.
+    /// </summary>
+    public bool DeclarativeShadowRoots { get; init; } = true;
+
     /// <summary>The input and tree bounds. Default <see cref="ParseLimits.Default"/>.</summary>
     public ParseLimits? Limits { get; init; }
 
@@ -39,6 +47,19 @@ public sealed class ParseOptions
 
     /// <summary>How many bytes the <c>&lt;meta&gt;</c> prescan reads. Default 1024.</summary>
     public int PrescanLimit { get; init; } = EncodingSniffer.DefaultPrescanLimit;
+}
+
+/// <summary>Options for serializing with shadow roots (HTML 13.3, <c>getHTML</c>).</summary>
+public sealed class SerializeOptions
+{
+    /// <summary>Whether <c>noscript</c> content is written as raw text. Default <see langword="false"/>.</summary>
+    public bool ScriptingEnabled { get; init; }
+
+    /// <summary>Whether a shadow root whose serializable flag is set is written. Default <see langword="false"/>, as for <c>innerHTML</c>.</summary>
+    public bool SerializableShadowRoots { get; init; }
+
+    /// <summary>Shadow roots to write whatever their serializable flag, or <see langword="null"/> for none. Roots of other snapshots are ignored.</summary>
+    public IReadOnlyCollection<Node>? ShadowRoots { get; init; }
 }
 
 /// <summary>
@@ -157,6 +178,9 @@ public sealed partial class Document
 
     /// <summary>The parser's scripting flag at the time of the parse; an edit re-parses with the same value.</summary>
     internal bool ScriptingEnabled { get; init; }
+
+    /// <summary>The parser's "allow declarative shadow roots" flag at the time of the parse; an edit re-parses with the same value.</summary>
+    internal bool DeclarativeShadowRoots { get; init; } = true;
 
     internal NameTable Names { get; }
 
@@ -297,7 +321,45 @@ public sealed partial class Document
         return sb.ToString();
     }
 
-    /// <summary>The markup of a node and its descendants: the node's own tag, then <see cref="SerializeChildren"/>, then its end tag.</summary>
+    /// <summary>
+    /// <see cref="SerializeChildren(Node, bool)"/> with the shadow root options of <c>getHTML</c> (HTML 13.3): a shadow host
+    /// writes its root as <c>&lt;template shadowrootmode&gt;</c> before its children when the root is serializable (and
+    /// <see cref="SerializeOptions.SerializableShadowRoots"/> is set) or is listed in <see cref="SerializeOptions.ShadowRoots"/>.
+    /// </summary>
+    /// <param name="node">A node of this document.</param>
+    /// <param name="options">What to serialize.</param>
+    /// <exception cref="ArgumentException"><paramref name="node"/> belongs to another document.</exception>
+    public string SerializeChildren(Node node, SerializeOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!ReferenceEquals(node.Document, this))
+        {
+            throw new ArgumentException("The node belongs to another document.", nameof(node));
+        }
+
+        var sb = new StringBuilder();
+        HtmlSerializer.WriteChildren(this, node.Index, options.ScriptingEnabled, sb, options);
+        return sb.ToString();
+    }
+
+    /// <summary><see cref="SerializeNode(Node, bool)"/> with the shadow root options of <c>getHTML</c>; see <see cref="SerializeChildren(Node, SerializeOptions)"/>.</summary>
+    /// <param name="node">A node of this document.</param>
+    /// <param name="options">What to serialize.</param>
+    /// <exception cref="ArgumentException"><paramref name="node"/> belongs to another document.</exception>
+    public string SerializeNode(Node node, SerializeOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!ReferenceEquals(node.Document, this))
+        {
+            throw new ArgumentException("The node belongs to another document.", nameof(node));
+        }
+
+        var sb = new StringBuilder();
+        HtmlSerializer.WriteNode(this, node.Index, options.ScriptingEnabled, sb, options);
+        return sb.ToString();
+    }
+
+    /// <summary>The markup of a node and its descendants: the node's own tag, then <see cref="SerializeChildren(Node, bool)"/>, then its end tag.</summary>
     /// <param name="node">A node of this document.</param>
     /// <param name="scriptingEnabled">Whether <c>noscript</c> content is written as raw text. Default <see langword="false"/>.</param>
     /// <exception cref="ArgumentException"><paramref name="node"/> belongs to another document.</exception>

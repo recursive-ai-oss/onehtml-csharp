@@ -1,0 +1,97 @@
+# Shadow DOM: the model, slots and the flat tree
+
+How a shadow root, a slot and the flat tree exist in an immutable snapshot, and how a document with declarative shadow roots is parsed and written. The behaviour here is normative for ports. Spec references: DOM Standard (4.2.2 "Slots", 4.2.14 "attach a shadow root", 4.8 "Interface ShadowRoot"), HTML Standard (13.2.6.4.4 "in head", the template start tag; 13.3 "Serializing HTML fragments"; 4.13.3 "Custom elements" for valid names), CSS Scoping (2.2 "Flattening the DOM").
+
+Scoping selectors (`:host`, `::slotted()`, `::part()`) and the scoped cascade, mutation of roots and slot assignment by script, event paths, and the accessibility tree over the flat tree are separate pieces of work and are not described here.
+
+## 1. The model
+
+- A shadow root is a node of kind `ShadowRoot`. It lives in the same node index space as its host, so a node handle or index means the same thing on both sides of the boundary, and anything keyed by node index (boxes, rendered facts, style tables) needs no second key space.
+- Like a template's content root, a shadow root has **no parent**. Its link to the rest of the tree is its **host**. The host is the element that holds it, and `host.ShadowRoot` returns the root in either mode: the library is the user agent, and "open mode only" rules belong to a script runtime.
+- A root's children are the top-level nodes of the shadow tree. They have the root as their parent, so `ParentNode` walks end at the root, and `GetRootNode()` of a node in the tree is the root.
+- A root has a mode (`Open`, `Closed`), a slot assignment mode (`Named`, `Manual`) and the flags `DelegatesFocus`, `Clonable` and `Serializable`. A root made by the parser also reports `IsDeclarativeShadowRoot`.
+- `ContainingShadowRoot` is the root of the tree a node is in (the null node for the document tree, a fragment or template content); `GetRootNode(composed: true)` follows roots to their hosts and ends at the document or the root of a detached tree. `IsConnected` is true for a node whose shadow-including root is the document, so a node in the root of a connected host is connected.
+- A host has at most one root. Template content and shadow roots are different things: `TemplateContent` is never a shadow root.
+
+Everything outside the shadow-aware members behaves as before: `Children`, `ChildNodes`, `Descendants`, `QuerySelector(All)`, `Closest`, `TextContent`, `Contains` and `CompareDocumentPosition` work on one tree and never step across a boundary. `doc.Root.QuerySelector("p")` does not find a `p` inside a root; `root.QuerySelector("p")` searches the root's tree.
+
+### Tree scopes and ids
+
+`getElementById` searches one tree scope: the tree whose root is the document, a fragment or a shadow root. `Document.GetElementById` searches the document tree only. `Node.GetElementById(id)` on a shadow root, a fragment or the document searches that scope; on an element it searches the tree the element is in. A `label`'s `for` resolves in the label's own scope.
+
+## 2. Parsing declarative shadow roots
+
+`ParseOptions.DeclarativeShadowRoots` is the parser's "allow declarative shadow roots" flag. It is **true by default**, as for a document the browser navigates to. Set it to false to parse as `innerHTML` does; a `<template shadowrootmode>` is then an ordinary template element. The mutable layer's markup APIs (`innerHTML`, `outerHTML`, `insertAdjacentHTML`) parse with it false, as the DOM Standard says; `Document.ParseFragment` uses the option as given. An edit re-parses with the flag the document was parsed with.
+
+The steps follow HTML 13.2.6.4.4, "in head", a start tag whose tag name is "template", after the template is pushed:
+
+1. The **declarative shadow host** is the **current node** (not the adjusted current node). In a fragment parse the stack's topmost element is the fragment's own root element, so a top-level template never attaches to the context element: it is an ordinary template.
+2. If the flag is false, the host is the topmost element on the stack, or the template has no `shadowrootmode` in the `open` or `closed` state (ASCII case-insensitive; any other value is the none state), the template is an ordinary template.
+3. Attaching (DOM 4.2.14) can fail. It fails, and the template stays an ordinary template, when the host is not an HTML element, is not one of `article aside blockquote body div footer h1 h2 h3 h4 h5 h6 header main nav p section span` or a valid custom element name, or already has a shadow root. A second template under a host that has a root is a template element in that host's children.
+4. Otherwise the root is attached with mode, `delegatesFocus` (the `shadowrootdelegatesfocus` attribute present), `serializable` (`shadowrootserializable`), `clonable` (`shadowrootclonable`) and slot assignment (`manual` when `shadowrootslotassignment` is `manual`, else `named`). `shadowrootcustomelementregistry` is ignored. The template element is created and pushed on the stack of open elements but **never inserted into the tree**; its content is the root, so the nodes the parser inserts "inside" the template become the root's children. The template's end tag pops it as usual.
+
+Valid custom element name: starts with `a`-`z`, contains `-`, has no ASCII upper-case letter, only PCENChar characters, and is not `annotation-xml`, `color-profile`, `font-face`, `font-face-src`, `font-face-uri`, `font-face-format`, `font-face-name` or `missing-glyph`.
+
+Nesting depth: the template stays on the stack of open elements while its content is parsed, so a hostile chain of hosts and roots counts toward `ParseLimits.MaxOpenElements`, and each root adds an entry to the list of active formatting elements' markers (`MaxActiveFormattingElements`). A root is one node (`MaxNodes`).
+
+### Source map
+
+- The root's own source range is the template's start tag, and its end tag range is the template's end tag, so a root has the extent of the whole `<template ...>...</template>`.
+- Nodes inside the root keep their own ranges: the bytes between the template's tags. The lossless writer is unchanged (it writes the original bytes), so a document with roots round-trips byte for byte.
+- The source extent of a host without an end tag runs to the furthest end of its last light child chain and of its root.
+
+## 3. Slots and assignment (DOM 4.2.2)
+
+- A **slot** is an HTML `slot` element. A slot inside a shadow tree takes assigned nodes; a `slot` elsewhere (the light tree, a fragment, template content) is only an element (`IsSlot` is true, `AssignedNodes()` is empty).
+- A **slottable** is an element or a text node (whitespace text included) that is a child of a shadow host. Comments and processing instructions are not slottable.
+- The **slot name** of a slot is its `name` attribute (empty when absent); the **slottable name** of an element is its `slot` attribute (empty when absent), and of a text node is empty. Names are compared exactly, so case matters.
+- **Named mode.** For a root, its slots are the slots among its descendants in tree order, not entering a nested root or template content. A slottable is assigned to the first slot whose name equals its name; later slots with the same name get nothing. A slottable with no matching slot is unassigned.
+- **Manual mode.** A manual root assigns nothing by itself. Assignments made by script (a later piece of work) are stored with the snapshot and apply to children of the host only, each node to the first slot that holds it.
+- A slot assigned into another slot is an ordinary case: the nested slot is a light child of a host inside a shadow tree and is a slottable of that host's root.
+- Assignment is computed when the snapshot is built (when the parse ends with a root in it; for other snapshots, on first use) and never changes. `node.AssignedSlot` is the slot "find a slot" returns with the open flag unset.
+- `slot.AssignedNodes(flatten)` and `AssignedElements(flatten)` follow DOM "find flattened slottables": with flatten, a slot with no assigned nodes uses its children that are slottables, and an assigned node that is itself a slot in a shadow tree is replaced by its own flattened slottables. The walk is iterative and allocates nothing. A non-slot, or a slot not in a shadow tree, gives an empty list.
+
+## 4. The flat tree (CSS Scoping 2.2)
+
+The flat tree is the tree rendering and style inheritance use. Shadow roots are not in it; their children stand in for the host's children.
+
+| Member | Result |
+|---|---|
+| `FlatParent` of a slotted node | its assigned slot |
+| `FlatParent` of a child of a root | the host |
+| `FlatParent` of a light child of a host with no assigned slot, or of fallback content of a slot that has assigned nodes | none |
+| `FlatParent` otherwise | `Parent` |
+| `FlatFirstChild`, `FlatLastChild` of a host | the root's first and last child (the host's light children are not its flat children) |
+| `FlatFirstChild`, `FlatLastChild` of a slot in a shadow tree | its first and last assigned node; its own first and last child when none are assigned (fallback content) |
+| `FlatNext/PreviousSibling` of a slotted node | the neighbour in the slot's assigned list |
+| `FlatNext/PreviousSibling` of a node that is not in the flat tree | none |
+| `FlatNext/PreviousSibling` otherwise | `NextSibling`, `PreviousSibling` |
+
+- A slot stays an element in the flat tree (its user-agent style is `display: contents`).
+- The root of the flat tree is the document (or fragment). A document with no shadow root has the plain tree as its flat tree, with no cost.
+- `FlatChildren` and `FlatDescendants` (preorder, excluding the node) are struct enumerables; they use no stack and allocate nothing, climbing with `FlatParent`. Every step is O(1).
+- Hosts' unassigned light children (and the host's comment children) have no flat parent. They are still in the tree, in `ChildNodes`, and in the source.
+
+## 5. Serialization (HTML 13.3)
+
+`Document.SerializeChildren(node, SerializeOptions)` and `SerializeNode(node, SerializeOptions)` implement the HTML fragment serialization algorithm's `serializableShadowRoots` and `shadowRoots` arguments. For a shadow host, the root's template is written before the host's children when the root is serializable and `SerializableShadowRoots` is set, or the root is in `ShadowRoots`:
+
+`<template shadowrootmode="open|closed"` then ` shadowrootdelegatesfocus=""` if set, ` shadowrootserializable=""` if set, ` shadowrootslotassignment="manual"` if manual, ` shadowrootclonable=""` if set, then `>`, the root's children (recursively, with the same options) and `</template>`.
+
+The overloads without `SerializeOptions` are unchanged and never write roots (as `innerHTML`). `shadowrootcustomelementregistry` is never written. Parse, serialize with every root listed, parse again gives an equal tree.
+
+## 6. Other consumers
+
+- **Selectors and queries** do not cross a boundary (section 1). Matching inside a root treats the root as the top of the tree.
+- **Locators.** A generated locator is a selector run from the document. A node in a shadow tree has none (`TryGenerate` returns false), so nothing can be matched to a different element.
+- **Editing.** In-memory edits to nodes in a root and to a host's light children are lossless: edits in a root land between the template's tags (`prepend` and `append` on the root itself write inside the template); markup inserted into a root is parsed in the host's context; `replace`, `wrap` and `insert*` with markup that has declarative roots attach them (the edit is checked by re-parsing the whole output, so a fragment whose top-level template would attach only in its final position fails the check, not silently); a re-serialized host is written with its root as `<template shadowrootmode>`. Saved edits for a node in a shadow tree carry no locator: replay finds the node by its source bytes (the anchor, hashed and checked for tag and kind) or goes `stale`.
+- **The mutable layer** carries parsed roots through `Snapshot` (host link, mode and flags) and treats `innerHTML` of a host as its light children. Attaching, assigning and change sets for roots are not part of it yet.
+- **Accessibility and validation** see only the document tree: roots are never entered and a root node never appears in a tree walk.
+
+## 7. Decisions the specs leave open
+
+- A root's properties and host link live in the node's own columns; no behaviour depends on the layout.
+- `AssignedSlot` and the flat tree are not restricted by mode: closed roots are navigable.
+- A template that becomes a root's content is not in the tree at all (not a child of the host), so `host.Children` never shows it; the spec's template element exists only on the parser's stack.
+- `IsConnected` is the shadow-including notion.
+- Slot assignment treats every text node, including whitespace, as slottable, as the DOM Standard does.

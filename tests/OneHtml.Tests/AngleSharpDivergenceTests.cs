@@ -93,12 +93,16 @@ public sealed class AngleSharpDivergenceTests
         Assert.Equal("table(tbody(tr(th(\"x\"))))", Dump("<table><tr><th></td>x"));
     }
 
-    // 13.2.6.4.7 "in body" template start tag: shadowrootmode only creates a shadow root when the parser allows
-    // declarative shadow roots, which a document parsed from bytes does not.
+    // 13.2.6.4.4 "in head" template start tag (also reached from "in body"): shadowrootmode attaches a shadow root when the
+    // parser allows declarative shadow roots, which is the default here as for a navigated document. With the flag off, as
+    // for innerHTML, the template keeps its content. AngleSharp always attaches.
     [Fact]
-    public void Declarative_shadow_root_is_not_attached_when_parsing_a_document()
+    public void Declarative_shadow_root_is_attached_by_default_and_left_alone_with_the_flag_off()
     {
-        Assert.Equal("div(template{b})", Dump("<div><template shadowrootmode=open><b></b></template></div>"));
+        Assert.Equal("div", Dump("<div><template shadowrootmode=open><b></b></template></div>"));
+        Document off = Document.Parse("<div><template shadowrootmode=open><b></b></template></div>", new ParseOptions { DeclarativeShadowRoots = false });
+        Node template = off.Root.QuerySelector("template");
+        Assert.Equal("b", template.TemplateContent.FirstChild.LocalName);
     }
 
     // 13.2.5.72ff: "<?" starts a processing instruction state; a target that is valid gives a processing instruction.

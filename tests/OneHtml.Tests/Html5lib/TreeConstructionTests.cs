@@ -31,7 +31,8 @@ public class TreeConstructionTests
         bool[] modes = c.Scripting is { } s ? [s] : [false, true];
         foreach (bool scripting in modes)
         {
-            var options = new ParseOptions { ScriptingEnabled = scripting };
+            // The suite predates declarative shadow roots and expects every template to hold its content as template content.
+            var options = new ParseOptions { ScriptingEnabled = scripting, DeclarativeShadowRoots = false };
             Document doc;
             if (c.FragmentContext is { } ctx)
             {

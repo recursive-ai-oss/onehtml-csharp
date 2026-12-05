@@ -426,7 +426,11 @@ internal sealed partial class TreeBuilder
                         _framesetOk = false;
                         _mode = Mode.InTemplate;
                         PushTemplateMode(Mode.InTemplate);
-                        InsertHtmlElement(ref t);
+                        if (!TryAttachDeclarativeShadowRoot(ref t))
+                        {
+                            InsertHtmlElement(ref t);
+                        }
+
                         return false;
                     case N.Head:
                         return false;

@@ -889,6 +889,15 @@ border-box; flex: 1 1 0%; align-self: center; appearance: none; unicode-bidi: is
 A disabled input changes no part rule: the parts only inherit the colours the input's own disabled style gives them. Chrome has no node
 for the fill, so the fill has no defaults and exists only when a rule styles it (`null` otherwise), like `::before`.
 
+**Meters.** An HTML `meter` has a `::slider-track` and a `::slider-fill` too (CSS Forms 1, "Styling Parts for Sliders": the slider-like controls
+are `progress`, `meter` and the range and switch inputs); it has no thumb, so `GetPseudoStyle(meter, SliderThumb)` is `null`. Chrome has no such parts, so
+there is nothing to copy: the user-agent defaults are the draft's base-appearance rules, `meter::slider-track { display: block; box-sizing:
+border-box; block-size: 1em; inline-size: 100%; border: 1px solid currentColor; background-color: light-dark(transparent, rgb(255 255 255 / 4%)) }` and
+`meter::slider-fill { display: block; box-sizing: border-box; block-size: 100%; background-color: currentColor }`. They are declared whatever the meter's
+`appearance`; the library has no used values, and the fill's inline size (the value's share of the gauge) is layout's. The fill inherits from the track,
+the track from the meter. A rule such as `meter:suboptimum::slider-fill` follows the meter's regions (see `selectors.md`) and its attribute edits.
+`progress` is not served yet.
+
 **Not done.**
 - A state pseudo-class on the part itself (`::-webkit-slider-thumb:hover`, `:active`, `:focus`): Chrome accepts it and answers from
   hit testing of the part. The library has no hit testing, so the rule is parsed and dropped, not applied to the input's state.

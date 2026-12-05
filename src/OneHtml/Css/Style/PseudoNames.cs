@@ -140,7 +140,8 @@ internal static class PseudoNames
     public static bool IsMissingBox(Node element, PseudoElementKind kind) => kind switch
     {
         PseudoElementKind.Placeholder => !ElementState.HasPlaceholderBox(element),
-        PseudoElementKind.SliderThumb or PseudoElementKind.SliderTrack or PseudoElementKind.SliderFill => !ElementState.HasRangeBox(element),
+        PseudoElementKind.SliderThumb => !ElementState.HasRangeBox(element),
+        PseudoElementKind.SliderTrack or PseudoElementKind.SliderFill => !ElementState.HasRangeBox(element) && !ElementState.IsMeter(element),
         PseudoElementKind.FileSelectorButton => ElementState.GetInputType(element) != InputType.File,
         PseudoElementKind.DetailsContent => !ElementState.IsDetails(element),
         _ => false,

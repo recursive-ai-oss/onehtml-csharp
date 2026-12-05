@@ -1286,6 +1286,12 @@ internal static class SelectorMatcher
                 return ElementState.IsInOutOfRange(n, false, c.State?.FormState);
             case PseudoKind.OutOfRange:
                 return ElementState.IsInOutOfRange(n, true, c.State?.FormState);
+            case PseudoKind.MeterOptimum:
+                return ElementState.MeterRegion(n) == 1;
+            case PseudoKind.MeterSuboptimum:
+                return ElementState.MeterRegion(n) == 2;
+            case PseudoKind.MeterEvenLessGood:
+                return ElementState.MeterRegion(n) == 3;
             case PseudoKind.Open:
                 return ElementState.IsOpen(n);
             case PseudoKind.HeadingAny:

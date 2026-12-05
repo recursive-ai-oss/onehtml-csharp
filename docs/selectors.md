@@ -111,6 +111,18 @@ to a pseudo-class, `:where` is zero, pseudo-elements count in C.
 `:read-only`/`:read-write` (HTML-namespace elements only), `:placeholder-shown`, `:default`, `:indeterminate`, `:open`,
 `:in-range`/`:out-of-range` follow the HTML Standard from attributes alone.
 
+`:optimum`, `:suboptimum` and `:even-less-good` match an HTML `meter` by the region its value falls in (HTML Standard 4.10.14,
+"The meter element", the gauge requirements); they never match another element (a `progress`, an `input`, an SVG element named `meter`).
+Missing or unparsable `min`, `max`, `value`, `low`, `high` and `optimum` take their defaults (0, 1, 0, the minimum, the maximum and the midpoint),
+with the HTML rules for parsing floating-point number values (leading whitespace, a sign, the longest number prefix). `max` below `min` is raised to
+`min`, every point is clamped into `[min, max]`, and `high` below `low` is raised to `low`. If the optimum point is between `low` and `high`
+(inclusive) the middle is the optimum region and the two outer parts are suboptimal; if it is below `low` the low part is optimum, the middle
+suboptimal and the high part even less good; above `high` the mirror. The standard does not say which region a value exactly on `low` or `high`
+belongs to; here the boundary belongs to the middle region (the outer regions are open), as it does for the optimum point itself. Exactly one of
+the three matches a meter. They have the specificity of a pseudo-class, serialize as written (lower-cased) and are dependent on attributes: any
+attribute change restyles the rules that use them. The CSS Forms 1 draft names its own meter pseudo-classes (`:low-value`, `:high-value`,
+`:optimal-value`); those are not implemented.
+
 `:valid`/`:invalid` are decided where static: `required`, `email`, `url` (absolute URL parse), `pattern` (the BCL
 ECMAScript-mode regex with a 50 ms timeout; a pattern that does not compile, is over 4,096 characters or times out is ignored, as an invalid pattern is), number/range/date-time `min`/`max`, and
 number `step`. There is no custom validity.

@@ -179,7 +179,7 @@ internal sealed class PaintCalculator
 
         for (int i = chain.Count - 1; i >= 0; i--)
         {
-            below = Apply(below, _context.Styles.GetStyle(chain[i]), _context.Styles.GetPseudoStyle(chain[i], PseudoElementKind.Before), _context.Styles.GetPseudoStyle(chain[i], PseudoElementKind.After), NativeFill(chain[i], _context.Styles.GetStyle(chain[i])));
+            below = Apply(below, _context.Styles.GetStyle(chain[i]), _context.Styles.GetPseudoStyle(chain[i], PseudoElementKind.Before), _context.Styles.GetPseudoStyle(chain[i], PseudoElementKind.After), NativeFill(chain[i], _context.Styles.GetStyle(chain[i]), _context.FormState));
             _memo[chain[i].Index] = below;
         }
 
@@ -264,10 +264,10 @@ internal sealed class PaintCalculator
     // and Field, white, for fields) that applies unless the author sets a background; a border or appearance: none does not remove it,
     // it only changes how the control is drawn. The exact grey is the one a browser uses with its default colour scheme and is checked
     // against the browser's own blended colour (docs/axe-differential.md).
-    private static Rgb8? NativeFill(Node element, ComputedStyle s)
+    private static Rgb8? NativeFill(Node element, ComputedStyle s, RecursiveAI.OneHtml.Selectors.FormStateOverrides? form)
     {
         if (element.Namespace != ElementNamespace.Html || element.LocalName is not ("button" or "input" or "select" or "textarea")
-            || s.IsDeclared("background-color") || s.IsDeclared("background-image") || element.HasAttribute("disabled"))
+            || s.IsDeclared("background-color") || s.IsDeclared("background-image") || (form?.GetDisabled(element) ?? element.HasAttribute("disabled")))
         {
             return null;
         }

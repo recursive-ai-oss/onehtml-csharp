@@ -34,6 +34,14 @@ public enum FormStateKind : byte
 
     /// <summary>Whether an element is in the top layer as a modal (a <c>dialog</c> shown with <c>showModal()</c>, or fullscreen) for <c>:modal</c>; fed by the host.</summary>
     Modal = 6,
+
+    /// <summary>
+    /// The value of an <c>input</c> or <c>textarea</c> after a user or a script set it (HTML 4.10.5.4, the dirty value flag): the string replaces what the
+    /// <c>value</c> attribute (or a <c>textarea</c>'s text) says. Carried as text (<see cref="FormStateChange.Text"/>, <see cref="FormStateOverrides.GetValue"/>);
+    /// the <see cref="bool"/> channel only says whether a value is set. <c>:placeholder-shown</c>, <c>:in-range</c>, <c>:out-of-range</c>, <c>:valid</c> and
+    /// <c>:invalid</c> and the accessibility tree's value read it.
+    /// </summary>
+    Value = 7,
 }
 
 /// <summary>
@@ -46,12 +54,35 @@ public readonly struct FormStateChange
     /// <param name="element">The element.</param>
     /// <param name="kind">Which state.</param>
     /// <param name="value">The new value; <see langword="null"/> removes the override, so the element reads its attributes again.</param>
+    /// <exception cref="ArgumentException"><paramref name="kind"/> is <see cref="FormStateKind.Value"/> and <paramref name="value"/> is not null (a value is text: use <see cref="InputValue"/>).</exception>
     public FormStateChange(Node element, FormStateKind kind, bool? value)
     {
+        if (kind == FormStateKind.Value && value is not null)
+        {
+            throw new ArgumentException("A value is text: use FormStateChange.InputValue.", nameof(value));
+        }
+
         Element = element;
         Kind = kind;
         Value = value;
+        Text = null;
     }
+
+    private FormStateChange(Node element, string? text)
+    {
+        Element = element;
+        Kind = FormStateKind.Value;
+        Value = null;
+        Text = text;
+    }
+
+    /// <summary>The text of a <see cref="FormStateKind.Value"/> change; <see langword="null"/> for any other kind, and for a value change that removes the override.</summary>
+    public string? Text { get; }
+
+    /// <summary>Sets the value of an <c>input</c> or <c>textarea</c> as a user or script left it (the dirty value flag set).</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="text">The value, or <see langword="null"/> to read the attributes (or the text of a <c>textarea</c>) again.</param>
+    public static FormStateChange InputValue(Node element, string? text) => new(element, text);
 
     /// <summary>The element whose state changes.</summary>
     public Node Element { get; }
@@ -137,6 +168,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     private const int UserInteractedShift = 8;
     private const int PopoverOpenShift = 10;
     private const int ModalShift = 12;
+    private const int ValueShift = 14;
 
     /// <summary>No overrides.</summary>
     public static FormStateOverrides Empty { get; } = new(null, null);
@@ -144,6 +176,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     private readonly Document? _doc;
     private readonly Dictionary<int, ushort>? _sparse;
     private readonly ushort[]? _dense;
+    private Dictionary<int, string>? _text;
     private Dictionary<int, int>? _deltaSparse;
     private int[]? _deltaDense;
     private int _count;
@@ -196,6 +229,54 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <param name="element">The element.</param>
     public bool? GetModal(Node element) => Decode(Read(element), ModalShift);
 
+    /// <summary>
+    /// The elements whose form state differs between these overrides and <paramref name="other"/>, in document order: an element that has an override in one
+    /// and not the other, or whose state or value differs. Both belong to the same document (an empty one belongs to any).
+    /// </summary>
+    /// <param name="other">The overrides to compare with.</param>
+    /// <returns>The differing elements of the document, or an empty list.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="other"/> is null.</exception>
+    /// <exception cref="ArgumentException">The two belong to different documents.</exception>
+    public IReadOnlyList<Node> GetDifferences(FormStateOverrides other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        Document? doc = _count > 0 ? _doc : other._doc;
+        if (_count > 0 && other._count > 0 && !ReferenceEquals(_doc, other._doc))
+        {
+            throw new ArgumentException("The overrides belong to different documents.", nameof(other));
+        }
+
+        var indices = new SortedSet<int>();
+        foreach ((int index, ushort flags) in Entries())
+        {
+            if (other.Get(index) != flags || !string.Equals(TextOf(index), other.TextOf(index), StringComparison.Ordinal))
+            {
+                indices.Add(index);
+            }
+        }
+
+        foreach ((int index, ushort flags) in other.Entries())
+        {
+            if (Get(index) != flags || !string.Equals(TextOf(index), other.TextOf(index), StringComparison.Ordinal))
+            {
+                indices.Add(index);
+            }
+        }
+
+        var result = new List<Node>(indices.Count);
+        foreach (int i in indices)
+        {
+            result.Add(new Node(doc!, i));
+        }
+
+        return result;
+    }
+
+    /// <summary>The value a user or script set on an <c>input</c> or <c>textarea</c> (the dirty value flag), or <see langword="null"/> when the attributes apply.</summary>
+    /// <param name="element">An element of the document these overrides belong to.</param>
+    /// <exception cref="ArgumentException">The node is not an element.</exception>
+    public string? GetValue(Node element) => Read(element) == 0 ? null : TextOf(element.Index);
+
     /// <summary>These overrides with one checkedness changed.</summary>
     /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
     /// <param name="value">The value, or <see langword="null"/> to remove the override.</param>
@@ -238,6 +319,12 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
     public FormStateOverrides WithModal(Node element, bool? value) => With(FormStateChange.Modal(element, value));
 
+    /// <summary>These overrides with the value of an <c>input</c> or <c>textarea</c> set.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="text">The value, or <see langword="null"/> to read the attributes again.</param>
+    /// <returns>A new instance.</returns>
+    public FormStateOverrides WithValue(Node element, string? text) => With(FormStateChange.InputValue(element, text));
+
     /// <summary>These overrides with one change applied.</summary>
     /// <param name="change">The change.</param>
     /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
@@ -266,9 +353,21 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
 
         copy._count = _count;
+        if (_text is not null)
+        {
+            copy._text = new Dictionary<int, string>(_text);
+        }
+
         foreach (FormStateChange c in changes)
         {
-            copy.Set(c.Element.Index, c.Kind, c.Value);
+            if (c.Kind == FormStateKind.Value)
+            {
+                copy.SetText(c.Element.Index, c.Text);
+            }
+            else
+            {
+                copy.Set(c.Element.Index, c.Kind, c.Value);
+            }
         }
 
         return copy._count == 0 ? Empty : copy;
@@ -299,7 +398,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
 
         foreach ((int index, ushort flags) in Entries())
         {
-            if (other.Get(index) != flags)
+            if (other.Get(index) != flags || !string.Equals(TextOf(index), other.TextOf(index), StringComparison.Ordinal))
             {
                 return false;
             }
@@ -351,6 +450,33 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
 
     internal static bool? ModalOf(ushort flags) => Decode(flags, ModalShift);
 
+    internal static bool? HasValueOf(ushort flags) => Decode(flags, ValueShift);
+
+    /// <summary>The text of the value override of an element, or null.</summary>
+    internal string? TextOf(int index) => _text is not null && _text.TryGetValue(index, out string? t) ? t : null;
+
+    /// <summary>Sets or removes the value override of an element in place; true when it changed.</summary>
+    internal bool SetText(int index, string? text)
+    {
+        string? before = TextOf(index);
+        if (string.Equals(before, text, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        Set(index, FormStateKind.Value, text is null ? null : true);
+        if (text is null)
+        {
+            _text!.Remove(index);
+        }
+        else
+        {
+            (_text ??= [])[index] = text;
+        }
+
+        return true;
+    }
+
     private static int ShiftOf(FormStateKind kind) => kind switch
     {
         FormStateKind.Checked => CheckedShift,
@@ -359,6 +485,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         FormStateKind.Valid => ValidShift,
         FormStateKind.UserInteracted => UserInteractedShift,
         FormStateKind.PopoverOpen => PopoverOpenShift,
+        FormStateKind.Value => ValueShift,
         _ => ModalShift,
     };
 
@@ -468,7 +595,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         var copy = new FormStateOverrides(_doc, []);
         foreach ((int index, ushort flags) in Entries())
         {
-            copy.SetFlags(index, flags);
+            copy.SetFlags(index, flags, TextOf(index));
         }
 
         return copy;
@@ -493,7 +620,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
             int to = oldToNew is null ? index : index < oldToNew.Length ? oldToNew[index] : -1;
             if (to >= 0 && to < newDoc.NodeCount && newDoc.Arena.Kind[to] == (byte)NodeKind.Element)
             {
-                copy.SetFlags(to, flags);
+                copy.SetFlags(to, flags, TextOf(index));
             }
         }
 
@@ -505,15 +632,16 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     {
         foreach ((int index, ushort flags) in other.Entries())
         {
-            SetFlags(index, flags);
+            SetFlags(index, flags, other.TextOf(index));
         }
     }
 
     internal bool? ValueOf(int index, FormStateKind kind) =>
         Decode(Get(index), ShiftOf(kind));
 
-    private void SetFlags(int index, ushort flags)
+    private void SetFlags(int index, ushort flags, string? text)
     {
+        SetText(index, text);
         Set(index, FormStateKind.Checked, Decode(flags, CheckedShift));
         Set(index, FormStateKind.Disabled, Decode(flags, DisabledShift));
         Set(index, FormStateKind.Indeterminate, Decode(flags, IndeterminateShift));

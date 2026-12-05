@@ -20,6 +20,33 @@ public sealed partial class MutableDocument
     // Elements whose form state changed since TakeFormStateChanges last ran.
     private HashSet<ulong>? _formPending;
 
+    // The value a user or script set on an input or textarea (the dirty value flag is its presence). Keys of released nodes are ignored when read.
+    private Dictionary<ulong, string>? _formValues;
+
+    internal string? FormValue(MutableNode element) => _formValues is not null && _formValues.TryGetValue(element.Key, out string? v) ? v : null;
+
+    // Sets or clears (null) the value override; the flag channel and the pending list follow, so the cascade and the tree hear of it.
+    internal void SetFormValue(MutableNode element, string? text)
+    {
+        if (string.Equals(FormValue(element), text, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (text is null)
+        {
+            _formValues!.Remove(element.Key);
+        }
+        else
+        {
+            (_formValues ??= [])[element.Key] = text;
+        }
+
+        SetFormFlag(element.Key, FormStateKind.Value, text is null ? null : true);
+        _formOverrides = null;
+        NoteFormChange(element.Key);
+    }
+
     private void SetDirtyChecked(MutableNode element, bool dirty)
     {
         if (dirty)
@@ -106,6 +133,8 @@ public sealed partial class MutableDocument
             {
                 into.Add(new FormStateChange(n, (FormStateKind)k, DecodeForm(flags, (FormStateKind)k)));
             }
+
+            into.Add(FormStateChange.InputValue(n, _formValues is not null && _formValues.TryGetValue(key, out string? text) ? text : null));
         }
 
         foreach (ulong key in done)

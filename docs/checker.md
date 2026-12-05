@@ -168,7 +168,13 @@ with a fresh check, which is how a scope that is too narrow shows up.
 - rendered facts take part: the previous report used some (an edit makes facts stale, so they are never carried over), or
   `facts` were passed for the edited document (the tree's own `Update` follows the same rule);
 - the previous report dropped results at `MaxResultsPerRule`;
-- the restyle was a full recompute, or the style context of the new tree differs from the old one.
+- the restyle was a full recompute, or the style context of the new tree differs from the old one in anything but form state.
+
+**After a form-state change.** A change of checkedness, selectedness, disabled state or value is no edit. `previous.Tree.WithFormState(form)` makes the
+tree, and `checker.Recheck(previous, updatedTree)` re-checks the same document: the controls whose state differs (and the select an option belongs to), the
+restyled elements and the nodes whose tree node differs are the dirty set, widened by each rule's scope as for an edit. The rules that read a control's own
+state (`aria-conditional-attr` for the checkedness a native checkbox has, the autocomplete rule's disabled test, the native background of a disabled control) read
+`CheckContext.FormState`; everything else reads the tree, which already follows it. `FormStateRecheckTests` compares random state sequences with fresh checks.
 
 A single rule runs in full when it declares no scope, when the nodes its scope reaches are more than 40% of the page's
 elements, when a previous result cannot be remapped (a suggested edit whose target was removed, or a result with no

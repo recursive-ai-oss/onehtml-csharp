@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Selectors;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -29,7 +30,7 @@ internal static class StateBuilder
         // a disabled select or optgroup is disabled too.
         string? ownDisabled = hasAria && AriaAttr(el, "aria-disabled") is { } rawDisabled ? TreeText.AsciiLower(TreeText.Trim(rawDisabled)) : null;
         s.Disabled = nativeDisabled || Aria(hasAria, el, role, "aria-disabled") == "true" || (ariaDisabledChain && markupFocusable && ownDisabled != "false")
-            || (html && el.LocalName == "option" && InDisabledGroup(el));
+            || (html && el.LocalName == "option" && InDisabledGroup(el, helpers?.Form));
 
         // ---- expanded ----
         // Chromium states aria-expanded on a list item too, which WAI-ARIA 1.2 does not allow it (profile entry expanded-list-item).
@@ -125,15 +126,14 @@ internal static class StateBuilder
             {
                 // A password shows one bullet for each character of its value, which is not exposed; the other text types lose their line
                 // breaks to the value sanitization algorithm (HTML 4.10.5.1.1; profile entry input-password-file).
-                string raw = el.GetAttribute("value") ?? string.Empty;
+                string raw = FormReads.InputValue(el, helpers?.Form) ?? string.Empty;
                 s.Value = HtmlSemantics.GetInputType(el) == HtmlInputType.Password
                     ? new string('\u2022', raw.Length)
                     : raw.Contains('\n', StringComparison.Ordinal) || raw.Contains('\r', StringComparison.Ordinal) ? raw.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal) : raw;
             }
             else if (html && el.LocalName == "textarea")
             {
-                string t = el.TextContent ?? string.Empty;
-                s.Value = t.StartsWith('\n') ? t[1..] : t;
+                s.Value = FormReads.TextareaText(el, helpers?.Form);
             }
             else if (html && el.LocalName == "select")
             {
@@ -149,8 +149,8 @@ internal static class StateBuilder
         {
             // The date and colour pickers have no WAI-ARIA role but state their value (profile entry internal-roles).
             // A value that is not a valid date string is sanitized to nothing (HTML 4.10.5.1.7).
-            s.Value = HtmlSemantics.GetInputType(el) == HtmlInputType.Color ? TreeText.AsciiLower(el.GetAttribute("value") ?? "#000000")
-                : el.GetAttribute("value") is { } dv && ConstraintValidity.IsValidTemporal(HtmlInputType.Date, dv) ? dv : string.Empty;
+            s.Value = HtmlSemantics.GetInputType(el) == HtmlInputType.Color ? TreeText.AsciiLower(FormReads.InputValue(el, helpers?.Form) ?? "#000000")
+                : FormReads.InputValue(el, helpers?.Form) is { } dv && ConstraintValidity.IsValidTemporal(HtmlInputType.Date, dv) ? dv : string.Empty;
         }
         else if (s.ValueNow is { } vn && (roleName is "slider" or "spinbutton" or "scrollbar" or "meter" or "progressbar" || roleName == "separator" && markupFocusable))
         {
@@ -489,12 +489,12 @@ internal static class StateBuilder
     }
 
     /// <summary>True for an option whose select or optgroup is disabled.</summary>
-    private static bool InDisabledGroup(Node option)
+    private static bool InDisabledGroup(Node option, FormStateOverrides? form)
     {
         Node p = option.ParentElement;
         if (!p.IsNull && p.Namespace == ElementNamespace.Html && p.LocalName == "optgroup")
         {
-            if (p.HasAttribute("disabled"))
+            if (FormReads.Disabled(p, form))
             {
                 return true;
             }
@@ -502,7 +502,7 @@ internal static class StateBuilder
             p = p.ParentElement;
         }
 
-        return !p.IsNull && p.Namespace == ElementNamespace.Html && p.LocalName == "select" && p.HasAttribute("disabled");
+        return !p.IsNull && p.Namespace == ElementNamespace.Html && p.LocalName == "select" && FormReads.Disabled(p, form);
     }
 
     private static bool HasBlockChild(Node el)

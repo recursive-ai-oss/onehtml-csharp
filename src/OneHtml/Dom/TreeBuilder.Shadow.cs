@@ -100,6 +100,12 @@ internal sealed partial class TreeBuilder
             AttachShadowLive(host, root, bits);
         }
 
+        // HTML 13.2.6.4.4 (shadowrootreferencetarget): kept as given, empty included; an absent attribute is null.
+        if (attrs.TryGet("shadowrootreferencetarget", out AttributeView referenceTarget))
+        {
+            _a.SetRefTarget(root, referenceTarget.Value.ToString());
+        }
+
         // The root takes the template's tags as its source: its children are the bytes between them.
         _a.SrcStart[root] = _a.SrcStart[template];
         _a.SrcEnd[root] = _a.SrcEnd[template];

@@ -109,10 +109,16 @@ internal sealed class DependencyIndex
         {
             if (n.GetAttribute("for") is { } f)
             {
+                // The host the id names and the element its reference target resolves to both read the label.
                 Node target = n.GetElementById(f);
                 if (!target.IsNull)
                 {
                     into.Add(target.Index);
+                    Node resolved = target.ResolveReferenceTarget();
+                    if (!resolved.IsNull && resolved.Index != target.Index)
+                    {
+                        into.Add(resolved.Index);
+                    }
                 }
             }
 

@@ -58,7 +58,7 @@ internal sealed class LabelIndex
             string? f = e.GetAttribute("for");
             if (f is not null)
             {
-                Node t = f.Length == 0 ? default : e.GetElementById(f);
+                Node t = f.Length == 0 ? default : e.GetReferencedElement(f);
                 if (!t.IsNull && IsLabelable(t))
                 {
                     target = t;
@@ -67,8 +67,21 @@ internal sealed class LabelIndex
             else
             {
                 // The first labelable descendant in tree order.
+                // A shadow host with a reference target stands for the element it resolves to (HTML 4.10.4), which counts when it is labelable.
                 for (Node d = e.NextInDocumentOrder(e); !d.IsNull && budget-- > 0; d = d.NextInDocumentOrder(e))
                 {
+                    if (d.IsElement && d.ShadowRoot is { IsNull: false } r && r.ReferenceTarget is not null)
+                    {
+                        Node resolved = d.ResolveReferenceTarget();
+                        if (IsLabelable(resolved))
+                        {
+                            target = resolved;
+                            break;
+                        }
+
+                        continue;
+                    }
+
                     if (IsLabelable(d))
                     {
                         target = d;
@@ -261,7 +274,7 @@ internal sealed class NameComputer
         int count = 0;
         while (OwnsMap.NextToken(v, ref pos, out string token) && count++ < _options.MaxIdReferences)
         {
-            Node t = el.GetElementById(token);
+            Node t = el.GetReferencedElement(token);
             if (!t.IsNull && !list.Contains(t))
             {
                 list.Add(t);

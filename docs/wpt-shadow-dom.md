@@ -497,6 +497,22 @@ The files each feature unit translates, in path order. Files of class `runnable`
 - `shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/window-named-properties-003.html`
 - `shadow-dom/untriaged/styles/test-003.html`
 
+Status of the 27 (accessibility unit, Chrome 156 pin):
+
+| File | Status | Tests |
+|---|---|---|
+| `untriaged/html-elements-in-shadow-trees/html-forms/test-001.html`, `test-002.html` | translated | `ShadowWptA11yTests` (form elements and the shadow root's own accessors) |
+| `untriaged/shadow-trees/upper-boundary-encapsulation/dom-tree-accessors-001.html`, `-002.html`, `test-005.html`, `test-007.html`, `test-009.html` | translated | `ShadowWptA11yTests` (queries per tree, label and form scoping) |
+| `.../upper-boundary-encapsulation/test-011.html`, `window-named-properties-001..003.html`, `untriaged/styles/test-003.html` | translated in part | the id lookups are in `ShadowWptA11yTests`; `document.styleSheets`, `ShadowRoot.styleSheets` (the scoped cascade) and the window's named properties (a property of the script global) are not |
+| `reference-target/tentative/reference-target-basics.html` | translated | `ReferenceTargetTests` (declarative, init and setter; the string coercions of a script value are not) |
+| `.../aria-labelledby.html`, `label-for.html`, `label-descendant.html`, `dom-mutation.html` | translated | `ShadowReferenceTargetTests` (computed labels), `ReferenceTargetTests` (`labels`, `control`, resolution) |
+| `.../property-reflection.html`, `-imperative-setup.html`, `-idl-setters.html` | translated in part | the id lookup returns the host and the resolution the element inside, for every labelable and listed element type, declaratively and imperatively, with a valid and an invalid target (`ReferenceTargetTests`); the IDL getters and setters themselves are script bindings |
+| `.../form.html` | translated in part | form owner by `form` attribute through nested hosts and target changes (`ReferenceTargetTests`); `form.elements`, `reset` clicks and form-associated custom elements need the host |
+| `.../commandfor.html`, `popovertarget.html`, `interestfor.tentative.html` | translated in part | resolution of the invoker attributes (`ReferenceTargetTests`); toggling, `beforetoggle` and the interest events need the host |
+| `.../label-lifetime.html` | translated in part | `labels` after the removal of a host or of the tree (`ReferenceTargetTests`); the garbage-collection assertions need a script heap |
+| `.../event-path.html` | pending | CommandEvent, ToggleEvent, SubmitEvent and InterestEvent with a `source` and their composed paths belong to the host that dispatches them |
+| `.../shadowrootreferencetarget-idl-reflection.html` | pending | IDL reflection of `HTMLTemplateElement.shadowRootReferenceTarget`, a script binding |
+
 ### Serialization and cloning (getHTML, innerHTML, cloneNode) (13)
 
 - `shadow-dom/Document-prototype-adoptNode.html`

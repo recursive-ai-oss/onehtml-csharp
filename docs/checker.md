@@ -110,6 +110,8 @@ Rules see the whole document including the shadow roots in it: `Elements()` and 
 
 A result in a root has a handle, a message and a source range (the bytes inside the `template` that wrote the root). Its locator is null: a selector from the document cannot name a node in a root (`docs/locators.md`). A suggested edit for such a node saves with its source anchor and replays by it (`docs/edit-format.md`), and applies losslessly inside the template's bytes. Contrast, hit areas and the other layout rules take their boxes and backgrounds from rendered facts, which the snapshot adapter maps for roots and slotted nodes; backgrounds are looked up along the flat tree.
 
+Reference targets (`docs/shadow-dom.md` section 9) are followed by the label rules and by the ID-reference checks: `label` and `button-name` and the rest see the control a host stands for, and `aria-valid-attr-value` counts a reference to a host as dangling when its reference target resolves to nothing. A re-check of a document that uses reference targets is a full check (the result carries the reason).
+
 A re-check treats a change under a root as a change of its host and of the node's flat parent, and widens the scoped rules along both the DOM and the flat tree relations, so `Recheck` equals a fresh check (tested over random edits of pages with roots).
 
 ## Re-checking after an edit

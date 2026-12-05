@@ -107,7 +107,7 @@ internal static class AttributeValueChecker
     private static void CheckId(Node element, string name, ReadOnlySpan<char> id, List<RoleDiagnostic> into)
     {
         // ID references resolve in the tree scope of the element that holds them (DOM 4.2.4; HTML 3.2.6 IDREF).
-        if (element.GetElementById(id.ToString()).IsNull)
+        if (element.GetReferencedElement(id.ToString()).IsNull)
         {
             into.Add(new RoleDiagnostic(RoleDiagnosticKind.BrokenIdReference, name, RoleComputer.Clip(id), "No element has this id."));
         }

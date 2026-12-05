@@ -105,6 +105,14 @@ internal static class HtmlSerializer
             sb.Append(" shadowrootclonable=\"\"");
         }
 
+        // DOM serialize a shadow root: shadowrootreferencetarget follows shadowrootclonable; present-but-empty is written as an empty value.
+        if (a.RefTargetOf(root) is { } referenceTarget)
+        {
+            sb.Append(" shadowrootreferencetarget=\"");
+            Escape(referenceTarget, attributeMode: true, sb);
+            sb.Append('"');
+        }
+
         sb.Append('>');
     }
 

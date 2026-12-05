@@ -32,6 +32,7 @@ public class CustomElementTests
 
         public List<Entry> Log { get; } = [];
         public Action<MutableNode>? OnConstruct { get; set; }
+        public Action<MutableNode>? OnConnected { get; set; }
         public Func<MutableDocument, MutableNode>? Override { get; set; }
         public bool NoInternals { get; set; }
         public bool NoShadow { get; set; }
@@ -64,7 +65,11 @@ public class CustomElementTests
             return e;
         }
 
-        public override void Connected(MutableNode element) => Log.Add(new Entry("connected"));
+        public override void Connected(MutableNode element)
+        {
+            Log.Add(new Entry("connected"));
+            OnConnected?.Invoke(element);
+        }
         public override void Disconnected(MutableNode element) => Log.Add(new Entry("disconnected"));
 
         public override void Adopted(MutableNode element, MutableDocument oldDocument, MutableDocument newDocument) => Log.Add(new Entry("adopted"));
@@ -1044,6 +1049,78 @@ public class CustomElementTests
         d.CustomElements.Define(new Def("x-has") { NoShadow = true });
         Assert.Equal(CustomElementState.Failed, d.CustomElements.GetState(e));
         Assert.Equal(DomExceptionKind.NotSupportedError, ((DomException)reported.Single()).Kind);
+    }
+
+
+    // ---- shadow-dom/Element-interface-attachShadow-custom-element.html ----
+
+    [Fact]
+    public void Wpt_attachShadow_for_autonomous_and_undefined_custom_elements_works()
+    {
+        MutableDocument d = Doc("");
+        d.CustomElements.Define(new Def("my-custom"));
+        Assert.True(d.CreateElement("my-custom").AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).IsShadowRoot);
+        Assert.True(d.CreateElement("undefined-custom").AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).IsShadowRoot);
+    }
+
+    [Fact]
+    public void Wpt_attachShadow_with_disabled_shadow_throws_for_hosts_with_and_without_roots()
+    {
+        MutableDocument d = Doc("");
+        MutableNode element = d.CreateElement("shadow-disabled-element");
+        element.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed)); // no definition yet
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => element.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed)));
+        d.CustomElements.Define(new Def("shadow-disabled-element") { NoShadow = true });
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => element.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed)));
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CreateElement("shadow-disabled-element").AttachShadow(new ShadowRootInit(ShadowRootMode.Closed)));
+    }
+
+    [Fact]
+    public void Wpt_attachShadow_with_disabled_shadow_on_a_customized_built_in()
+    {
+        MutableDocument d = Doc("");
+        MutableNode element = d.CreateElement("h2", ElementNamespace.Html, "shadow-disabled-heading-element");
+        element.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed));
+        d.CustomElements.Define(new Def("shadow-disabled-heading-element", "h2") { NoShadow = true });
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => element.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed)));
+        MutableNode h2 = d.CreateElement("h2", ElementNamespace.Html, "shadow-disabled-heading-element");
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => h2.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed)));
+    }
+
+    [Fact]
+    public void Wpt_attachShadow_for_a_customized_built_in_that_cannot_host_a_root_throws()
+    {
+        MutableDocument d = Doc("");
+        d.CustomElements.Define(new Def("my-input", "input"));
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CreateElement("input", ElementNamespace.Html, "my-input").AttachShadow(new ShadowRootInit(ShadowRootMode.Open)));
+    }
+
+    // ---- shadow-dom/slotchange-customelements.html ----
+
+    [Fact]
+    public void Wpt_slotchange_fires_for_roots_made_in_constructors_and_in_connected_callbacks()
+    {
+        MutableDocument d = Doc("<slots-in-constructor id=ctor><div></div></slots-in-constructor><slots-in-callback id=cb><div></div></slots-in-callback>");
+        d.TakeSlotChanges();
+        static void Attach(MutableNode e)
+        {
+            MutableNode root = e.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
+            root.SetInnerHtml("<slot></slot>");
+        }
+
+        d.CustomElements.Define(new Def("slots-in-constructor") { OnConstruct = Attach });
+        d.CustomElements.Define(new Def("slots-in-callback") { OnConnected = Attach });
+        IReadOnlyList<MutableNode> slots = d.PendingSlotChanges;
+        Assert.Equal(2, slots.Count);
+        Assert.Equal(["ctor", "cb"], slots.Select(s => s.Parent.Host.GetAttribute("id")));
+
+        // Created after the definitions: constructor and connected callback run as the parser would run them.
+        d.TakeSlotChanges();
+        MutableNode a = d.CreateElement("slots-in-constructor");
+        a.SetAttribute("id", "ctor2");
+        a.AppendChild(d.CreateElement("div"));
+        Body(d).AppendChild(a);
+        Assert.Single(d.PendingSlotChanges);
     }
 
     // ---- customized built-ins: Document-createElement-customized-builtins.html, upgrading/*-customized-builtins, parser-constructs-custom-elements-with-is ----

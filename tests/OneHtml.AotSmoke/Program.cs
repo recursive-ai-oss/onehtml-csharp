@@ -325,6 +325,22 @@ static RecursiveAI.OneHtml.Mutation.DomException Capture(Action a)
     throw new InvalidOperationException("no exception");
 }
 
+// Custom elements: define, upgrade, reactions, internals and :state() over a snapshot.
+var ceDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><body><x-smoke id=a title=t></x-smoke></body>");
+var ceDef = new SmokeDefinition();
+ceDoc.CustomElements.Define(ceDef);
+RecursiveAI.OneHtml.Mutation.MutableNode ceA = ceDoc.DocumentElement.LastChild.FirstChild;
+var ceInternals = ceDoc.CustomElements.AttachInternals(ceA);
+ceInternals.States.Add("on");
+ceA.SetAttribute("title", "u");
+ceA.Remove();
+ceDoc.Commit();
+bool ceOk = ceDef.Log.SequenceEqual(["constructed", "attr:t", "connected", "attr:u", "disconnected"])
+    && ceDoc.CustomElements.GetState(ceA) == RecursiveAI.OneHtml.Mutation.CustomElementState.Custom
+    && ceDoc.CustomElements.HasCustomState(ceA, "on");
+Console.WriteLine($"customElements={ceOk}");
+mutationOk = mutationOk && ceOk;
+
 Console.WriteLine($"mutation={mutationOk} version={mdoc.Version}");
 
 // Shadow DOM: a declarative root, named slots, the flat tree and serialization with roots.
@@ -363,4 +379,31 @@ internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation
     public override void ChildrenChangedSteps(RecursiveAI.OneHtml.Mutation.MutableNode parent) => log.Add("children");
 
     public override void AttributeChangeSteps(RecursiveAI.OneHtml.Mutation.MutableNode element, string localName, RecursiveAI.OneHtml.AttributeNamespace ns, string? oldValue, string? value) => log.Add("attr");
+}
+
+internal sealed class SmokeDefinition : RecursiveAI.OneHtml.Mutation.CustomElementDefinition
+{
+    public SmokeDefinition()
+        : base("x-smoke")
+    {
+    }
+
+    public List<string> Log { get; } = [];
+
+    public override IReadOnlyCollection<string> ObservedAttributes => ["title"];
+
+    public override RecursiveAI.OneHtml.Mutation.CustomElementCallbacks Callbacks => (RecursiveAI.OneHtml.Mutation.CustomElementCallbacks)15;
+
+    public override RecursiveAI.OneHtml.Mutation.MutableNode Construct(RecursiveAI.OneHtml.Mutation.MutableDocument document)
+    {
+        RecursiveAI.OneHtml.Mutation.MutableNode e = document.CustomElements.ConstructHtmlElement(this);
+        Log.Add("constructed");
+        return e;
+    }
+
+    public override void Connected(RecursiveAI.OneHtml.Mutation.MutableNode element) => Log.Add("connected");
+
+    public override void Disconnected(RecursiveAI.OneHtml.Mutation.MutableNode element) => Log.Add("disconnected");
+
+    public override void AttributeChanged(RecursiveAI.OneHtml.Mutation.MutableNode element, string localName, string? oldValue, string? newValue, RecursiveAI.OneHtml.AttributeNamespace ns) => Log.Add("attr:" + (newValue ?? oldValue));
 }

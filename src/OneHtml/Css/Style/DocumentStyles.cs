@@ -405,8 +405,9 @@ public sealed class DocumentStyles
     {
         ArgumentNullException.ThrowIfNull(context);
         CheckContext(_doc, context);
-        if (!context.Media.Equals(_context.Media))
+        if (!context.Media.Equals(_context.Media) || !ReferenceEquals(context.RegisteredProperties, _context.RegisteredProperties) || !string.Equals(context.DefaultFontFamily, _context.DefaultFontFamily, StringComparison.Ordinal))
         {
+            // Registered properties and the platform font family change every element's custom properties or computed font, not just some.
             return Create(_doc, context, _options, cancellationToken);
         }
 

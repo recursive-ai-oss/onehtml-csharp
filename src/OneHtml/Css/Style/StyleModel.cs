@@ -508,5 +508,5 @@ internal sealed class ParsedDeclaration
 
     /// <summary>Whether a longhand's value is acceptable at parse time; an invalid declaration is dropped before the cascade (CSS Cascade 5 §4.3 "invalid at parse time").</summary>
     public static bool IsValidLonghand(string name, ComponentValueList value) =>
-        TypedProperties.IsTyped(name) ? TypedProperties.IsValid(name, value) : DeclarationSupport.IsSupported(name, value);
+        TypedProperties.IsTyped(name) ? TypedProperties.IsValid(name, value) : DeclarationSupport.IsSupportedForCascade(name, value);
 }

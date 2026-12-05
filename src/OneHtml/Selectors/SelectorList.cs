@@ -470,6 +470,13 @@ public sealed class SelectorList
 
     /// <summary>The CSSOM serialization of the list (Selectors 4 / CSSOM "serialize a group of selectors").</summary>
     public override string ToString() => SelectorSerializer.Serialize(this);
+
+    /// <summary>
+    /// <see cref="ToString"/> as a browser reports <c>selectorText</c> in an HTML document: type selectors and attribute names are written in ASCII
+    /// lower case (<c>A.B&gt;C</c> gives <c>a.B &gt; c</c>), while class names, ids and attribute values keep their case. Pseudo-class and
+    /// pseudo-element names are always written in lower case.
+    /// </summary>
+    public string ToHtmlString() => SelectorSerializer.Serialize(this, htmlDocument: true);
 }
 
 /// <summary>The shadow-scoping facts of one complex selector; see <see cref="SelectorList.GetScope(int)"/>.</summary>

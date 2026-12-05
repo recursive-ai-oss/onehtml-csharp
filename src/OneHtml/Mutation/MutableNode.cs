@@ -265,6 +265,28 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
         }
     }
 
+    /// <summary>
+    /// A style sheet the host set directly on this <c>style</c> or <c>link</c> element, or null (the default). On a <c>style</c> element it replaces the sheet
+    /// parsed from the element's text, which stays as it is (CSSOM <c>insertRule</c>, <c>deleteRule</c> and <c>replaceSync</c> on its sheet: the host
+    /// keeps the rules and sets the new text here). On a <c>link</c> element it is the sheet that arrived for it, used without the style source options'
+    /// resolver. Setting it is reported in the next commit's <see cref="DocumentChanges.AdoptedStyleSheetsChanged"/>, and a restyle then re-matches only
+    /// what the old and new rules reach. Make styles for a new snapshot from <see cref="MutableDocument.CreateStyleSourceOptions"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Set on a node that is not an element.</exception>
+    public ElementSheet? OwnSheet
+    {
+        get => D.OwnSheetOf(S);
+        set
+        {
+            if (Kind != NodeKind.Element)
+            {
+                throw new InvalidOperationException("Only an element can hold a style sheet.");
+            }
+
+            D.SetOwnSheet(S, value);
+        }
+    }
+
     /// <summary>For an element or text node that is a child of a shadow host, the slot it is assigned to (live); the null node otherwise.</summary>
     public MutableNode AssignedSlot => D.Make(D.AssignedSlotOf(S));
 

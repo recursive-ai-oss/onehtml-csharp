@@ -376,7 +376,10 @@ public sealed partial class ComputedStyle
     /// </summary>
     /// <param name="property">A property name.</param>
     /// <returns>The text, or the empty string for an unknown property.</returns>
-    public string GetComputedValue(string property)
+    public string GetComputedValue(string property) => GetComputedValue(property, concreteColors: true);
+
+    // Keyframes keep a system color as its name (an animation's computed keyframe is not the resolved value), so they ask for concreteColors false.
+    internal string GetComputedValue(string property, bool concreteColors)
     {
         ArgumentNullException.ThrowIfNull(property);
         if (property.StartsWith("--", StringComparison.Ordinal))
@@ -400,11 +403,11 @@ public sealed partial class ComputedStyle
         switch (name)
         {
             case "color":
-                return Color.ToCss();
+                return concreteColors ? Concrete(Color).ToCss() : Color.ToCss();
             case "background-color":
-                return BackgroundColor.ToCss();
+                return concreteColors ? Concrete(BackgroundColor).ToCss() : BackgroundColor.ToCss();
             case "outline-color":
-                return OutlineColor.ToCss();
+                return concreteColors ? Concrete(OutlineColor).ToCss() : OutlineColor.ToCss();
             case "font-size":
                 return CssUnits.FormatNumber(Math.Max(0, FontSizePx)) + "px";
             case "font-weight":
@@ -413,6 +416,9 @@ public sealed partial class ComputedStyle
                 return FontStyle.ToCss();
             case "font-family" when FontFamily is { } ff:
                 return ff.ToCss();
+            case "font-family" when Get(id).Text.Trim().Length == 0:
+                // The initial value is "depends on user agent" (CSS Fonts 4 section 2.1): the context names the platform's default.
+                return Engine.Context.DefaultFontFamily;
             case "display":
                 return Display.ToCss();
             case "visibility":
@@ -457,8 +463,48 @@ public sealed partial class ComputedStyle
             case "fit-tolerance" or "flow-tolerance":
                 return FitToleranceText(Get(id));
             default:
-                return Get(id).Text;
+                return ComputedMath(Get(id));
         }
+    }
+
+    // A value that is one math function computes to its simplified form (CSS Values 4 section 10.10): a length without a percentage resolves to px
+    // (font-relative units against this element's font), anything else keeps its simplified calc() text. Other values stay as cascaded.
+    private string ComputedMath(StyleValue v)
+    {
+        TokenRange r = TokenRange.Of(v.Tokens).Trim();
+        if (r.IsEmpty || r.Kind(r.From) != CssTokenKind.Function || r.Next(r.From) != r.To || !CalcParser.IsMathFunctionName(r.Name(r.From, out _))
+            || r.Close(r.From) >= r.To || !CalcParser.TryParse(r, r.From, null, out CalcParser.Result res))
+        {
+            return v.Text;
+        }
+
+        if (res.Type.Dimension == CssDimension.Length)
+        {
+            if (res.IsConstant)
+            {
+                return CssUnits.FormatNumber(res.Value) + "px";
+            }
+
+            if (res.Expression is { ContainsPercentage: false } e)
+            {
+                return CssUnits.FormatNumber(e.Resolve(LengthContextFor(FontSizePx))) + "px";
+            }
+        }
+
+        return SpecifiedValueText.TryMath(r, r.From, out string? text) ? text! : v.Text;
+    }
+
+
+    // A system color computes to the sRGB color the user agent gives it (CSS Color 4 section 6.2), so a computed value never names one.
+    internal static CssColor Concrete(CssColor c)
+    {
+        if (c.SystemName is null)
+        {
+            return c;
+        }
+
+        (byte r, byte g, byte b, double a) = c.ToRgba8();
+        return CssColor.FromRgb(r, g, b, a);
     }
 
     private static string OverflowName(OverflowValue v) => v.ToString().AsciiLower();

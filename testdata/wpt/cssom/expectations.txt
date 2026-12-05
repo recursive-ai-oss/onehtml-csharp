@@ -1,0 +1,5 @@
+# Known failures of the CSSOM and registered-property replays (tests/OneHtml.Tests/Css/WptCssomTests.cs).
+# Fields, separated by tabs: kind, regex over the first argument, regex over the second, reason.
+serialize	^:lang\( j\\ a \)$	.*	The parsed :lang() argument does not record whether it was written as an identifier or as a string, so an argument that needs escaping is written as a string.
+serialize	^\*\|\\\\$	.*	A universal namespace prefix is kept when no default namespace is declared, where a browser drops it.
+serialize	^@namespace	.*	The case needs a style sheet with an @namespace rule; the replay parses the selector alone.

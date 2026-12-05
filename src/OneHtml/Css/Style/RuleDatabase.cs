@@ -334,6 +334,9 @@ internal sealed class RuleDatabase
     /// <summary>Every <c>@keyframes</c> rule that applies, in document order.</summary>
     public readonly List<KeyframeEntry> KeyframeEntries = [];
 
+    /// <summary>The registrations of valid <c>@property</c> rules by name; of several rules for one name, the last.</summary>
+    public readonly Dictionary<string, RegisteredProperty> PropertyRules = new(StringComparer.Ordinal);
+
     /// <summary>The winning rule for each name (see <see cref="KeyframesRule"/>).</summary>
     public readonly Dictionary<string, KeyframesRule> KeyframeWinners = new(StringComparer.Ordinal);
 
@@ -947,7 +950,9 @@ internal sealed class RuleGatherer
 
     private void GatherStyleElement(Stack<Frame> frames, Node e)
     {
-        if (!ElementApplies(e, false) || !CheckSheetLimit())
+        ElementSheet? set = null;
+        _opts.ElementSheets?.TryGetValue(e, out set);
+        if (set is { Disabled: true } || !ElementApplies(e, false) || !CheckSheetLimit())
         {
             return;
         }
@@ -956,7 +961,10 @@ internal sealed class RuleGatherer
         Stylesheet sheet;
         try
         {
-            sheet = Stylesheet.Parse(text, null, _parse, _ct);
+            // A sheet the host set directly (CSSOM) stands in for the element's own text.
+            sheet = set?.Resource is { } res
+                ? ParseResource(res, null, null)
+                : Stylesheet.Parse(text, null, _parse, _ct);
         }
         catch (CssLimitExceededException ex)
         {
@@ -978,6 +986,35 @@ internal sealed class RuleGatherer
         string? href = e.GetAttribute("href");
         if (href is null || href.Trim().Length == 0)
         {
+            return;
+        }
+
+        ElementSheet? set = null;
+        _opts.ElementSheets?.TryGetValue(e, out set);
+        if (set is { Disabled: true })
+        {
+            return;
+        }
+
+        if (set?.Resource is { } arrived)
+        {
+            // The host has the sheet for this link (it arrived, or was set through CSSOM): no resolver call, and a URL that cannot be
+            // resolved only means relative references inside it have no base.
+            if (!CheckSheetLimit())
+            {
+                return;
+            }
+
+            string? ownUrl = ResolveUrl(_baseUrl, href);
+            try
+            {
+                Run(frames, ParseResource(arrived, ownUrl, e.GetAttribute("charset")), StyleOrigin.Author, e, ownUrl, null);
+            }
+            catch (CssLimitExceededException ex)
+            {
+                Report(StyleDiagnosticKind.LimitExceeded, "A style sheet exceeds a CSS parse limit: " + ex.Message, ownUrl);
+            }
+
             return;
         }
 
@@ -1026,6 +1063,10 @@ internal sealed class RuleGatherer
 
         return false;
     }
+
+    private Stylesheet ParseResource(StylesheetResource res, string? url, string? charsetHint) => res.Text is not null
+        ? Stylesheet.Parse(res.Text, url, _parse, _ct)
+        : Stylesheet.Parse(res.Bytes!, WhatwgCssEncodingProvider.Instance, res.ProtocolEncodingLabel, charsetHint, url, _parse, _ct);
 
     private Stylesheet? Fetch(string url, string? charsetHint)
     {
@@ -1425,12 +1466,71 @@ internal sealed class RuleGatherer
                 break;
             default:
                 f.SawNonImport = true;
-                if (string.Equals(n.Name, "scope", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(n.Name, "property", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddPropertyRule(f, n);
+                }
+                else if (string.Equals(n.Name, "scope", StringComparison.OrdinalIgnoreCase))
                 {
                     Report(StyleDiagnosticKind.UnsupportedRule, "@scope rules are not evaluated and are skipped.");
                 }
 
                 break;
+        }
+    }
+
+    // CSS Properties and Values API 1 section 3: `@property --name { syntax; inherits; initial-value }`. The rule is dropped unless the name is a
+    // custom property name, `syntax` is a string that parses, `inherits` is true or false, and the initial value is valid (required unless
+    // the syntax is `*`). Of several rules for one name the last wins. A rule inside another rule is not a top-level rule and is ignored.
+    private void AddPropertyRule(Frame f, CssNode n)
+    {
+        if (f.ParentText is not null || !n.HasBlock)
+        {
+            return;
+        }
+
+        TokenRange p = TokenRange.Of(n.Prelude).Trim();
+        if (p.IsEmpty || p.Next(p.From) != p.To || p.Kind(p.From) != CssTokenKind.Ident)
+        {
+            return;
+        }
+
+        string name = p.IdentString(p.From);
+        if (!name.StartsWith("--", StringComparison.Ordinal) || name.Length < 3)
+        {
+            return;
+        }
+
+        string? syntax = null;
+        bool? inherits = null;
+        string? initial = null;
+        foreach (CssNode d in n.Declarations)
+        {
+            TokenRange v = TokenRange.Of(d.Value).Trim();
+            if (d.NameEqualsIgnoreCase("syntax"))
+            {
+                syntax = !v.IsEmpty && v.Next(v.From) == v.To && v.Kind(v.From) == CssTokenKind.QuotedString ? v.StringValue(v.From) : null;
+            }
+            else if (d.NameEqualsIgnoreCase("inherits"))
+            {
+                inherits = !v.IsEmpty && v.Next(v.From) == v.To && v.Kind(v.From) == CssTokenKind.Ident
+                    ? v.IsIdent(v.From, "true") ? true : v.IsIdent(v.From, "false") ? false : null
+                    : null;
+            }
+            else if (d.NameEqualsIgnoreCase("initial-value"))
+            {
+                initial = v.IsEmpty ? string.Empty : v.RawText();
+            }
+        }
+
+        if (syntax is null || inherits is null)
+        {
+            return;
+        }
+
+        if (RegisteredProperty.TryCreate(name, syntax, inherits.Value, initial, out RegisteredProperty? rp, out _) && rp is not null)
+        {
+            _db.PropertyRules[name] = rp;
         }
     }
 

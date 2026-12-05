@@ -15,9 +15,52 @@ methods); this file records what those texts leave open or what this library add
 - Serialization follows CSSOM. Identifiers also escape non-ASCII code points that are not name code points.
 - Namespaces: `SelectorParseOptions.Namespaces` maps prefixes to namespace URIs; an undeclared prefix is a syntax error;
   without a map a named prefix is an error; `*|x` and `|x` are accepted. A map entry for the empty prefix is the default namespace for unprefixed type selectors.
-- Pseudo-elements are parsed and reported but never match an element. After `::part()` only state and user-action
-  pseudo-classes are accepted; nothing after `::slotted()`; a second pseudo-element only after `::part()`/`::slotted()`.
-  `:heading(<integer>#)` is parsed.
+- Pseudo-elements are parsed and reported but never match an element. `:heading(<integer>#)` is parsed.
+- Only pseudo-classes may follow a pseudo-element in a compound: a class, id or attribute selector after one is invalid.
+- An unmatched `)`, `]` or `}` inside an item of `:is()`/`:where()` makes the whole selector invalid, because the item is
+  not `<any-value>` (CSS Syntax 3). A bad string is still forgiven (the item is dropped).
+- Empty items of a forgiving list are kept as written when there is a comma: `:is(,,,)` serializes as `:is(, , , )`;
+  `:is()` and `:is( )` have no items. Any empty item counts as dropped for `IsValidComplexSelector`.
+- An item dropped from a forgiving list is serialized from its tokens as written, keeping single-quoted strings
+  (`::part(foo):is([attr='value'])`).
+
+## Shadow-scoping selectors
+
+`:host`, `:host(<compound-selector>)`, `:host-context(<compound-selector>)`, `::slotted(<compound-selector>)` and
+`::part(<ident>+)` (CSS Scoping 1 §3.2, §3.3; CSS Shadow Parts 1 §4; these tests live under `css/css-shadow/` in WPT).
+
+- **Arguments.** The argument of `:host()`, `:host-context()` and `::slotted()` is exactly one compound selector: no
+  combinator, no list, no pseudo-element. `:is()`/`:where()`/`:not()` inside it may hold only compounds too; in a
+  forgiving `:is()`/`:where()` an item with a combinator is kept as written and never matches
+  (`:host(:is(div .foo))` is valid in a stylesheet and not as a complex selector), in `:not()` it is invalid. `:has()`,
+  `:nth-child(… of S)` and the other functional pseudo-classes take their own selectors, so they are not so limited.
+  `::part()` takes one or more identifiers separated by white space; they serialize collapsed and escaped
+  (`::part(  bar\   )` → `::part(bar\ )`).
+- **After `::part()`.** Any pseudo-element except `::part()` and `::slotted()` (`::part(x)::before`), then the
+  pseudo-classes that do not depend on tree position: user action (`:hover`, `:active`, `:focus*`, `:target*`), form and element
+  state (`:checked`, `:disabled`, `:required`, `:valid`, `:read-only`, `:open`, `:modal`, `:popover-open`, `:fullscreen`,
+  `:user-valid`, `:visited`, `:autofill`, media states, `:active-view-transition[-type()]`, `:xr-overlay`, …), `:lang()`,
+  `:dir()`, `:state()`, `:link`, `:any-link`, `:defined`, and `:is()`/`:where()`/`:not()` whose items are single
+  compounds of those. Structural and tree-position pseudo-classes (`:empty`, `:first-child`, `:nth-*`, `:root`), type,
+  class, id and attribute selectors, `:has()` and `@page` pseudo-classes are invalid; in a forgiving item they drop the item.
+- **After `::slotted()`.** Only the tree-abiding pseudo-elements: `::before`, `::after`, `::marker`, `::placeholder`,
+  `::file-selector-button`, `::details-content`, `::picker()`, `::picker-icon`, `::checkmark`, `::scroll-marker`,
+  `::scroll-marker-group`, `::scroll-button()`. No pseudo-class follows directly (`::slotted(*):hover` is invalid);
+  `:is()` and `:where()` parse but every item is dropped, so the selector is valid in a stylesheet and not as a complex
+  selector (WPT `slotted-parsing.html`). A second `::slotted()` is invalid.
+- **Specificity (CSS Scoping 1 §3.2.1, §3.3).** `:host` is a pseudo-class, (0,1,0). `:host()` and `:host-context()` are
+  (0,1,0) plus the argument's specificity; `::slotted()` is a pseudo-element, (0,0,1), plus the argument's. `::part()` is
+  (0,0,1); pseudo-classes after it add as usual. `:is()` inside the argument takes its most specific item and `:where()`
+  none, as elsewhere.
+- **Model for the cascade.** `SelectorList.GetScope(i)` returns, for one complex selector, whether a compound has a host
+  form, whether a compound is a *featureless host* (host forms and nothing else: the shadow host is featureless, so
+  `div:host`, `:host:hover` and `:host:not(div)` can never match it, while `:is(:host)` nests and is resolved through the
+  nested list), whether it has `::slotted()`, and the `::part()` names in written order. Internally each simple selector
+  carries its scoping kind and its argument list (one compound), and each compound its host, slotted and part members.
+- **Matching in this library.** Outside a shadow tree every `:host` form fails to match, and `::slotted()` and `::part()`
+  never match (they are pseudo-elements). Matching across shadow boundaries (the host as the context element, the slot's
+  assigned nodes for `::slotted()`, exported part names for `::part()`) belongs to the shadow-aware cascade, which builds
+  on the model above; `:host-context()` will walk the flat-tree ancestors of the host there.
 - The column combinator `||` parses and never matches.
 - Limits, checked while parsing and before allocating: 65,536 characters; nesting of `:is/:where/:not/:has/:nth-… of`
   16; 128 compounds per complex selector; 4,096 complex selectors per list; 16,384 simple selectors. Exceeding one
@@ -78,11 +121,12 @@ positions, form owners) are built on first use per snapshot and are safe to shar
 |---|---|---|---|
 | `dom/nodes` `selectors.js` (document, element, detached element, fragment contexts; query, queryAll, matches, invalid) | 2140 | 0 | 20 |
 | `dom/nodes/Element-closest.html` | 29 | 0 | 0 |
-| `css/selectors/parsing` (24 files) | 346 | 43 | 1 |
+| `css/selectors/parsing` (24 files) | 390 | 43 | 0 |
+| `css/css-shadow/` selector parsing: `host-parsing`, `host-context-parsing`, `slotted-parsing`, `part/pseudo-classes-after-part`, `part/pseudo-elements-after-part` | 137 | 0 | 0 |
 | `html/semantics/selectors/pseudo-classes` (39 files) | 22 | 0 | 75 |
 
 N/A reasons: 20 expectations are built by script (`createElementNS`, `setAttributeNS`); 75 pseudo-class entries need
-a script mutation of element state, user interaction, or reference rendering; 1 parsing case needs a browser feature.
+a script mutation of element state, user interaction, or reference rendering.
 Known failures: 43 assertions in three `*.tentative.html` files for proposals that are not in Selectors 4
 (class-prefix `.foo-*` selectors and `:has-slotted`). The specificity files in `css/selectors` (`is/not/has`) compare
 cascade winners; they run with the cascade (see `cascade.md`).

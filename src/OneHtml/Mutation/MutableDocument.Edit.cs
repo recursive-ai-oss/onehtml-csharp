@@ -193,22 +193,28 @@ public sealed partial class MutableDocument
 
     private bool IsDoctype(int s) => s >= 0 && _kind[s] == (byte)NodeKind.DocumentType;
 
-    private void ValidatePreInsert(int parent, int node, int reference, int replacing)
+    // DOM 4.2.3 "ensure pre-insertion validity" steps 1 and 2, which come before every check that looks at the child.
+    private void CheckParentAndAncestor(int parent, int node)
     {
         NodeKind pk = (NodeKind)_kind[parent];
         if (pk is not (NodeKind.Document or NodeKind.DocumentFragment or NodeKind.Element))
         {
-            throw new DomException(DomExceptionKind.HierarchyRequest, "The parent cannot have children.");
+            throw new DomException(DomExceptionKind.HierarchyRequestError, "The parent cannot have children.");
         }
 
         for (int p = parent; p >= 0; p = _parent[p])
         {
             if (p == node)
             {
-                throw new DomException(DomExceptionKind.HierarchyRequest, "A node cannot be inserted into itself or a descendant.");
+                throw new DomException(DomExceptionKind.HierarchyRequestError, "A node cannot be inserted into itself or a descendant.");
             }
         }
+    }
 
+    private void ValidatePreInsert(int parent, int node, int reference, int replacing)
+    {
+        CheckParentAndAncestor(parent, node);
+        NodeKind pk = (NodeKind)_kind[parent];
         if (reference >= 0 && _parent[reference] != parent)
         {
             throw new DomException(DomExceptionKind.NotFound, "The reference child is not a child of the parent.");
@@ -265,7 +271,7 @@ public sealed partial class MutableDocument
                 else if (_kind[c] == (byte)NodeKind.DocumentType)
                 {
                     parentHasDoctype = true;
-                    if (seenRef && c != reference)
+                    if (reference >= 0 && seenRef && c != reference)
                     {
                         doctypeFollowsRef = true;
                     }
@@ -359,6 +365,7 @@ public sealed partial class MutableDocument
         _prev[n] = -1;
         _next[n] = -1;
         _dirty = true;
+        _treeVersion++;
     }
 
     private void LinkBefore(int p, int n, int reference)
@@ -414,16 +421,26 @@ public sealed partial class MutableDocument
         }
 
         _dirty = true;
+        _treeVersion++;
     }
 
-    internal void InsertNode(int parent, int node, int reference, int replacing = -1)
+    internal void InsertNode(int parent, int node, int reference, int replacing = -1, bool suppress = false)
     {
+        if (MoOn)
+        {
+            MoPrecheck();
+        }
+
         ValidatePreInsert(parent, node, reference, replacing);
         if (reference == node)
         {
             reference = _next[node];
         }
 
+        bool observed = MoOn;
+        // DOM 4.2.3 "insert": previousSibling is read before the node leaves its old place.
+        int previous = observed ? (reference >= 0 ? _prev[reference] : _last[parent]) : -1;
+        List<int>? post = _hooks is not null ? [] : null;
         if (_kind[node] == (byte)NodeKind.DocumentFragment)
         {
             var kids = new List<int>();
@@ -432,39 +449,75 @@ public sealed partial class MutableDocument
                 kids.Add(c);
             }
 
+            MutableNode[]? kidsH = observed ? HandlesOf(kids) : null;
             foreach (int c in kids)
             {
-                UnlinkFromParent(c);
-                LinkBefore(parent, c, reference);
+                MoRemoveNode(c, true);
+            }
+
+            if (observed && kids.Count > 0)
+            {
+                MoQueueChildList(node, null, kids, -1, -1, kidsH);
+            }
+
+            foreach (int c in kids)
+            {
+                LinkInserted(parent, c, ref reference, post);
             }
 
             _height[node] = 0;
+            if (observed && !suppress && kids.Count > 0)
+            {
+                MoQueueChildList(parent, kids, null, previous, reference);
+            }
         }
         else
         {
-            UnlinkFromParent(node);
-            LinkBefore(parent, node, reference);
+            MoRemoveNode(node, false);
+            LinkInserted(parent, node, ref reference, post);
+            if (observed && !suppress)
+            {
+                MoQueueChildList(parent, [node], null, previous, reference);
+            }
+        }
+
+        if (post is not null)
+        {
+            FireChildrenChanged(parent);
+            FirePostConnection(post);
         }
     }
 
     internal void RemoveNode(int parent, int child)
     {
+        if (MoOn)
+        {
+            MoPrecheck();
+        }
+
         if (_parent[child] != parent)
         {
             throw new DomException(DomExceptionKind.NotFound, "The node is not a child of this node.");
         }
 
-        UnlinkFromParent(child);
+        MoRemoveNode(child, false);
     }
 
     internal void ReplaceNode(int parent, int node, int old)
     {
-        if (_parent[old] != parent)
+        if (MoOn)
         {
-            throw new DomException(DomExceptionKind.NotFound, "The node is not a child of this node.");
+            MoPrecheck();
         }
 
-        if (node == old)
+        CheckParentAndAncestor(parent, node);
+        if (_parent[old] != parent)
+        {
+            throw new DomException(DomExceptionKind.NotFoundError, "The node is not a child of this node.");
+        }
+
+        // Replacing a child with itself changes nothing, but an observer still sees it leave and come back (DOM 4.2.3 "replace").
+        if (node == old && !MoOn)
         {
             return;
         }
@@ -476,8 +529,45 @@ public sealed partial class MutableDocument
         }
 
         ValidatePreInsert(parent, node, reference, old);
-        UnlinkFromParent(old);
-        InsertNode(parent, node, reference);
+        bool observed = MoOn;
+        int previous = _prev[old];
+        List<int>? added = null;
+        if (observed)
+        {
+            added = [];
+            if (_kind[node] == (byte)NodeKind.DocumentFragment)
+            {
+                for (int c = _first[node]; c >= 0; c = _next[c])
+                {
+                    added.Add(c);
+                }
+            }
+            else
+            {
+                added.Add(node);
+                // The node is adopted first: it leaves its old place with a record of its own, before the child is removed.
+                MoRemoveNode(node, false);
+            }
+        }
+
+        List<int>? removed = null;
+        MutableNode[]? removedH = null;
+        if (_parent[old] == parent)
+        {
+            if (observed)
+            {
+                removed = [old];
+                removedH = [Make(old)];
+            }
+
+            MoRemoveNode(old, true);
+        }
+
+        InsertNode(parent, node, reference, -1, true);
+        if (observed)
+        {
+            MoQueueChildList(parent, added, removed, previous, reference, removedH);
+        }
     }
 
     internal void ReplaceAllChildren(int parent, ReadOnlySpan<int> nodes)
@@ -507,6 +597,13 @@ public sealed partial class MutableDocument
             CheckDepth(parent, n);
         }
 
+        if (MoOn || _hooks is not null)
+        {
+            MoPrecheck();
+            ReplaceAllObserved(parent, nodes);
+            return;
+        }
+
         RemoveAllChildren(parent);
         foreach (int n in nodes)
         {
@@ -516,9 +613,9 @@ public sealed partial class MutableDocument
 
     private void RemoveAllChildren(int parent)
     {
-        while (_last[parent] >= 0)
+        while (_first[parent] >= 0)
         {
-            UnlinkFromParent(_last[parent]);
+            UnlinkFromParent(_first[parent]);
         }
     }
 
@@ -534,7 +631,18 @@ public sealed partial class MutableDocument
             case NodeKind.Element:
             case NodeKind.DocumentFragment:
                 CheckValue(text.Length);
+                if (MoOn)
+                {
+                    MoPrecheck();
+                }
+
                 int t = text.Length == 0 ? -1 : CreateData(NodeKind.Text, text).Slot;
+                if (MoOn || _hooks is not null)
+                {
+                    ReplaceAllObserved(slot, t >= 0 ? [t] : []);
+                    break;
+                }
+
                 RemoveAllChildren(slot);
                 if (t >= 0)
                 {
@@ -554,6 +662,13 @@ public sealed partial class MutableDocument
         }
 
         CheckValue(data.Length);
+        if (MoOn)
+        {
+            // DOM 4.10 "replace data" queues its record even when the data is unchanged.
+            MoPrecheck();
+            MoQueueCharacterData(slot, DataOf(slot));
+        }
+
         if (_pool.AsSpan(_dataOff[slot], _dataLen[slot]).SequenceEqual(data))
         {
             return;
@@ -566,6 +681,7 @@ public sealed partial class MutableDocument
         _dataOff[slot] = off;
         _dataLen[slot] = data.Length;
         _dirty = true;
+        _treeVersion++;
     }
 
     internal string DataOf(int slot) => new(_pool, _dataOff[slot], _dataLen[slot]);
@@ -629,6 +745,93 @@ public sealed partial class MutableDocument
             if (++steps > _count)
             {
                 return false;
+            }
+        }
+    }
+
+    internal void ReplaceData(int slot, int offset, int count, string data)
+    {
+        if (_kind[slot] is not ((byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction))
+        {
+            throw new DomException(DomExceptionKind.HierarchyRequest, "The node has no character data.");
+        }
+
+        string current = DataOf(slot);
+        if (offset < 0 || (offset > current.Length && offset != int.MaxValue))
+        {
+            throw new DomException(DomExceptionKind.IndexSizeError, "The offset is past the end of the data.");
+        }
+
+        offset = Math.Min(offset, current.Length);
+        count = Math.Min(Math.Max(count, 0), current.Length - offset);
+        CheckValue(checked(current.Length - count + data.Length));
+        SetData(slot, string.Concat(current.AsSpan(0, offset), data, current.AsSpan(offset + count)));
+    }
+
+    // DOM 4.4 "normalize": a node's own data takes the data of the text nodes that follow it directly, which are then removed.
+    internal void Normalize(int root)
+    {
+        if (_kind[root] is not ((byte)NodeKind.Element or (byte)NodeKind.DocumentFragment or (byte)NodeKind.Document))
+        {
+            return;
+        }
+
+        var texts = new List<int>();
+        var stack = new Stack<int>();
+        for (int c = _last[root]; c >= 0; c = _prev[c])
+        {
+            stack.Push(c);
+        }
+
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            if (_kind[n] == (byte)NodeKind.Text)
+            {
+                texts.Add(n);
+            }
+
+            for (int c = _last[n]; c >= 0; c = _prev[c])
+            {
+                stack.Push(c);
+            }
+        }
+
+        foreach (int n in texts)
+        {
+            if (_parent[n] < 0)
+            {
+                continue;
+            }
+
+            if (_dataLen[n] == 0)
+            {
+                if (MoOn)
+                {
+                    MoPrecheck();
+                }
+
+                MoRemoveNode(n, false);
+                continue;
+            }
+
+            var run = new List<int>();
+            var sb = new System.Text.StringBuilder();
+            for (int s = _next[n]; s >= 0 && _kind[s] == (byte)NodeKind.Text; s = _next[s])
+            {
+                run.Add(s);
+                sb.Append(DataOf(s));
+            }
+
+            ReplaceData(n, int.MaxValue, 0, sb.ToString());
+            foreach (int s in run)
+            {
+                if (MoOn)
+                {
+                    MoPrecheck();
+                }
+
+                MoRemoveNode(s, false);
             }
         }
     }
@@ -726,10 +929,31 @@ public sealed partial class MutableDocument
         CheckValue(value.Length);
         int atom = InternName(n);
         int i = FindAttr(e, ns, atom);
+        bool hooked = _hooks is not null;
+        string? oldValue = null;
+        if (i >= 0 && (hooked || MoOn))
+        {
+            oldValue = new string(_pool, _attrs[i].Off, _attrs[i].Len);
+        }
+
+        if (MoOn && (i >= 0 || (_attrCount[e] < _opt.MaxAttributesPerElement && _attrLive < _opt.MaxTotalAttributes)))
+        {
+            // DOM 4.9 "change"/"append an attribute" queue the record before the value changes, and also when it stays the same.
+            MoPrecheck();
+            MoQueueAttribute(e, ns, n, oldValue);
+        }
+
         if (i >= 0)
         {
             if (_pool.AsSpan(_attrs[i].Off, _attrs[i].Len).SequenceEqual(value))
             {
+                // The same value still counts as a change for the version counters and the attribute change steps (DOM 4.9 "change").
+                BumpAttribute(atom);
+                if (hooked)
+                {
+                    FireAttribute(e, n, ns, oldValue, value);
+                }
+
                 return;
             }
 
@@ -747,6 +971,11 @@ public sealed partial class MutableDocument
         }
 
         _dirty = true;
+        BumpAttribute(atom);
+        if (hooked)
+        {
+            FireAttribute(e, n, ns, oldValue, value);
+        }
     }
 
     internal bool RemoveAttrByName(int e, string name)
@@ -757,8 +986,17 @@ public sealed partial class MutableDocument
             return false;
         }
 
+        if (MoOn)
+        {
+            MoPrecheck();
+            MoQueueAttribute(e, _attrs[i].Ns, _names.NameOf(_attrs[i].Name), new string(_pool, _attrs[i].Off, _attrs[i].Len));
+        }
+
         TouchAttrs(e);
         int idx = i - _attrStart[e];
+        int removedAtom = _attrs[i].Name;
+        AttributeNamespace removedNs = _attrs[i].Ns;
+        string? removedValue = _hooks is not null ? new string(_pool, _attrs[i].Off, _attrs[i].Len) : null;
         PoolKill(_attrs[i].Len);
         int count = _attrCount[e];
         Array.Copy(_attrs, i + 1, _attrs, i, count - idx - 1);
@@ -766,6 +1004,12 @@ public sealed partial class MutableDocument
         _attrLive--;
         _attrDead++;
         _dirty = true;
+        BumpAttribute(removedAtom);
+        if (_hooks is not null)
+        {
+            FireAttribute(e, _names.NameOf(removedAtom), removedNs, removedValue, null);
+        }
+
         return true;
     }
 
@@ -819,7 +1063,7 @@ public sealed partial class MutableDocument
         ArgumentNullException.ThrowIfNull(token);
         if (token.Length == 0)
         {
-            throw new DomException(DomExceptionKind.InvalidCharacter, "A class token must not be empty.");
+            throw new DomException(DomExceptionKind.SyntaxError, "A class token must not be empty.");
         }
 
         foreach (char c in token)
@@ -856,6 +1100,14 @@ public sealed partial class MutableDocument
         };
         if (wantPresent == has)
         {
+            if (mode != 2 && MoOn && (current is not null || tokens.Count > 0))
+            {
+                // DOMTokenList add and remove run the update steps even when the token set is unchanged, which sets the attribute again.
+                // Here the value is left as it is, and only the record the update would queue is queued.
+                MoPrecheck();
+                MoQueueAttribute(e, AttributeNamespace.None, "class", current);
+            }
+
             return mode == 2 ? has : false;
         }
 
@@ -960,6 +1212,7 @@ public sealed partial class MutableDocument
                 PoolKill(_dataLen[s]);
             }
 
+            MoForgetSlot(s);
             _gen[s]++;
             _flags[s] = 0;
             _live--;

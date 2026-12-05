@@ -1990,4 +1990,29 @@ public class ScopedRegistryTests
         Assert.Same(d.CustomElements, during);
         Same(d.CustomElements, candidate);
     }
+
+    // ---- the parser's hook (HTML 13.2.6.1) ----
+
+    [Fact]
+    public void CreateElementForToken_gives_the_element_the_registry_of_the_node_it_goes_into()
+    {
+        MutableDocument d = Page("<div id=host><template id=t></template></div>");
+        CustomElementRegistry registry = d.CreateScopedCustomElementRegistry();
+        var def = new Plain("x-tok");
+        registry.Define(def);
+        d.CustomElements.Define(new Plain("x-tok"));
+        MutableNode shadow = Id(d, "host").AttachShadow(Open(registry));
+        MutableNode inShadow = d.CustomElements.CreateElementForToken("x-tok", ElementNamespace.Html, [], shadow);
+        Same(registry, inShadow);
+        Assert.True(IsInstance(d, inShadow, def)); // constructed synchronously by the scoped definition
+        MutableNode inDocument = d.CustomElements.CreateElementForToken("x-tok", ElementNamespace.Html, [], Body(d));
+        Same(d.CustomElements, inDocument);
+        MutableNode inTemplate = d.CustomElements.CreateElementForToken("x-tok", ElementNamespace.Html, [], Id(d, "t").TemplateContent);
+        Assert.Null(inTemplate.CustomElementRegistry);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(inTemplate));
+        MutableNode marked = d.CustomElements.CreateElementForToken("x-tok", ElementNamespace.Html, [new MutableAttr(AttributeNamespace.None, "customelementregistry", "")]);
+        Assert.Null(marked.CustomElementRegistry); // the attribute: null, and kept null
+        Assert.Null(d.CloneNode(marked, false).CustomElementRegistry);
+        Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(marked));
+    }
 }

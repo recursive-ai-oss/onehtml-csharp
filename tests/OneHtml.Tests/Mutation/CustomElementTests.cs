@@ -1141,6 +1141,85 @@ public class CustomElementTests
         Assert.Throws<ArgumentNullException>(() => d.CustomElements.GetName(null!));
     }
 
+    // ---- element-internals-shadowroot.html ----
+
+    [Theory]
+    [InlineData(ShadowRootMode.Open)]
+    [InlineData(ShadowRootMode.Closed)]
+    public void ElementInternals_shadowRoot_reveals_the_root_the_element_attached_itself(ShadowRootMode mode)
+    {
+        MutableDocument d = Doc("");
+        bool constructed = false;
+        var def = new Def("custom-shadow");
+        def.OnConstruct = e =>
+        {
+            ElementInternals internals = d.CustomElements.AttachInternals(e);
+            Assert.True(internals.ShadowRoot.IsNull);
+            MutableNode shadow = e.AttachShadow(new ShadowRootInit(mode));
+            Assert.Equal(shadow, internals.ShadowRoot); // also when it is closed
+            constructed = true;
+        };
+        d.CustomElements.Define(def);
+        d.CreateElement("custom-shadow");
+        Assert.True(constructed);
+    }
+
+    [Fact]
+    public void ElementInternals_attachInternals_timing_and_pre_attached_roots()
+    {
+        MutableDocument d = Doc("");
+        // cannot be called before the definition exists, nor before the constructor ran; may be called from outside afterwards
+        MutableNode element = d.CreateElement("x-1");
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CustomElements.AttachInternals(element));
+        bool constructed = false;
+        var def = new Def("x-1") { OnConstruct = e => { Assert.NotNull(d.CustomElements.AttachInternals(e)); constructed = true; } };
+        d.CustomElements.Define(def);
+        Assert.False(constructed);
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CustomElements.AttachInternals(element));
+        d.CustomElements.Upgrade(element);
+        Assert.True(constructed);
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CustomElements.AttachInternals(element)); // already called
+
+        MutableNode late = d.CreateElement("x-2");
+        d.CustomElements.Define(new Def("x-2"));
+        ThrowsKind(DomExceptionKind.NotSupportedError, () => d.CustomElements.AttachInternals(late));
+        d.CustomElements.Upgrade(late);
+        Assert.NotNull(d.CustomElements.AttachInternals(late)); // after the constructor: fine
+
+        // A root attached before the upgrade is not revealed to the internals, and a second attachShadow throws.
+        MutableNode pre = d.CreateElement("x-6");
+        pre.AttachShadow(new ShadowRootInit(ShadowRootMode.Closed));
+        ElementInternals? seen = null;
+        var preDef = new Def("x-6");
+        preDef.OnConstruct = e =>
+        {
+            ThrowsKind(DomExceptionKind.NotSupportedError, () => e.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)));
+            seen = d.CustomElements.AttachInternals(e);
+            Assert.True(seen.ShadowRoot.IsNull);
+        };
+        d.CustomElements.Define(preDef);
+        d.CustomElements.Upgrade(pre);
+        Assert.NotNull(seen);
+        Assert.True(pre.ShadowRoot is { IsNull: false }); // the library is the user agent: ShadowRoot returns closed roots too
+    }
+
+    [Fact]
+    public void ElementInternals_shadowRoot_reveals_declarative_roots_even_when_closed()
+    {
+        MutableDocument d = Doc("<x-decl id=h><template shadowrootmode=closed><b></b></template></x-decl>");
+        d.CustomElements.Define(new Def("x-decl"));
+        ElementInternals i = d.CustomElements.AttachInternals(Find(d, "h"));
+        Assert.False(i.ShadowRoot.IsNull);
+        Assert.Equal(Find(d, "h").ShadowRoot, i.ShadowRoot);
+        // A clone of the host has the property too, as the root was made by the parser.
+        MutableDocument d2 = Doc("<x-decl id=h><template shadowrootmode=closed shadowrootclonable=true><b></b></template></x-decl>");
+        d2.CustomElements.Define(new Def("x-decl"));
+        MutableNode clone = d2.CloneNode(Find(d2, "h"), true);
+        Body(d2).AppendChild(clone);
+        ElementInternals ci = d2.CustomElements.AttachInternals(clone);
+        Assert.False(ci.ShadowRoot.IsNull);
+    }
+
     // ---- shadow-dom/Element-interface-attachShadow-custom-element.html ----
 
     [Fact]

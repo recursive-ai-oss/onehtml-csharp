@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Generic;
+using RecursiveAI.OneHtml.Mutation;
+
+namespace RecursiveAI.OneHtml.Events;
+
+/// <summary>
+/// HTML focus management over a live document: the focusable-area rules, a shadow host's focus delegate, the sequential focus
+/// navigation order, and the focus update steps with the events they fire. The host decides when focus moves; this class says what
+/// moves and what is dispatched. Rendering is the host's: override <see cref="EventHostHooks.IsFocusable"/> to leave out boxes that
+/// are not rendered.
+/// </summary>
+public static class Focus
+{
+    private static readonly EventHostHooks s_defaults = new();
+
+    /// <summary>
+    /// The markup-only test for a focusable area (HTML 6.6.2): an element with a valid tabindex, or a link with an href, a button,
+    /// select, textarea or iframe, a visible input, the first summary of a details, or an editing host; not disabled and not a shadow
+    /// host that delegates focus. It knows nothing about rendering or inertness.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    public static bool IsFocusableByMarkup(MutableNode element) =>
+        FocusAlgo<MutableNode, MutableNav>.IsFocusableByMarkup(element, BuiltInActivation.IsDisabled);
+
+    /// <summary>The element's tabindex value (HTML 6.6.3), or null when the attribute is absent or not an integer.</summary>
+    /// <param name="element">The element.</param>
+    public static int? TabIndexValue(MutableNode element) => FocusAlgo<MutableNode, MutableNav>.TabIndex(element);
+
+    /// <summary>
+    /// HTML 6.6.4 "focus delegate": for a shadow host whose root delegates focus, the first focusable area among the root's descendants
+    /// (an autofocus candidate first), looking through nested delegating hosts; the null node for a host that does not delegate, and
+    /// when nothing is focusable.
+    /// </summary>
+    /// <param name="host">The shadow host.</param>
+    /// <param name="trigger">What caused the focus change.</param>
+    /// <param name="hooks">Supplies the focusability test; null uses the document's hooks.</param>
+    public static MutableNode FocusDelegate(MutableNode host, FocusTrigger trigger = FocusTrigger.Other, EventHostHooks? hooks = null)
+    {
+        hooks ??= host.Document!.EventHooks ?? s_defaults;
+        return FocusAlgo<MutableNode, MutableNav>.FocusDelegate(host, trigger, hooks.IsFocusable);
+    }
+
+    /// <summary>
+    /// The sequential focus navigation order of a tree (HTML 6.6.5): the focusable areas in the flattened tabindex-ordered focus
+    /// navigation scope of the document, where shadow hosts and slots own scopes. Elements with a negative tabindex are left out,
+    /// positive ones come first in ascending order. The host drops what it will not focus (rendering).
+    /// </summary>
+    /// <param name="root">The document (or the root of a tree).</param>
+    /// <param name="into">Receives the elements in order; cleared first.</param>
+    /// <param name="hooks">Supplies the focusability test; null uses the document's hooks.</param>
+    /// <param name="maxItems">The most elements to return.</param>
+    public static void SequentialOrder(MutableNode root, List<MutableNode> into, EventHostHooks? hooks = null, int maxItems = int.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        hooks ??= root.Document!.EventHooks ?? s_defaults;
+        into.Clear();
+        FocusAlgo<MutableNode, MutableNav>.SequentialOrder(root, hooks.IsFocusable, into, maxItems);
+    }
+
+    /// <summary>The element that has focus in the document, or the null node; a focused element that was released or left the document is not reported.</summary>
+    /// <param name="document">The document.</param>
+    public static MutableNode FocusedElement(MutableDocument document)
+    {
+        MutableNode f = document.EventsOrNull?.Focused ?? default;
+        return f.IsNull || f.IsStale || !f.IsConnected ? default : f;
+    }
+
+    /// <summary>
+    /// <c>documentOrShadowRoot.activeElement</c> (HTML 6.6.6): the focused element retargeted against the scope, or the null node when the
+    /// focus is not in this tree scope.
+    /// </summary>
+    /// <param name="scope">A document or a shadow root.</param>
+    public static MutableNode ActiveElement(MutableNode scope)
+    {
+        MutableNode f = FocusedElement(scope.Document!);
+        if (f.IsNull)
+        {
+            return default;
+        }
+
+        MutableNode c = TreeAlgo<MutableNode, MutableNav>.Retarget(f, scope);
+        return !c.IsNull && TreeAlgo<MutableNode, MutableNav>.Root(c) == scope && c.Kind == NodeKind.Element ? c : default;
+    }
+
+    /// <summary>
+    /// The focusing steps (HTML 6.6.4) for an element: resolves a delegating shadow host to its delegate, then runs the focus update
+    /// steps. Does nothing when the element is not focusable and has no delegate, is inert, or already has focus.
+    /// </summary>
+    /// <param name="target">The element to focus.</param>
+    /// <param name="trigger">What caused the focus change.</param>
+    /// <param name="timeStamp">The host's clock reading for the events.</param>
+    /// <param name="hooks">Host hooks; null uses the document's.</param>
+    /// <returns>True when the element (or its delegate) now has focus.</returns>
+    public static bool FocusElement(MutableNode target, FocusTrigger trigger = FocusTrigger.Other, double timeStamp = 0, EventHostHooks? hooks = null)
+    {
+        MutableDocument doc = target.Document!;
+        hooks ??= doc.EventHooks ?? s_defaults;
+        MutableNode current = FocusedElement(doc);
+        MutableNode area = FocusAlgo<MutableNode, MutableNav>.GetFocusableArea(target, trigger, hooks.IsFocusable, current);
+        if (area.IsNull || hooks.IsInert(area))
+        {
+            return false;
+        }
+
+        if (area == current)
+        {
+            return true;
+        }
+
+        Update(doc, current, area, timeStamp, hooks);
+        return true;
+    }
+
+    /// <summary>The unfocusing steps (HTML 6.6.4): removes focus from the element when it is, or contains as a delegating host, the focused one.</summary>
+    /// <param name="target">The element to blur.</param>
+    /// <param name="timeStamp">The host's clock reading for the events.</param>
+    /// <param name="hooks">Host hooks; null uses the document's.</param>
+    public static void Unfocus(MutableNode target, double timeStamp = 0, EventHostHooks? hooks = null)
+    {
+        MutableDocument doc = target.Document!;
+        hooks ??= doc.EventHooks ?? s_defaults;
+        MutableNode current = FocusedElement(doc);
+        if (current.IsNull)
+        {
+            return;
+        }
+
+        if (target == current || (FocusAlgoDelegates(target) && TreeAlgo<MutableNode, MutableNav>.IsShadowIncludingInclusiveAncestor(target, current)))
+        {
+            Update(doc, current, default, timeStamp, hooks);
+        }
+    }
+
+    private static bool FocusAlgoDelegates(MutableNode n) => FocusAlgo<MutableNode, MutableNav>.DelegatesFocusHost(n);
+
+    /// <summary>
+    /// The focus update steps (HTML 6.6.4) with the UI Events focus sequence: <c>blur</c> then <c>focusout</c> at the old element, the
+    /// focused element changes, then <c>focus</c> then <c>focusin</c> at the new one. All are untrusted-flag false events made by the
+    /// user agent (trusted), composed, and not cancelable; <c>blur</c> and <c>focus</c> do not bubble. The related target of each is the
+    /// other element and is retargeted per listener by the dispatcher. Either side may be the null node (nothing focused).
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="oldFocus">The element losing focus, or the null node.</param>
+    /// <param name="newFocus">The element gaining focus, or the null node.</param>
+    /// <param name="timeStamp">The host's clock reading for the events.</param>
+    /// <param name="hooks">Host hooks; null uses the document's.</param>
+    public static void Update(MutableDocument document, MutableNode oldFocus, MutableNode newFocus, double timeStamp = 0, EventHostHooks? hooks = null)
+    {
+        hooks ??= document.EventHooks ?? s_defaults;
+        EventState st = document.Events;
+        if (!oldFocus.IsNull && oldFocus == newFocus)
+        {
+            return;
+        }
+
+        if (!oldFocus.IsNull)
+        {
+            Fire(oldFocus, "blur", false, newFocus, timeStamp, hooks);
+            Fire(oldFocus, "focusout", true, newFocus, timeStamp, hooks);
+        }
+
+        st.Focused = newFocus;
+        if (!newFocus.IsNull)
+        {
+            Fire(newFocus, "focus", false, oldFocus, timeStamp, hooks);
+            Fire(newFocus, "focusin", true, oldFocus, timeStamp, hooks);
+        }
+    }
+
+    private static void Fire(MutableNode target, string type, bool bubbles, MutableNode related, double timeStamp, EventHostHooks hooks)
+    {
+        if (target.IsStale || !EventDispatcher.HasListeners(target, type))
+        {
+            return;
+        }
+
+        var e = new FocusEvent(type, bubbles, false, composed: true)
+        {
+            IsTrusted = true,
+            TimeStamp = timeStamp,
+            RelatedTarget = related.IsNull || related.IsStale ? default : related,
+        };
+        EventDispatcher.Dispatch(target, e, hooks);
+    }
+}

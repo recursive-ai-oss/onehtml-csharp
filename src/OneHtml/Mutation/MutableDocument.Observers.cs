@@ -530,6 +530,7 @@ public sealed partial class MutableDocument
         _moQueued = false;
         if (_moPending.Count == 0)
         {
+            FireSlotChanges();
             return;
         }
 
@@ -538,7 +539,8 @@ public sealed partial class MutableDocument
         _moPending.Clear();
         notify.Sort(static (a, b) => a.Sequence.CompareTo(b.Sequence));
 
-        // 3. The signal-slot set (slotchange) is taken and fired here once slots exist: the seam is after the loop below.
+        // 3. The signal-slot set (slotchange) is taken here and fired after the observers (step 6).
+        MutableNode[]? signals = TakeSignalSlots();
         List<Exception>? errors = null;
         foreach (MutationObserver mo in notify)
         {
@@ -571,7 +573,7 @@ public sealed partial class MutableDocument
             }
         }
 
-        // Seam: fire the slotchange events of the collected signal slots here (DOM 4.3.1 step 6).
+        FireSlotChanges(signals);
         if (errors is not null)
         {
             throw errors.Count == 1 ? errors[0] : new AggregateException(errors);

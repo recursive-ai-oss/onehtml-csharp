@@ -17,7 +17,7 @@ internal readonly record struct RuleSel(StyleRule Rule, int Sel, Specificity Spe
 /// <paramref name="MaxDepth"/> bounds how many levels below the element (or below its later siblings) the rest of the selector can reach:
 /// the number of child combinators when no descendant combinator follows, otherwise unbounded.
 /// </summary>
-internal readonly record struct FocusAnchor(ComplexSelector Selector, Compound Compound, bool ReachesBelow, bool ReachesBeside, bool Within, bool ViaHas = false, bool HasSideways = false, int MaxDepth = int.MaxValue);
+internal readonly record struct FocusAnchor(ComplexSelector Selector, Compound Compound, bool ReachesBelow, bool ReachesBeside, bool Within, bool ViaHas = false, bool HasSideways = false, int MaxDepth = int.MaxValue, int ScopeRoot = -1);
 
 /// <summary>Rules bucketed by the id, class or type of their rightmost compound (the usual right-to-left cascade index).</summary>
 internal sealed class RuleIndex
@@ -1721,7 +1721,7 @@ internal sealed class RuleGatherer
                                     children += cs.Combs[k] == Combinator.Child ? 1 : 0;
                                 }
 
-                                focusAnchors!.Add(new FocusAnchor(cs, cs.Compounds[j], below, beside, within, viaHas, sideways, deep ? int.MaxValue : children));
+                                focusAnchors!.Add(new FocusAnchor(cs, cs.Compounds[j], below, beside, within, viaHas, sideways, deep ? int.MaxValue : children, r.ScopeRoot >= 0 ? r.ScopeRoot : -1));
                             }
                         }
                     }

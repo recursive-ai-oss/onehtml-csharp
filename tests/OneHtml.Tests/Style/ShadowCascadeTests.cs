@@ -399,4 +399,69 @@ public class ShadowRestyleTests
             }
         }
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Live_state_changes_across_boundaries_equal_a_fresh_computation(int seed)
+    {
+        const string Html = "<!doctype html><style>x-a:hover{opacity:.5} x-a:focus-within::part(p){color:blue} .o:hover x-a{margin-top:3px} i:hover{color:red}</style><div class=o id=o>" +
+            "<x-a id=h1><template shadowrootmode=open><style>:host(:hover) span{color:green} :host(:focus) b{color:teal} ::slotted(i:hover){background:yellow} slot:hover+span{width:5px} span:focus-within{height:4px}</style>" +
+            "<span id=s1 part=p tabindex=0>x</span><b id=b1>b</b><slot id=sl></slot></template><i id=l1>l</i><u id=l2>u</u></x-a>" +
+            "<x-a id=h2><template shadowrootmode=open delegatesfocus><style>:host(:focus){outline-style:solid} button:hover{color:red}</style><button id=bt>go</button><x-a id=h3><template shadowrootmode=open><i id=deep part=p>d</i></template></x-a></template></x-a></div>";
+        Document doc = Document.Parse(Html);
+        var ids = new List<Node>();
+        foreach (Node e in doc.Root.DescendantElements)
+        {
+            if (e.HasAttribute("id"))
+            {
+                ids.Add(e);
+            }
+        }
+
+        foreach (string hid in new[] { "h1", "h2" })
+        {
+            foreach (Node e in doc.GetElementById(hid).ShadowRoot.DescendantElements)
+            {
+                if (e.HasAttribute("id"))
+                {
+                    ids.Add(e);
+                }
+            }
+        }
+
+        ids.Add(doc.GetElementById("h2").ShadowRoot.GetElementById("h3").ShadowRoot.GetElementById("deep"));
+        var r = new Random(seed);
+        LiveDocumentStyles live = LiveDocumentStyles.Create(DocumentStyles.Create(doc));
+        Node hover = default, active = default, focus = default;
+        for (int step = 0; step < 60; step++)
+        {
+            Node Pick() => r.Next(4) == 0 ? default : ids[r.Next(ids.Count)];
+            ElementStateChange change = default;
+            switch (r.Next(3))
+            {
+                case 0:
+                    hover = Pick();
+                    change = ElementStateChange.Hover(hover);
+                    break;
+                case 1:
+                    focus = Pick();
+                    change = ElementStateChange.Focus(focus);
+                    break;
+                default:
+                    active = Pick();
+                    change = ElementStateChange.Active(active);
+                    break;
+            }
+
+            live.ApplyState(change);
+            DocumentStyles fresh = DocumentStyles.Create(doc, new StyleContext { Hover = hover, Focus = focus, Active = active });
+            foreach (Node e in ids.Concat(doc.Root.DescendantElements))
+            {
+                Assert.True(live.GetStyle(e).FirstDifference(fresh.GetStyle(e)) is null, "seed " + seed + " step " + step + " <" + e.LocalName + " " + e.GetAttribute("id") + ">");
+            }
+        }
+    }
 }

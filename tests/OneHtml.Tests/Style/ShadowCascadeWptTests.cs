@@ -85,7 +85,8 @@ internal sealed class ShadowPage
 
     public static string Norm(string v)
     {
-        string t = v.Trim().ToLowerInvariant();
+        string raw = v.Trim();
+        string t = raw.ToLowerInvariant();
         switch (t)
         {
             case "red": return "rgb(255, 0, 0)";
@@ -106,7 +107,7 @@ internal sealed class ShadowPage
         }
 
         Match m = Regex.Match(t, @"^rgb\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*\)$");
-        return m.Success ? $"rgb({m.Groups[1].Value}, {m.Groups[2].Value}, {m.Groups[3].Value})" : t;
+        return m.Success ? $"rgb({m.Groups[1].Value}, {m.Groups[2].Value}, {m.Groups[3].Value})" : raw;
     }
 
     public const string Red = "rgb(255, 0, 0)";
@@ -750,5 +751,159 @@ public class ShadowCascadeWptTests
         List<(MutableNode, MutableNode)> log2 = Dispatch(p, i, cleanStarts);
         Assert.Equal(host, log2[5].Item1);
         Assert.Equal(p.El("body"), log2[6].Item1);
+    }
+
+    // ---- the nested trees of event-inside-slotted-node: upper-host > p > lower-host > a, with slots in three roots ----
+
+    [Theory]
+    [InlineData(ShadowRootMode.Open, ShadowRootMode.Open, ShadowRootMode.Open)]
+    [InlineData(ShadowRootMode.Open, ShadowRootMode.Closed, ShadowRootMode.Closed)]
+    [InlineData(ShadowRootMode.Closed, ShadowRootMode.Open, ShadowRootMode.Closed)]
+    [InlineData(ShadowRootMode.Closed, ShadowRootMode.Closed, ShadowRootMode.Open)]
+    public void Event_path_under_two_shadow_roots_with_an_inner_root(ShadowRootMode upperMode, ShadowRootMode lowerMode, ShadowRootMode innerMode)
+    {
+        var p = new ShadowPage("<!doctype html><body></body>");
+        MutableNode a = p.Make("a");
+        MutableNode lowerHost = p.Make("lower-host");
+        lowerHost.AppendChild(a);
+        MutableNode pe = p.Make("p");
+        pe.AppendChild(lowerHost);
+        MutableNode upperHost = p.Make("upper-host");
+        upperHost.AppendChild(pe);
+        MutableNode upperShadow = upperHost.AttachShadow(new ShadowRootInit(upperMode));
+        MutableNode b = p.Make("b");
+        MutableNode upperSlot = p.Make("slot");
+        b.AppendChild(upperSlot);
+        upperShadow.AppendChild(b);
+        MutableNode lowerShadow = lowerHost.AttachShadow(new ShadowRootInit(lowerMode));
+        MutableNode em = p.Make("em");
+        MutableNode innerHost = p.Make("inner-host");
+        MutableNode span = p.Make("span");
+        MutableNode lowerSlot = p.Make("slot");
+        span.AppendChild(lowerSlot);
+        innerHost.AppendChild(span);
+        em.AppendChild(innerHost);
+        lowerShadow.AppendChild(em);
+        MutableNode innerShadow = innerHost.AttachShadow(new ShadowRootInit(innerMode));
+        MutableNode i = p.Make("i");
+        MutableNode innerSlot = p.Make("slot");
+        i.AppendChild(innerSlot);
+        innerShadow.AppendChild(i);
+
+        MutableNode[] starts = [a, lowerSlot, innerSlot, upperSlot, upperHost];
+        List<(MutableNode, MutableNode)> log = Dispatch(p, a, starts);
+        MutableNode[] expected = [a, lowerSlot, span, innerSlot, i, innerShadow, innerHost, em, lowerShadow, lowerHost, pe, upperSlot, b, upperShadow, upperHost];
+        Assert.Equal(expected, log.Select(l => l.Item1));
+        Assert.All(log.Where(l => l.Item1 != a), l => Assert.Equal(a, l.Item2) );
+    }
+
+    // ---- hover-invalidates-slotted-descendant ----
+
+    [Fact]
+    public void Hovering_a_slotted_ancestor_restyles_a_descendant_slotted_into_a_tree()
+    {
+        const string Html = "<!doctype html><style>.option{width:100px;height:100px} .content{width:100%;height:100%;background-color:red} :is(.option):hover .content{background-color:green}</style>" +
+            "<div id=host><template shadowrootmode=open><style>.icon{width:100px;height:30px;background:black}</style><div class=icon id=icon></div><slot></slot></template><div class=option id=option><div class=content id=content></div></div></div>";
+        Document doc = Document.Parse(Html);
+        DocumentStyles st = DocumentStyles.Create(doc);
+        Node content = doc.GetElementById("content");
+        Assert.Equal("red", st.GetStyle(content).GetPropertyValue("background-color"));
+        Node icon = doc.GetElementById("host").ShadowRoot.GetElementById("icon");
+        DocumentStyles onIcon = st.WithContext(new StyleContext { Hover = icon });
+        Assert.Equal("red", onIcon.GetStyle(content).GetPropertyValue("background-color"));
+        DocumentStyles onContent = onIcon.WithContext(new StyleContext { Hover = content });
+        Assert.Equal("green", onContent.GetStyle(content).GetPropertyValue("background-color"));
+        LiveDocumentStyles live = LiveDocumentStyles.Create(st);
+        live.ApplyState(ElementStateChange.Hover(icon));
+        Assert.Equal("red", live.GetStyle(content).GetPropertyValue("background-color"));
+        live.ApplyState(ElementStateChange.Hover(content));
+        Assert.Equal("green", live.GetStyle(content).GetPropertyValue("background-color"));
+    }
+
+    // ---- the remaining script reftests and tentative ones, as style assertions ----
+
+    [Fact]
+    public void Dynamic_slot_insertion_and_a_host_built_detached_then_inserted()
+    {
+        // shadow-fallback-dynamic-004: a new slot of the same name, placed first, takes the assigned node; the old slot gets none.
+        var p = new ShadowPage("<!doctype html><div id=host><div id=d slot=myslot style='width:100px;height:100px;background:green'></div></div>");
+        MutableNode root = p.Attach(p.El("host"), "<slot id=old name=myslot></slot>");
+        MutableNode fresh = p.Make("slot", ("name", "myslot"), ("id", "new"));
+        fresh.AppendChild(p.D.CreateTextNode("FAIL"));
+        root.InsertBefore(fresh, root.FirstChild);
+        (_, _, WorkingSnapshot snap) = p.Compute();
+        Assert.Equal(p.El("new"), snap.ToMutable(snap.ToNode(p.El("d")).AssignedSlot));
+        Assert.Equal(ShadowPage.Green, p.Prop("d", "background-color"));
+
+        // shadow-root-insert-into-document: a root built while its host is detached styles correctly once the host is inserted.
+        var q = new ShadowPage("<!doctype html><body id=body></body>");
+        MutableNode host = q.Make("div");
+        MutableNode r = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
+        r.SetInnerHtml("<style>div{background:green;width:100px;height:100px}</style><div id=in></div>");
+        q.El("body").AppendChild(host);
+        Assert.Equal(ShadowPage.Green, q.Prop("in", "background-color"));
+
+        // shadow-directionality-002: the root inherits its direction from the host's parent.
+        var d = new ShadowPage("<!doctype html><div id=hp dir=rtl></div>");
+        MutableNode h = d.Make("div");
+        MutableNode dr = h.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
+        dr.SetInnerHtml("<style>:dir(rtl){background:green;height:100px;width:100px}</style><div id=x></div>");
+        d.El("hp").AppendChild(h);
+        Assert.Equal(ShadowPage.Green, d.Prop("x", "background-color"));
+    }
+
+    [Fact]
+    public void Host_and_slotted_generated_boxes_and_a_class_added_later()
+    {
+        // shadow-host-with-before-after
+        var p = new ShadowPage("<!doctype html><div id=host1 class=test></div><div id=host2 class=test></div><div id=host3 class=test><div>text</div></div><div id=host4 class=test><div>text</div></div>");
+        const string Box = "width:50%;height:100%;background:green;display:inline-block;content:\"test\"";
+        p.Attach(p.El("host1"), "<style>:host::before,:host::after{" + Box + "}</style>", ShadowRootMode.Closed);
+        p.Attach(p.El("host2"), "<style>:host(.green)::before,:host(.green)::after{" + Box + "}</style>", ShadowRootMode.Closed);
+        p.El("host2").AddClass("green");
+        p.Attach(p.El("host3"), "<style>:host{color:green !important} :host::before{" + Box + "}</style><slot></slot>", ShadowRootMode.Closed);
+        p.Attach(p.El("host4"), "<style>:host(.green){color:green !important} :host(.green)::after{" + Box + "}</style><slot></slot>", ShadowRootMode.Closed);
+        p.El("host4").AddClass("green");
+        foreach (string id in new[] { "host1", "host2" })
+        {
+            Assert.Equal(ShadowPage.Green, p.Prop(id, "background-color", PseudoElementKind.Before));
+            Assert.Equal(ShadowPage.Green, p.Prop(id, "background-color", PseudoElementKind.After));
+        }
+
+        Assert.Equal(ShadowPage.Green, p.Prop("host3", "background-color", PseudoElementKind.Before));
+        Assert.Equal(ShadowPage.Green, p.Prop("host3", "color"));
+        Assert.Equal(ShadowPage.Green, p.Prop("host4", "background-color", PseudoElementKind.After));
+        Assert.Equal(ShadowPage.Green, p.Prop("host4", "color"));
+
+        // slotted-with-pseudo-element
+        var q = new ShadowPage("<!doctype html><style>#host3>span::before{content:'PASS'}</style><div id=host1><span id=s1></span></div><div id=host2><span id=s2></span></div><div id=host3><span id=s3></span></div><div id=host4><span id=s4></span></div>");
+        q.Attach(q.El("host1"), "<style>::slotted(span)::before{content:'PASS'}</style><slot></slot>");
+        q.Attach(q.El("host2"), "<style>::slotted(span)::after{content:'PASS'}</style><slot></slot>");
+        q.Attach(q.El("host3"), "<style>::slotted(span)::before{content:'FAIL';color:green}</style><slot></slot>");
+        q.Attach(q.El("host4"), "<style>::slotted(span)::before{content:'PASS';color:red} ::slotted(.foo)::before{color:green}</style><slot></slot>");
+        Assert.Equal("'PASS'", q.Prop("s1", "content", PseudoElementKind.Before));
+        Assert.Equal("'PASS'", q.Prop("s2", "content", PseudoElementKind.After));
+        Assert.Equal("'PASS'", q.Prop("s3", "content", PseudoElementKind.Before));
+        q.El("s4").AddClass("foo");
+        Assert.Equal(ShadowPage.Green, q.Prop("s4", "color", PseudoElementKind.Before));
+    }
+
+    [Fact]
+    public void Part_rules_after_a_combinator_follow_the_ancestor_and_a_focused_part_matches_nested_is()
+    {
+        var p = new ShadowPage("<!doctype html><style>.inactive>::part(content){color:red}</style><div class=inactive id=outer><div id=host></div></div>");
+        p.Attach(p.El("host"), "<div id=c part=content>What color am I?</div>");
+        Assert.Equal(ShadowPage.Red, p.Prop("c", "color"));
+        p.El("outer").SetAttribute("class", string.Empty);
+        Assert.NotEqual(ShadowPage.Red, p.Prop("c", "color"));
+
+        var q = new ShadowPage("<!doctype html><style>:root{color:red} ::part(test):is(:focus){color:green}</style><div id=host></div>");
+        MutableNode root = q.Attach(q.El("host"), "<button id=b part=test>Should be green on focus</button>", ShadowRootMode.Closed);
+        Assert.Equal(ShadowPage.Red, q.Prop("b", "color"));
+        (Document doc, _, WorkingSnapshot snap) = q.Compute();
+        Node b = snap.ToNode(q.El("b"));
+        DocumentStyles focused = DocumentStyles.Create(doc, new StyleContext { Focus = b });
+        Assert.Equal(ShadowPage.Green, ShadowPage.Norm(focused.GetStyle(b).GetPropertyValue("color")));
+        _ = root;
     }
 }

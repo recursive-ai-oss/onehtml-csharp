@@ -249,9 +249,10 @@ internal static class SelectorMatcher
     /// root matches the elements of that tree (CSS Scoping 1 §3: selectors do not cross a shadow boundary); a rule whose subject mentions <c>:host</c>
     /// also matches the host of its root, from inside the root. User-agent and user rules apply in every tree.
     /// </summary>
-    private static bool EnterScope(ref MatchCtx c, Css.StyleRule rule, ComplexSelector sel, int el)
+    private static bool EnterScope(ref MatchCtx c, Css.StyleRule rule, ComplexSelector sel, int el) => EnterScope(ref c, rule.ScopeRoot, sel, el);
+
+    private static bool EnterScope(ref MatchCtx c, int scope, ComplexSelector sel, int el)
     {
-        int scope = rule.ScopeRoot;
         if (scope == Css.StyleRule.EveryTree)
         {
             c.ScopeRoot = -1;
@@ -602,6 +603,18 @@ internal static class SelectorMatcher
         return MatchComplex(ref c, selector, element.Index);
     }
 
+    /// <summary>As <see cref="MatchesComplex(Node, ComplexSelector, SelectorMatchOptions?)"/> for a selector of the style sheet of the shadow root <paramref name="scopeRoot"/> (-1 for the document tree or a user-agent or user sheet).</summary>
+    internal static bool MatchesComplex(Node element, ComplexSelector selector, SelectorMatchOptions? options, int scopeRoot)
+    {
+        MatchCtx c = Create(element, options, false);
+        if (scopeRoot >= 0 && !EnterScope(ref c, scopeRoot, selector, element.Index))
+        {
+            return false;
+        }
+
+        return MatchComplex(ref c, selector, element.Index);
+    }
+
     /// <summary>
     /// Appends the anchors whose compound matches the element differently under the two options. With <paramref name="onlyWithin"/> only
     /// the <c>:focus-within</c> and <c>:has()</c> compounds are tried (the element is an ancestor of the focused one, which a plain <c>:focus</c> cannot see).
@@ -614,7 +627,24 @@ internal static class SelectorMatcher
         MatchCtx b = Create(element, to, false);
         foreach (Css.FocusAnchor anchor in anchors)
         {
-            if ((onlySideways && !anchor.HasSideways) || (onlyWithin && !anchor.Within && !anchor.ViaHas) || MatchCompound(ref a, anchor.Compound, element.Index) == MatchCompound(ref b, anchor.Compound, element.Index))
+            if ((onlySideways && !anchor.HasSideways) || (onlyWithin && !anchor.Within && !anchor.ViaHas))
+            {
+                continue;
+            }
+
+            // A compound of a shadow tree's sheet is read in that tree's context: the host is featureless, and the rest of the selector reaches the host from inside.
+            if (anchor.ScopeRoot >= 0)
+            {
+                a.ScopeRoot = b.ScopeRoot = anchor.ScopeRoot;
+                a.HostEl = b.HostEl = a.A.Aux[anchor.ScopeRoot];
+            }
+            else
+            {
+                a.ScopeRoot = b.ScopeRoot = -1;
+                a.HostEl = b.HostEl = -1;
+            }
+
+            if (MatchCompound(ref a, anchor.Compound, element.Index) == MatchCompound(ref b, anchor.Compound, element.Index))
             {
                 continue;
             }

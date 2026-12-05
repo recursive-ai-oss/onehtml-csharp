@@ -170,11 +170,26 @@ public sealed class LiveDocumentStyles
     private Node _target;
     private FocusSource _focusSource;
 
+    // A document with shadow roots: parents, children and reach follow the flat tree (CSS Scoping 1 §2.2).
+    private readonly bool _flat;
+
+    private int FlatDepthOf(int i)
+    {
+        int d = 0;
+        for (int p = _flat ? _doc.Shadow.FlatParent(_a, i) : _a.Parent[i]; p >= 0 && d < 1 << 20; p = _flat ? _doc.Shadow.FlatParent(_a, p) : _a.Parent[p])
+        {
+            d++;
+        }
+
+        return d;
+    }
+
     private LiveDocumentStyles(DocumentStyles snapshot)
     {
         _snapshot = snapshot;
         _doc = snapshot.Document;
         _a = _doc.Arena;
+        _flat = _doc.Shadow.HasRoots;
         _engine = snapshot.Engine;
         StyleContext c = snapshot.Context;
         _hover = c.Hover;
@@ -210,8 +225,8 @@ public sealed class LiveDocumentStyles
                 continue;
             }
 
-            int p = _a.Parent[i];
-            _depth[i] = p >= 0 && _a.Kind[p] == (byte)NodeKind.Element ? _depth[p] + 1 : 0;
+            int p = _flat ? _doc.Shadow.FlatParent(_a, i) : _a.Parent[i];
+            _depth[i] = _flat ? FlatDepthOf(i) : (p >= 0 && _a.Kind[p] == (byte)NodeKind.Element ? _depth[p] + 1 : 0);
             _styles[i] = snapshot.StyleOf(i);
         }
     }
@@ -574,14 +589,8 @@ public sealed class LiveDocumentStyles
         _bulk?.InvalidateInteraction();
         _stateVersion++;
         RuleDatabase db = _engine.Db;
-        if (db.DynamicIndex.Count == 0 && !_doc.Shadow.HasRoots)
+        if (db.DynamicIndex.Count == 0 && !db.HasDynamicScoped)
         {
-            return;
-        }
-
-        if (_doc.Shadow.HasRoots)
-        {
-            RestyleWholeDocument();
             return;
         }
 
@@ -600,6 +609,7 @@ public sealed class LiveDocumentStyles
             }
         }
 
+        AddScopedAffected();
         Restyle();
     }
 
@@ -647,13 +657,7 @@ public sealed class LiveDocumentStyles
             _bulk?.InvalidateInteraction();
             RuleDatabase db = _engine.Db;
             _stateVersion++;
-            if (_doc.Shadow.HasRoots)
-            {
-                RestyleWholeDocument();
-                return;
-            }
-
-            if (db.DynamicIndex.Count == 0)
+            if (db.DynamicIndex.Count == 0 && !db.HasDynamicScoped)
             {
                 return;
             }
@@ -796,7 +800,7 @@ public sealed class LiveDocumentStyles
         }
 
         Visit(x.Index, true);
-        for (int i = _a.Parent[x.Index]; i >= 0 && _a.Kind[i] == (byte)NodeKind.Element && _withinStamp[i] != _epoch; i = _a.Parent[i])
+        for (int i = _flat ? _doc.Shadow.FlatParent(_a, x.Index) : _a.Parent[x.Index]; i >= 0 && _a.Kind[i] == (byte)NodeKind.Element && _withinStamp[i] != _epoch; i = _flat ? _doc.Shadow.FlatParent(_a, i) : _a.Parent[i])
         {
             Visit(i, false);
         }
@@ -857,7 +861,7 @@ public sealed class LiveDocumentStyles
     private void TestReach(Node p, FocusAnchor a)
     {
         // The element itself first: the anchor compound may be the selector's subject.
-        if (SelectorMatcher.MatchesComplex(p, a.Selector, _prev) != SelectorMatcher.MatchesComplex(p, a.Selector, _cur))
+        if (SelectorMatcher.MatchesComplex(p, a.Selector, _prev, a.ScopeRoot) != SelectorMatcher.MatchesComplex(p, a.Selector, _cur, a.ScopeRoot))
         {
             AddAffected(p.Index);
         }
@@ -869,7 +873,7 @@ public sealed class LiveDocumentStyles
 
         if (a.ReachesBeside)
         {
-            for (Node sib = p.NextSibling; !sib.IsNull; sib = sib.NextSibling)
+            for (Node sib = _flat ? p.FlatNextSibling : p.NextSibling; !sib.IsNull; sib = _flat ? sib.FlatNextSibling : sib.NextSibling)
             {
                 if (!sib.IsElement)
                 {
@@ -890,6 +894,19 @@ public sealed class LiveDocumentStyles
     {
         if (a.MaxDepth == int.MaxValue)
         {
+            if (_flat)
+            {
+                foreach (Node d in root.FlatDescendants)
+                {
+                    if (d.IsElement)
+                    {
+                        TestOne(d, a);
+                    }
+                }
+
+                return;
+            }
+
             foreach (Node d in root.DescendantElements)
             {
                 TestOne(d, a);
@@ -903,7 +920,7 @@ public sealed class LiveDocumentStyles
         while (_levels.Count > 0)
         {
             (int parent, int level) = _levels.Pop();
-            for (int c = _a.First[parent]; c >= 0; c = _a.Next[c])
+            for (int c = _flat ? _doc.Shadow.FlatFirstChild(_a, parent) : _a.First[parent]; c >= 0; c = _flat ? _doc.Shadow.FlatNextSibling(_a, c) : _a.Next[c])
             {
                 if (_a.Kind[c] != (byte)NodeKind.Element)
                 {
@@ -921,7 +938,7 @@ public sealed class LiveDocumentStyles
 
     private void TestOne(Node e, FocusAnchor a)
     {
-        if (_affectedStamp[e.Index] != _epoch && SelectorMatcher.MatchesComplex(e, a.Selector, _prev) != SelectorMatcher.MatchesComplex(e, a.Selector, _cur))
+        if (_affectedStamp[e.Index] != _epoch && SelectorMatcher.MatchesComplex(e, a.Selector, _prev, a.ScopeRoot) != SelectorMatcher.MatchesComplex(e, a.Selector, _cur, a.ScopeRoot))
         {
             AddAffected(e.Index);
         }
@@ -970,38 +987,50 @@ public sealed class LiveDocumentStyles
         return true;
     }
 
-    // In a document with shadow roots the elements a state change reaches are found by comparing, element by element, the matches of the rules
-    // that read state under the starting context and under the current one (a rule of one tree can read state that moved in another: a host's
-    // :focus, ::slotted() and ::part() with :hover, :focus-within along the flat tree). Only those elements and what they pass to the flat tree
-    // below are cascaded again; the styles are shared objects, so an element that comes out the same keeps its object and is not reported.
-    private HashSet<int> _overlaid = [];
+    // The rules of one tree that style an element of another (:host(...), ::slotted(), ::part()) read state through the element's own chain, so their
+    // matches are compared, under the old and the new state, for the elements they can style: hosts, slotted elements and elements with a part name.
+    private int[]? _scopedCandidates;
+    private readonly List<RuleSel> _scopedOld = [];
+    private readonly List<RuleSel> _scopedNew = [];
 
-    private void RestyleWholeDocument()
+    private void AddScopedAffected()
     {
-        DocumentStyles view = ToSnapshot();
-        HashSet<int> now = view.OverlayKeys();
-        var touched = new HashSet<int>(_overlaid);
-        touched.UnionWith(now);
-        foreach (int i in touched)
+        if (!_flat || !_engine.Db.HasDynamicScoped)
         {
-            ComputedStyle fresh = view.StyleOf(i);
-            if (ReferenceEquals(fresh, _styles[i]))
+            return;
+        }
+
+        if (_scopedCandidates is null)
+        {
+            var list = new List<int>();
+            for (int i = 0; i < _a.Count; i++)
+            {
+                if (_a.Kind[i] == (byte)NodeKind.Element && (_a.Aux[i] >= 0 || _doc.Shadow.AssignedSlot(i) >= 0 || new Node(_doc, i).HasAttribute("part")))
+                {
+                    list.Add(i);
+                }
+            }
+
+            _scopedCandidates = [.. list];
+        }
+
+        foreach (int i in _scopedCandidates)
+        {
+            if (_affectedStamp[i] == _epoch)
             {
                 continue;
             }
 
-            _styles[i] = fresh;
-            if (_changedCount == _changed.Length)
+            var e = new Node(_doc, i);
+            _engine.ScopedMatches(e, _prev, _scopedOld, true);
+            _engine.ScopedMatches(e, _cur, _scopedNew, true);
+            if (!SameMatches(_scopedOld, _scopedNew))
             {
-                Array.Resize(ref _changed, _changed.Length * 2);
+                AddAffected(i);
             }
-
-            _changed[_changedCount++] = i;
         }
-
-        _overlaid = now;
-        _changed.AsSpan(0, _changedCount).Sort();
     }
+
 
     // ---- recomputing the affected elements, parents first, and what inheritance carries below ----
 
@@ -1022,7 +1051,7 @@ public sealed class LiveDocumentStyles
 
         while (_queue.TryDequeue(out int idx, out int depth))
         {
-            int p = _a.Parent[idx];
+            int p = _flat ? _doc.Shadow.FlatParent(_a, idx) : _a.Parent[idx];
             ComputedStyle? parent = p >= 0 && _a.Kind[p] == (byte)NodeKind.Element ? _styles[p] : null;
             // An element no rule match moved for only inherits something new: its winning declarations are the ones it has, so the
             // cascade is not run again, the shared style for them under the new parent is looked up.
@@ -1044,7 +1073,7 @@ public sealed class LiveDocumentStyles
             }
 
             _changed[_changedCount++] = idx;
-            for (int c = _a.First[idx]; c >= 0; c = _a.Next[c])
+            for (int c = _flat ? _doc.Shadow.FlatFirstChild(_a, idx) : _a.First[idx]; c >= 0; c = _flat ? _doc.Shadow.FlatNextSibling(_a, c) : _a.Next[c])
             {
                 if (_a.Kind[c] == (byte)NodeKind.Element && _queuedStamp[c] != _epoch)
                 {

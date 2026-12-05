@@ -1400,7 +1400,7 @@ internal static class SelectorParser
                     Name = lower,
                     Sub = sub,
                     Specificity = new Specificity(0, 1, 0) + sub.MaxSpecificity,
-                    Deps = SelectorDependencies.NeverMatches,
+                    Deps = SelectorDependencies.NeverMatches | sub.Dependencies,
                     Scope = lower == "host" ? ScopeKind.HostFunction : lower == "host-context" ? ScopeKind.HostContext : ScopeKind.None,
                     MentionsHost = scoped,
                 };
@@ -1794,6 +1794,7 @@ internal static class SelectorParser
                 }
 
                 s.Sub = sub;
+                s.Deps |= sub.Dependencies;
                 s.Scope = ScopeKind.Slotted;
                 s.Specificity = new Specificity(0, 0, 1) + sub.MaxSpecificity;
                 return s;

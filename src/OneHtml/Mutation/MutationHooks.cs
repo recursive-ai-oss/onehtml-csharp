@@ -63,6 +63,16 @@ public class MutationHooks
     public virtual void AttributeChangeSteps(MutableNode element, string localName, AttributeNamespace ns, string? oldValue, string? value)
     {
     }
+
+    /// <summary>
+    /// The "fire a slotchange event" step of DOM 4.3.1 "notify mutation observers" (step 6): <paramref name="slot"/> was signalled during the round,
+    /// and the observers have been notified. A script runtime dispatches an event named <c>slotchange</c> that bubbles at the slot. Registered with a local
+    /// name, <c>slot</c> in the HTML namespace selects exactly these calls.
+    /// </summary>
+    /// <param name="slot">A slot whose assigned nodes changed.</param>
+    public virtual void SlotChangeSteps(MutableNode slot)
+    {
+    }
 }
 
 public sealed partial class MutableDocument
@@ -189,7 +199,7 @@ public sealed partial class MutableDocument
         reg.LocalName is null
         || (_kind[slot] == (byte)NodeKind.Element && _ns[slot] == (byte)reg.Ns && string.Equals(_names.NameOf(_name[slot]), reg.LocalName, StringComparison.Ordinal));
 
-    // Inclusive descendants in tree order (template content is a separate tree and not included).
+    // Shadow-including inclusive descendants in tree order (template content is a separate tree and not included).
     private List<int> Subtree(int root)
     {
         var list = new List<int>();
@@ -202,6 +212,13 @@ public sealed partial class MutableDocument
             for (int c = _last[n]; c >= 0; c = _prev[c])
             {
                 stack.Push(c);
+            }
+
+            // Shadow-including tree order: a host's shadow root, with everything in it, comes before the host's children.
+            int hostRoot = RootOfHost(n);
+            if (hostRoot >= 0)
+            {
+                stack.Push(hostRoot);
             }
         }
 
@@ -326,6 +343,24 @@ public sealed partial class MutableDocument
         }
     }
 
+    private void FireSlotChange(int slot)
+    {
+        FireSlotChangeEvent(Make(slot));
+        HookReg[]? regs = _hooks;
+        if (regs is null)
+        {
+            return;
+        }
+
+        foreach (HookReg r in regs)
+        {
+            if (HookMatches(r, slot))
+            {
+                r.Hooks.SlotChangeSteps(Make(slot));
+            }
+        }
+    }
+
     private void FireAttribute(int element, string localName, AttributeNamespace ns, string? oldValue, string? value)
     {
         HookReg[]? regs = _hooks;
@@ -365,7 +400,15 @@ public sealed partial class MutableDocument
                 }
             }
 
-            if (!deep)
+            // DOM 4.5: a clonable shadow root was cloned with the host, children and all, whether or not the clone is deep; its steps run last.
+            int sr = RootOfHost(s);
+            int dr = RootOfHost(d);
+            if (sr >= 0 && dr >= 0)
+            {
+                stack.Push((sr, dr));
+            }
+
+            if (!deep && _kind[s] != (byte)NodeKind.ShadowRoot)
             {
                 continue;
             }

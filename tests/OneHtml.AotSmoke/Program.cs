@@ -2,6 +2,7 @@ using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using RecursiveAI.OneHtml.Events;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
 using RecursiveAI.OneHtml.Encodings;
@@ -349,6 +350,15 @@ bool shadowOk = shadowHost.IsShadowHost && shadowHost.ShadowRoot.Serializable &&
     && shadowHtml.StartsWith("<template shadowrootmode=\"open\" shadowrootserializable=\"\">", StringComparison.Ordinal)
     && shadowDoc.ToLosslessBytes().Length == shadowDoc.Source.Text.Length;
 Console.WriteLine($"shadow={shadowOk} flat={flatCount} slotted={slotted}");
+RecursiveAI.OneHtml.Document scopedDoc = RecursiveAI.OneHtml.Document.Parse("<!doctype html><style>x-a::part(p){color:green} x-a::slotted(b){color:red}</style><x-a id=h><template shadowrootmode=open><style>:host{display:block} ::slotted(b){color:blue}</style><span id=s part=p><slot></slot></span></template><b id=b>t</b></x-a>");
+RecursiveAI.OneHtml.Node scopedRoot = scopedDoc.GetElementById("h").ShadowRoot;
+var adopted = new Dictionary<RecursiveAI.OneHtml.Node, IReadOnlyList<RecursiveAI.OneHtml.Css.ConstructedStyleSheet>> { [scopedRoot] = [RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("span{opacity:.5}")] };
+RecursiveAI.OneHtml.Css.DocumentStyles scopedStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(scopedDoc, null, new RecursiveAI.OneHtml.Css.StyleSourceOptions { ShadowAdoptedStyleSheets = adopted });
+bool scopedOk = scopedStyles.GetStyle(scopedRoot.GetElementById("s")).GetPropertyValue("color") == "green"
+    && scopedStyles.GetStyle(scopedRoot.GetElementById("s")).GetPropertyValue("opacity") == ".5"
+    && scopedStyles.GetStyle(scopedDoc.GetElementById("b")).GetPropertyValue("color") == "blue"
+    && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(":host(.a) ::slotted(p)").GetScope(0).HasSlotted;
+Console.WriteLine($"scoped={scopedOk}");
 
 // The incremental parser: bytes in pieces, a stop at a script, document.write, a nested script, a custom element hook.
 var incr = new RecursiveAI.OneHtml.Parsing.IncrementalParser(new RecursiveAI.OneHtml.Parsing.IncrementalParserOptions
@@ -387,7 +397,28 @@ bool incrOk = incr.IsFinished && incrScripts == 2 && incr.ScriptNestingLevel == 
     && incr.Document.Snapshot().Document.GetElementById("x").IsNull;
 Console.WriteLine($"incremental={incrOk} scripts={incrScripts}");
 
-return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && incrOk ? 0 : 1;
+
+// DOM events: dispatch through a shadow root with retargeting, handlers, a host target, focus delegation and slotchange.
+var evDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><html><body><div id=h><template shadowrootmode=closed shadowrootdelegatesfocus><input id=i><slot id=s></slot></template><b id=l></b></div></body></html>");
+var evSnap = evDoc.Snapshot();
+RecursiveAI.OneHtml.Mutation.MutableNode evHost = evSnap.ToMutable(evSnap.Document.GetElementById("h"));
+RecursiveAI.OneHtml.Mutation.MutableNode evInput = evSnap.ToMutable(evSnap.Document.GetElementById("h").ShadowRoot.FirstChild);
+var evLog = new List<string>();
+var evWindow = new RecursiveAI.OneHtml.Events.HostEventTarget();
+evDoc.EventWindow = evWindow;
+evWindow.AddEventListener("ping", e => evLog.Add("window"));
+evHost.AddEventListener("ping", e => evLog.Add(e.Target.Node == evHost ? "host" : "inner"));
+evHost.SetEventHandler("ping", e => evLog.Add("handler"));
+evInput.AddEventListener("ping", e => evLog.Add(e.ComposedPath().Length.ToString()));
+var evEvent = new RecursiveAI.OneHtml.Events.MouseEvent("ping", bubbles: true, composed: true);
+evInput.DispatchEvent(evEvent);
+bool evFocus = RecursiveAI.OneHtml.Events.Focus.FocusElement(evHost) && RecursiveAI.OneHtml.Events.Focus.FocusedElement(evDoc) == evInput;
+var evOrder = new List<RecursiveAI.OneHtml.Mutation.MutableNode>();
+RecursiveAI.OneHtml.Events.Focus.SequentialOrder(evDoc.Root, evOrder);
+bool eventsOk = string.Join(",", evLog) == "7,host,handler,window";
+Console.WriteLine($"events={eventsOk} focus={evFocus} order={evOrder.Count} log={string.Join(",", evLog)}");
+
+return validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

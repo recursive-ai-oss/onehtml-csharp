@@ -1,0 +1,519 @@
+using System;
+using RecursiveAI.OneHtml.Mutation;
+
+namespace RecursiveAI.OneHtml.Events;
+
+// The activation behaviours OneHtml owns because they only touch DOM and form state: checkbox and radio toggling with its revert,
+// label forwarding, summary toggling its details, and the submit and reset buttons reaching their form (HTML 4.10, 4.11).
+// What touches the outside world (following a link, submitting, popups) goes through EventHostHooks.
+internal static class BuiltInActivation
+{
+    public static bool Has(MutableNode n, EventState st)
+    {
+        if (n.Kind != NodeKind.Element)
+        {
+            return false;
+        }
+
+        if (n.Namespace == ElementNamespace.Html && n.LocalName is "a" or "area" or "input" or "button" or "label" or "summary")
+        {
+            return true;
+        }
+
+        return st.HasActivationRegistrations && st.GetActivation(n) is not null;
+    }
+
+    private sealed class PreState
+    {
+        public bool WasChecked;
+        public MutableNode PreviouslyChecked;
+        public object? Extra;
+    }
+
+    public static object? LegacyPre(MutableNode n, DomEvent e, EventState st)
+    {
+        var state = new PreState();
+        if (n.Namespace == ElementNamespace.Html && n.LocalName == "input")
+        {
+            if (InputType(n) == "checkbox")
+            {
+                state.WasChecked = n.HasAttribute("checked");
+                SetChecked(n, !state.WasChecked);
+            }
+            else if (InputType(n) == "radio")
+            {
+                state.WasChecked = n.HasAttribute("checked");
+                state.PreviouslyChecked = CheckedInGroup(n);
+                SetChecked(n, true);
+                UncheckOthers(n);
+            }
+        }
+
+        if (st.GetActivation(n) is { } extra)
+        {
+            state.Extra = extra.LegacyPreActivation(n, e);
+        }
+
+        return state;
+    }
+
+    public static void LegacyCanceled(MutableNode n, DomEvent e, object? raw, EventState st)
+    {
+        var state = (PreState)raw!;
+        if (n.Namespace == ElementNamespace.Html && n.LocalName == "input")
+        {
+            if (InputType(n) == "checkbox")
+            {
+                SetChecked(n, state.WasChecked);
+            }
+            else if (InputType(n) == "radio")
+            {
+                // HTML: the radio that was checked goes back to checked when it is still in this element's group; otherwise this one is unchecked.
+                MutableNode prev = state.PreviouslyChecked;
+                if (!prev.IsNull && !prev.IsStale && SameGroup(n, prev))
+                {
+                    SetChecked(n, false);
+                    SetChecked(prev, true);
+                }
+                else
+                {
+                    SetChecked(n, false);
+                }
+            }
+        }
+
+        st.GetActivation(n)?.LegacyCanceledActivation(n, e, state.Extra);
+    }
+
+    public static void Activate(MutableNode n, DomEvent e, MutableNode originalTarget, EventHostHooks hooks, EventState st)
+    {
+        if (n.Namespace == ElementNamespace.Html)
+        {
+            switch (n.LocalName)
+            {
+                case "a":
+                case "area":
+                    if (n.HasAttribute("href"))
+                    {
+                        hooks.FollowHyperlink(n, e);
+                    }
+
+                    break;
+                case "input":
+                    ActivateInput(n, e, hooks);
+                    break;
+                case "button":
+                    ActivateButton(n, hooks);
+                    break;
+                case "label":
+                    ActivateLabel(n, e, originalTarget, hooks);
+                    break;
+                case "summary":
+                    ActivateSummary(n);
+                    break;
+            }
+        }
+
+        st.GetActivation(n)?.Activate(n, e);
+    }
+
+    private static void ActivateInput(MutableNode n, DomEvent e, EventHostHooks hooks)
+    {
+        string type = InputType(n);
+        if (type is "checkbox" or "radio")
+        {
+            // HTML 4.10.5.1.15 and .16 input activation behavior.
+            if (n.IsConnected)
+            {
+                EventDispatcher.Dispatch(n, new DomEvent("input", bubbles: true, composed: true), hooks);
+                EventDispatcher.Dispatch(n, new DomEvent("change", bubbles: true), hooks);
+            }
+
+            return;
+        }
+
+        if (IsDisabled(n))
+        {
+            return;
+        }
+
+        switch (type)
+        {
+            case "submit":
+            case "image":
+                SubmitFormOf(n, n, hooks);
+                break;
+            case "reset":
+                ResetFormOf(n, hooks);
+                break;
+        }
+    }
+
+    private static void ActivateButton(MutableNode n, EventHostHooks hooks)
+    {
+        if (IsDisabled(n))
+        {
+            return;
+        }
+
+        string type = (n.GetAttribute("type") ?? string.Empty).ToLowerInvariantAscii();
+        if (type == "reset")
+        {
+            ResetFormOf(n, hooks);
+        }
+        else if (type != "button")
+        {
+            SubmitFormOf(n, n, hooks);
+        }
+    }
+
+    private static void SubmitFormOf(MutableNode control, MutableNode submitter, EventHostHooks hooks)
+    {
+        MutableNode form = FormOwner(control);
+        if (form.IsNull)
+        {
+            return;
+        }
+
+        // HTML 4.10.21.3 "submit": the submit event is cancelable; the host builds the entry list and navigates.
+        var ev = new SubmitEvent("submit", bubbles: true, cancelable: true) { Submitter = submitter };
+        if (EventDispatcher.Dispatch(form, ev, hooks))
+        {
+            hooks.SubmitForm(form, submitter);
+        }
+    }
+
+    private static void ResetFormOf(MutableNode control, EventHostHooks hooks)
+    {
+        MutableNode form = FormOwner(control);
+        if (form.IsNull)
+        {
+            return;
+        }
+
+        if (EventDispatcher.Dispatch(form, new DomEvent("reset", bubbles: true, cancelable: true), hooks))
+        {
+            hooks.ResetForm(form);
+        }
+    }
+
+    private static void ActivateSummary(MutableNode n)
+    {
+        // HTML 4.11.2: a summary that is the first summary child of its details toggles it.
+        MutableNode details = n.Parent;
+        if (details.IsNull || details.Kind != NodeKind.Element || details.Namespace != ElementNamespace.Html || details.LocalName != "details")
+        {
+            return;
+        }
+
+        for (MutableNode c = details.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == NodeKind.Element && c.Namespace == ElementNamespace.Html && c.LocalName == "summary")
+            {
+                if (c == n)
+                {
+                    if (details.HasAttribute("open"))
+                    {
+                        details.RemoveAttribute("open");
+                    }
+                    else
+                    {
+                        details.SetAttribute("open", string.Empty);
+                    }
+                }
+
+                return;
+            }
+        }
+    }
+
+    private static void ActivateLabel(MutableNode label, DomEvent e, MutableNode originalTarget, EventHostHooks hooks)
+    {
+        // HTML 4.10.4: a click on the label's control, or on interactive content inside the label, does nothing more; otherwise the
+        // click is forwarded to the labeled control as a synthetic, untrusted click.
+        MutableNode control = LabeledControl(label);
+        if (control.IsNull)
+        {
+            return;
+        }
+
+        for (MutableNode t = originalTarget; !t.IsNull && t != label; t = t.Parent)
+        {
+            if (t == control || IsInteractiveContent(t))
+            {
+                return;
+            }
+        }
+
+        var click = new MouseEvent("click", bubbles: true, cancelable: true, composed: true);
+        if (e is MouseEvent me)
+        {
+            click.Modifiers = me.Modifiers;
+            click.ClientX = me.ClientX;
+            click.ClientY = me.ClientY;
+            click.ScreenX = me.ScreenX;
+            click.ScreenY = me.ScreenY;
+            click.Button = me.Button;
+            click.Detail = me.Detail;
+        }
+
+        EventDispatcher.Dispatch(control, click, hooks);
+    }
+
+    // ---- helpers over markup ----
+
+    public static string ToLowerInvariantAscii(this string s)
+    {
+        foreach (char c in s)
+        {
+            if (c is >= 'A' and <= 'Z')
+            {
+                return string.Create(s.Length, s, static (span, src) =>
+                {
+                    for (int i = 0; i < src.Length; i++)
+                    {
+                        char ch = src[i];
+                        span[i] = ch is >= 'A' and <= 'Z' ? (char)(ch + 32) : ch;
+                    }
+                });
+            }
+        }
+
+        return s;
+    }
+
+    private static string InputType(MutableNode n) => (n.GetAttribute("type") ?? string.Empty).ToLowerInvariantAscii();
+
+    private static void SetChecked(MutableNode n, bool value)
+    {
+        if (value)
+        {
+            if (!n.HasAttribute("checked"))
+            {
+                n.SetAttribute("checked", string.Empty);
+            }
+        }
+        else if (n.HasAttribute("checked"))
+        {
+            n.RemoveAttribute("checked");
+        }
+    }
+
+    public static bool IsDisabled(MutableNode n)
+    {
+        if (n.Kind != NodeKind.Element || n.Namespace != ElementNamespace.Html || n.LocalName is not ("button" or "input" or "select" or "textarea"))
+        {
+            return false;
+        }
+
+        if (n.HasAttribute("disabled"))
+        {
+            return true;
+        }
+
+        // A control inside a disabled fieldset is disabled, except inside that fieldset's first legend child.
+        MutableNode child = n;
+        for (MutableNode p = n.Parent; !p.IsNull; child = p, p = p.Parent)
+        {
+            if (p.Kind == NodeKind.Element && p.Namespace == ElementNamespace.Html && p.LocalName == "fieldset" && p.HasAttribute("disabled"))
+            {
+                MutableNode firstLegend = default;
+                for (MutableNode c = p.FirstChild; !c.IsNull; c = c.NextSibling)
+                {
+                    if (c.Kind == NodeKind.Element && c.Namespace == ElementNamespace.Html && c.LocalName == "legend")
+                    {
+                        firstLegend = c;
+                        break;
+                    }
+                }
+
+                if (firstLegend.IsNull || firstLegend != child)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public static MutableNode FormOwner(MutableNode control)
+    {
+        if (control.Kind != NodeKind.Element || control.Namespace != ElementNamespace.Html)
+        {
+            return default;
+        }
+
+        string? attr = control.GetAttribute("form");
+        if (attr is not null)
+        {
+            MutableNode byId = FindById(RootOf(control), attr);
+            return !byId.IsNull && byId.Kind == NodeKind.Element && byId.Namespace == ElementNamespace.Html && byId.LocalName == "form" ? byId : default;
+        }
+
+        for (MutableNode p = control.Parent; !p.IsNull; p = p.Parent)
+        {
+            if (p.Kind == NodeKind.Element && p.Namespace == ElementNamespace.Html && p.LocalName == "form")
+            {
+                return p;
+            }
+        }
+
+        return default;
+    }
+
+    private static MutableNode RootOf(MutableNode n)
+    {
+        MutableNode p;
+        while (!(p = n.Parent).IsNull)
+        {
+            n = p;
+        }
+
+        return n;
+    }
+
+    private static MutableNode FindById(MutableNode root, string id)
+    {
+        if (id.Length == 0)
+        {
+            return default;
+        }
+
+        MutableNode n = root;
+        while (!n.IsNull)
+        {
+            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == id)
+            {
+                return n;
+            }
+
+            n = NextPreorder(n, root);
+        }
+
+        return default;
+    }
+
+    internal static MutableNode NextPreorder(MutableNode n, MutableNode scope)
+    {
+        MutableNode c = n.FirstChild;
+        if (!c.IsNull)
+        {
+            return c;
+        }
+
+        while (!n.IsNull && n != scope)
+        {
+            MutableNode s = n.NextSibling;
+            if (!s.IsNull)
+            {
+                return s;
+            }
+
+            n = n.Parent;
+        }
+
+        return default;
+    }
+
+    private static bool IsLabelable(MutableNode n)
+    {
+        if (n.Kind != NodeKind.Element || n.Namespace != ElementNamespace.Html)
+        {
+            return false;
+        }
+
+        return n.LocalName switch
+        {
+            "button" or "meter" or "output" or "progress" or "select" or "textarea" => true,
+            "input" => InputType(n) != "hidden",
+            _ => false,
+        };
+    }
+
+    private static MutableNode LabeledControl(MutableNode label)
+    {
+        string? f = label.GetAttribute("for");
+        if (f is not null)
+        {
+            MutableNode c = FindById(RootOf(label), f);
+            return IsLabelable(c) ? c : default;
+        }
+
+        for (MutableNode n = NextPreorder(label, label); !n.IsNull; n = NextPreorder(n, label))
+        {
+            if (IsLabelable(n))
+            {
+                return n;
+            }
+        }
+
+        return default;
+    }
+
+    private static bool IsInteractiveContent(MutableNode n)
+    {
+        if (n.Kind != NodeKind.Element || n.Namespace != ElementNamespace.Html)
+        {
+            return false;
+        }
+
+        return n.LocalName switch
+        {
+            "a" => n.HasAttribute("href"),
+            "button" or "details" or "embed" or "iframe" or "label" or "select" or "textarea" => true,
+            "input" => InputType(n) != "hidden",
+            "audio" or "video" => n.HasAttribute("controls"),
+            "img" or "object" => n.HasAttribute("usemap"),
+            _ => false,
+        };
+    }
+
+    private static bool IsRadio(MutableNode n) => n.Kind == NodeKind.Element && n.Namespace == ElementNamespace.Html && n.LocalName == "input" && InputType(n) == "radio";
+
+    // HTML 4.10.5.1.16: the group is the radios in the same tree with the same form owner and the same non-empty name.
+    private static bool SameGroup(MutableNode a, MutableNode b)
+    {
+        string name = a.GetAttribute("name") ?? string.Empty;
+        return name.Length > 0 && IsRadio(a) && IsRadio(b) && name == (b.GetAttribute("name") ?? string.Empty)
+            && FormOwner(a) == FormOwner(b) && RootOf(a) == RootOf(b);
+    }
+
+    private static MutableNode CheckedInGroup(MutableNode radio)
+    {
+        string name = radio.GetAttribute("name") ?? string.Empty;
+        if (name.Length == 0)
+        {
+            return default;
+        }
+
+        MutableNode root = RootOf(radio);
+        for (MutableNode n = root; !n.IsNull; n = NextPreorder(n, root))
+        {
+            if (n != radio && n.HasAttribute("checked") && SameGroup(radio, n))
+            {
+                return n;
+            }
+        }
+
+        return default;
+    }
+
+    private static void UncheckOthers(MutableNode radio)
+    {
+        string name = radio.GetAttribute("name") ?? string.Empty;
+        if (name.Length == 0)
+        {
+            return;
+        }
+
+        MutableNode root = RootOf(radio);
+        for (MutableNode n = root; !n.IsNull; n = NextPreorder(n, root))
+        {
+            if (n != radio && n.HasAttribute("checked") && SameGroup(radio, n))
+            {
+                n.RemoveAttribute("checked");
+            }
+        }
+    }
+}

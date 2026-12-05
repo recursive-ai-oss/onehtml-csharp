@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Dom;
 using Xunit;
 

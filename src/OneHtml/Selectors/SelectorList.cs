@@ -58,6 +58,7 @@ internal enum NthKind : byte
 internal enum PseudoKind : byte
 {
     Never,
+    HasSlotted,
     Root,
     Empty,
     FirstChild,
@@ -140,6 +141,9 @@ internal sealed class Simple
 
     /// <summary>Which shadow-scoping selector this is (CSS Scoping 1 §3.2, §3.3; CSS Shadow Parts 1 §4), or <see cref="ScopeKind.None"/>.</summary>
     public ScopeKind Scope;
+
+    /// <summary>True for a host form, and for an :is(), :where() or :not() with a host form somewhere in its arguments: the simple selectors a featureless shadow host can match.</summary>
+    public bool MentionsHost;
 }
 
 /// <summary>The shadow-scoping selectors. The parser accepts them; matching them across shadow boundaries is the cascade's job.</summary>
@@ -202,6 +206,9 @@ internal sealed class ComplexSelector
 
     /// <summary>True when any compound of the selector has a host form (see <see cref="Compound.HasHostForm"/>).</summary>
     public bool HasHostForm;
+
+    /// <summary>True when any simple selector of the last compound mentions a host form (<see cref="Simple.MentionsHost"/>): the selector can match a shadow host from inside its shadow tree.</summary>
+    public bool SubjectMentionsHost;
 
     /// <summary>An item of a forgiving list (<c>:is()</c>, <c>:where()</c>) that did not parse: kept as text, never matches.</summary>
     public bool Invalid;

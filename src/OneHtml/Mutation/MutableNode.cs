@@ -1,4 +1,5 @@
 using System;
+using RecursiveAI.OneHtml.Css;
 using System.Collections;
 using System.Collections.Generic;
 
@@ -104,6 +105,186 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     /// <summary>The DOM <c>textContent</c>: the data of character data, otherwise the data of all descendant text nodes concatenated (not into <c>template</c> content).</summary>
     public string TextContent => D.TextContentOf(S);
 
+    /// <summary><c>getElementById</c> of a tree scope: the first element in tree order below this node (a document, fragment, shadow root or element) whose id is exactly <paramref name="id"/>, or the null node. Never looks into a shadow root or template content.</summary>
+    /// <param name="id">An id; the empty string never matches.</param>
+    public MutableNode GetElementById(string id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (id.Length == 0)
+        {
+            return default;
+        }
+
+        for (MutableNode n = FirstChild; !n.IsNull;)
+        {
+            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == id)
+            {
+                return n;
+            }
+
+            if (!n.FirstChild.IsNull)
+            {
+                n = n.FirstChild;
+                continue;
+            }
+
+            while (!n.IsNull && n.NextSibling.IsNull)
+            {
+                n = n.Parent;
+                if (n.IsNull || n == this)
+                {
+                    return default;
+                }
+            }
+
+            n = n.NextSibling;
+        }
+
+        return default;
+    }
+
+    // ---- shadow DOM ----
+
+    /// <summary>On a shadow host, its shadow root in either mode; otherwise the null node.</summary>
+    public MutableNode ShadowRoot => D.Make(D.RootOfHost(S));
+
+    /// <summary>True for an element that has a shadow root.</summary>
+    public bool IsShadowHost => D.RootOfHost(S) >= 0;
+
+    /// <summary>True for a shadow root.</summary>
+    public bool IsShadowRoot => D.KindOf(S) == (byte)NodeKind.ShadowRoot;
+
+    /// <summary>True for an HTML <c>slot</c> element, wherever it is.</summary>
+    public bool IsSlot => D.IsSlotElement(S);
+
+    /// <summary>For a shadow root, its host; the null node otherwise.</summary>
+    public MutableNode Host => D.Make(D.HostOfRoot(S));
+
+    /// <summary>For a shadow root, its mode; <c>Open</c> otherwise.</summary>
+    public ShadowRootMode ShadowRootMode => D.RootFlag(S, Dom.ShadowBits.Closed) ? ShadowRootMode.Closed : ShadowRootMode.Open;
+
+    /// <summary>For a shadow root, its delegates focus flag.</summary>
+    public bool DelegatesFocus => D.RootFlag(S, Dom.ShadowBits.DelegatesFocus);
+
+    /// <summary>For a shadow root, its slot assignment mode.</summary>
+    public SlotAssignmentMode SlotAssignment => D.RootFlag(S, Dom.ShadowBits.Manual) ? SlotAssignmentMode.Manual : SlotAssignmentMode.Named;
+
+    /// <summary>For a shadow root, its clonable flag.</summary>
+    public bool Clonable => D.RootFlag(S, Dom.ShadowBits.Clonable);
+
+    /// <summary>For a shadow root, its serializable flag.</summary>
+    public bool Serializable => D.RootFlag(S, Dom.ShadowBits.Serializable);
+
+    /// <summary>For a shadow root, whether it came from a <c>template shadowrootmode</c> and has not been through <see cref="AttachShadow"/> since.</summary>
+    public bool IsDeclarativeShadowRoot => D.RootFlag(S, Dom.ShadowBits.Declarative);
+
+    /// <summary>The shadow root whose tree this node is in, or the null node.</summary>
+    public MutableNode ContainingShadowRoot
+    {
+        get
+        {
+            int r = D.TreeRootOf(S);
+            return D.KindOf(r) == (byte)NodeKind.ShadowRoot ? D.Make(r) : default;
+        }
+    }
+
+    /// <summary>DOM <c>getRootNode({ composed })</c>: the root of the tree; with <paramref name="composed"/>, shadow roots are followed to their hosts.</summary>
+    /// <param name="composed">Whether to cross shadow boundaries.</param>
+    public MutableNode GetRootNode(bool composed = false)
+    {
+        int r = D.TreeRootOf(S);
+        int guard = 0;
+        while (composed && D.KindOf(r) == (byte)NodeKind.ShadowRoot && D.HostOfRoot(r) >= 0 && guard++ < 1_000_000)
+        {
+            r = D.TreeRootOf(D.HostOfRoot(r));
+        }
+
+        return D.Make(r);
+    }
+
+    /// <summary>
+    /// <c>Element.attachShadow</c> (DOM 4.9 "attach a shadow root"). On a host whose root was made by a <c>template shadowrootmode</c> and has the same mode,
+    /// the existing root is emptied, no longer counts as declarative, and is returned.
+    /// </summary>
+    /// <param name="init">The mode and flags of the root.</param>
+    /// <returns>The shadow root.</returns>
+    /// <exception cref="DomException"><see cref="DomExceptionKind.NotSupportedError"/> when the element is not an HTML element with a valid shadow host name, its custom element definition disables shadow roots (<see cref="MutableDocument.CustomElementDisablesShadow"/>), or it already has a root that is not a declarative one of the same mode.</exception>
+    public MutableNode AttachShadow(ShadowRootInit init)
+    {
+        ArgumentNullException.ThrowIfNull(init);
+        return D.AttachShadowRoot(S, init, declarative: false);
+    }
+
+    /// <summary>
+    /// The constructed style sheets this document node or shadow root has adopted (<c>adoptedStyleSheets</c>), applied after its own sheets in this order.
+    /// Empty by default. They are not part of a commit's change set: make styles from <see cref="MutableDocument.CreateStyleSourceOptions"/> after changing them.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Set on a node that is neither the document nor a shadow root.</exception>
+    /// <exception cref="ArgumentNullException">Set to null, or a null sheet in the list.</exception>
+    public IReadOnlyList<ConstructedStyleSheet> AdoptedStyleSheets
+    {
+        get => D.AdoptedOf(S);
+        set
+        {
+            if (Kind is not (NodeKind.Document or NodeKind.ShadowRoot))
+            {
+                throw new InvalidOperationException("Only a document or a shadow root adopts style sheets.");
+            }
+
+            D.SetAdopted(S, value);
+        }
+    }
+
+    /// <summary>For an element or text node that is a child of a shadow host, the slot it is assigned to (live); the null node otherwise.</summary>
+    public MutableNode AssignedSlot => D.Make(D.AssignedSlotOf(S));
+
+    /// <summary>The <c>assignedSlot</c> getter of script: <see cref="AssignedSlot"/>, but the null node for a slot in a closed shadow root.</summary>
+    /// <param name="openOnly">True for the script view.</param>
+    public MutableNode GetAssignedSlot(bool openOnly)
+    {
+        MutableNode slot = AssignedSlot;
+        return openOnly && !slot.IsNull && slot.ContainingShadowRoot.ShadowRootMode == ShadowRootMode.Closed ? default : slot;
+    }
+
+    /// <summary><c>HTMLSlotElement.assignedNodes</c>: the nodes assigned to this slot; with <paramref name="flatten"/>, nested slots are replaced by what they hold and an empty slot yields its fallback content.</summary>
+    /// <param name="flatten">Whether to flatten.</param>
+    public IReadOnlyList<MutableNode> GetAssignedNodes(bool flatten = false) => D.AssignedNodesOf(S, flatten);
+
+    /// <summary><c>HTMLSlotElement.assignedElements</c>: <see cref="GetAssignedNodes"/> without text nodes.</summary>
+    /// <param name="flatten">Whether to flatten.</param>
+    public IReadOnlyList<MutableNode> GetAssignedElements(bool flatten = false)
+    {
+        var list = new List<MutableNode>();
+        foreach (MutableNode n in D.AssignedNodesOf(S, flatten))
+        {
+            if (n.Kind == NodeKind.Element)
+            {
+                list.Add(n);
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// <c>HTMLSlotElement.assign</c> (DOM 4.2.2): sets the nodes manually assigned to this slot, in order. Only elements and text nodes count; the rest are
+    /// ignored. A node takes effect when its parent is the host of a shadow root in manual mode and this slot is in that root.
+    /// </summary>
+    /// <param name="nodes">The nodes.</param>
+    /// <exception cref="DomException">This is not a slot, or a node was released or belongs to another document.</exception>
+    public void Assign(params MutableNode[] nodes)
+    {
+        ArgumentNullException.ThrowIfNull(nodes);
+        int slot = S;
+        var slots = new int[nodes.Length];
+        for (int i = 0; i < nodes.Length; i++)
+        {
+            slots[i] = D.Check(nodes[i]);
+        }
+
+        D.AssignManually(slot, slots);
+    }
+
     // ---- structure ----
 
     /// <summary>Appends <paramref name="child"/> (moving it if it has a parent; a fragment inserts its children).</summary>
@@ -208,6 +389,28 @@ public readonly struct MutableNode : IEquatable<MutableNode>
         ArgumentNullException.ThrowIfNull(html);
         D.SetInnerHtml(S, html);
     }
+
+    /// <summary>
+    /// <c>Element.setHTMLUnsafe</c> and <c>ShadowRoot.setHTMLUnsafe</c> (HTML 13.4): like <see cref="SetInnerHtml"/>, but the parser allows declarative
+    /// shadow roots, so a <c>template shadowrootmode</c> below the top level of the markup becomes the shadow root of the element it sits in.
+    /// </summary>
+    /// <param name="html">The markup; scripts stay inert text.</param>
+    /// <exception cref="DomException">The node is not an element or a shadow root, or a limit would be exceeded.</exception>
+    /// <exception cref="HtmlLimitExceededException">The markup exceeds the fragment limits.</exception>
+    public void SetHtmlUnsafe(string html)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        D.SetInnerHtml(S, html, true);
+    }
+
+    /// <summary>
+    /// <c>getHTML</c> (HTML 13.3): the markup of the children, with shadow roots written as <c>template shadowrootmode</c> where the options say.
+    /// <c>innerHTML</c> is the same call with the defaults.
+    /// </summary>
+    /// <param name="serializableShadowRoots">Whether to write roots whose serializable flag is set.</param>
+    /// <param name="shadowRoots">Roots to write whatever their flag, or <see langword="null"/>.</param>
+    /// <exception cref="DomException">The node was released.</exception>
+    public string GetHtml(bool serializableShadowRoots = false, IReadOnlyCollection<MutableNode>? shadowRoots = null) => D.GetHtml(this, serializableShadowRoots, shadowRoots);
 
     /// <summary>Parses markup in the right context and inserts the nodes at <paramref name="position"/> (DOM Parsing <c>insertAdjacentHTML</c>).</summary>
     /// <param name="position">Where to insert.</param>

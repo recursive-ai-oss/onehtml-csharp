@@ -1,0 +1,26 @@
+# Known failures of the Shadow DOM cascade reftests (tests/OneHtml.Tests/WptShadowCascadeTests.cs).
+# Fields, separated by a tab: the WPT-relative path, the reason. A page that now passes must be removed.
+css/css-shadow/css-scoping-shadow-nested-slot-display-override.html	script sets an inline style on an element inside a nested root (needs the imperative API)
+css/css-shadow/css-scoping-shadow-slot-fallback.html	script builds the slot through assignment to a variable the translator does not follow
+css/css-shadow/css-scoping-shadow-slotted-nested.html	script moves a template clone into a root (appendChild of cloned content)
+css/css-shadow/has-slotted-functional-001.tentative.html	tentative :has-slotted(<compound>) proposal, not in the specs; the plain :has-slotted is implemented
+css/css-shadow/has-slotted-functional-004.tentative.html	tentative :has-slotted(<compound>) proposal, not in the specs; the plain :has-slotted is implemented
+css/css-shadow/has-slotted-functional-006.tentative.html	tentative :has-slotted(<compound>) proposal, not in the specs; the plain :has-slotted is implemented
+css/css-shadow/has-slotted-functional-007.tentative.html	tentative :has-slotted(<compound>) proposal, not in the specs; the plain :has-slotted is implemented
+css/css-shadow/has-slotted-functional-flattened-001.tentative.html	tentative :has-slotted(<compound>) proposal, not in the specs; the plain :has-slotted is implemented
+css/css-shadow/has-slotted-functional-flattened-004.tentative.html	tentative :has-slotted(<compound>) proposal, not in the specs; the plain :has-slotted is implemented
+css/css-shadow/has-slotted-functional-flattened-006.tentative.html	tentative :has-slotted(<compound>) proposal, not in the specs; the plain :has-slotted is implemented
+css/css-shadow/part/animation-part.html	JavaScript class definition (custom element); rendering of animations is onerender's
+css/css-shadow/part/exportparts-different-scope.html	JavaScript custom element definition builds the trees
+css/css-shadow/part/interaction-with-nested-pseudo-class.html	focus event listener and screenshot hook (script and rendering)
+css/css-shadow/part/interaction-with-placeholder.html	test helper script installs custom elements (JavaScript)
+css/css-shadow/part/part-after-combinator-invalidation.html	onload script mutates classes (imperative API)
+css/css-shadow/reslot-text-inheritance.html	script removes the name attribute of a slot inside a root; covered by the live restyle tests
+css/css-shadow/shadow-directionality-002.tentative.html	creates elements with createElement (imperative API)
+css/css-shadow/shadow-disabled-sheet-001.html	sheet.disabled through styleSheets[]; covered by the disabled-attribute test
+css/css-shadow/shadow-fallback-dynamic-004.html	creates a slot with createElement (imperative API)
+css/css-shadow/shadow-host-with-before-after.html	reads getComputedStyle in script (testharness part); pseudo styles covered by unit tests
+css/css-shadow/shadow-reassign-dynamic-004.html	onload script reassigns slots (imperative API)
+css/css-shadow/shadow-root-insert-into-document.html	creates host with createElement and inserts it (imperative API)
+css/css-shadow/slotted-details-content.html	::details-content is an anonymous box of details that onerender styles; no computed style here
+css/css-shadow/slotted-with-pseudo-element.html	script helper function attaches roots per case (JavaScript function)

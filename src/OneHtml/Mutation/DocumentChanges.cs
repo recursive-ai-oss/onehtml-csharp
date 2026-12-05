@@ -115,7 +115,29 @@ public sealed class DocumentChanges
         IsApproximate = approximate;
     }
 
+    /// <summary>
+    /// Nodes whose children in the flat tree (CSS Scoping 2.2) may have changed, every one that changed included: parents whose child list
+    /// changed (a shadow root's changes are reported on its host; light children of a host and fallback content of a filled slot are not in
+    /// the flat tree and are not reported), hosts that gained a root, and slots whose assigned nodes changed. A renderer relayouts these
+    /// without comparing flat trees. May name a node whose list ended up as it began.
+    /// </summary>
+    public IReadOnlyList<MutableNode> FlatChildrenChanged { get; internal init; } = [];
+
+    /// <summary>The slots signalled during the commit (DOM "signal a slot change"): their assigned nodes changed, or they are empty and a child was added or removed. The event dispatcher fires <c>slotchange</c> at them; see <see cref="MutableDocument.TakeSlotChanges"/>.</summary>
+    public IReadOnlyList<MutableNode> SlotsChanged { get; internal init; } = [];
+
+    /// <summary>The shadow roots attached during the commit (also listed in <see cref="Inserted"/>, with the null node as their parent).</summary>
+    public IReadOnlyList<MutableNode> ShadowRootsAttached { get; internal init; } = [];
+
     internal static DocumentChanges Empty(long version) => new(version, version, [], [], [], [], [], [], [], [], StyleImpact.None, false);
+
+    internal DocumentChanges WithShadow(IReadOnlyList<MutableNode> flat, IReadOnlyList<MutableNode> slots, IReadOnlyList<MutableNode> roots) =>
+        new(FromVersion, ToVersion, Inserted, Removed, Moved, Attributes, Classes, InlineStyles, Text, ChildListChanged, Impact, IsApproximate)
+        {
+            FlatChildrenChanged = flat,
+            SlotsChanged = slots,
+            ShadowRootsAttached = roots,
+        };
 
     /// <summary>The version the changes start from.</summary>
     public long FromVersion { get; }
@@ -124,7 +146,7 @@ public sealed class DocumentChanges
     public long ToVersion { get; }
 
     /// <summary>True when nothing is listed and <see cref="IsApproximate"/> is false.</summary>
-    public bool IsEmpty => !IsApproximate && Inserted.Count == 0 && Removed.Count == 0 && Moved.Count == 0 && Attributes.Count == 0 && Text.Count == 0 && ChildListChanged.Count == 0;
+    public bool IsEmpty => !IsApproximate && Inserted.Count == 0 && Removed.Count == 0 && Moved.Count == 0 && Attributes.Count == 0 && Text.Count == 0 && ChildListChanged.Count == 0 && FlatChildrenChanged.Count == 0 && SlotsChanged.Count == 0 && ShadowRootsAttached.Count == 0;
 
     /// <summary>What the changes mean for style.</summary>
     public StyleImpact Impact { get; }

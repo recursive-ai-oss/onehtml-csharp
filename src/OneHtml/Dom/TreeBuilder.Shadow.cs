@@ -55,6 +55,11 @@ internal sealed partial class TreeBuilder
             return false;
         }
 
+        if (_options.CustomElementDisablesShadow is { } disables && IsValidCustomElementName(_names.NameOf(_a.Name[host])) && disables(_names.NameOf(_a.Name[host])))
+        {
+            return false;
+        }
+
         int template = CreateElement(ref t, Html, t.Name, Adjust.None);
 
         // The content fragment CreateElement made for the template becomes the shadow root.

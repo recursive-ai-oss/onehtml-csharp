@@ -540,6 +540,7 @@ internal static class SelectorParser
 
         cs.Specificity = spec;
         cs.Deps = deps;
+        cs.SubjectMentionsHost = Array.Exists(cs.Compounds[^1].Parts, x => x.MentionsHost);
 
         // The bucket key of the rightmost compound: id, else class, else type.
         Compound last = cs.Compounds[^1];
@@ -1084,6 +1085,7 @@ internal static class SelectorParser
         ["future"] = PseudoKind.Never,
         ["target-current"] = PseudoKind.Never,
         ["host"] = PseudoKind.Never,
+        ["has-slotted"] = PseudoKind.HasSlotted,
         ["active-view-transition"] = PseudoKind.Never,
         ["xr-overlay"] = PseudoKind.Never,
     };
@@ -1243,10 +1245,10 @@ internal static class SelectorParser
             return null;
         }
 
-        var s = new Simple { Kind = SimpleKind.PseudoClass, Pseudo = kind, Name = lower, Specificity = new Specificity(0, 1, 0), Scope = lower == "host" ? ScopeKind.Host : ScopeKind.None };
+        var s = new Simple { Kind = SimpleKind.PseudoClass, Pseudo = kind, Name = lower, Specificity = new Specificity(0, 1, 0), Scope = lower == "host" ? ScopeKind.Host : ScopeKind.None, MentionsHost = lower == "host" };
         s.Deps = kind switch
         {
-            PseudoKind.Root or PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Defined or PseudoKind.HeadingAny => SelectorDependencies.None,
+            PseudoKind.Root or PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Defined or PseudoKind.HeadingAny or PseudoKind.HasSlotted => SelectorDependencies.None,
             PseudoKind.Empty => SelectorDependencies.Empty,
             PseudoKind.FirstChild or PseudoKind.LastChild or PseudoKind.OnlyChild or PseudoKind.FirstOfType or PseudoKind.LastOfType or PseudoKind.OnlyOfType => SelectorDependencies.Structural,
             PseudoKind.Scope => SelectorDependencies.Scope,
@@ -1303,8 +1305,18 @@ internal static class SelectorParser
                     return null;
                 }
 
+                bool mentionsHost = false;
+                if (!isHas)
+                {
+                    foreach (ComplexSelector item in sub.Items)
+                    {
+                        mentionsHost |= !item.Invalid && Array.Exists(item.Compounds[^1].Parts, x => x.MentionsHost);
+                    }
+                }
+
                 return new Simple
                 {
+                    MentionsHost = mentionsHost,
                     Kind = SimpleKind.Logical,
                     Name = lower,
                     Logical = lower switch { "not" => LogicalKind.Not, "is" => LogicalKind.Is, "where" => LogicalKind.Where, _ => LogicalKind.Has },
@@ -1390,6 +1402,7 @@ internal static class SelectorParser
                     Specificity = new Specificity(0, 1, 0) + sub.MaxSpecificity,
                     Deps = SelectorDependencies.NeverMatches,
                     Scope = lower == "host" ? ScopeKind.HostFunction : lower == "host-context" ? ScopeKind.HostContext : ScopeKind.None,
+                    MentionsHost = scoped,
                 };
             }
 

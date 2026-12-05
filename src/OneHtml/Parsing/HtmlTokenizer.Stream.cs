@@ -28,8 +28,12 @@ public sealed partial class HtmlTokenizer
         get => _final;
         set
         {
-            _final = value;
-            _backoffUntil = 0;
+            // Run sets this on every call; only a change may end the wait for a long token to grow.
+            if (_final != value)
+            {
+                _final = value;
+                _backoffUntil = 0;
+            }
         }
     }
 

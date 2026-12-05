@@ -190,5 +190,17 @@ public sealed class MutableDocumentOptions
     public ParseLimits? FragmentLimits { get; init; }
 
     /// <summary>The initial value of <see cref="MutableDocument.AdoptedSheetSpecifierResolver"/>, so that roots a document is made with (parsed, or copied from a snapshot) resolve their <c>shadowrootadoptedstylesheets</c> specifiers. Default null: none resolve.</summary>
-    public MutableDocument.AdoptedSheetResolver? AdoptedSheetSpecifierResolver { get; init; }
+    public MutableDocument.AdoptedSheetResolver? AdoptedSheetSpecifierResolver
+    {
+        get => _specifierResolver;
+        init
+        {
+            _specifierResolver = value;
+            ResolveSpecs = value is null ? null : MutableDocument.ResolveSpecsHook;
+        }
+    }
+
+    private MutableDocument.AdoptedSheetResolver? _specifierResolver;
+
+    internal Action<MutableDocument, int, string>? ResolveSpecs { get; private set; }
 }

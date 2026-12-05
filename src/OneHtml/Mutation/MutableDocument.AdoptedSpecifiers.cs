@@ -58,7 +58,23 @@ public sealed partial class MutableDocument
     /// the source's). The attribute value is split at ASCII whitespace into an ordered set (duplicates dropped, exact string comparison), and each token
     /// that resolves adds one entry to the root's <see cref="MutableNode.AdoptedStyleSheets"/> in order. Not part of any commit.
     /// </summary>
-    public AdoptedSheetResolver? AdoptedSheetSpecifierResolver { get; set; }
+    public AdoptedSheetResolver? AdoptedSheetSpecifierResolver
+    {
+        get => _specifierResolver;
+        set
+        {
+            _specifierResolver = value;
+            _resolveSpecs = value is null ? null : ResolveSpecsHook;
+        }
+    }
+
+    private AdoptedSheetResolver? _specifierResolver;
+
+    // The only reference from the parse and clone paths to the specifier code, so a program that never sets a resolver keeps none of it. The options
+    // type installs the same delegate (see MutableDocumentOptions) because creating a document would otherwise reach the setter above.
+    private Action<MutableDocument, int, string>? _resolveSpecs;
+
+    internal static void ResolveSpecsHook(MutableDocument d, int root, string value) => d.ResolveAdoptedSpecs(root, value);
 
     /// <summary>
     /// Reports that the sheet a <see cref="AdoptedSheetResolution.Pending"/> answer promised has arrived: in every document node and shadow root of this
@@ -75,6 +91,11 @@ public sealed partial class MutableDocument
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(sheet);
         List<(ulong Key, ConstructedStyleSheet[] Next)>? changes = null;
+        if (_adoptedNow is null)
+        {
+            return 0;
+        }
+
         foreach (KeyValuePair<ulong, ConstructedStyleSheet[]> kv in _adoptedNow)
         {
             ConstructedStyleSheet[]? next = null;
@@ -110,7 +131,7 @@ public sealed partial class MutableDocument
     // against the document's own maps, so a copy made in another document resolves anew and a document without a resolver adopts nothing.
     private void ResolveAdoptedSpecs(int root, string value)
     {
-        AdoptedSheetResolver? resolver = AdoptedSheetSpecifierResolver;
+        AdoptedSheetResolver? resolver = _specifierResolver;
         if (resolver is null)
         {
             return;

@@ -180,7 +180,7 @@ public sealed partial class MutableDocument
         }
 
         (_adoptedSpecs ??= [])[s] = value;
-        ResolveAdoptedSpecs(s, value);
+        _resolveSpecs?.Invoke(this, s, value);
     }
 
     private Dictionary<int, string>? _refTargets;

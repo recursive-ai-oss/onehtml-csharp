@@ -1900,6 +1900,7 @@ public sealed partial class MutableDocument
         Dictionary<int, KeyValuePair<string, string>[]>? aria = null;
         Dictionary<int, string>? isValues = null;
         HashSet<int>? registryAttrs = null;
+        HashSet<int>? faces = null;
         for (int i = 0; i < order.Count; i++)
         {
             int s = order[i];
@@ -1926,6 +1927,11 @@ public sealed partial class MutableDocument
             CustomElementState st = CeState(s);
             undefined[i] = st is not (CustomElementState.Uncustomized or CustomElementState.Custom);
             CeData? data = CeGet(s);
+            if (CeIsFormAssociated(s))
+            {
+                (faces ??= []).Add(i);
+            }
+
             if (data?.IsValue is { } iv && AttrValueOf(s, "is") is null)
             {
                 (isValues ??= [])[i] = iv;
@@ -1956,6 +1962,6 @@ public sealed partial class MutableDocument
             }
         }
 
-        return new CustomElementFacts(undefined, states, aria, isValues, registryAttrs);
+        return new CustomElementFacts(undefined, states, aria, isValues, registryAttrs, faces);
     }
 }

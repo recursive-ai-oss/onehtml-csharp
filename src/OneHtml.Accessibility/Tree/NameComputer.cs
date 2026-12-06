@@ -32,7 +32,8 @@ internal sealed class LabelIndex
             case "input":
                 return HtmlSemantics.GetInputType(n) != HtmlInputType.Hidden;
             default:
-                return false;
+                // HTML 4.10.2: form-associated custom elements are labelable.
+                return n.Document!.IsFormAssociatedCustomElement(n);
         }
     }
 
@@ -875,6 +876,12 @@ internal sealed class NameComputer
                 steps.Add(new NativeStep(StepKind.Attr, "label", null, null));
                 break;
             default:
+                // HTML 4.10.2 and HTML-AAM: a form-associated custom element is labelable, so its labels name it like a native control's.
+                if (LabelIndex.IsLabelable(n))
+                {
+                    steps.Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
+                }
+
                 break;
         }
 

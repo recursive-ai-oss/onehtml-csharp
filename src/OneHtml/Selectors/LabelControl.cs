@@ -143,7 +143,8 @@ internal static class LabelControl
         {
             "button" or "meter" or "output" or "progress" or "select" or "textarea" => true,
             "input" => !(n.TryGetAttributeValue("type", out ReadOnlySpan<char> type) && type.Equals("hidden", StringComparison.OrdinalIgnoreCase)),
-            _ => false,
+            // HTML 4.10.2: form-associated custom elements are labelable.
+            _ => n.Document!.IsFormAssociatedCustomElement(n),
         };
     }
 }

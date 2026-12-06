@@ -57,6 +57,7 @@ internal sealed partial class EditModel
         {
             ScriptingEnabled = baseDocument.ScriptingEnabled,
             ContentLanguage = baseDocument.ContentLanguage,
+            FormAssociatedCustomElement = baseDocument.FormAssociatedCustomElement,
             IsXmlContent = baseDocument.IsXmlContent,
         };
         TouchedBy = new List<RegionKey>[editCount];

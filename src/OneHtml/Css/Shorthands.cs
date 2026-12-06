@@ -69,7 +69,7 @@ public sealed class ShorthandExpansion
 /// box-model shorthands (<c>margin</c>, <c>padding</c>, <c>inset</c>, <c>border-*</c>, <c>overflow</c>, <c>gap</c>), <c>outline</c>,
 /// <c>border-block</c> and <c>border-inline</c>, <c>text-decoration</c>, <c>list-style</c>, <c>white-space</c>, <c>text-wrap</c>, <c>font</c>,
 /// <c>background</c> (and <c>background-position</c>), <c>transition</c> and <c>animation</c>, <c>place-content</c>, <c>place-items</c>, <c>place-self</c>,
-/// <c>columns</c>, <c>container</c>, <c>grid-area</c>, <c>grid-row</c>, <c>grid-column</c>, <c>font-variant</c>, <c>font-synthesis</c>, <c>flex</c>, <c>flex-flow</c>, <c>size</c>, <c>animation-range</c>, <c>border-image</c>, <c>text-box</c>, <c>grid-template</c>, <c>grid</c>, <c>mask</c>, <c>offset</c> and <c>border-radius</c>. Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
+/// <c>columns</c>, <c>container</c>, <c>grid-area</c>, <c>grid-row</c>, <c>grid-column</c>, <c>font-variant</c>, <c>font-synthesis</c>, <c>flex</c>, <c>flex-flow</c>, <c>size</c>, <c>animation-range</c>, <c>border-image</c>, <c>text-box</c>, <c>grid-template</c>, <c>grid</c>, <c>mask</c>, <c>offset</c>, <c>border-radius</c>, the side forms <c>border-top-radius</c> and the like, and the <c>corner-*</c> shorthands (with <c>corner-*-shape</c> as plain sides lists). Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
 /// </summary>
 public static partial class Shorthands
 {
@@ -160,6 +160,8 @@ public static partial class Shorthands
             Kind.Mask => Mask(r, slots),
             Kind.Offset => Offset(r, slots),
             Kind.BorderRadius => BorderRadius(r, slots),
+            Kind.SideRadius => SideRadius(r, info, slots),
+            Kind.Corner => Corner(r, info, slots),
             _ => false,
         };
         if (!ok)
@@ -226,6 +228,8 @@ public static partial class Shorthands
         Mask,
         Offset,
         BorderRadius,
+        SideRadius,
+        Corner,
     }
 
     private struct Slot
@@ -272,6 +276,20 @@ public static partial class Shorthands
         }
 
         string[] l = info.Longhands;
+
+        // CSS Borders 4 sections 4 and 5: border-top-radius and the other side forms of border-radius, then the corner-* shorthands that combine a
+        // shape with its radius. corner-*-shape shorthands are plain one-to-four-value sides lists (below).
+        if (info.Name.StartsWith("border-", StringComparison.Ordinal) && info.Name.EndsWith("-radius", StringComparison.Ordinal) && l.Length == 2)
+        {
+            return Kind.SideRadius;
+        }
+
+        if (info.Name.StartsWith("corner", StringComparison.Ordinal) && !info.Name.EndsWith("-shape", StringComparison.Ordinal) && l.Length == 2
+            && Array.Exists(l, x => x.EndsWith("-shape", StringComparison.Ordinal)) && Array.Exists(l, x => x.EndsWith("radius", StringComparison.Ordinal)))
+        {
+            return Kind.Corner;
+        }
+
         if (PairShorthands.Contains(info.Name) && l.Length == 2)
         {
             return Kind.Sides;
@@ -476,6 +494,11 @@ public static partial class Shorthands
         if (shorthand.EndsWith("-color", StringComparison.Ordinal) && shorthand.StartsWith("border", StringComparison.Ordinal))
         {
             return ValueKinds.Color(r, i);
+        }
+
+        if (shorthand.StartsWith("corner-", StringComparison.Ordinal) && shorthand.EndsWith("-shape", StringComparison.Ordinal))
+        {
+            return ValueGrammar.ValidateNamed("corner-shape-value", r.Sub(i, end)) ? end : -1;
         }
 
         if (shorthand == "overflow")

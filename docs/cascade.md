@@ -600,6 +600,28 @@ CSS Anchor Positioning 1 sections 3.2 and 4.1. The library has no layout, so it 
 - **`border-radius`** expands to the four corner longhands (`<length-percentage [0,∞]>{1,4} [ / <length-percentage [0,∞]>{1,4} ]?`; each corner holds
   `horizontal vertical`, or one value when equal), so later corner declarations override it and the corners read as Chrome gives them. `GetPropertyValue` and
   `GetComputedValue` write it back as the shortest value.
+- **Corner shapes** (CSS Borders 4 sections 4 and 5). The eight `corner-<corner>-shape` longhands (`corner-top-left-shape` ... and `corner-start-start-shape` ...) take
+  `round | scoop | bevel | notch | square | squircle | superellipse(<number> | infinity | -infinity)`. A logical shape maps to the physical corner that the logical radius
+  `border-<block>-<inline>-radius` maps to, under the same writing-mode and direction rule, so a logical and a physical shape of one corner are ordered by declaration
+  order like any other logical pair. The computed shape is the `superellipse()` it stands for (round 1, scoop -1, bevel 0, notch -infinity, square infinity, squircle 2);
+  a `superellipse()` keeps its number (a math function folded, `superellipse( -1)` written `superellipse(-1)`).
+  - Shape shorthands: `corner-shape` (one to four values, copied around like `margin`), `corner-top|right|bottom|left-shape` and `corner-block|inline-start|end-shape` (one
+    or two values, in the order of the longhands the table lists). A value that is not a shape makes the declaration invalid.
+  - Radius side shorthands: `border-top|right|bottom|left-radius` and `border-block|inline-start|end-radius`
+    (`<length-percentage [0,∞]>{1,2} [ / <length-percentage [0,∞]>{1,2} ]?`: the first value is the horizontal radius of the first corner the table lists for the side, the
+    second the other corner's, and values after the slash are the vertical radii).
+  - Combined shorthands `<shape> || <radius>`, either part optional and in either order, each at most once: `corner` (shape `{1,4}`, radius as `border-radius`), the side forms
+    `corner-top|right|bottom|left` and `corner-block|inline-start|end` (shape `{1,2}`, radius as the side forms), and the single corners `corner-top-left` ... and
+    `corner-start-start` ... (one shape; a radius of one or two values, or one value each side of a slash, `10px / 5px notch`). A part left out resets its longhands to their
+    initial values, so `corner: 10px` also resets every shape to `round`. A run of shape keywords stops at the first radius component and a second run is invalid
+    (`round 10px round`), as is a radius that is not non-negative or has the wrong number of values. The shorthands are not mapped by the logical map; they expand to their
+    longhands (logical ones for the logical forms) before the cascade.
+  - Computed values of the shorthands (`GetComputedValue`, `GetPropertyValue`): shapes first, in the shortest one-to-four form, then the radii as `border-radius` writes them
+    (a lone corner writes `horizontal vertical`, with no slash). In the combined forms a part that is initial in every corner (all shapes `superellipse(1)`, all radii `0px`)
+    is left out, and when both are, the value is `0px`; `0%` is not `0px`, so `0% bevel` is `superellipse(0) 0%`. A logical shorthand reads its logical corners, so under
+    `direction: rtl` `corner-block-start` still lists its start-start corner first. The written specified value of these shorthands is not serialized by the library.
+  - Tests: `CornerShapeTests` (order for every corner under horizontal-tb ltr and rtl, vertical-rl ltr and rtl, vertical-lr; expansion, resets, invalid forms, computed forms) and
+    `WptCornerShapeTests` (the pages under `testdata/wpt/corner-shape`, with `expectations.txt` for the calls the replay cannot evaluate).
 - **Border shorthands in computed values** (`GetComputedValue`; built from the computed longhands, as Chrome does): `border`, `border-top|right|bottom|left`,
   `border-width|style|color` (one to four values), `border-block`, `border-inline` and their `-start`/`-end`, `-width`, `-style` and `-color` forms, and `border-image`
   (with a source: `source slice / width / outset repeat`, all written; without one `none`). A shorthand whose sides differ is the empty string, as in CSSOM.

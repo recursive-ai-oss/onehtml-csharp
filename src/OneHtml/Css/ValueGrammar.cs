@@ -68,6 +68,8 @@ internal static partial class ValueGrammar
         ["box-size"] = "min-content | max-content | fit-content | fit-content(<length-percentage [0,\u221E]>) | stretch | contain | -webkit-fill-available | -moz-available | <length-percentage [0,\u221E]>",
         ["transform-function"] = "matrix(<number>#{6}) | matrix3d(<number>#{16}) | translate(<length-percentage>#{1,2}) | translatex(<length-percentage>) | translatey(<length-percentage>) | translatez(<length>) | translate3d(<length-percentage> , <length-percentage> , <length>) | scale(<number-or-percentage>#{1,2}) | scalex(<number-or-percentage>) | scaley(<number-or-percentage>) | scalez(<number-or-percentage>) | scale3d(<number-or-percentage>#{3}) | rotate(<angle>|<zero>) | rotatex(<angle>|<zero>) | rotatey(<angle>|<zero>) | rotatez(<angle>|<zero>) | rotate3d(<number> , <number> , <number> , [ <angle> | <zero> ]) | skew(<angle-or-zero>#{1,2}) | skewx(<angle-or-zero>) | skewy(<angle-or-zero>) | perspective([ <length [0,∞]> | none ])",
         ["number-or-percentage"] = "<number> | <percentage>",
+        // CSS Borders 4 section 4.1 (corner-shape).
+        ["corner-shape-value"] = "round | scoop | bevel | notch | square | squircle | superellipse(<number> | infinity | -infinity)",
         ["angle-or-zero"] = "<angle> | <zero>",
     };
 

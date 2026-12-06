@@ -28,6 +28,10 @@ internal static class PseudoNames
         PseudoElementKind.Backdrop => "backdrop",
         PseudoElementKind.BeforeMarker => "before::marker",
         PseudoElementKind.AfterMarker => "after::marker",
+        PseudoElementKind.ScrollMarker => "scroll-marker",
+        PseudoElementKind.Column => "column",
+        PseudoElementKind.ColumnScrollMarker => "column::scroll-marker",
+        PseudoElementKind.ColumnScrollMarkerGroup => "column::scroll-marker-group",
         >= PseudoElementKind.ScrollButtonUp and <= PseudoElementKind.ScrollButtonNext => ScrollButtonNames[kind - PseudoElementKind.ScrollButtonUp],
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
@@ -49,10 +53,25 @@ internal static class PseudoNames
     /// </summary>
     public static IReadOnlyList<string> Canonicals(Simple[] parts)
     {
+        // The columns of a generated box (::before::column) are not served: only the element's own multicol columns have a style.
+        for (int i = 1; i < parts.Length; i++)
+        {
+            if (parts[i] is { Kind: SimpleKind.PseudoElement, Name: "column" } && parts[i - 1] is { Kind: SimpleKind.PseudoElement, Name: "before" or "after" })
+            {
+                return [];
+            }
+        }
+
         // ::before::marker and ::after::marker are the markers of generated boxes, a style of their own (CSS Pseudo-Elements 4 section 4.2).
         if (parts.Length >= 2 && parts[^1] is { Kind: SimpleKind.PseudoElement, Name: "marker" } && parts[^2] is { Kind: SimpleKind.PseudoElement, Name: "before" or "after" } generated)
         {
             return [generated.Name + "::marker"];
+        }
+
+        // ::column::scroll-marker and ::column::scroll-marker-group (CSS Multicol 2) style the markers of a multicol container's columns.
+        if (parts.Length >= 2 && parts[^2] is { Kind: SimpleKind.PseudoElement, Name: "column" } && parts[^1] is { Kind: SimpleKind.PseudoElement, Name: "scroll-marker" or "scroll-marker-group" } inner)
+        {
+            return ["column::" + inner.Name];
         }
 
         return Canonicals(parts[^1]);
@@ -128,7 +147,7 @@ internal static class PseudoNames
     public static string? Canonical(string? selectorName) => selectorName switch
     {
         "before" or "after" or "marker" or "selection" or "placeholder" or "slider-thumb" or "slider-track" or "slider-fill" or "first-line" or "first-letter"
-            or "scroll-marker-group" or "spelling-error" or "grammar-error" or "target-text" or "file-selector-button" or "details-content" or "backdrop" => selectorName,
+            or "scroll-marker-group" or "scroll-marker" or "column" or "spelling-error" or "grammar-error" or "target-text" or "file-selector-button" or "details-content" or "backdrop" => selectorName,
         "-webkit-input-placeholder" => "placeholder",
         "-webkit-slider-thumb" or "-moz-range-thumb" => "slider-thumb",
         "-webkit-slider-runnable-track" or "-moz-range-track" => "slider-track",
@@ -140,7 +159,8 @@ internal static class PseudoNames
     public static bool IsMissingBox(Node element, PseudoElementKind kind) => kind switch
     {
         PseudoElementKind.Placeholder => !ElementState.HasPlaceholderBox(element),
-        PseudoElementKind.SliderThumb or PseudoElementKind.SliderTrack or PseudoElementKind.SliderFill => !ElementState.HasRangeBox(element),
+        PseudoElementKind.SliderThumb => !ElementState.HasRangeBox(element),
+        PseudoElementKind.SliderTrack or PseudoElementKind.SliderFill => !ElementState.HasRangeBox(element) && !ElementState.IsMeter(element),
         PseudoElementKind.FileSelectorButton => ElementState.GetInputType(element) != InputType.File,
         PseudoElementKind.DetailsContent => !ElementState.IsDetails(element),
         _ => false,

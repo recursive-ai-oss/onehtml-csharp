@@ -46,7 +46,7 @@ public sealed class AxeDifferentialTests
         AxeTargets.Resolve(doc, Ref("#m", "//div[@id='d']/p[2]"), out how);
         Assert.Equal("xpath!selector", how);
 
-        Node bad = AxeTargets.Resolve(doc, Ref("p[¿", "//div[@id='d']/p[2]"), out how);
+        Node bad = AxeTargets.Resolve(doc, Ref("p[!", "//div[@id='d']/p[2]"), out how);
         Assert.Equal("xpath(selector-error)", how);
         Assert.False(bad.IsNull);
 

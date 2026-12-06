@@ -4,6 +4,26 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **Cheaper DOM scripting.** A `DomEvent` no longer allocates its dispatch path when it is built: the path exists only during a dispatch and comes from a per-thread spare, so an event costs 152 bytes (was 816) dispatched or not, and a reused event still allocates nothing. A `MutableDocument` transaction keeps its per-node base records in a pool indexed by slot instead of a dictionary of new objects, `Release` and the commit classification reuse their work lists, and `SerializeChildren` sizes its work by the subtree. Per node, indicative: `SetTextContent` 350 to 296 bytes and about 2x faster, `AppendChild` 180 to 116 bytes, create + text + append + commit 1,476 to 1,024 bytes and about 2.7x faster, the commit alone 677 to 375 bytes (see `bench/README.md`). No behaviour change.
+
+### Added
+
+- **Several current scroll targets for `:target-current`**, one per scroll marker group. `StyleContext.TargetCurrentSet` / `WithTargetCurrentSet`, `ElementStateChange.TargetCurrentSet`, `TargetCurrentAdd`, `TargetCurrentRemove` (and `With...` forms), `LiveDocumentStyles.TargetCurrentSet`, `InteractionState.TargetCurrentNodes`, and `MutableDocument.SetTargetCurrent`, `TargetCurrentElements` and `ClearTargetCurrent`. The single-node members are the one-element case and are unchanged. Only elements entering or leaving the set restyle. See `docs/cascade.md`.
+- **Scroll markers and column pseudo-elements** (CSS Overflow 5 section 3.3, CSS Multicol 2). `PseudoElementKind.ScrollMarker` (`::scroll-marker`), `Column` (`::column`), `ColumnScrollMarker` (`::column::scroll-marker`) and `ColumnScrollMarkerGroup` (`::column::scroll-marker-group`) are served by `DocumentStyles.GetPseudoStyle` and `LiveDocumentStyles.GetPseudoStyle`, one style per multicol element for the column forms. `:target-current` is host-fed like `:hover`: `StyleContext.TargetCurrent`, `ElementStateChange.TargetCurrent` / `WithTargetCurrent`, `LiveDocumentStyles.TargetCurrent`, `MutableDocument.TargetCurrentElement` and `InteractionContexts.TargetCurrent`; it may follow `::scroll-marker` (`::scroll-marker:target-current`). `:target-before` and `:target-after` are valid and match nothing. `scroll-target-group` and `scroll-marker-group` are typed by their grammars. See `docs/cascade.md`.
+- **`Document.IsXmlContent`**: true for a document that is not an HTML document in the DOM's sense (parsed with an XML content type, or a snapshot of a `MutableDocument.ParseXml` document); false for HTML documents.
+- **Meter regions and parts.** `:optimum`, `:suboptimum` and `:even-less-good` match an HTML `meter` by the region its value falls in, from `value`, `min`, `max`, `low`, `high` and `optimum` with the HTML defaults and clamping, and never match another element; attribute edits restyle them. `meter::slider-track` and `meter::slider-fill` (and the browsers' aliases) now have a style through `GetPseudoStyle`, with the CSS Forms base-appearance defaults. Range inputs are unchanged.
+
+### Fixed
+
+- **CSS2 parser and cascade tail.** An `@import` is honoured after rules that were dropped at parse time: an unknown at-rule, `@media;`/`@page;`/`@keyframes k;` without a block, `@charset`, an `@layer` statement and a style rule with an invalid selector; the style resolver is asked only for honoured imports (CSS Cascade 4 section 2). An unterminated `url(` at the end of a sheet in `@import` applies. A nested rule with an empty selector, as in `div { { color: red } }`, is dropped instead of acting as a rule for `div`. Code points U+0080 to U+009F (and every code point from U+0080 up) are name characters, so identifiers such as counter names containing them tokenize as idents (CSS Syntax 3 section 4.2).
+- **`Node.GetAttribute`, `Node.HasAttribute` and `attr()` match attribute names exactly in an XML document** (DOM "get an attribute by name": only an HTML element of an HTML document folds ASCII case). Before, an HTML-namespace element of an XHTML document folded case.
+- **`counter()` and `counters()` validate their style argument**: `none`, a string, a number, a CSS-wide keyword, `default`, a malformed `symbols()` and a trailing comma make the `content` declaration invalid at parse time, so an earlier valid declaration wins (CSS Counter Styles 3 section 3.1).
+- **`display: math`** alone is `inline math` and serializes as `math` (`block math` stays), and a floated or positioned box blockifies to `block math`.
+- **`overflow: overlay`** (and `overflow-x`, `-y`, `-block`, `-inline`) is accepted and computes as `auto`.
+- **`font-size: inherit`, `font: inherit` and `all: inherit` give the parent's computed font size.** The inherited value kept the parent's `em`, percentage or keyword size and the child resolved it against the parent's size again, so `div{font:1.25em/1 serif;width:10em} #c{font:inherit}` made the child 25px instead of 20px. The inherited font size is now the parent's computed pixels. Every other CSS-wide keyword on a shorthand (`inherit`, `initial`, `unset`, `revert`) already reached all its longhands, reset-only ones included; tests now pin that against Chrome 156.
+
 ## [1.9.0] - 2026-12-06
 
 ### Added

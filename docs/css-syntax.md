@@ -87,6 +87,12 @@ is kept in the enum for compatibility and is no longer thrown. Tests: `CssLimits
 random bracket input, lossless round trip). On the corpus the one stylesheet that hit the limit was a gzip body stored
 undecoded, 56 kB of binary data.
 
+## Name code points
+
+An ident or name code point at or above U+0080 is always a name character (Syntax 3 §4.2 "non-ASCII code point"), so the C1
+controls U+0080 to U+009F and U+0080 to U+00B6 tokenize inside idents, not as delim tokens. The old range list (U+00B7, U+00C0–U+00D6, ...)
+is gone. Test: CSS2 `syntax/characters-0080-009F-001`.
+
 ## Serialization
 
 - `CssSourceWriter` / `Stylesheet.ToSourceText()`: the source text, rebuilt from tokens and comments.
@@ -98,9 +104,8 @@ undecoded, 56 kB of binary data.
 
 ## Known deviations of the css-parsing-tests suite
 
-The suite follows the 2021 candidate draft. 22 of its cases are expected to differ from the current text and are
-listed with the deciding sentence in `tests/OneHtml.Tests/Css/CssParsingTests.cs`: 1 case with U+0080..U+00B6 as
-ident characters (§4.2 lists the non-ASCII ident ranges), 9 with unicode-range tokens outside a `unicode-range`
+The suite follows the 2021 candidate draft. 21 of its cases are expected to differ from the current text and are
+listed with the deciding sentence in `tests/OneHtml.Tests/Css/CssParsingTests.cs`: 9 with unicode-range tokens outside a `unicode-range`
 descriptor (§4.3.1), 2 with `~=`-style match tokens (not in §4), 8 for declaration value trimming and the
 semicolon stop token (§5.5.6), 2 with CDO/CDC kept in a rule list (§5.5.1). The suite lists parse errors for
 unterminated strings and urls inside values; the test harness derives them from `CssToken.IsTerminated`.

@@ -39,6 +39,9 @@ public sealed partial class ComputedStyle
                 // value computes to auto (a clip value stays, as in the WPT computed-value tests).
                 string x = ReadLonghand("overflow-x", "visible");
                 string y = ReadLonghand("overflow-y", "visible");
+                // The legacy keyword `overlay` computes as `auto` (CSS Overflow 3 section 3.1).
+                x = x == "overlay" ? "auto" : x;
+                y = y == "overlay" ? "auto" : y;
                 bool scrolls = x is not ("visible" or "clip") || y is not ("visible" or "clip");
                 if (scrolls)
                 {

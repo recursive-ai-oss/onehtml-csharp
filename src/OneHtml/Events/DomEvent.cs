@@ -45,7 +45,7 @@ public class DomEvent
     private bool _canceled;
     private bool _inPassiveListener;
     private bool _dispatching;
-    private PathItem[] _path = new PathItem[8];
+    private PathItem[] _path = [];
     private int _pathCount;
     private EventTargetRef[] _touchPaths = [];
 
@@ -174,11 +174,44 @@ public class DomEvent
 
     internal void ResetPath() => _pathCount = 0;
 
+    [ThreadStatic]
+    private static PathItem[]? t_sparePath;
+
+    // Ends the path: the entries are cleared (they hold node handles, which must not stay reachable from a spare) and a modest array
+    // is kept for the next dispatch on this thread.
+    internal void ReleasePath()
+    {
+        PathItem[] path = _path;
+        if (path.Length == 0)
+        {
+            _pathCount = 0;
+            return;
+        }
+
+        Array.Clear(path, 0, Math.Min(_pathCount, path.Length));
+        _pathCount = 0;
+        _path = [];
+        if (path.Length <= 64 && (t_sparePath is null || t_sparePath.Length < path.Length))
+        {
+            t_sparePath = path;
+        }
+    }
+
     internal void AppendPath(in PathItem item)
     {
         if (_pathCount == _path.Length)
         {
-            Array.Resize(ref _path, _pathCount * 2);
+            if (_pathCount == 0)
+            {
+                // The path exists only while an event is dispatched, so it comes from a per-thread spare and goes back in ReleasePath:
+                // an event that is never dispatched carries none, and dispatching one allocates nothing once a spare exists.
+                _path = t_sparePath ?? new PathItem[8];
+                t_sparePath = null;
+            }
+            else
+            {
+                Array.Resize(ref _path, _pathCount * 2);
+            }
         }
 
         _path[_pathCount++] = item;

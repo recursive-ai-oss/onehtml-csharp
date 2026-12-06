@@ -1249,6 +1249,9 @@ internal static class SelectorMatcher
                 return c.State is not null && InChain(ref c, c.State.Target, el, true);
             case PseudoKind.TargetWithin:
                 return c.State is not null && InChain(ref c, c.State.Target, el, false);
+            case PseudoKind.TargetCurrent:
+                // CSS Overflow 5 section 3.3.1: only the scroll target itself (and its scroll marker), no ancestors.
+                return c.State is { } tc && (InChain(ref c, tc.TargetCurrent, el, true) || tc.InTargetCurrentSets(el));
 
             case PseudoKind.Checked:
                 return ElementState.IsChecked(n, c.State?.FormState);
@@ -1286,6 +1289,12 @@ internal static class SelectorMatcher
                 return ElementState.IsInOutOfRange(n, false, c.State?.FormState);
             case PseudoKind.OutOfRange:
                 return ElementState.IsInOutOfRange(n, true, c.State?.FormState);
+            case PseudoKind.MeterOptimum:
+                return ElementState.MeterRegion(n) == 1;
+            case PseudoKind.MeterSuboptimum:
+                return ElementState.MeterRegion(n) == 2;
+            case PseudoKind.MeterEvenLessGood:
+                return ElementState.MeterRegion(n) == 3;
             case PseudoKind.Open:
                 return ElementState.IsOpen(n);
             case PseudoKind.HeadingAny:

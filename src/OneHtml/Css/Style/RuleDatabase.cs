@@ -1284,9 +1284,13 @@ internal sealed class RuleGatherer
 
                     break;
                 case CssNodeKind.QualifiedRule:
-                    f.SawNonImport = true;
                     Flush(f);
-                    StyleRuleNode(frames, f, n);
+                    // A rule dropped for its selector is not part of the sheet, so an @import after it is still in the prelude (CSS Cascade 4 §2).
+                    if (StyleRuleNode(frames, f, n))
+                    {
+                        f.SawNonImport = true;
+                    }
+
                     break;
                 case CssNodeKind.AtRule:
                     AtRule(frames, f, n);
@@ -1345,11 +1349,11 @@ internal sealed class RuleGatherer
     private static bool IsDynamic(SelectorList list) =>
         (list.Dependencies & StateDeps) != 0;
 
-    private void StyleRuleNode(Stack<Frame> frames, Frame f, CssNode n)
+    private bool StyleRuleNode(Stack<Frame> frames, Frame f, CssNode n)
     {
         if (!TryParseSelectors(f, n, out SelectorList? list))
         {
-            return;
+            return false;
         }
 
         string text = list!.ToString();
@@ -1365,6 +1369,7 @@ internal sealed class RuleGatherer
             Container = f.Container,
         };
         frames.Push(body);
+        return true;
     }
 
     private bool TryParseSelectors(Frame f, CssNode n, out SelectorList? list)
@@ -1377,6 +1382,17 @@ internal sealed class RuleGatherer
             {
                 list = SelectorList.Parse(prelude, f.Sheet.Selectors);
                 return true;
+            }
+
+            // Every item of a nested selector list must hold a selector; `{ color: red }` inside a rule has an empty prelude and is invalid
+            // (CSS Nesting 1 §3), not a rule for the parent itself.
+            foreach (string item in SplitTopLevelCommas(prelude.Raw.ToString()))
+            {
+                if (item.AsSpan().Trim().IsEmpty)
+                {
+                    Report(StyleDiagnosticKind.InvalidSelector, "A nested rule has an empty selector, so the rule is dropped.");
+                    return false;
+                }
             }
 
             string? text = NestSelectors(prelude, f.ParentText);
@@ -1567,7 +1583,8 @@ internal sealed class RuleGatherer
                 LayerRule(frames, f, n);
                 break;
             case AtRuleKind.Media:
-                f.SawNonImport = true;
+                // A rule without its block is invalid and dropped, which leaves the @import prelude open; the same for every at-rule below.
+                f.SawNonImport |= n.HasBlock;
                 if (n.HasBlock && MediaQueryList.Parse(n.Prelude.Trimmed()).Matches(_ctx.Media))
                 {
                     PushGroup(frames, f, n, f.Layer);
@@ -1575,7 +1592,7 @@ internal sealed class RuleGatherer
 
                 break;
             case AtRuleKind.Supports:
-                f.SawNonImport = true;
+                f.SawNonImport |= n.HasBlock;
                 if (n.HasBlock && SupportsCondition.Parse(n.Prelude.Trimmed(), _supports).Evaluate())
                 {
                     PushGroup(frames, f, n, f.Layer);
@@ -1583,7 +1600,7 @@ internal sealed class RuleGatherer
 
                 break;
             case AtRuleKind.Keyframes:
-                f.SawNonImport = true;
+                f.SawNonImport |= n.HasBlock;
                 if (f.ParentText is null && n.HasBlock)
                 {
                     AddKeyframes(f, n);
@@ -1591,11 +1608,12 @@ internal sealed class RuleGatherer
 
                 break;
             case AtRuleKind.Container:
-                f.SawNonImport = true;
                 ContainerRule(frames, f, n);
                 break;
             default:
-                f.SawNonImport = true;
+                // An unknown at-rule is dropped at parse time and so does not end the prelude (CSS Syntax 3 §5.5.2; the CSS2 tests at-rule-008
+                // and at-import-009 expect the import to apply). A known block rule ends it once it has its block.
+                f.SawNonImport |= n.HasBlock && (n.AtRuleKind != AtRuleKind.Unknown || KnownBlockAtRule(n.Name));
                 if (string.Equals(n.Name, "property", StringComparison.OrdinalIgnoreCase))
                 {
                     AddPropertyRule(f, n);
@@ -1771,10 +1789,17 @@ internal sealed class RuleGatherer
             return;
         }
 
+        f.SawNonImport = true;
         var cond = new ContainerCondition { Id = _db.NextConditionId(), Outer = f.Container, Queries = queries };
         _db.HasContainerRules = true;
         PushGroup(frames, f, n, f.Layer, cond);
     }
+
+    private static bool KnownBlockAtRule(string name) =>
+        name.Equals("property", StringComparison.OrdinalIgnoreCase) || name.Equals("counter-style", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("starting-style", StringComparison.OrdinalIgnoreCase) || name.Equals("font-feature-values", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("font-palette-values", StringComparison.OrdinalIgnoreCase) || name.Equals("position-try", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("view-transition", StringComparison.OrdinalIgnoreCase);
 
     private void LayerRule(Stack<Frame> frames, Frame f, CssNode n)
     {
@@ -1938,6 +1963,20 @@ internal sealed class RuleGatherer
                     // Only a plain ::before, ::after, ::marker, ::selection, ::placeholder or range slider part (or a browser's name for it)
                     // as the last simple selector gets a style here.
                     Simple[] parts = list.Items[i].Compounds[^1].Parts;
+
+                    // ::scroll-marker takes pseudo-classes after it (::scroll-marker:target-current, CSS Overflow 5 section 3.3.1); they are matched against the
+                    // originating element, so the rule is filed under the pseudo-element before them.
+                    int end = parts.Length;
+                    while (end > 1 && parts[end - 1].Kind is SimpleKind.PseudoClass or SimpleKind.Logical)
+                    {
+                        end--;
+                    }
+
+                    if (end < parts.Length && parts[end - 1] is { Kind: SimpleKind.PseudoElement, Name: "scroll-marker" })
+                    {
+                        parts = parts[..end];
+                    }
+
                     if (parts.Length > 0 && parts[^1].Kind == SimpleKind.PseudoElement)
                     {
                         foreach (string pn in PseudoNames.Canonicals(parts))

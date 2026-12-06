@@ -79,6 +79,7 @@ internal enum PseudoKind : byte
     FocusWithin,
     Target,
     TargetWithin,
+    TargetCurrent,
     Checked,
     Disabled,
     Enabled,
@@ -99,6 +100,9 @@ internal enum PseudoKind : byte
     OutOfRange,
     Open,
     HeadingAny,
+    MeterOptimum,
+    MeterSuboptimum,
+    MeterEvenLessGood,
 }
 
 /// <summary>One simple selector. A single class with a kind keeps the matcher a flat switch.</summary>

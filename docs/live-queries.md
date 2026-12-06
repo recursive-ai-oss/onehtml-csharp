@@ -74,6 +74,7 @@ The library sees no pointer, no URL and no registry, so the host supplies them o
 | `:hover` | `HoverElement` and its ancestors |
 | `:active` | `ActiveElement` and its ancestors |
 | `:target`, `:target-within` | `TargetElement` |
+| `:target-current` | `TargetCurrentElement` and the members of the set `SetTargetCurrent(node, true)` builds (only those elements) |
 | `:checked`, `:disabled`, `:enabled`, `:indeterminate`, `:read-only`, `:read-write` | the attributes, replaced per element by `SetCheckedOverride`, `SetDisabledOverride`, `SetIndeterminateOverride` (the same rules as `FormStateOverrides`; `ClearFormStateOverrides`; an override dies with its element) |
 | `:defined`, `:state(x)` | `CustomElementStates` (`ICustomElementStates`). With none, the document's own custom element state answers (the same as a snapshot of it): a valid custom element name with no definition is not defined, and `:state()` matches the states in `ElementInternals.States` |
 

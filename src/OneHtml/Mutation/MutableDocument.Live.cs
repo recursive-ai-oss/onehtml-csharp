@@ -37,6 +37,9 @@ public sealed partial class MutableDocument
     private MutableNode _hover;
     private MutableNode _active;
     private MutableNode _target;
+    private MutableNode _targetCurrent;
+    private List<MutableNode>? _targetCurrentSet;
+    private HashSet<int>? _targetCurrentSlots;
     private bool _focusVisible = true;
     // Form state the host or an activation set, two bits per FormStateKind (as FormStateOverrides packs it): 0 none, 1 true, 2 false.
     private Dictionary<ulong, ushort>? _formStates;
@@ -71,6 +74,69 @@ public sealed partial class MutableDocument
     {
         get => _target;
         set => _target = CheckOwn(value);
+    }
+
+    /// <summary>
+    /// The scroll target whose scroll marker is the active one (CSS Overflow 5 section 3.3.1); it matches <c>:target-current</c>, and so does its
+    /// <c>::scroll-marker</c> in a rule such as <c>::scroll-marker:target-current</c>. Default the null node. Set by the host, which does the scrolling.
+    /// </summary>
+    /// <exception cref="DomException">The node belongs to another document.</exception>
+    public MutableNode TargetCurrentElement
+    {
+        get => _targetCurrent;
+        set => _targetCurrent = CheckOwn(value);
+    }
+
+    /// <summary>
+    /// Adds an element to, or removes it from, the set of current scroll targets: one per scroll marker group when a page has several (CSS Overflow 5 section 3.3.1).
+    /// Every member matches <c>:target-current</c> in queries on the live tree, like <see cref="TargetCurrentElement"/>, which stays as the one-element case.
+    /// Adding a member twice, or removing a node that is not in the set, changes nothing. A released node leaves the set by itself. Set by the host.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="current">True to add it, false to remove it.</param>
+    /// <exception cref="DomException">The node belongs to another document. The null node is ignored.</exception>
+    public void SetTargetCurrent(MutableNode element, bool current)
+    {
+        MutableNode n = CheckOwn(element);
+        if (n.IsNull)
+        {
+            return;
+        }
+
+        _targetCurrentSet ??= [];
+        int at = _targetCurrentSet.FindIndex(x => x.Key == n.Key);
+        if (current && at < 0)
+        {
+            _targetCurrentSet.Add(n);
+        }
+        else if (!current && at >= 0)
+        {
+            _targetCurrentSet.RemoveAt(at);
+        }
+    }
+
+    /// <summary>Removes every element from the set of current scroll targets (see <see cref="SetTargetCurrent"/>); <see cref="TargetCurrentElement"/> is not touched.</summary>
+    public void ClearTargetCurrent() => _targetCurrentSet?.Clear();
+
+    /// <summary>The members of the set of current scroll targets (see <see cref="SetTargetCurrent"/>) that are still alive, in the order they were added. Builds a new list.</summary>
+    public IReadOnlyList<MutableNode> TargetCurrentElements
+    {
+        get
+        {
+            var list = new List<MutableNode>();
+            if (_targetCurrentSet is not null)
+            {
+                foreach (MutableNode n in _targetCurrentSet)
+                {
+                    if (Alive(n.Key))
+                    {
+                        list.Add(n);
+                    }
+                }
+            }
+
+            return list;
+        }
     }
 
     /// <summary>
@@ -378,7 +444,25 @@ public sealed partial class MutableDocument
             default,
             LiveHandle(_active),
             default,
-            LiveHandle(_target));
+            LiveHandle(_target),
+            LiveHandle(_targetCurrent));
+        if (_targetCurrentSet is { Count: > 0 })
+        {
+            _targetCurrentSlots ??= [];
+            _targetCurrentSlots.Clear();
+            _targetCurrentSet.RemoveAll(x => !Alive(x.Key));
+            foreach (MutableNode n in _targetCurrentSet)
+            {
+                _targetCurrentSlots.Add(n.Slot);
+            }
+
+            _liveState.SetCurrentIndices(_targetCurrentSlots);
+        }
+        else
+        {
+            _liveState.SetCurrentIndices(null);
+        }
+
         FormStateOverrides? form = null;
         if (_formStates is { Count: > 0 })
         {

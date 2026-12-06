@@ -1,0 +1,133 @@
+# Computed values of Chrome for Testing 156.0.8078.47 (headless shell, Linux) for `overflow: overlay`, `display: math` on MathML elements and the style argument of counter() and counters(), from tools/capture/overflow_math_counter_cases.py.
+# Columns: markup (the element measured has id t), property (`::before|content` is read from the pseudo-element), getComputedStyle value.
+# Left out on purpose: counter styles named `none` (Chrome accepts them; CSS Counter Styles 3 does not, and the library follows the specification) and `display: math` on elements that are not MathML elements (Chrome computes flow there; styles are shared between elements, so the library does not), and a bare math element (the library's user-agent sheet has no MathML rules).
+<div id=t style="overflow-x:overlay"></div>	overflow-x	auto
+<div id=t style="overflow-x:OVERLAY"></div>	overflow-x	auto
+<div id=t style="overflow-x:auto"></div>	overflow-x	auto
+<div id=t style="overflow-x:visible"></div>	overflow-x	visible
+<div id=t style="overflow-x:overlay overlay"></div>	overflow-x	visible
+<div id=t style="overflow-x:overlays"></div>	overflow-x	visible
+<div id=t style="overflow-y:overlay"></div>	overflow-y	auto
+<div id=t style="overflow-y:OVERLAY"></div>	overflow-y	auto
+<div id=t style="overflow-y:auto"></div>	overflow-y	auto
+<div id=t style="overflow-y:visible"></div>	overflow-y	visible
+<div id=t style="overflow-y:overlay overlay"></div>	overflow-y	visible
+<div id=t style="overflow-y:overlays"></div>	overflow-y	visible
+<div id=t style="overflow-x:overlay;overflow-x:bogus"></div>	overflow-x	auto
+<div id=t style="overflow:overlay"></div>	overflow	auto
+<div id=t style="overflow:overlay"></div>	overflow-x	auto
+<div id=t style="overflow:overlay"></div>	overflow-y	auto
+<div id=t style="overflow:overlay hidden"></div>	overflow	auto hidden
+<div id=t style="overflow:overlay hidden"></div>	overflow-x	auto
+<div id=t style="overflow:overlay hidden"></div>	overflow-y	hidden
+<div id=t style="overflow:hidden overlay"></div>	overflow	hidden auto
+<div id=t style="overflow:hidden overlay"></div>	overflow-x	hidden
+<div id=t style="overflow:hidden overlay"></div>	overflow-y	auto
+<div id=t style="overflow:visible overlay"></div>	overflow	auto
+<div id=t style="overflow:visible overlay"></div>	overflow-x	auto
+<div id=t style="overflow:visible overlay"></div>	overflow-y	auto
+<div id=t style="overflow:overlay visible"></div>	overflow	auto
+<div id=t style="overflow:overlay visible"></div>	overflow-x	auto
+<div id=t style="overflow:overlay visible"></div>	overflow-y	auto
+<div id=t style="overflow:overlay clip"></div>	overflow	auto clip
+<div id=t style="overflow:overlay clip"></div>	overflow-x	auto
+<div id=t style="overflow:overlay clip"></div>	overflow-y	clip
+<div id=t style="overflow:clip overlay"></div>	overflow	clip auto
+<div id=t style="overflow:clip overlay"></div>	overflow-x	clip
+<div id=t style="overflow:clip overlay"></div>	overflow-y	auto
+<div id=t style="overflow:overlay overlay"></div>	overflow	auto
+<div id=t style="overflow:overlay overlay"></div>	overflow-x	auto
+<div id=t style="overflow:overlay overlay"></div>	overflow-y	auto
+<div id=t style="overflow:overlay scroll auto"></div>	overflow	visible
+<div id=t style="overflow:overlay scroll auto"></div>	overflow-x	visible
+<div id=t style="overflow:overlay scroll auto"></div>	overflow-y	visible
+<div id=t style="overflow:hidden;overflow:overlay"></div>	overflow	auto
+<div id=t style="overflow:hidden;overflow:overlay"></div>	overflow-x	auto
+<div id=t style="overflow:hidden;overflow:overlay"></div>	overflow-y	auto
+<div id=t style="overflow:hidden;overflow:overlay bogus"></div>	overflow	hidden
+<div id=t style="overflow:hidden;overflow:overlay bogus"></div>	overflow-x	hidden
+<div id=t style="overflow:hidden;overflow:overlay bogus"></div>	overflow-y	hidden
+<div id=t style="overflow-block:overlay"></div>	overflow-block	auto
+<div id=t style="overflow-block:overlay"></div>	overflow-x	auto
+<div id=t style="overflow-block:overlay"></div>	overflow-y	auto
+<div id=t style="overflow-inline:overlay"></div>	overflow-inline	auto
+<div id=t style="overflow-inline:overlay"></div>	overflow-x	auto
+<div id=t style="overflow-inline:overlay"></div>	overflow-y	auto
+<div id=t style="overflow-x:overlay;overflow-y:visible"></div>	overflow-x	auto
+<div id=t style="overflow-x:overlay;overflow-y:visible"></div>	overflow-y	auto
+<div id=t style="overflow-x:overlay;overflow-y:visible"></div>	overflow	auto
+<div id=t style="overflow-x:overlay;overflow-y:clip"></div>	overflow-x	auto
+<div id=t style="overflow-x:overlay;overflow-y:clip"></div>	overflow-y	clip
+<div id=t style="overflow-x:overlay;overflow-y:clip"></div>	overflow	auto clip
+<math id=t style="display:block"></math>	display	block
+<math id=t style="display:block math"></math>	display	block math
+<math id=t style="display:inline math"></math>	display	math
+<math id=t style="display:math"></math>	display	math
+<style>#t::before{content:"early";content:counter(c, decimal)}</style><div id=t></div>	::before|content	counter(c)
+<style>#t::before{content:"early";content:counters(c, ".", decimal)}</style><div id=t></div>	::before|content	counters(c, ".")
+<style>#t::before{content:"early";content:counter(c, DECIMAL)}</style><div id=t></div>	::before|content	counter(c)
+<style>#t::before{content:"early";content:counters(c, ".", DECIMAL)}</style><div id=t></div>	::before|content	counters(c, ".")
+<style>#t::before{content:"early";content:counter(c, symbols(cyclic "*"))}</style><div id=t></div>	::before|content	counter(c, symbols(cyclic "*"))
+<style>#t::before{content:"early";content:counters(c, ".", symbols(cyclic "*"))}</style><div id=t></div>	::before|content	counters(c, ".", symbols(cyclic "*"))
+<style>#t::before{content:"early";content:counter(c, symbols("*"))}</style><div id=t></div>	::before|content	counter(c, symbols("*"))
+<style>#t::before{content:"early";content:counters(c, ".", symbols("*"))}</style><div id=t></div>	::before|content	counters(c, ".", symbols("*"))
+<style>#t::before{content:"early";content:counter(c, symbols(numeric "0" "1"))}</style><div id=t></div>	::before|content	counter(c, symbols(numeric "0" "1"))
+<style>#t::before{content:"early";content:counters(c, ".", symbols(numeric "0" "1"))}</style><div id=t></div>	::before|content	counters(c, ".", symbols(numeric "0" "1"))
+<style>#t::before{content:"early";content:counter(c, symbols(fixed "a" "b"))}</style><div id=t></div>	::before|content	counter(c, symbols(fixed "a" "b"))
+<style>#t::before{content:"early";content:counters(c, ".", symbols(fixed "a" "b"))}</style><div id=t></div>	::before|content	counters(c, ".", symbols(fixed "a" "b"))
+<style>#t::before{content:"early";content:counter(c, symbols())}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", symbols())}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, symbols(numeric "0"))}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", symbols(numeric "0"))}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, "x")}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", "x")}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, 1)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", 1)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, inherit)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", inherit)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, initial)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", initial)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, unset)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", unset)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, revert)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", revert)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, default)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", default)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, upper-roman)}</style><div id=t></div>	::before|content	counter(c, upper-roman)
+<style>#t::before{content:"early";content:counters(c, ".", upper-roman)}</style><div id=t></div>	::before|content	counters(c, ".", upper-roman)
+<style>#t::before{content:"early";content:counter(c, foo)}</style><div id=t></div>	::before|content	counter(c, foo)
+<style>#t::before{content:"early";content:counters(c, ".", foo)}</style><div id=t></div>	::before|content	counters(c, ".", foo)
+<style>#t::before{content:"early";content:counter(c, decimal foo)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", decimal foo)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, decimal decimal)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", decimal decimal)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, url(x))}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", url(x))}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, foo())}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", foo())}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, type())}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", type())}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, disc)}</style><div id=t></div>	::before|content	counter(c, disc)
+<style>#t::before{content:"early";content:counters(c, ".", disc)}</style><div id=t></div>	::before|content	counters(c, ".", disc)
+<style>#t::before{content:"early";content:counter(c, lower-alpha)}</style><div id=t></div>	::before|content	counter(c, lower-alpha)
+<style>#t::before{content:"early";content:counters(c, ".", lower-alpha)}</style><div id=t></div>	::before|content	counters(c, ".", lower-alpha)
+<style>#t::before{content:"early";content:counter(c, -foo)}</style><div id=t></div>	::before|content	counter(c, -foo)
+<style>#t::before{content:"early";content:counters(c, ".", -foo)}</style><div id=t></div>	::before|content	counters(c, ".", -foo)
+<style>#t::before{content:"early";content:counter(c, --foo)}</style><div id=t></div>	::before|content	counter(c, --foo)
+<style>#t::before{content:"early";content:counters(c, ".", --foo)}</style><div id=t></div>	::before|content	counters(c, ".", --foo)
+<style>#t::before{content:"early";content:counter(c, symbols(cyclic "a") x)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", symbols(cyclic "a") x)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c)}</style><div id=t></div>	::before|content	counter(c)
+<style>#t::before{content:"early";content:counter(c,)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, decimal,)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c, decimal, decimal)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(none)}</style><div id=t></div>	::before|content	counter(none)
+<style>#t::before{content:"early";content:counter(inherit)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(default)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter(c ,decimal)}</style><div id=t></div>	::before|content	counter(c)
+<style>#t::before{content:"early";content:counters(c, ".")}</style><div id=t></div>	::before|content	counters(c, ".")
+<style>#t::before{content:"early";content:counters(c, ".", )}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, x)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counters(c, ".", decimal, x)}</style><div id=t></div>	::before|content	"early"
+<style>#t::before{content:"early";content:counter("c")}</style><div id=t></div>	::before|content	"early"

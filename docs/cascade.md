@@ -48,7 +48,17 @@ Gathered in this order, each with an origin and a position in the cascade order:
    are skipped. A sheet the resolver does not return is reported as a `MissingStylesheet` diagnostic and contributes
    nothing; the library never fetches.
 5. **`@import`** (same resolver) is followed in place, with `layer()`, `supports()` and media conditions, only before other
-   rules (an `@import` after a rule is ignored). A cycle, or a chain deeper than `MaxImportDepth` (16), is reported
+   rules (an `@import` after a rule is ignored). The resolver is asked only for imports that are honoured. A rule that was
+   dropped at parse time is not a rule here (CSS Cascade 4 §2, CSS Syntax 3 §5.5.2), so the prelude stays open after an unknown
+   at-rule (`@badat-rule foo;`), a known at-rule missing its block (`@media;`, `@page;`, `@keyframes k;`), `@charset`, an `@layer` statement,
+   and a style rule whose selector is invalid (`1bad {}`, `# {}`, `:unknown {}`). It ends at the first valid style rule or
+   block at-rule (`@media`, `@supports`, `@keyframes`, a valid `@container`, `@font-face`, `@page`, `@property`, `@layer` block, ...).
+   This is what the CSS2 tests at-rule-008, at-rule-009 and at-import-009/-010 expect (their references are green, which only the
+   imported sheet gives), even though at-rule-008's `assert` text says the opposite, the CSS 2.1 wording. An `@import` is also
+   honoured when its `url(` is unterminated at the end of the sheet: the url token is returned at end of file (Syntax 3 §4.3.6).
+   A nested rule with an empty selector item (`div { { color: red } }`) is invalid and dropped, as in Nesting 1 §3; it is not a
+   rule for the parent. At-rules inside declaration blocks follow Syntax 3 §5.4.5: they are nested at-rules, not malformed
+   declarations, so CSS2 declarations-009 case `#c` gives red here (Chrome fails that file for the same reason). A cycle, or a chain deeper than `MaxImportDepth` (16), is reported
    (`ImportCycle`, `ImportDepthExceeded`) and skipped. A layered import establishes its layer even when the sheet is missing.
 6. **`style=""`** attributes, as an element-attached declaration source above all author rules of the same importance.
 
@@ -88,10 +98,10 @@ the winner's layer **and every later layer** of that origin at both importances 
 normal and important levels"; element-attached styles roll back only themselves); `revert-rule` removes the winner's
 rule. After a rollback the cascade is evaluated again until a non-rollback winner remains; nothing left means unset.
 
-**Explicit `inherit`** takes the parent's *computed* value (Cascade 4 §7.2), not the parent's specified tokens read again in the child's context. Where the
+**Explicit `inherit`** (on a shorthand, on every longhand it covers, reset-only ones included: CSS Fonts 4 §2.8 for `font`) takes the parent's *computed* value (Cascade 4 §7.2), not the parent's specified tokens read again in the child's context. Where the
 parent's value holds a length in a font-relative unit (`em`, `ex`, `ch`, `ic`, `cap`, `lh` and their root forms) or a container unit (`cq*`), alone or inside
 `calc()`, `min()`, `max()` or `clamp()`, the inherited value has those lengths written as the pixels the parent resolved them to (`calc(1em + 10%)` under a
-10px parent is `calc(10% + 10px)`), so `outline-width: inherit` under `font-size: 10px; outline-width: 1em` is 10px on a child whose own font size is 5px. Percentages, `currentcolor`
+10px parent is `calc(10% + 10px)`), so `outline-width: inherit` under `font-size: 10px; outline-width: 1em` is 10px on a child whose own font size is 5px. The font size itself is the parent's computed pixels, because its own `em`, percentages and keywords resolve against the parent's size, not the size of the element that inherits it. Percentages, `currentcolor`
 (a colour that computes to the keyword and is resolved against the child's `color`), other colours and keywords stay as written. This holds for properties that do not
 inherit and for those that do (`text-indent: 2em` read through `inherit`), for shorthands (`outline: inherit`, `gap: inherit`), for a value that came from `var()`
 (the parent's substituted text), through a registered custom property (its computed typed value is substituted), and when a `revert-layer` or `revert-rule` rolls the
@@ -543,6 +553,7 @@ CSS Anchor Positioning 1 sections 3.2 and 4.1. The library has no layout, so it 
 - **A `var()` naming a custom property whose value is invalid at computed-value time** (for example `--bad: attr(data-n type(<color>))` with a number) is invalid, not empty, as CSS Variables 1 section 3 gives it the guaranteed-invalid value; Chrome 156 gives the same result.
 - **Sharing.** Elements share one style when the attribute values the declarations can read are equal; the style table is keyed by those values, and a document whose styles use no attr() pays nothing. The user-agent sheet's `size` use is looked up by the attribute's text without allocating.
 - **`content`.** `content: attr(x)` computes to the substituted string, so its items are text.
+- **Name case.** The attribute is found as the DOM's "get an attribute by name" finds it: ASCII case-insensitively for an HTML-namespace element of an HTML document, exactly in an XML document (`Document.IsXmlContent`, `MutableDocument.IsXmlDocument`), where `attr(Data-X)` reads `Data-X` and `attr(data-x)` does not. Attribute selectors and type selectors follow the same rule (HTML 4.16).
 - **Legacy `attr(<name> url)` in target functions.** `target-counter()`, `target-counters()` and `target-text()` (CSS Generated Content for Paged Media 3 sections 2-3) take their URL reference as `attr(<name> url)`, for example `content: target-counter(attr(href url), page)`. That attr() is not substituted: `url` is not a CSS Values 5 attr type, and attr() never produces a URL, so the computed `content` keeps the call as written (`target-counter(attr(href url), page)`, one `Other` item) and the renderer resolves the target from the element's attribute. Only the first argument of those three functions gets this; `attr(x url)` anywhere else, including their other arguments, stays invalid at computed-value time. `attr(href)` without a type there is substituted as a string, and a plain `url()` or string is kept.
 - **Not done.** attr() in `@keyframes` is not substituted; the font-size cycle through a registered `em` property is only detected for attr() declarations.
 - **Checked against Chrome 156** (headless, `getComputedStyle`, 30 cases of typed, unit, fallback, cycle, nesting, URL, invalid-custom-property and name-case forms, plus a live attribute change on an element and its `::before`): all agree except the undeclared namespace prefix above. Replay of the vendored WPT `attr` tests: 247 of 247.
@@ -665,6 +676,10 @@ Only the cascade side of grid lanes layout is here; placing and sizing items is 
   although both mean the same box). Blockification (CSS Display 3 section 2.7) turns either inline form into `grid-lanes` for a floated
   element and for `position: absolute` or `fixed`. Children of flex, grid and grid lanes containers keep their declared `display`, as
   `inline-grid` does (ComputedStyle.Display documents why).
+- **`display: math`, `overflow: overlay` and the counter style.**
+  - `display: math` alone is `inline math` (MathML Core section 4.2: the outer type defaults to inline). It serializes as Chrome does: `inline math` is `math`, `block math` stays `block math`, and blockification (float, `position: absolute` or `fixed`) turns `math` into `block math`. `math` does not combine with another inner type or with `list-item`. Chrome computes `display: math` on an element that is not a MathML element as `inline` or `block` (flow); styles are shared between elements, so the library reports `math` for every element and the renderer applies it to MathML elements only. The user-agent sheet has no MathML rules, so a bare `math` element is `inline`, where Chrome says `math`.
+  - `overflow-x`, `overflow-y`, `overflow-block`, `overflow-inline` and `overflow` accept the legacy keyword `overlay` (CSS Overflow 3 section 3.1) and compute it as `auto`, as Chrome does, so `overflow: visible overlay` is `auto` and `overflow: overlay clip` is `auto clip`.
+  - The second argument of `counter()` and the third of `counters()` is a `<counter-style>` (CSS Counter Styles 3 section 3.1): a `<counter-style-name>` or a valid `symbols()` function. `none`, the CSS-wide keywords and `default` are not counter style names, and a string, a number, `symbols()` with the wrong symbol count or a trailing comma are invalid, so the whole `content` declaration is invalid at parse time and an earlier valid one wins. Deviation from Chrome 156, which accepts `none` as a counter style and keeps it (`counter(c, none)`); the specification and web-platform-tests `css2/generated-content/content-counter-016.xht` reject it. The name of the counter itself may be `none` (`counter(none)`), as in Chrome.
 - **`fit-tolerance`** (`normal | <length-percentage [0,infinity]> | infinite`, initial `normal`, not inherited). The editor's draft of
   21 October 2026 renamed `flow-tolerance` to `fit-tolerance`. The property table keeps `flow-tolerance` as an alias of it, which
   the pinned web-platform-tests still use. The computed value is a keyword, a percentage kept as written, or a length in px; a
@@ -812,7 +827,53 @@ case-insensitive; the selector serializes them lower case) or `*`; any other arg
 `ScrollButtonNext` are the ten directions, and a rule for `::scroll-button(*)` is indexed under all ten, with the specificity of any pseudo-element, so a rule for one direction
 wins over the star only by order or the part before the pseudo-element. `ScrollMarkerGroup` is `::scroll-marker-group`. They are regular generated boxes like
 `::before`: the style exists when a rule styles it (no check that the element scrolls; `content` decides whether a box exists), it inherits from the originating element, and
-the user-agent sheet gives no defaults. `::scroll-marker` is not served. A pseudo-element key is 6 bits wide (kind 0 to 63) so the kinds can grow.
+the user-agent sheet gives no defaults. A pseudo-element key is 6 bits wide (kind 0 to 63) so the kinds can grow.
+
+### `::scroll-marker`, `::column` and the column forms
+
+CSS Overflow 5 section 3.3 and CSS Multicol 2. `PseudoElementKind.ScrollMarker` is `::scroll-marker`, the marker of a scroll target: a regular generated box like `::before`.
+`GetPseudoStyle(element, ScrollMarker)` is null when no rule styles it; otherwise the style inherits from the originating element, and the box exists only when `content` is neither
+`normal` nor `none` (the default is `normal`, so a rule that sets no `content` leaves no box). The library does not decide which elements are scroll targets or in which group a
+marker lands: that is layout's, from `scroll-target-group` and `scroll-marker-group`.
+
+Columns are made by layout, so a multicol element has one style for all its columns:
+
+| Selector | `PseudoElementKind` | Inherits from |
+|---|---|---|
+| `::column` | `Column` | the multicol element |
+| `::column::scroll-marker` | `ColumnScrollMarker` | the `::column` style, or the element when no rule styles `::column` |
+| `::column::scroll-marker-group` | `ColumnScrollMarkerGroup` | as the previous row |
+
+The chained forms are indexed under their own names, so `.m::column::scroll-marker` styles `ColumnScrollMarker` only and never `ScrollMarker` or `Column`. `::column` has a box whenever
+a rule styles it; the markers need `content` as above. Both `DocumentStyles.GetPseudoStyle` and `LiveDocumentStyles.GetPseudoStyle` serve all four kinds. `::column` may also follow `::before` and `::after`
+(`::before::column::scroll-marker`, as WPT `css-multicol/parsing/column-pseudo-valid.html` has it); those are valid selectors with no served style. No other pseudo-element may
+follow `::column` (`::column::before` is invalid), and `::scroll-marker()`, `::column()` and a second `::column` are invalid.
+
+**`:target-current`** (section 3.3.1) is host-fed like `:hover`: `StyleContext.TargetCurrent`, `ElementStateChange.TargetCurrent(node)` / `WithTargetCurrent(node)`,
+`LiveDocumentStyles.TargetCurrent` and, on a live tree, `MutableDocument.TargetCurrentElement` (which `GetElementStateChange` carries). Only the named element matches, not
+its ancestors, and `::scroll-marker:target-current` (also after `::column`) reads the state of the originating element. `ApplyState` restyles the old and the new element, the
+elements their selectors reach, and the generated boxes whose rules read the state; `InteractionContexts.TargetCurrent` reports the state cleared when the node is removed.
+**Several groups.** Each scroll marker group has its own current marker, so several elements match `:target-current` at once. The host names them as a set:
+`StyleContext.TargetCurrentSet` (`IReadOnlyCollection<Node>`, sorted by document order and without duplicates when read; `StyleContext.WithTargetCurrentSet(nodes)`), on the live path
+`ElementStateChange.TargetCurrentSet(nodes)` (replaces the whole set), `TargetCurrentAdd(node)` and `TargetCurrentRemove(node)` (and the `With...` forms; a change holds one added and one
+removed node, applied after the replacement, removal first), `LiveDocumentStyles.TargetCurrentSet`, and on a live tree `MutableDocument.SetTargetCurrent(node, bool)`,
+`TargetCurrentElements` and `ClearTargetCurrent()`. The single node `TargetCurrent` is the one-element case and stays: an element matches when it is that node or a member of the set, and
+never through its ancestors. `ApplyState` restyles only the elements that entered or left the set (and what their selectors and inheritance reach); adding a member twice or removing a
+stranger changes nothing. `MutableDocument.GetElementStateChange` replaces the live set with the document's, and a removed node leaves the set at once; rebasing styles over a commit
+drops the removed members and reports `InteractionContexts.TargetCurrent`.
+
+`:target-before` and `:target-after` are valid selectors that match nothing: they depend on the order of the markers, which the host keeps. They may follow `::scroll-marker`
+like `:target-current`; after any other pseudo-element only the user-action pseudo-classes may follow, as before.
+
+**Chrome 156** (recorded in `testdata/chrome/scroll-markers-156.tsv`, from `tools/capture/scroll_marker_probe.html`) accepts `::scroll-marker`, `::scroll-marker-group`, `::column`,
+`::column::scroll-marker`, `:target-current`, `:target-before`, `:target-after`, and after `::scroll-marker` the user-action pseudo-classes, `:target-*` and `:is()`/`:not()` (so those three
+functions are allowed after `::scroll-marker` here too); it rejects `::column::scroll-marker-group`, `::before::column` and `::after::column`, which the library accepts as the
+specifications and WPT write them. `scroll-target-group` agrees (`none | auto`). `scroll-marker-group` differs: Chrome 156 takes `none`, `before` or `after` with an optional
+`links` or `tabs` after it in that order (`before links`, `after tabs`) and computes `before` as `before links`; the library follows the current grammar of the property table,
+`none | [ [ before | after ] || [ links | tabs ] ]`, so `links`, `tabs` and `links before` are valid here and `before` computes as written.
+
+**Properties.** `scroll-target-group` (`none | auto`, initial `none`, not inherited) and `scroll-marker-group` (`none | [ [ before | after ] || [ links | tabs ] ]`, initial `none`, not inherited)
+are typed by their grammars in the property table: an invalid value is dropped at parse time, so the cascade falls back to the previous declaration or the initial value.
 
 ### `@counter-style` rules
 
@@ -889,6 +950,15 @@ the thumb `display: block; box-sizing: border-box; appearance: auto; unicode-bid
 border-box; flex: 1 1 0%; align-self: center; appearance: none; unicode-bidi: isolate`. The library's user-agent sheet has exactly these.
 A disabled input changes no part rule: the parts only inherit the colours the input's own disabled style gives them. Chrome has no node
 for the fill, so the fill has no defaults and exists only when a rule styles it (`null` otherwise), like `::before`.
+
+**Meters.** An HTML `meter` has a `::slider-track` and a `::slider-fill` too (CSS Forms 1, "Styling Parts for Sliders": the slider-like controls
+are `progress`, `meter` and the range and switch inputs); it has no thumb, so `GetPseudoStyle(meter, SliderThumb)` is `null`. Chrome has no such parts, so
+there is nothing to copy: the user-agent defaults are the draft's base-appearance rules, `meter::slider-track { display: block; box-sizing:
+border-box; block-size: 1em; inline-size: 100%; border: 1px solid currentColor; background-color: light-dark(transparent, rgb(255 255 255 / 4%)) }` and
+`meter::slider-fill { display: block; box-sizing: border-box; block-size: 100%; background-color: currentColor }`. They are declared whatever the meter's
+`appearance`; the library has no used values, and the fill's inline size (the value's share of the gauge) is layout's. The fill inherits from the track,
+the track from the meter. A rule such as `meter:suboptimum::slider-fill` follows the meter's regions (see `selectors.md`) and its attribute edits.
+`progress` is not served yet.
 
 **Not done.**
 - A state pseudo-class on the part itself (`::-webkit-slider-thumb:hover`, `:active`, `:focus`): Chrome accepts it and answers from

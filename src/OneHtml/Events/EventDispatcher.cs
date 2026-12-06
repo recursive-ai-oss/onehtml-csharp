@@ -122,7 +122,7 @@ public static class EventDispatcher
         {
             e.EventPhase = EventPhase.None;
             e.CurrentTarget = default;
-            e.ResetPath();
+            e.ReleasePath();
             e.SetDispatching(false);
             e.ClearFlagsAfterDispatch();
             if (clearTargets)
@@ -549,7 +549,7 @@ public static class EventDispatcher
         }
         finally
         {
-            e.ResetPath();
+            e.ReleasePath();
             RestoreTouches(e);
         }
     }

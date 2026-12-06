@@ -13,7 +13,7 @@ internal static class ValueKinds
 
     public static readonly FrozenSet<string> LineStyles = Set("none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset");
     public static readonly FrozenSet<string> LineWidths = Set("thin", "medium", "thick");
-    public static readonly FrozenSet<string> OverflowKeywords = Set("visible", "hidden", "clip", "scroll", "auto");
+    public static readonly FrozenSet<string> OverflowKeywords = Set("visible", "hidden", "clip", "scroll", "auto", "overlay");
     public static readonly FrozenSet<string> ImageFunctions = Set(
         "linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient", "repeating-radial-gradient",
         "repeating-conic-gradient", "-webkit-linear-gradient", "-webkit-radial-gradient", "-webkit-repeating-linear-gradient",

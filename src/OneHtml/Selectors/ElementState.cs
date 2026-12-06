@@ -557,6 +557,113 @@ internal static class ElementState
     /// </summary>
     public static bool HasRangeBox(Node n) => GetInputType(n) == InputType.Range;
 
+    /// <summary>Whether the element is an HTML <c>meter</c>, which has the <c>::slider-track</c> and <c>::slider-fill</c> parts (CSS Forms 1, "Styling Parts for Sliders").</summary>
+    public static bool IsMeter(Node n) => IsHtml(n, "meter");
+
+    /// <summary>
+    /// The region of a <c>meter</c>'s gauge that its value falls in (HTML "The meter element", "the user agent requirements for the gauge"):
+    /// 1 optimum, 2 suboptimum, 3 even less good, or 0 for an element that is not an HTML meter.
+    /// A missing or unparsable <c>min</c>, <c>max</c>, <c>value</c>, <c>low</c>, <c>high</c> or <c>optimum</c> takes its default; every point is clamped
+    /// into <c>[minimum, maximum]</c>. The regions are half-open at the outer boundaries: below <c>low</c> and above <c>high</c> are the outer
+    /// regions, and a value equal to a boundary belongs to the region between low and high. The spec leaves the boundary points open
+    /// except for the optimum point itself, which counts as between the boundaries when it equals one of them.
+    /// </summary>
+    public static int MeterRegion(Node n)
+    {
+        if (!IsMeter(n))
+        {
+            return 0;
+        }
+
+        double min = MeterNumber(n, "min") ?? 0;
+        double max = MeterNumber(n, "max") ?? 1;
+        if (max < min)
+        {
+            max = min;
+        }
+
+        double value = Math.Clamp(MeterNumber(n, "value") ?? 0, min, max);
+        double low = Math.Clamp(MeterNumber(n, "low") ?? min, min, max);
+        double high = Math.Clamp(MeterNumber(n, "high") ?? max, min, max);
+        if (high < low)
+        {
+            high = low;
+        }
+
+        double optimum = Math.Clamp(MeterNumber(n, "optimum") ?? ((min + max) / 2), min, max);
+        int zone = value < low ? 0 : value > high ? 2 : 1;
+        int optimumZone = optimum < low ? 0 : optimum > high ? 2 : 1;
+        int distance = Math.Abs(zone - optimumZone);
+        return distance + 1;
+    }
+
+    private static double? MeterNumber(Node n, string name)
+    {
+        return ParseFloatingPoint(AttrString(n, name));
+    }
+
+    /// <summary>
+    /// HTML 2.3.4.3 "rules for parsing floating-point number values": leading ASCII whitespace is skipped, one sign is allowed, and the longest
+    /// number prefix is taken ("1.5px" is 1.5, "1." is 1, "1e" is 1). Null when no number starts the string or the value overflows.
+    /// </summary>
+    internal static double? ParseFloatingPoint(string s)
+    {
+        int i = 0;
+        while (i < s.Length && s[i] is ' ' or '\t' or '\n' or '\f' or '\r')
+        {
+            i++;
+        }
+
+        int start = i;
+        if (i < s.Length && s[i] is '-' or '+')
+        {
+            i++;
+        }
+
+        int digits = 0;
+        while (i < s.Length && char.IsAsciiDigit(s[i]))
+        {
+            i++;
+            digits++;
+        }
+
+        if (i + 1 < s.Length && s[i] == '.' && char.IsAsciiDigit(s[i + 1]))
+        {
+            i++;
+            while (i < s.Length && char.IsAsciiDigit(s[i]))
+            {
+                i++;
+                digits++;
+            }
+        }
+
+        if (digits == 0)
+        {
+            return null;
+        }
+
+        if (i < s.Length && s[i] is 'e' or 'E')
+        {
+            int j = i + 1;
+            if (j < s.Length && s[j] is '-' or '+')
+            {
+                j++;
+            }
+
+            if (j < s.Length && char.IsAsciiDigit(s[j]))
+            {
+                while (j < s.Length && char.IsAsciiDigit(s[j]))
+                {
+                    j++;
+                }
+
+                i = j;
+            }
+        }
+
+        return double.TryParse(s.AsSpan(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v) ? v : null;
+    }
+
     // ---- :placeholder-shown ----
 
     /// <summary>Whether the element can have a <c>::placeholder</c>: a text-like <c>input</c> or a <c>textarea</c> with a non-empty <c>placeholder</c> attribute.</summary>

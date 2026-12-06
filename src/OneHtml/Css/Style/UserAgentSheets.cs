@@ -68,8 +68,6 @@ internal static class UserAgentSheets
     // with border-box sizing, an isolated bidi context and the initial values of every property that does not inherit (the input's border, margin,
     // padding, background and opacity do not reach them). The track also grows to fill the flex container around it, centres itself and has no
     // theme appearance. Sizes are used values from layout and are not declared here. The fill has no part in Chrome, so it has no defaults.
-    // A meter's track and fill are the parts CSS Forms 1 defines for the slider-like controls; Chrome has no such parts, so the defaults are the base
-    // appearance rules of that draft's user-agent stylesheet (the sizes are the block-size and inline-size it gives, not used values from layout).
     private const string PseudoElementDefaults = """
 
         input[placeholder]::placeholder, textarea[placeholder]::placeholder { color: #757575; display: block !important; pointer-events: none !important; }
@@ -78,10 +76,6 @@ internal static class UserAgentSheets
 
         input[type=range i]::slider-track { display: block; box-sizing: border-box; flex-grow: 1; flex-basis: 0%; align-self: center; appearance: none; unicode-bidi: isolate; }
         input[type=range i]::slider-thumb { display: block; box-sizing: border-box; appearance: auto; unicode-bidi: isolate; }
-
-        meter::slider-track, meter::slider-fill { display: block; box-sizing: border-box; }
-        meter::slider-track { block-size: 1em; inline-size: 100%; border: 1px solid currentColor; background-color: light-dark(transparent, rgb(255 255 255 / 4%)); }
-        meter::slider-fill { block-size: 100%; background-color: currentColor; }
         """;
 
     public static Stylesheet Standard => StandardSheet.Value;

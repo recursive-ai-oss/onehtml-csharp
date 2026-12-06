@@ -1064,9 +1064,6 @@ internal static class SelectorParser
         ["in-range"] = PseudoKind.InRange,
         ["out-of-range"] = PseudoKind.OutOfRange,
         ["open"] = PseudoKind.Open,
-        ["optimum"] = PseudoKind.MeterOptimum,
-        ["suboptimum"] = PseudoKind.MeterSuboptimum,
-        ["even-less-good"] = PseudoKind.MeterEvenLessGood,
         ["heading"] = PseudoKind.HeadingAny,
 
         // Valid selectors that match nothing here: they need script, user interaction, a media element, a shadow tree,

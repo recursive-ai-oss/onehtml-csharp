@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-06
+
 ### Added
 
 - **`StaticRange` and `InputEvent.GetTargetRanges()`** (DOM 5.4, Input Events 2): `StaticRange` is a fixed pair of boundary points over `MutableNode` (`Collapsed`, `Start`, `End`), made from a `StaticRangeInit`; a document type container throws `InvalidNodeTypeError`, offsets are not validated, and it never follows the tree. `InputEvent.TargetRanges` is filled by the host; `GetTargetRanges()` returns it only for a cancelable `beforeinput` and an empty list otherwise. The WPT `dom/ranges/StaticRange-constructor.html` cases are translated.

@@ -4,15 +4,25 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`Document.IsXmlContent`**: true for a document that is not an HTML document in the DOM's sense (parsed with an XML content type, or a snapshot of a `MutableDocument.ParseXml` document); false for HTML documents.
+- **Meter regions and parts.** `:optimum`, `:suboptimum` and `:even-less-good` match an HTML `meter` by the region its value falls in, from `value`, `min`, `max`, `low`, `high` and `optimum` with the HTML defaults and clamping, and never match another element; attribute edits restyle them. `meter::slider-track` and `meter::slider-fill` (and the browsers' aliases) now have a style through `GetPseudoStyle`, with the CSS Forms base-appearance defaults. Range inputs are unchanged.
+
+### Fixed
+
+- **`Node.GetAttribute`, `Node.HasAttribute` and `attr()` match attribute names exactly in an XML document** (DOM "get an attribute by name": only an HTML element of an HTML document folds ASCII case). Before, an HTML-namespace element of an XHTML document folded case.
+- **`counter()` and `counters()` validate their style argument**: `none`, a string, a number, a CSS-wide keyword, `default`, a malformed `symbols()` and a trailing comma make the `content` declaration invalid at parse time, so an earlier valid declaration wins (CSS Counter Styles 3 section 3.1).
+- **`display: math`** alone is `inline math` and serializes as `math` (`block math` stays), and a floated or positioned box blockifies to `block math`.
+- **`overflow: overlay`** (and `overflow-x`, `-y`, `-block`, `-inline`) is accepted and computes as `auto`.
+
 ## [1.9.0] - 2026-12-06
 
 ### Added
 
-- **`Document.IsXmlContent`**: true for a document that is not an HTML document in the DOM's sense (parsed with an XML content type, or a snapshot of a `MutableDocument.ParseXml` document); false for HTML documents.
 - **`StaticRange` and `InputEvent.GetTargetRanges()`** (DOM 5.4, Input Events 2): `StaticRange` is a fixed pair of boundary points over `MutableNode` (`Collapsed`, `Start`, `End`), made from a `StaticRangeInit`; a document type container throws `InvalidNodeTypeError`, offsets are not validated, and it never follows the tree. `InputEvent.TargetRanges` is filled by the host; `GetTargetRanges()` returns it only for a cancelable `beforeinput` and an empty list otherwise. The WPT `dom/ranges/StaticRange-constructor.html` cases are translated.
 - **Analogous color components** (CSS Color 4 section 12.2): `CssColor.ConvertTo`, `color-mix()` and relative colors carry a missing (`none`) component into the component of the same role in the target space (red/X, green/Y, blue/Z, lightness, chroma or saturation, hue, the opponent axes), before interpolation. `ColorSpaces.GetComponentRole`, `ColorComponentRole` and `ColorSpaces.CarryMissingComponents` expose the table. Recorded against Chrome 156: 264 of 272 mixes agree.
 - **`outline-offset: inset` and `outline-color: auto` are typed** (CSS UI 4 sections 3.4 and 3.5): `TypedProperties.TryParseOutlineOffset(value, out offset, out inset)`, `TypedProperties.TryParseOutlineColor`, `ComputedStyle.OutlineOffsetIsInset` and `ComputedStyle.OutlineColorIsAuto`. `inset` computes to itself and reads as the negative of the used outline width; `auto` computes to `auto` with an `auto` outline style and to `currentcolor` otherwise. `TrySerialize` accepts both.
-- **Meter regions and parts.** `:optimum`, `:suboptimum` and `:even-less-good` match an HTML `meter` by the region its value falls in, from `value`, `min`, `max`, `low`, `high` and `optimum` with the HTML defaults and clamping, and never match another element; attribute edits restyle them. `meter::slider-track` and `meter::slider-fill` (and the browsers' aliases) now have a style through `GetPseudoStyle`, with the CSS Forms base-appearance defaults. Range inputs are unchanged.
 
 ### Changed
 
@@ -23,7 +33,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - **A drop-down `select` computes `block-size: auto` again.** The HTML Standard's `select { block-size: calc(max(24px, 1lh) * attr(size type(<integer>), 4)) }` started to apply once `attr()` was substituted (1.9.0-preview.2), making every select about four rows tall. Only a list box has rows: `select[multiple]` (4 rows, or `size`; `size=0` counts as absent) and `select[size]` other than 1 or 0. A drop-down (no `multiple`, `size` absent, 1 or 0) is `auto`, as in 1.9.0-preview.1.
-- **`Node.GetAttribute`, `Node.HasAttribute` and `attr()` match attribute names exactly in an XML document** (DOM "get an attribute by name": only an HTML element of an HTML document folds ASCII case). Before, an HTML-namespace element of an XHTML document folded case.
 - **The legacy `attr(<name> url)` is kept inside `target-counter()`, `target-counters()` and `target-text()`** (CSS Generated Content for Paged Media 3 sections 2-3). The typed `attr()` substitution added in 1.9.0-preview.2 made `content: target-counter(attr(href url), page)` invalid at computed-value time, so print tables of contents and page references lost their content. The call now computes as written, for the renderer to resolve; `attr(x url)` anywhere else is still invalid.
 - **An explicit `inherit` takes the parent's computed value** (CSS Cascade 4 section 7.2) for every property: lengths in `em`, `ex`, `ch`, `lh`, container units and `calc()` of them are the parent's pixels rather than re-resolved against the child's font size (`outline-width: inherit` under a 10px parent with `1em` is 10px on a 5px child). The value reports `StyleValue.IsInherited`. Live restyle and `revert-layer` reaching an `inherit` follow the same path.
 

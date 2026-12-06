@@ -536,6 +536,7 @@ public static class TypedProperties
             return false;
         }
 
+        // CSS Overflow 3 section 3.1 legacy value: `overlay` behaves as `auto`, so it computes to `auto`.
         result = w switch { "visible" => OverflowValue.Visible, "hidden" => OverflowValue.Hidden, "clip" => OverflowValue.Clip, "scroll" => OverflowValue.Scroll, _ => OverflowValue.Auto };
         return true;
     }

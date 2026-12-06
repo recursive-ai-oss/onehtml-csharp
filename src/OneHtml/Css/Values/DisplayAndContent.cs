@@ -236,7 +236,8 @@ public readonly struct DisplayValue : IEquatable<DisplayValue>
         }
 
         DisplayInside ins = inside ?? DisplayInside.Flow;
-        DisplayOutside outs = outside ?? (ins == DisplayInside.Ruby ? DisplayOutside.Inline : DisplayOutside.Block);
+        // CSS Display 3 section 2.1 gives `ruby` an inline outer type; MathML Core section 4.2 does the same for `math` (`display: math` is `inline math`).
+        DisplayOutside outs = outside ?? (ins is DisplayInside.Ruby or DisplayInside.Math ? DisplayOutside.Inline : DisplayOutside.Block);
         display = new DisplayValue(DisplayKind.Box, outs, ins, listItem, null, twoKeyword: ins == DisplayInside.GridLanes && outs == DisplayOutside.Inline);
         return true;
     }
@@ -289,7 +290,7 @@ public readonly struct DisplayValue : IEquatable<DisplayValue>
             DisplayInside.GridLanes => Outside == DisplayOutside.Block ? "grid-lanes" : Outside == DisplayOutside.Inline ? (_twoKeyword ? "inline grid-lanes" : "inline-grid-lanes") : "run-in grid-lanes",
             DisplayInside.WebkitBox => Outside == DisplayOutside.Inline ? "-webkit-inline-box" : "-webkit-box",
             DisplayInside.Ruby => Outside == DisplayOutside.Inline ? "ruby" : o + " ruby",
-            _ => Outside == DisplayOutside.Block ? "math" : o + " math",
+            _ => Outside == DisplayOutside.Inline ? "math" : o + " math",
         };
     }
 
@@ -571,6 +572,22 @@ public sealed class ContentValue
         return true;
     }
 
+    // CSS Counter Styles 3 section 3.1: <counter-style> is <counter-style-name> | <symbols()>. A <counter-style-name> is a <custom-ident> that is not
+    // `none` (section 2.1), so the CSS-wide keywords and `default` are out too. A string or a number is no counter style, and an invalid style makes
+    // the whole declaration invalid at parse time, so an earlier valid one wins.
+    private static bool IsCounterStyle(TokenRange inner, int a)
+    {
+        if (inner.Kind(a) == CssTokenKind.Ident)
+        {
+            return !IsReservedIdent(inner.IdentString(a)) && inner.IdentString(a).AsciiLower() != "none";
+        }
+
+        return inner.Kind(a) == CssTokenKind.Function && inner.IsFunction(a, "symbols") && ValueGrammar.Validate("<symbols-fn>", inner.Sub(a, inner.Next(a)), 1) == ValueGrammar.Outcome.Match;
+    }
+
+    // A <custom-ident> may not be a CSS-wide keyword or `default` (CSS Values 4 section 2.1).
+    private static bool IsReservedIdent(string ident) => ident.AsciiLower() is "inherit" or "initial" or "unset" or "revert" or "revert-layer" or "default";
+
     private static bool TryCounter(TokenRange inner, bool plural, out ContentItem item)
     {
         item = default;
@@ -588,12 +605,16 @@ public sealed class ContentValue
                 }
 
                 i = inner.SkipWs(i + 1);
+                if (i >= inner.To)
+                {
+                    return false; // a trailing comma
+                }
             }
         }
 
         int min = plural ? 2 : 1;
         int max = plural ? 3 : 2;
-        if (args.Count < min || args.Count > max || inner.Kind(args[0]) != CssTokenKind.Ident)
+        if (args.Count < min || args.Count > max || inner.Kind(args[0]) != CssTokenKind.Ident || IsReservedIdent(inner.IdentString(args[0])))
         {
             return false;
         }
@@ -615,6 +636,11 @@ public sealed class ContentValue
         if (args.Count > styleIdx)
         {
             int a = args[styleIdx];
+            if (!IsCounterStyle(inner, a))
+            {
+                return false;
+            }
+
             style = inner.Tree.Text.Substring(inner.Tree.Tokens[a].Start, inner.Tree.Tokens[inner.Next(a) - 1].End - inner.Tree.Tokens[a].Start);
         }
 

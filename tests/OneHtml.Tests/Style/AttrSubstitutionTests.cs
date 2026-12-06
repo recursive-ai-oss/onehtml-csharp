@@ -98,6 +98,31 @@ public class AttrSubstitutionTests
         Assert.NotEqual(css.Substring("content:".Length), Value(css, "href='#sec'", "content"));
     }
 
+    // HTML 15.5 (rendering of the select element): only a list box has rows. A drop-down keeps its normal height (auto, as before attr() was substituted).
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData("size=1", 0)]
+    [InlineData("size=0", 0)]
+    [InlineData("size=5", 5)]
+    [InlineData("size=2", 2)]
+    [InlineData("multiple", 4)]
+    [InlineData("multiple size=2", 2)]
+    [InlineData("multiple size=0", 4)]
+    [InlineData("multiple size=1", 1)]
+    public void A_select_is_as_tall_as_its_rows_only_when_it_is_a_list_box(string attrs, int rows)
+    {
+        string actual = Style($"<select id=s {attrs}><option>a</select>", "s").GetComputedValue("block-size");
+        if (rows == 0)
+        {
+            Assert.Equal("auto", actual);
+            return;
+        }
+
+        string expected = Style($"<div id=d style='block-size:calc(max(24px, 1lh) * {rows})'></div>", "d").GetComputedValue("block-size");
+        Assert.NotEqual("auto", expected);
+        Assert.Equal(expected, actual);
+    }
+
     [Fact]
     public void A_pseudo_element_reads_the_attribute_of_its_originating_element()
     {

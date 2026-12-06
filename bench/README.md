@@ -52,3 +52,28 @@ Differences to keep in mind when reading the numbers: our side reads the page's 
 
 `RecheckBenchmarks` times a full check against `Checker.Recheck` after one attribute edit and after one text edit on a synthetic page of about 35,000 DOM nodes, with the edit, restyle and updated tree prepared in setup so the "Re-check" rows are the checker alone, and "Edit and re-check" rows that include `Apply`, `Restyle` and `AccessibilityTree.Update`. Those rows run every rule but `focus-visible-indicator`, which takes tens of seconds on this page and cannot be narrowed; `RecheckAllRulesBenchmarks` has the whole catalogue in a short job. Filter with `--filter '*Recheck*'` (and set `ONEHTML_BENCH_CORPUS`, which the entry point requires, to any directory of HTML files).
 
+
+## DOM scripting (events, mutation bookkeeping, innerHTML)
+
+`ScriptingBenchmarks.cs`: `EventBenchmarks` (build and dispatch one event on a target several levels down), `BuildBenchmarks` (10,000 list items in a `MutableDocument`; rows are per node, each iteration starts from a fresh document) and `InnerHtmlBenchmarks` (a 12-card, about 60-element fragment, against AngleSharp). Run with `--inProcess --job short --filter '*EventBenchmarks*' '*BuildBenchmarks*' '*InnerHtmlBenchmarks*'`. The `SetInnerHtml` row includes the commit and the release of the replaced children, which a host does to give the slots back (without them the arena fills up).
+
+Indicative, `--job short` on a shared 4-core node lease (AMD Ryzen 9 7950X3D, machine load 11 to 19 throughout, .NET 10.0.403 SDK, BenchmarkDotNet 0.15.8, AngleSharp 1.8.6); means move by tens of percent between runs, allocation does not. Before = the base commit, after = this change.
+
+| Row | Mean before | Mean after | Allocated before | Allocated after |
+|---|---:|---:|---:|---:|
+| Construct an event, never dispatched | 125 ns | 8 ns | 816 B | 152 B |
+| Construct and dispatch, no listener on the path | 625 ns | 441 ns | 816 B | 152 B |
+| Construct and dispatch, listeners on the path | 550 ns | 438 ns | 816 B | 152 B |
+| Construct and dispatch, own listener | 367 ns | 298 ns | 816 B | 152 B |
+| Reused event, reset and dispatched | 443 ns | 430 ns | 0 B | 0 B |
+| `CreateElement`, per node | 120 ns | 108 ns | 144 B | 144 B |
+| `SetTextContent`, per node | 507 ns (median) | 277 ns | 350 B | 296 B |
+| `AppendChild`, per node | 504 ns (median) | 275 ns (median) | 180 B | 116 B |
+| Create + text + append + commit, per node | 2,439 ns | 893 ns | 1,476 B | 1,024 B |
+| Append and commit (commit's share), per node | 959 ns | 329 ns | 677 B | 375 B |
+| `SetInnerHtml` + commit + release, 3 KB fragment | 44.3 us | 42.1 us | 68.7 KB | 58.5 KB |
+| AngleSharp `InnerHtml` set | 77.4 us | 76.9 us | 83.0 KB | 83.0 KB |
+| `SerializeChildren`, 3 KB fragment | 14.9 us | 11.2 us | 31.1 KB | 29.1 KB |
+| AngleSharp `InnerHtml` get | 15.8 us | 14.5 us | 20.3 KB | 20.3 KB |
+
+What is left in a node's bytes is mostly the arena itself: eighteen node columns that double as the document grows (about 144 B per node, which `CreateElement` shows), plus the change set the commit returns. The dispatch time is the path build and the listener walk over a path of about nine entries, not allocation.

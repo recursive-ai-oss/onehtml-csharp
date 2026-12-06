@@ -167,8 +167,7 @@ public sealed partial class MutableDocument
     private void SealFirstVersion()
     {
         _dirty = false;
-        _baseOrder.Clear();
-        _base.Clear();
+        ClearBase();
         _orderSnap.Clear();
         _latest = null;
         Snapshot();

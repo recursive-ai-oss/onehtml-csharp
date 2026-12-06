@@ -34,7 +34,7 @@ public sealed partial class MutableDocument
 {
     private sealed class TxnBaseline(MutableDocument d) : IBaseline
     {
-        private BaseRec? R(ulong key) => d._base.TryGetValue((int)(uint)key, out BaseRec? r) ? r : null;
+        private BaseRec? R(ulong key) => d.BaseOf((int)(uint)key);
 
         public bool Attached(ulong key) => d.BaseAttachedWalk((int)(uint)key);
 
@@ -179,6 +179,10 @@ public sealed partial class MutableDocument
         public bool IsBaselineChild(ulong child, ulong parent) => true;
     }
 
+    // Work lists reused by every call: classification runs inside a commit and calls no user code.
+    private readonly List<int> _ccPath = [];
+    private readonly Stack<int> _shStack = new();
+
     private bool ConnectedKey(ulong key, Dictionary<int, bool> memo)
     {
         if (!Alive(key))
@@ -193,7 +197,8 @@ public sealed partial class MutableDocument
         }
 
         // Walk up until a node whose answer is known, then record the answer for the whole path, so a long chain costs one walk, not one per node.
-        var path = new List<int>();
+        List<int> path = _ccPath;
+        path.Clear();
         int x = slot;
         bool result;
         while (true)
@@ -246,7 +251,8 @@ public sealed partial class MutableDocument
             return _releasedWithSheet.Contains(key);
         }
 
-        var stack = new Stack<int>();
+        Stack<int> stack = _shStack;
+        stack.Clear();
         stack.Push((int)(uint)key);
         while (stack.Count > 0)
         {
@@ -267,8 +273,10 @@ public sealed partial class MutableDocument
 
     private DocumentChanges Classify(IBaseline p, IEnumerable<ulong> candidates, long from, long to)
     {
-        var seen = new HashSet<ulong>();
-        var memo = new Dictionary<int, bool>();
+        // Sized from the candidate count when it is known, so a large transaction does not rehash its way up.
+        int expected = candidates is ICollection<ulong> known ? known.Count : 0;
+        var seen = new HashSet<ulong>(expected);
+        var memo = new Dictionary<int, bool>(expected);
         var inserted = new List<InsertedNode>();
         var removed = new List<RemovedNode>();
         var moved = new List<MovedNode>();

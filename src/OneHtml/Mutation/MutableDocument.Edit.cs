@@ -24,8 +24,12 @@ public sealed partial class MutableDocument
         public string? Text;
     }
 
-    private readonly Dictionary<int, BaseRec> _base = [];
+    // Records are indexed by slot (-1: none) and reused from one transaction to the next, so touching a node allocates nothing once the
+    // pool has warmed up. _baseOrder lists the touched slots in the order they were first touched; _baseRecs[i] belongs to _baseOrder[i].
+    private int[] _baseAt = [];
+    private readonly List<BaseRec> _baseRecs = [];
     private readonly List<int> _baseOrder = [];
+    private int _baseUsed;
     private readonly Dictionary<int, ulong[]> _orderSnap = [];
     private bool _dirty;
 
@@ -33,7 +37,7 @@ public sealed partial class MutableDocument
     {
         while (true)
         {
-            if (_base.TryGetValue(x, out BaseRec? r))
+            if (BaseOf(x) is { } r)
             {
                 return r.Attached;
             }
@@ -62,14 +66,54 @@ public sealed partial class MutableDocument
 
     private BaseRec Rec(int slot)
     {
-        if (!_base.TryGetValue(slot, out BaseRec? r))
+        if (BaseOf(slot) is { } existing)
         {
-            r = new BaseRec { Key = KeyOf(slot), Attached = BaseAttachedWalk(slot) };
-            _base[slot] = r;
-            _baseOrder.Add(slot);
+            return existing;
         }
 
+        bool attached = BaseAttachedWalk(slot);
+        BaseRec r;
+        if (_baseUsed < _baseRecs.Count)
+        {
+            r = _baseRecs[_baseUsed];
+        }
+        else
+        {
+            r = new BaseRec();
+            _baseRecs.Add(r);
+        }
+
+        r.Key = KeyOf(slot);
+        r.Attached = attached;
+        if (slot >= _baseAt.Length)
+        {
+            int old = _baseAt.Length;
+            Array.Resize(ref _baseAt, Math.Max(_kind.Length, slot + 1));
+            Array.Fill(_baseAt, -1, old, _baseAt.Length - old);
+        }
+
+        _baseAt[slot] = _baseUsed++;
+        _baseOrder.Add(slot);
         return r;
+    }
+
+    private BaseRec? BaseOf(int slot) => (uint)slot < (uint)_baseAt.Length && _baseAt[slot] >= 0 ? _baseRecs[_baseAt[slot]] : null;
+
+    // Ends the transaction's records: the slots go back to "untouched" and the record objects are wiped for the next one.
+    private void ClearBase()
+    {
+        for (int i = 0; i < _baseUsed; i++)
+        {
+            _baseAt[_baseOrder[i]] = -1;
+            BaseRec r = _baseRecs[i];
+            r.HasStruct = false;
+            r.HasLinks = false;
+            r.Attrs = null;
+            r.Text = null;
+        }
+
+        _baseUsed = 0;
+        _baseOrder.Clear();
     }
 
     private BaseRec TouchStruct(int n)
@@ -1439,6 +1483,9 @@ public sealed partial class MutableDocument
 
     // ---- lifetime ----
 
+    private readonly Stack<int> _relStack = new();
+    private readonly List<int> _relOrder = [];
+
     /// <summary>
     /// Frees a detached subtree: its slots become reusable after the next commit and every handle into it becomes stale. Only the root of a
     /// subtree that is not attached can be released.
@@ -1453,8 +1500,11 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.HierarchyRequest, "Only the root of a detached subtree can be released.");
         }
 
-        var stack = new Stack<int>();
-        var order = new List<int>();
+        // The work lists are kept between calls (nothing in here calls out to user code), so releasing a node allocates nothing in the common case.
+        Stack<int> stack = _relStack;
+        List<int> order = _relOrder;
+        stack.Clear();
+        order.Clear();
         stack.Push(root);
         while (stack.Count > 0)
         {
@@ -1513,11 +1563,11 @@ public sealed partial class MutableDocument
 
         // Remember which released nodes had a sheet-relevant node in their subtree, so a commit can still classify the removal after the
         // slots are gone. Children come after their parent in the pre-order list, so one reverse pass propagates upward (cost: the subtree).
-        var has = new Dictionary<int, bool>();
+        Dictionary<int, bool>? has = null;
         for (int i = order.Count - 1; i >= 0; i--)
         {
             int s = order[i];
-            bool h = has.TryGetValue(s, out bool v) && v;
+            bool h = has is not null && has.TryGetValue(s, out bool v) && v;
             if (!h && IsSheetSlot(s))
             {
                 h = true;
@@ -1528,12 +1578,12 @@ public sealed partial class MutableDocument
                 _releasedWithSheet.Add(Pack(s, _gen[s] - 1));
                 if (_parent[s] >= 0)
                 {
-                    has[_parent[s]] = true;
+                    (has ??= [])[_parent[s]] = true;
                 }
 
                 if (_owner[s] >= 0)
                 {
-                    has[_owner[s]] = true;
+                    (has ??= [])[_owner[s]] = true;
                 }
             }
         }

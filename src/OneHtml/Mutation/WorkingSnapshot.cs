@@ -361,12 +361,13 @@ public sealed partial class MutableDocument
     // Writes the arena columns of the subtree at root in document order (a template's content follows the template element).
     private Document BuildArena(int root, bool wantMaps, CancellationToken ct, out int[]? indexOfSlot, out ulong[]? keys)
     {
-        var order = new List<int>(Math.Min(_live, 1 << 16));
+        // Sized by what the walk finds, not by the document: serializing a small subtree of a big document must not allocate for the whole of it.
+        var order = new List<int>(wantMaps ? Math.Min(_live, 1 << 16) : 16);
         var stack = new Stack<int>();
         stack.Push(root);
         int attrTotal = 0;
         int[]? idx = wantMaps ? new int[_count] : null;
-        Dictionary<int, int>? dict = wantMaps ? null : [];
+        Dictionary<int, int>? dict = null;
         if (idx is not null)
         {
             Array.Fill(idx, -1);
@@ -378,10 +379,6 @@ public sealed partial class MutableDocument
             if (idx is not null)
             {
                 idx[n] = order.Count;
-            }
-            else
-            {
-                dict![n] = order.Count;
             }
 
             order.Add(n);
@@ -407,6 +404,15 @@ public sealed partial class MutableDocument
         }
 
         int count = order.Count;
+        if (idx is null)
+        {
+            dict = new Dictionary<int, int>(count);
+            for (int i = 0; i < count; i++)
+            {
+                dict[order[i]] = i;
+            }
+        }
+
         var a = new Arena(count, attrTotal, int.MaxValue, int.MaxValue);
         int documentElement = -1;
         int doctype = -1;
@@ -554,7 +560,7 @@ public sealed partial class MutableDocument
         var keys = new ulong[_baseOrder.Count];
         for (int i = 0; i < keys.Length; i++)
         {
-            keys[i] = _base[_baseOrder[i]].Key;
+            keys[i] = _baseRecs[i].Key;
         }
 
         DocumentChanges changes = Classify(new TxnBaseline(this), keys, _version, _version + 1);
@@ -583,8 +589,7 @@ public sealed partial class MutableDocument
             _journal.Dequeue();
         }
 
-        _base.Clear();
-        _baseOrder.Clear();
+        ClearBase();
         _orderSnap.Clear();
         _dirty = false;
         _latest = null;

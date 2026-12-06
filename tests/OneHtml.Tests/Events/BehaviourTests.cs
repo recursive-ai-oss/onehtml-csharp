@@ -455,6 +455,39 @@ public class EventAllocationTests
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
+    [Fact] // the path lives only during a dispatch, so an event costs its own object and nothing for the path
+    public void A_new_event_allocates_no_path_whether_or_not_it_is_dispatched()
+    {
+        MutableDocument d = EV.Doc("<div id=a><div id=b><span id=c>x</span></div></div>");
+        MutableNode a = EV.In(d, "a"), c = EV.In(d, "c");
+        int n = 0;
+        a.AddEventListener("click", _ => n++);
+        for (int i = 0; i < 100; i++)
+        {
+            c.DispatchEvent(new DomEvent("click", bubbles: true));
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        DomEvent last = null!;
+        for (int i = 0; i < 1000; i++)
+        {
+            last = new DomEvent("click", bubbles: true);
+        }
+
+        long constructed = GC.GetAllocatedBytesForCurrentThread() - before;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            c.DispatchEvent(new DomEvent("click", bubbles: true));
+        }
+
+        long dispatched = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(1100, n);
+        Assert.NotNull(last);
+        Assert.True(constructed < 1000 * 300, "constructing allocated " + constructed / 1000 + " bytes per event");
+        Assert.True(dispatched - constructed < 4000, "dispatching allocated " + (dispatched - constructed) / 1000 + " more bytes per event");
+    }
+
     [Fact] // wrapping a parsed document in a mutable one, and snapshot node mapping, are cheap
     public void Wrapping_and_mapping_costs_are_small()
     {

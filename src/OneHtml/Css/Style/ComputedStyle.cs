@@ -100,6 +100,27 @@ internal static class LogicalMap
             inlineEnd = startTop ? "bottom" : "top";
         }
 
+        // Corner shapes pair with the radii: corner-<block>-<inline>-shape is the physical corner border-<block>-<inline>-radius is. The shorthands
+        // (corner-block-start, corner-inline-end-shape ...) are not mapped: they expand to their longhands before the cascade, and a computed value reads
+        // them from those longhands.
+        if (name.StartsWith("corner-", StringComparison.Ordinal))
+        {
+            string[] q = name.Split('-');
+            if (q.Length == 4 && q[3] == "shape" && q[1] is "start" or "end" && q[2] is "start" or "end")
+            {
+                string v = q[1] == "start" ? blockStart : blockEnd;
+                string h = q[2] == "start" ? inlineStart : inlineEnd;
+                if (v is "left" or "right")
+                {
+                    (v, h) = (h, v);
+                }
+
+                return "corner-" + v + "-" + h + "-shape";
+            }
+
+            return null;
+        }
+
         // Corner radii: border-<block>-<inline>-radius.
         if (name.StartsWith("border-", StringComparison.Ordinal) && name.EndsWith("-radius", StringComparison.Ordinal))
         {
@@ -429,7 +450,7 @@ public sealed partial class ComputedStyle
             return SerializeGridLanes();
         }
 
-        return SerializePlacementShorthand(property);
+        return SerializeCornerShorthand(property) ?? SerializePlacementShorthand(property);
     }
 
     // The grid-lanes shorthand as its longhands form it: the area string, the track list, then the direction. The tracks of the axis the

@@ -665,6 +665,159 @@ public static partial class Shorthands
         return true;
     }
 
+    // border-top-radius and the other side forms (CSS Borders 4 section 4.4): <length-percentage [0,inf]>{1,2} [ / <length-percentage [0,inf]>{1,2} ]?. The
+    // two values before the slash are the horizontal radii of the side's two corners in the order the table lists them, a lone value serving both; the
+    // values after it are the vertical radii and default to the horizontal ones.
+    private static bool SideRadius(TokenRange r, PropertyInfo info, Dictionary<string, Slot> slots)
+    {
+        List<TokenRange> parts = SplitSlashes(r);
+        if (parts.Count is 0 or > 2)
+        {
+            return false;
+        }
+
+        var axes = new List<string[]>(2);
+        foreach (TokenRange part in parts)
+        {
+            List<(int From, int To)> c = Components(part);
+            if (c.Count is < 1 or > 2)
+            {
+                return false;
+            }
+
+            var values = new string[c.Count];
+            for (int k = 0; k < c.Count; k++)
+            {
+                if (ValueKinds.LengthPercentage(part, c[k].From, nonNegative: true) != c[k].To)
+                {
+                    return false;
+                }
+
+                values[k] = part.Sub(c[k].From, c[k].To).RawText();
+            }
+
+            axes.Add([values[0], values[^1]]);
+        }
+
+        string[] horizontal = axes[0];
+        string[] vertical = axes.Count > 1 ? axes[1] : axes[0];
+        for (int k = 0; k < 2; k++)
+        {
+            slots[info.Longhands[k]] = new Slot { Text = horizontal[k] == vertical[k] ? horizontal[k] : horizontal[k] + " " + vertical[k] };
+        }
+
+        return true;
+    }
+
+    // --- corner, corner-top, corner-top-left and the logical forms -------------------------------------------------------------------
+
+    // CSS Borders 4 section 5: <'corner-*-shape'> || <'border-*-radius'> (corner-shape is {1,4} and border-radius is the whole border-radius value; a side takes
+    // {1,2} shapes and the side radius value; one corner takes one shape and a radius of one or two values, or two values around a slash). A component that is
+    // omitted resets to its initial value, because the shorthand sets every longhand it names. The two parts may come in either order, each once.
+    private static bool Corner(TokenRange r, PropertyInfo info, Dictionary<string, Slot> slots)
+    {
+        string shapeName = info.Longhands[0].EndsWith("-shape", StringComparison.Ordinal) ? info.Longhands[0] : info.Longhands[1];
+        string radiusName = shapeName == info.Longhands[0] ? info.Longhands[1] : info.Longhands[0];
+        PropertyInfo? shapeInfo = PropertyTable.TryGet(shapeName, out PropertyInfo? sp) && sp.IsShorthand ? sp : null;
+        PropertyInfo? radiusInfo = PropertyTable.TryGet(radiusName, out PropertyInfo? rp) && rp.IsShorthand ? rp : null;
+        int maxShapes = shapeInfo?.Longhands.Length ?? 1;
+
+        List<(int From, int To)> c = Components(r);
+        int shapeFrom = -1, shapeTo = -1, radiusFrom = -1, radiusTo = -1;
+        int i = 0;
+        while (i < c.Count)
+        {
+            bool shape = IsShapeComponent(r, c[i].From);
+            if ((shape ? shapeFrom : radiusFrom) >= 0)
+            {
+                return false;
+            }
+
+            int j = i;
+            while (j < c.Count && IsShapeComponent(r, c[j].From) == shape)
+            {
+                j++;
+            }
+
+            if (shape)
+            {
+                if (j - i > maxShapes)
+                {
+                    return false;
+                }
+
+                for (int k = i; k < j; k++)
+                {
+                    if (!ValueGrammar.ValidateNamed("corner-shape-value", r.Sub(c[k].From, c[k].To)))
+                    {
+                        return false;
+                    }
+                }
+
+                (shapeFrom, shapeTo) = (c[i].From, c[j - 1].To);
+            }
+            else
+            {
+                (radiusFrom, radiusTo) = (c[i].From, c[j - 1].To);
+            }
+
+            i = j;
+        }
+
+        if (shapeFrom >= 0)
+        {
+            slots[shapeName] = new Slot { Text = r.Sub(shapeFrom, shapeTo).RawText() };
+        }
+
+        if (radiusFrom < 0)
+        {
+            return true;
+        }
+
+        TokenRange radius = r.Sub(radiusFrom, radiusTo);
+        var scratch = new Dictionary<string, Slot>(StringComparer.Ordinal);
+        if (radiusName == "border-radius")
+        {
+            slots[radiusName] = new Slot { Text = radius.RawText() };
+            return BorderRadius(radius, scratch);
+        }
+
+        if (radiusInfo is not null)
+        {
+            slots[radiusName] = new Slot { Text = radius.RawText() };
+            return SideRadius(radius, radiusInfo, scratch);
+        }
+
+        // One corner: one or two values, or exactly one value on each side of a slash (which the corner's longhand holds as "horizontal vertical").
+        List<TokenRange> parts = SplitSlashes(radius);
+        var values = new List<string>(2);
+        foreach (TokenRange part in parts)
+        {
+            List<(int From, int To)> pc = Components(part);
+            if (parts.Count > 2 || (parts.Count == 2 ? pc.Count != 1 : pc.Count is < 1 or > 2))
+            {
+                return false;
+            }
+
+            foreach ((int from, int to) in pc)
+            {
+                if (ValueKinds.LengthPercentage(part, from, nonNegative: true) != to)
+                {
+                    return false;
+                }
+
+                values.Add(part.Sub(from, to).RawText());
+            }
+        }
+
+        slots[radiusName] = new Slot { Text = values.Count == 2 && values[0] == values[1] ? values[0] : string.Join(' ', values) };
+        return true;
+    }
+
+    // A component that can only be a corner shape: a keyword or superellipse(). Anything else (numbers, lengths, calc()) belongs to the radius.
+    private static bool IsShapeComponent(TokenRange r, int i) =>
+        r.Kind(i) == CssTokenKind.Ident || r.Kind(i) == CssTokenKind.Function && r.Name(i, out _).Equals("superellipse", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Writes the four corner values (each "horizontal" or "horizontal vertical") back as one <c>border-radius</c> value in the shortest form (CSSOM
     /// 6.7.2): per axis, values equal to their mirror are left out, and the vertical list follows a slash only when it differs from the horizontal one.
@@ -690,6 +843,46 @@ public static partial class Shorthands
 
         string hs = Shortest(h);
         string vs = Shortest(v);
+        return hs == vs ? hs : hs + " / " + vs;
+    }
+
+    // One to four values in the shortest form that copies back to all of them: [a b] is "a b" (or "a" when equal), four values follow the margin rules.
+    internal static string ShortestCopies(string[] values) => values.Length switch
+    {
+        1 => values[0],
+        2 => values[0] == values[1] ? values[0] : values[0] + " " + values[1],
+        _ => Shortest(values),
+    };
+
+    /// <summary>
+    /// Writes the radii of one corner, a side or all four corners (each "horizontal" or "horizontal vertical") as one value: the horizontal list, then after
+    /// a slash the vertical list when it differs. A lone corner has no slash: "horizontal vertical", or "horizontal" when they are equal. Returns the empty
+    /// string when a corner is not one or two plain components (a value still waiting for <c>var()</c>, say).
+    /// </summary>
+    internal static string SerializeRadiiList(string[] corners)
+    {
+        var h = new string[corners.Length];
+        var v = new string[corners.Length];
+        for (int k = 0; k < corners.Length; k++)
+        {
+            TokenRange tr = TokenRange.Of(CssTree.ParseComponentValueList(corners[k]).Values);
+            List<(int From, int To)> c = Components(tr);
+            if (c.Count is < 1 or > 2)
+            {
+                return string.Empty;
+            }
+
+            h[k] = tr.Sub(c[0].From, c[0].To).RawText();
+            v[k] = c.Count == 2 ? tr.Sub(c[1].From, c[1].To).RawText() : h[k];
+        }
+
+        if (corners.Length == 1)
+        {
+            return h[0] == v[0] ? h[0] : h[0] + " " + v[0];
+        }
+
+        string hs = ShortestCopies(h);
+        string vs = ShortestCopies(v);
         return hs == vs ? hs : hs + " / " + vs;
     }
 

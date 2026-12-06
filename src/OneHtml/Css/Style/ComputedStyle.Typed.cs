@@ -610,6 +610,8 @@ public sealed partial class ComputedStyle
                 // CSS Shapes 1 section 3.3: the computed value is the specified number clamped to [0,1]; a percentage (the opacity-value of the
                 // table) is that fraction as a number.
                 return CssUnits.FormatNumber(threshold);
+            case "corner-top-left-shape" or "corner-top-right-shape" or "corner-bottom-right-shape" or "corner-bottom-left-shape":
+                return CornerShapeText(Get(id).Text);
             case "speak":
                 return Speak;
             case "grid-lanes-direction":

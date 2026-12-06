@@ -148,8 +148,7 @@ namespace RecursiveAI.OneHtml
 
         /// <summary>
         /// The value of the attribute with this name, or <see langword="null"/>. For an element in the HTML namespace
-        /// of an HTML document the name is matched ASCII case-insensitively, as <c>getAttribute</c> does (DOM "get an attribute by name");
-        /// otherwise, including every element of an XML document (<see cref="Document.IsXmlContent"/>), exactly. Only
+        /// the name is matched ASCII case-insensitively, as <c>getAttribute</c> does; otherwise exactly. Only
         /// attributes with no namespace are considered.
         /// </summary>
         /// <param name="name">The attribute name.</param>
@@ -176,7 +175,7 @@ namespace RecursiveAI.OneHtml
                 return -1;
             }
 
-            bool ignoreCase = A.Ns[Index] == (byte)ElementNamespace.Html && !Document!.IsXmlContent;
+            bool ignoreCase = A.Ns[Index] == (byte)ElementNamespace.Html;
             int start = A.AttrStart[Index];
             int end = start + A.AttrCount[Index];
             for (int i = start; i < end; i++)

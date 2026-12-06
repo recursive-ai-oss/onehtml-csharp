@@ -280,8 +280,8 @@ public class FocusTests
         Assert.False(Focus.FocusElement(EV.Doc("<p id=q>x</p>").Root.FirstChild.IsNull ? default : EV.Doc("<p>x</p>").DocumentElement.LastChild.FirstChild));
     }
 
-    [Fact] // HTML 6.6.4 focus update steps: the focused area changes before blur and focusout run
-    public void Blur_and_focusout_see_the_new_focus_state()
+    [Fact] // the old focused area is gone (activeElement is the body) while blur and focusout run; the new one is designated right before focus
+    public void Blur_and_focusout_see_no_focused_element()
     {
         MutableDocument d = EV.Doc("<div id=w><input id=a></div><div id=h><template shadowrootmode=open><input id=b></template></div>");
         MutableNode a = EV.In(d, "a");
@@ -306,10 +306,71 @@ public class FocusTests
         log.Clear();
         Assert.True(Focus.FocusElement(a));
         Assert.True(Focus.FocusElement(EV.In(d, "b")));
-        // Old element lost :focus before blur; the new one is the document's active element (the host, retargeted) from blur on, and focus sees it too.
-        EV.Is(log, "focus:a:FW", "focusin:a:FW", "blur:h:--", "focusout:h:--", "focus:h:--", "focusin:h:--");
+        // Nothing is focused during blur and focusout; the new element (the host, retargeted) is active from focus on.
+        EV.Is(log, "focus:a:FW", "focusin:a:FW", "blur:none:--", "focusout:none:--", "focus:h:--", "focusin:h:--");
         Assert.Equal("h", Focus.ActiveElement(d.Root).GetAttribute("id"));
         Assert.True(h.Matches(":focus-within"));
+    }
+
+    [Fact] // a host listener that only clears focus during blur must not cancel the pending focus
+    public void A_blur_handler_that_only_clears_focus_does_not_cancel_the_pending_focus()
+    {
+        MutableDocument d = EV.Doc("<input id=a><input id=b>");
+        var log = new List<string>();
+        d.Root.AddEventListener("blur", e =>
+        {
+            MutableNode active = Focus.ActiveElement(d.Root);
+            log.Add("blur:" + EV.Name(e.Target) + ":" + (active.IsNull ? "none" : active.GetAttribute("id")));
+            Focus.Unfocus(EV.In(d, "b"));
+            Focus.Update(d, default, default);
+        }, ListenerOptions.ForCapture(true));
+        d.Root.AddEventListener("focus", e => log.Add("focus:" + EV.Name(e.Target)), ListenerOptions.ForCapture(true));
+        d.Root.AddEventListener("focusin", e => log.Add("focusin:" + EV.Name(e.Target)), ListenerOptions.ForCapture(true));
+        Assert.True(Focus.FocusElement(EV.In(d, "a")));
+        log.Clear();
+        Assert.True(Focus.FocusElement(EV.In(d, "b")));
+        EV.Is(log, "blur:a:none", "focus:b", "focusin:b");
+        Assert.Equal("b", Focus.FocusedElement(d).GetAttribute("id"));
+    }
+
+    [Fact] // focus moves a to b: blur and focusout at a name b as related target; focus and focusin at b name a
+    public void Focus_events_carry_related_targets_and_no_active_element_during_blur()
+    {
+        MutableDocument d = EV.Doc("<input id=a><input id=b>");
+        var log = new List<string>();
+        foreach (string type in new[] { "blur", "focusout", "focus", "focusin" })
+        {
+            string t = type;
+            d.Root.AddEventListener(t, e =>
+            {
+                MutableNode active = Focus.ActiveElement(d.Root);
+                log.Add(t + ":" + EV.Name(e.Target) + ">" + EV.Name(e.RelatedTarget) + ":" + (active.IsNull ? "none" : active.GetAttribute("id")));
+            }, ListenerOptions.ForCapture(true));
+        }
+
+        Assert.True(Focus.FocusElement(EV.In(d, "a")));
+        log.Clear();
+        Assert.True(Focus.FocusElement(EV.In(d, "b")));
+        EV.Is(log, "blur:a>b:none", "focusout:a>b:none", "focus:b>a:b", "focusin:b>a:b");
+    }
+
+    [Fact] // FocusChanged follows the order: old focus cleared first, then the new one designated
+    public void FocusChanged_reports_the_clear_then_the_designation()
+    {
+        MutableDocument d = EV.Doc("<input id=a><input id=b>");
+        var log = new List<string>();
+        d.EventHooks = new RecordingHooks(log, d);
+        Assert.True(Focus.FocusElement(EV.In(d, "a")));
+        log.Clear();
+        Assert.True(Focus.FocusElement(EV.In(d, "b")));
+        EV.Is(log, "changed:a>-:-", "changed:->b:b");
+    }
+
+    private sealed class RecordingHooks(List<string> log, MutableDocument d) : EventHostHooks
+    {
+        public override void FocusChanged(MutableNode oldFocus, MutableNode newFocus) =>
+            log.Add("changed:" + (oldFocus.IsNull ? "-" : oldFocus.GetAttribute("id")) + ">" + (newFocus.IsNull ? "-" : newFocus.GetAttribute("id")) + ":" +
+                (Focus.FocusedElement(d) is { IsNull: false } f ? f.GetAttribute("id") : "-"));
     }
 
     [Fact] // a blur handler that moves focus elsewhere stops the original update

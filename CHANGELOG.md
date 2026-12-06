@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **Focus update order.** While `blur` and `focusout` fire, nothing is focused (`Focus.ActiveElement` is the null node, the body in a browser), as in browsers and WPT; the new element is designated just before `focus` and `focusin`. A listener that only clears focus no longer cancels the pending focus; one that moves focus still does. `EventHostHooks.FocusChanged` is called as `(old, null)` then `(null, new)`.
+
 ## [1.9.1] - 2026-12-06
 
 ### Changed

@@ -465,7 +465,7 @@ Before this, `:popover-open`, `:modal`, `:user-valid` and `:user-invalid` parsed
 
 - `EventHostHooks.BeforeSubmit(form, submitter)` runs when a submit button is activated, before the `submit` event: the host's interactive validation. Returning `false` ends it: no `submit` event, no `SubmitForm`. Default `true`.
 - `EventHostHooks.FocusLabeledControl(label, control)` runs before a label forwards its click to an enabled control; a host calls `Focus.FocusElement(control)` there. Default nothing.
-- `EventHostHooks.FocusChanged(oldFocus, newFocus)` runs inside the focus update steps after the focused element changed, before `focus`/`focusin`.
+- `EventHostHooks.FocusChanged(oldFocus, newFocus)` runs inside the focus update steps after each change of the focused element: `(old, null)` when the old element stops being focused (before `blur`), then `(null, new)` when the new one is designated (before `focus`/`focusin`). Only one call is made when one side is the null node.
 
 ### Focus state
 

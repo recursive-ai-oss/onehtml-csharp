@@ -154,6 +154,18 @@ internal sealed class EventState
     public HostEventTarget? Window;
     public EventHostHooks? Hooks;
     public MutableNode Focused;
+
+    /// <summary>Counts changes of <see cref="Focused"/>, so a focus update can tell that a listener moved focus.</summary>
+    public int FocusGeneration;
+
+    public void SetFocused(MutableNode node)
+    {
+        if (Focused != node)
+        {
+            Focused = node;
+            FocusGeneration++;
+        }
+    }
     public bool HasActivationRegistrations => _activation is { Count: > 0 };
 
     public void Counted(string type, int delta)

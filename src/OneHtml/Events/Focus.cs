@@ -211,27 +211,54 @@ public static class Focus
             return;
         }
 
-        // HTML 6.6.4 "focus update steps", as browsers run them: the focused area changes first, so a blur or focusout handler
-        // sees the old element without :focus / :focus-within and no longer as activeElement.
-        st.Focused = newFocus;
+        if (oldFocus.IsNull && newFocus.IsNull)
+        {
+            return;
+        }
+
+        if (source is { } early && newFocus.IsNull)
+        {
+            document.FocusSource = early;
+        }
+
+        // HTML 6.6.4 "focus update steps" with UI Events' focus order, as browsers run them: the old focused area stops being the
+        // focused area before blur and focusout fire (activeElement is the body then, and the old element has no :focus), and the new
+        // element is designated afterwards, right before focus and focusin.
+        int generation;
+        if (!oldFocus.IsNull)
+        {
+            st.SetFocused(default);
+            generation = st.FocusGeneration;
+            hooks.FocusChanged(oldFocus, default);
+            Fire(oldFocus, "blur", false, newFocus, timeStamp, hooks);
+            Fire(oldFocus, "focusout", true, newFocus, timeStamp, hooks);
+        }
+        else
+        {
+            generation = st.FocusGeneration;
+        }
+
+        if (newFocus.IsNull)
+        {
+            return;
+        }
+
+        // A handler that moved focus somewhere has already run its own update, so this one stops and focus never fires on an element
+        // that lost it. A handler that only cleared focus changed nothing, so the new focus still goes ahead.
+        if (st.FocusGeneration != generation)
+        {
+            return;
+        }
+
+        st.SetFocused(newFocus);
         if (source is { } how)
         {
             document.FocusSource = how;
         }
 
-        hooks.FocusChanged(oldFocus, newFocus);
-        if (!oldFocus.IsNull)
-        {
-            Fire(oldFocus, "blur", false, newFocus, timeStamp, hooks);
-            Fire(oldFocus, "focusout", true, newFocus, timeStamp, hooks);
-        }
-
-        // A handler that moved focus elsewhere has already run its own update; this one stops, so focus never fires on an element that lost it.
-        if (!newFocus.IsNull && st.Focused == newFocus)
-        {
-            Fire(newFocus, "focus", false, oldFocus, timeStamp, hooks);
-            Fire(newFocus, "focusin", true, oldFocus, timeStamp, hooks);
-        }
+        hooks.FocusChanged(default, newFocus);
+        Fire(newFocus, "focus", false, oldFocus, timeStamp, hooks);
+        Fire(newFocus, "focusin", true, oldFocus, timeStamp, hooks);
     }
 
     private static void Fire(MutableNode target, string type, bool bubbles, MutableNode related, double timeStamp, EventHostHooks hooks)

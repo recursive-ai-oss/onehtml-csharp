@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- **The legacy `attr(<name> url)` is kept inside `target-counter()`, `target-counters()` and `target-text()`** (CSS Generated Content for Paged Media 3 sections 2-3). The typed `attr()` substitution added in 1.9.0-preview.2 made `content: target-counter(attr(href url), page)` invalid at computed-value time, so print tables of contents and page references lost their content. The call now computes as written, for the renderer to resolve; `attr(x url)` anywhere else is still invalid.
 - **An explicit `inherit` takes the parent's computed value** (CSS Cascade 4 section 7.2) for every property: lengths in `em`, `ex`, `ch`, `lh`, container units and `calc()` of them are the parent's pixels rather than re-resolved against the child's font size (`outline-width: inherit` under a 10px parent with `1em` is 10px on a 5px child). The value reports `StyleValue.IsInherited`. Live restyle and `revert-layer` reaching an `inherit` follow the same path.
 
 ## [1.9.0-preview.2] - 2026-12-05

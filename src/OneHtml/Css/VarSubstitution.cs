@@ -569,6 +569,7 @@ public static class VarSubstitution
         var frames = new Stack<Frame>();
         frames.Push(new Frame(top, top.From, top.To, top.IsEmpty ? 0 : top.Tree.Tokens[top.From].Start));
         List<string>? used = attrs?.Used;
+        HashSet<int>? legacyUrlAttrs = null;
         long localSteps = 0;
         ref long steps = ref (attrs is null ? ref localSteps : ref attrs.Steps);
         while (frames.Count > 0)
@@ -585,8 +586,15 @@ public static class VarSubstitution
                     return Fail(SubstitutionStatus.LimitExceeded);
                 }
 
+                // CSS Generated Content for Paged Media 3 sections 2-3: target-counter(), target-counters() and target-text() take the legacy attr(<name> url) as
+                // their URL reference. It is not a CSS Values 5 attr() (url is no attr type, and attr() never gives a URL), so it stays as written for the renderer.
+                if (attrs is not null && (r.IsFunction(i, "target-counter") || r.IsFunction(i, "target-counters") || r.IsFunction(i, "target-text")))
+                {
+                    MarkLegacyUrlAttr(r, i, ref legacyUrlAttrs);
+                }
+
                 bool isEnv = r.IsFunction(i, "env");
-                bool isAttr = attrs is not null && r.IsFunction(i, "attr");
+                bool isAttr = attrs is not null && r.IsFunction(i, "attr") && legacyUrlAttrs?.Contains(i) != true;
                 if (!isEnv && !isAttr && !r.IsFunction(i, "var"))
                 {
                     i++;
@@ -694,6 +702,23 @@ public static class VarSubstitution
         return new SubstitutionResult(SubstitutionStatus.Ok, trimmedResult, tree, null, sb.HasTaint ? sb.TaintedRanges(LeadingWhitespace(result), trimmedResult.Length) : null, used is { Count: > 0 } ? used : null);
 
         static SubstitutionResult Fail(SubstitutionStatus s) => new(s, string.Empty, null);
+    }
+
+    // Records the attr(<name> url) that is the first argument of the target function at fn. Only the first argument counts: the function's others are not URLs.
+    private static void MarkLegacyUrlAttr(TokenRange r, int fn, ref HashSet<int>? marks)
+    {
+        TokenRange inner = r.Inner(fn);
+        int j = inner.SkipWs(inner.From);
+        if (j >= inner.To || !r.IsFunction(j, "attr"))
+        {
+            return;
+        }
+
+        AttrFunction.Split(r.Inner(j), out TokenRange first, out _, out _);
+        if (AttrFunction.TryParseSpec(first, out AttrSpec spec) && spec.Type == AttrTypeKind.Unit && string.Equals(spec.Unit, "url", StringComparison.OrdinalIgnoreCase))
+        {
+            (marks ??= []).Add(j);
+        }
     }
 
     // How many attribute values may be substituted inside one another. Each level reads a different attribute (a repeat is a cycle), so this only bounds the work.

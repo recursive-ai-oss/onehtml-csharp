@@ -18,16 +18,19 @@ public readonly struct ElementStateChange
     private const byte ActivePart = 2;
     private const byte FocusPart = 4;
     private const byte TargetPart = 8;
+    private const byte TargetCurrentPart = 16;
 
     private readonly byte _parts;
     private readonly Node _hover;
     private readonly Node _active;
     private readonly Node _focus;
     private readonly Node _target;
+    private readonly Node _targetCurrent;
     private readonly FocusSource _source;
 
-    private ElementStateChange(byte parts, Node hover, Node active, Node focus, FocusSource source, Node target)
+    private ElementStateChange(byte parts, Node hover, Node active, Node focus, FocusSource source, Node target, Node targetCurrent)
     {
+        _targetCurrent = targetCurrent;
         _parts = parts;
         _hover = hover;
         _active = active;
@@ -46,6 +49,10 @@ public readonly struct ElementStateChange
     internal bool SetsFocus => (_parts & FocusPart) != 0;
 
     internal bool SetsTarget => (_parts & TargetPart) != 0;
+
+    internal bool SetsTargetCurrent => (_parts & TargetCurrentPart) != 0;
+
+    internal Node TargetCurrentNode => _targetCurrent;
 
     internal Node HoverNode => _hover;
 
@@ -76,20 +83,28 @@ public readonly struct ElementStateChange
 
     /// <summary>This change, also moving the hover.</summary>
     /// <param name="element">The hovered element, or the null node for none.</param>
-    public ElementStateChange WithHover(Node element) => new((byte)(_parts | HoverPart), element, _active, _focus, _source, _target);
+    public ElementStateChange WithHover(Node element) => new((byte)(_parts | HoverPart), element, _active, _focus, _source, _target, _targetCurrent);
 
     /// <summary>This change, also moving the activation.</summary>
     /// <param name="element">The active element, or the null node for none.</param>
-    public ElementStateChange WithActive(Node element) => new((byte)(_parts | ActivePart), _hover, element, _focus, _source, _target);
+    public ElementStateChange WithActive(Node element) => new((byte)(_parts | ActivePart), _hover, element, _focus, _source, _target, _targetCurrent);
 
     /// <summary>This change, also moving focus.</summary>
     /// <param name="element">The focused element, or the null node to clear focus.</param>
     /// <param name="source">How it got focus. Ignored when clearing.</param>
-    public ElementStateChange WithFocus(Node element, FocusSource source = FocusSource.Keyboard) => new((byte)(_parts | FocusPart), _hover, _active, element, source, _target);
+    public ElementStateChange WithFocus(Node element, FocusSource source = FocusSource.Keyboard) => new((byte)(_parts | FocusPart), _hover, _active, element, source, _target, _targetCurrent);
 
     /// <summary>This change, also moving <c>:target</c>.</summary>
     /// <param name="element">The target element, or the null node for none.</param>
-    public ElementStateChange WithTarget(Node element) => new((byte)(_parts | TargetPart), _hover, _active, _focus, _source, element);
+    public ElementStateChange WithTarget(Node element) => new((byte)(_parts | TargetPart), _hover, _active, _focus, _source, element, _targetCurrent);
+
+    /// <summary>A change that moves <c>:target-current</c> to this element (CSS Overflow 5 section 3.3.1): the scroll target whose scroll marker is active.</summary>
+    /// <param name="element">The current scroll target, or the null node for none.</param>
+    public static ElementStateChange TargetCurrent(Node element) => default(ElementStateChange).WithTargetCurrent(element);
+
+    /// <summary>This change, also moving <c>:target-current</c>.</summary>
+    /// <param name="element">The current scroll target, or the null node for none.</param>
+    public ElementStateChange WithTargetCurrent(Node element) => new((byte)(_parts | TargetCurrentPart), _hover, _active, _focus, _source, _target, element);
 }
 
 /// <summary>
@@ -171,6 +186,7 @@ public sealed class LiveDocumentStyles
     private Node _active;
     private Node _focus;
     private Node _target;
+    private Node _targetCurrent;
     private FocusSource _focusSource;
 
     // A document with shadow roots: parents, children and reach follow the flat tree (CSS Scoping 1 §2.2).
@@ -199,8 +215,9 @@ public sealed class LiveDocumentStyles
         _active = c.Active;
         _focus = c.Focus;
         _target = c.Target;
+        _targetCurrent = c.TargetCurrent;
         _focusSource = c.Focus.IsNull ? FocusSource.Keyboard : c.FocusSource;
-        SetState(_state, _focus, _focusSource, _hover, _active, _target);
+        SetState(_state, _focus, _focusSource, _hover, _active, _target, _targetCurrent);
         _prevState.CopyFrom(_state);
         _formCur = FormStateOverrides.CreateLive(_doc);
         _formPrev = FormStateOverrides.CreateLive(_doc);
@@ -286,6 +303,7 @@ public sealed class LiveDocumentStyles
         Node hover = Map(old.Hover);
         Node active = Map(old.Active);
         Node target = Map(old.Target);
+        Node targetCurrent = Map(old.TargetCurrent);
         InteractionContexts cleared = restyle.ClearedContexts;
         if (!old.Focus.IsNull && focus.IsNull)
         {
@@ -307,12 +325,17 @@ public sealed class LiveDocumentStyles
             cleared |= InteractionContexts.Target;
         }
 
+        if (!old.TargetCurrent.IsNull && targetCurrent.IsNull)
+        {
+            cleared |= InteractionContexts.TargetCurrent;
+        }
+
         StyleContext have = restyle.Styles.Context;
         FormStateOverrides form = old.FormState.Rebind(to.Document, oldToNew);
         DocumentStyles styles = restyle.Styles;
-        if (!have.Focus.Equals(focus) || !have.Hover.Equals(hover) || !have.Active.Equals(active) || !have.Target.Equals(target) || have.FocusSource != old.FocusSource || !have.FormState.Equals(form))
+        if (!have.Focus.Equals(focus) || !have.Hover.Equals(hover) || !have.Active.Equals(active) || !have.Target.Equals(target) || !have.TargetCurrent.Equals(targetCurrent) || have.FocusSource != old.FocusSource || !have.FormState.Equals(form))
         {
-            styles = styles.WithContext(have with { Focus = focus, FocusSource = focus.IsNull ? have.FocusSource : old.FocusSource, Hover = hover, Active = active, Target = target, FormState = form }, cancellationToken);
+            styles = styles.WithContext(have with { Focus = focus, FocusSource = focus.IsNull ? have.FocusSource : old.FocusSource, Hover = hover, Active = active, Target = target, TargetCurrent = targetCurrent, FormState = form }, cancellationToken);
         }
 
         return new RebaseResult(Create(styles), cleared);
@@ -417,12 +440,15 @@ public sealed class LiveDocumentStyles
     /// <summary>The element <c>:target</c> names, or the null node.</summary>
     public Node Target => _target;
 
+    /// <summary>The scroll target whose scroll marker is the current one (<c>:target-current</c>), or the null node.</summary>
+    public Node TargetCurrent => _targetCurrent;
+
     /// <summary>True when a rule that styles <c>::before</c>, <c>::after</c> or <c>::marker</c> reads an interaction state, so <see cref="ChangedElementIndices"/> does not list every generated box that changed; read those through <see cref="GetPseudoStyle"/>.</summary>
     public bool HasInteractivePseudoElementRules => _engine.Db.PseudoElementDynamic;
 
     /// <summary>The current context: the starting media features with the current interaction state. Builds a new object, so it is not for the per-change path.</summary>
     public StyleContext GetContext() =>
-        _snapshot.Context with { Focus = _focus, FocusSource = _focusSource, Hover = _hover, Active = _active, Target = _target, FormState = _formCur.ToImmutable() };
+        _snapshot.Context with { Focus = _focus, FocusSource = _focusSource, Hover = _hover, Active = _active, Target = _target, TargetCurrent = _targetCurrent, FormState = _formCur.ToImmutable() };
 
     /// <summary>
     /// An immutable <see cref="DocumentStyles"/> equal to the current state, made as <see cref="DocumentStyles.WithContext"/> makes one
@@ -548,7 +574,9 @@ public sealed class LiveDocumentStyles
 
         ComputedStyle origin = generated ?? (kind is PseudoElementKind.SliderThumb or PseudoElementKind.SliderFill
             ? GetPseudoStyle(element, PseudoElementKind.SliderTrack) ?? style
-            : style);
+            : kind is PseudoElementKind.ColumnScrollMarker or PseudoElementKind.ColumnScrollMarkerGroup
+                ? GetPseudoStyle(element, PseudoElementKind.Column) ?? style
+                : style);
         long key = PseudoNames.Key(element.Index, kind);
         if (TryCached(key, origin, null, out ComputedStyle? cached))
         {
@@ -702,17 +730,19 @@ public sealed class LiveDocumentStyles
         Node active = change.SetsActive ? change.ActiveNode : _active;
         Node focus = change.SetsFocus ? change.FocusNode : _focus;
         Node target = change.SetsTarget ? change.TargetNode : _target;
+        Node targetCurrent = change.SetsTargetCurrent ? change.TargetCurrentNode : _targetCurrent;
         FocusSource source = change.SetsFocus ? change.Source : _focusSource;
         Check(hover);
         Check(active);
         Check(focus);
         Check(target);
+        Check(targetCurrent);
         if (focus.IsNull)
         {
             source = FocusSource.Keyboard;
         }
 
-        if (hover.Equals(_hover) && active.Equals(_active) && focus.Equals(_focus) && target.Equals(_target) && source == _focusSource)
+        if (hover.Equals(_hover) && active.Equals(_active) && focus.Equals(_focus) && target.Equals(_target) && targetCurrent.Equals(_targetCurrent) && source == _focusSource)
         {
             return;
         }
@@ -722,8 +752,9 @@ public sealed class LiveDocumentStyles
         _active = active;
         _focus = focus;
         _target = target;
+        _targetCurrent = targetCurrent;
         _focusSource = source;
-        SetState(_state, focus, source, hover, active, target);
+        SetState(_state, focus, source, hover, active, target, targetCurrent);
         _bulk?.InvalidateInteraction();
         _stateVersion++;
         RuleDatabase db = _engine.Db;
@@ -855,8 +886,8 @@ public sealed class LiveDocumentStyles
 
     // The same interaction state a StyleContext gives the matcher: :focus-visible after keyboard focus, and after pointer focus only on
     // text-entry controls and editing hosts; the control of a hovered or active label matches with it.
-    private static void SetState(InteractionState s, Node focus, FocusSource source, Node hover, Node active, Node target) =>
-        s.Set(focus, !focus.IsNull && (source == FocusSource.Keyboard || ElementState.IsTextEntryOrEditingHost(focus)), hover, LabelControl.Of(hover), active, LabelControl.Of(active), target);
+    private static void SetState(InteractionState s, Node focus, FocusSource source, Node hover, Node active, Node target, Node targetCurrent) =>
+        s.Set(focus, !focus.IsNull && (source == FocusSource.Keyboard || ElementState.IsTextEntryOrEditingHost(focus)), hover, LabelControl.Of(hover), active, LabelControl.Of(active), target, targetCurrent);
 
     private void BeginEpoch()
     {
@@ -932,6 +963,12 @@ public sealed class LiveDocumentStyles
         {
             Root(p.Target);
             Root(c.Target);
+        }
+
+        if (!p.TargetCurrent.Equals(c.TargetCurrent))
+        {
+            Root(p.TargetCurrent);
+            Root(c.TargetCurrent);
         }
     }
 

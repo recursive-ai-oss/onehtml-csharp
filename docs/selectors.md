@@ -103,7 +103,12 @@ to a pseudo-class, `:where` is zero, pseudo-elements count in C.
   and otherwise inheriting; it is an approximation of the full bidi algorithm.
 - Dynamic pseudo-classes (`:hover`, `:focus`, `:focus-visible`, `:focus-within`, `:active`, `:target`,
   `:target-within`) read `SelectorMatchOptions.State` (`InteractionState`); with none, they match nothing. `:target`
-  works only for the connected document.
+  works only for the connected document. `:target-current` (CSS Overflow 5 section 3.3.1) reads `InteractionState.TargetCurrent`: only that element
+  matches, no ancestors; `StyleContext.TargetCurrent` and `ElementStateChange.TargetCurrent` feed it. `:target-before` and `:target-after` parse and match nothing.
+- Pseudo-elements: `::scroll-marker`, `::scroll-marker-group` and `::column` are plain (no argument); `::column::scroll-marker` and `::column::scroll-marker-group`
+  are the only chains with `::column`. After `::scroll-marker` (also after `::column`) the user-action pseudo-classes and `:target-current`, `:target-before` and
+  `:target-after` may follow (`a::scroll-marker:target-current`, specificity (0,1,2)); every other pseudo-class after a pseudo-element is still invalid. The pseudo-element
+  kinds are served as `PseudoElementKind.ScrollMarker`, `Column`, `ColumnScrollMarker` and `ColumnScrollMarkerGroup` (see `cascade.md`).
 
 ### Form and state pseudo-classes from attributes
 

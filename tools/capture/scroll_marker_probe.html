@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset=utf-8>
+<!--
+  Records what Chrome for Testing 156.0.8078.47 does with scroll markers, the column pseudo-elements, :target-current and the two
+  scroll-group properties. Open it in headless Chrome, for example
+    chrome-headless-shell --dump-dom --virtual-time-budget=3000 file://.../scroll_marker_probe.html
+  and keep the lines of <pre id=o>: `kind<TAB>input<TAB>result`.
+-->
+<style>
+  #a { color: black }
+  #a::scroll-marker { content: "m"; color: red }
+  #m { columns: 2 }
+  #m::column::scroll-marker { content: "c"; color: green }
+</style>
+<pre id=o></pre>
+<a id=a>x</a>
+<div id=m>text</div>
+<div id=t style="scroll-target-group:auto"></div>
+<script>
+  const out = [];
+  const rec = (kind, input, result) => out.push(kind + "\t" + input + "\t" + result);
+  for (const s of [
+    "::scroll-marker", "::scroll-marker-group", "::column", "::column::scroll-marker", "::column::scroll-marker-group",
+    "::before::column", "::before::column::scroll-marker", "::after::column", "::column::before", "::column::column",
+    "::scroll-marker::before", "::scroll-marker()", "::column()",
+    "a::scroll-marker:target-current", ":target-current", ":target-before", ":target-after", "a::scroll-marker:target-before",
+    "a::scroll-marker:hover", "a::scroll-marker:focus", "a::scroll-marker:checked", "a::scroll-marker:first-child", "::scroll-marker-group:hover",
+    "::column::scroll-marker:target-current", "a::before:target-current", "::scroll-marker:not(:target-current)",
+    "::scroll-marker:is(:target-current)", ":is(:target-current)",
+  ]) {
+    rec("selector", s, CSS.supports("selector(" + s + ")"));
+  }
+  for (const [p, v] of [
+    ["scroll-target-group", "none"], ["scroll-target-group", "auto"], ["scroll-target-group", "AUTO"], ["scroll-target-group", "none auto"], ["scroll-target-group", "tabs"],
+    ["scroll-marker-group", "none"], ["scroll-marker-group", "before"], ["scroll-marker-group", "after"], ["scroll-marker-group", "links"], ["scroll-marker-group", "tabs"],
+    ["scroll-marker-group", "before links"], ["scroll-marker-group", "links before"], ["scroll-marker-group", "after tabs"], ["scroll-marker-group", "tabs after"],
+    ["scroll-marker-group", "before after"], ["scroll-marker-group", "links tabs"], ["scroll-marker-group", "none before"],
+  ]) {
+    const e = document.createElement("div");
+    document.body.appendChild(e);
+    e.style.setProperty(p, v);
+    rec("value", p + ": " + v, CSS.supports(p, v) + " / " + (e.style.getPropertyValue(p) || "-") + " / " + getComputedStyle(e).getPropertyValue(p));
+  }
+  rec("initial", "scroll-target-group", getComputedStyle(document.getElementById("a")).getPropertyValue("scroll-target-group"));
+  rec("initial", "scroll-marker-group", getComputedStyle(document.getElementById("a")).getPropertyValue("scroll-marker-group"));
+  rec("inherit", "scroll-target-group child of auto", (() => { const c = document.createElement("i"); document.getElementById("t").appendChild(c); return getComputedStyle(c).getPropertyValue("scroll-target-group"); })());
+  const a = document.getElementById("a"), m = document.getElementById("m");
+  for (const [el, pe] of [[a, "::scroll-marker"], [a, "::scroll-marker-group"], [m, "::column"], [m, "::column::scroll-marker"], [m, "::scroll-marker"]]) {
+    let r;
+    try { const cs = getComputedStyle(el, pe); r = cs.content + " | " + cs.color; } catch (e) { r = "error " + e.name; }
+    rec("pseudo", el.id + pe, r);
+  }
+  document.getElementById("o").textContent = out.join("\n");
+</script>

@@ -146,7 +146,7 @@ public sealed partial class MutableDocument
     }
 
     /// <summary>
-    /// The host-fed interaction state (<see cref="HoverElement"/>, <see cref="ActiveElement"/>, <see cref="TargetElement"/>, the focused element
+    /// The host-fed interaction state (<see cref="HoverElement"/>, <see cref="ActiveElement"/>, <see cref="TargetElement"/>, <see cref="TargetCurrentElement"/>, the focused element
     /// and how it got focus) as a change to apply to the styles of <paramref name="snapshot"/>. Apply it with <see cref="LiveDocumentStyles.ApplyState"/>
     /// after <see cref="Focus.Update(MutableDocument, MutableNode, MutableNode, double, EventHostHooks?)"/> or any of the setters, and
     /// <c>:focus</c>, <c>:focus-within</c>, <c>:focus-visible</c>, <c>:hover</c>, <c>:active</c> and <c>:target</c> restyle. A named element that is not in the snapshot counts as none.
@@ -167,6 +167,7 @@ public sealed partial class MutableDocument
         return ElementStateChange.Hover(Map(_hover))
             .WithActive(Map(_active))
             .WithTarget(Map(_target))
+            .WithTargetCurrent(Map(_targetCurrent))
             .WithFocus(focus, _focusSource);
     }
 

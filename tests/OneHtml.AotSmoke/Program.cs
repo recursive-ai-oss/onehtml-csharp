@@ -681,6 +681,21 @@ bool pseudoOk = counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementBy
 bool hasSlottedOk = counterPseudoStyles.GetStyle(counterPseudoDoc.GetElementById("host").ShadowRoot.GetElementById("s")).GetPropertyValue("background-color") == "green"
     && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(":has-slotted(.a)").ToString() == ":has-slotted(.a)";
 Console.WriteLine($"counterStyle={counterOk} newPseudo={pseudoOk} hasSlotted={hasSlottedOk}");
+// Scroll markers, column pseudo-elements and :target-current through a style context and the live state.
+var smDoc = RecursiveAI.OneHtml.Document.Parse(System.Text.Encoding.UTF8.GetBytes("<!doctype html><style>a{color:black} a:target-current{color:green} a::scroll-marker{content:'';color:red} a::scroll-marker:target-current{color:blue} .m::column::scroll-marker{content:''} .m::column::scroll-marker-group{content:''} #t{scroll-target-group:auto}</style><a id=a>x</a><div id=m class=m></div><div id=t></div>"));
+var smStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(smDoc);
+var smA = smDoc.GetElementById("a");
+var smLive = RecursiveAI.OneHtml.Css.LiveDocumentStyles.Create(smStyles);
+smLive.ApplyState(RecursiveAI.OneHtml.Css.ElementStateChange.TargetCurrent(smA));
+bool scrollMarkerOk = smStyles.GetPseudoStyle(smA, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollMarker)?.GetPropertyValue("color") == "red"
+    && smStyles.WithContext(RecursiveAI.OneHtml.Css.StyleContext.Default with { TargetCurrent = smA }).GetPseudoStyle(smA, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollMarker)?.GetPropertyValue("color") == "blue"
+    && smLive.GetStyle(smA).GetPropertyValue("color") == "green" && smLive.TargetCurrent.Index == smA.Index
+    && smLive.GetPseudoStyle(smA, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollMarker)?.GetPropertyValue("color") == "blue"
+    && smStyles.GetPseudoStyle(smDoc.GetElementById("m"), RecursiveAI.OneHtml.Css.PseudoElementKind.ColumnScrollMarker) is not null
+    && smStyles.GetPseudoStyle(smDoc.GetElementById("m"), RecursiveAI.OneHtml.Css.PseudoElementKind.ColumnScrollMarkerGroup) is not null
+    && smStyles.GetStyle(smDoc.GetElementById("t")).GetPropertyValue("scroll-target-group") == "auto"
+    && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(".m::column::scroll-marker:target-current").ToString() == ".m::column::scroll-marker:target-current";
+Console.WriteLine($"scrollMarkers={scrollMarkerOk}");
 // Declarative adopted style sheets: the resolver seam, a pending stand-in and its completion.
 var u100Opts = new RecursiveAI.OneHtml.Mutation.MutableDocumentOptions { AdoptedSheetSpecifierResolver = spec => spec == "a" ? RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Pending("k") : RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Unresolvable };
 var u100Doc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<body><div id=h><template shadowrootmode=open shadowrootadoptedstylesheets='x a'><i></i></template></div></body>", null, u100Opts);
@@ -689,7 +704,7 @@ bool standIn = u100Root.AdoptedStyleSheets.Count == 1 && u100Root.AdoptedStyleSh
 u100Doc.CompleteAdoptedSheet("k", RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("i { color: red; }"));
 bool completed = u100Root.AdoptedStyleSheets[0].PendingKey is null && u100Root.AdoptedStyleSheets[0].Text == "i { color: red; }";
 Console.WriteLine($"adoptedSpecifiers={standIn && completed}");
-bool counterPseudoOk = counterOk && pseudoOk && hasSlottedOk && standIn && completed;
+bool counterPseudoOk = scrollMarkerOk && counterOk && pseudoOk && hasSlottedOk && standIn && completed;
 
 // Conformance asks: trusted slotchange, a customized built-in made by its constructor, the namespace URI of attributeChanged, template-content
 // hierarchy checks and :focus on a shadow host.

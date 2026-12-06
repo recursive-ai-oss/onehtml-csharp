@@ -817,7 +817,44 @@ case-insensitive; the selector serializes them lower case) or `*`; any other arg
 `ScrollButtonNext` are the ten directions, and a rule for `::scroll-button(*)` is indexed under all ten, with the specificity of any pseudo-element, so a rule for one direction
 wins over the star only by order or the part before the pseudo-element. `ScrollMarkerGroup` is `::scroll-marker-group`. They are regular generated boxes like
 `::before`: the style exists when a rule styles it (no check that the element scrolls; `content` decides whether a box exists), it inherits from the originating element, and
-the user-agent sheet gives no defaults. `::scroll-marker` is not served. A pseudo-element key is 6 bits wide (kind 0 to 63) so the kinds can grow.
+the user-agent sheet gives no defaults. A pseudo-element key is 6 bits wide (kind 0 to 63) so the kinds can grow.
+
+### `::scroll-marker`, `::column` and the column forms
+
+CSS Overflow 5 section 3.3 and CSS Multicol 2. `PseudoElementKind.ScrollMarker` is `::scroll-marker`, the marker of a scroll target: a regular generated box like `::before`.
+`GetPseudoStyle(element, ScrollMarker)` is null when no rule styles it; otherwise the style inherits from the originating element, and the box exists only when `content` is neither
+`normal` nor `none` (the default is `normal`, so a rule that sets no `content` leaves no box). The library does not decide which elements are scroll targets or in which group a
+marker lands: that is layout's, from `scroll-target-group` and `scroll-marker-group`.
+
+Columns are made by layout, so a multicol element has one style for all its columns:
+
+| Selector | `PseudoElementKind` | Inherits from |
+|---|---|---|
+| `::column` | `Column` | the multicol element |
+| `::column::scroll-marker` | `ColumnScrollMarker` | the `::column` style, or the element when no rule styles `::column` |
+| `::column::scroll-marker-group` | `ColumnScrollMarkerGroup` | as the previous row |
+
+The chained forms are indexed under their own names, so `.m::column::scroll-marker` styles `ColumnScrollMarker` only and never `ScrollMarker` or `Column`. `::column` has a box whenever
+a rule styles it; the markers need `content` as above. Both `DocumentStyles.GetPseudoStyle` and `LiveDocumentStyles.GetPseudoStyle` serve all four kinds. `::column` may also follow `::before` and `::after`
+(`::before::column::scroll-marker`, as WPT `css-multicol/parsing/column-pseudo-valid.html` has it); those are valid selectors with no served style. No other pseudo-element may
+follow `::column` (`::column::before` is invalid), and `::scroll-marker()`, `::column()` and a second `::column` are invalid.
+
+**`:target-current`** (section 3.3.1) is host-fed like `:hover`: `StyleContext.TargetCurrent`, `ElementStateChange.TargetCurrent(node)` / `WithTargetCurrent(node)`,
+`LiveDocumentStyles.TargetCurrent` and, on a live tree, `MutableDocument.TargetCurrentElement` (which `GetElementStateChange` carries). Only the named element matches, not
+its ancestors, and `::scroll-marker:target-current` (also after `::column`) reads the state of the originating element. `ApplyState` restyles the old and the new element, the
+elements their selectors reach, and the generated boxes whose rules read the state; `InteractionContexts.TargetCurrent` reports the state cleared when the node is removed.
+`:target-before` and `:target-after` are valid selectors that match nothing: they depend on the order of the markers, which the host keeps. They may follow `::scroll-marker`
+like `:target-current`; after any other pseudo-element only the user-action pseudo-classes may follow, as before.
+
+**Chrome 156** (recorded in `testdata/chrome/scroll-markers-156.tsv`, from `tools/capture/scroll_marker_probe.html`) accepts `::scroll-marker`, `::scroll-marker-group`, `::column`,
+`::column::scroll-marker`, `:target-current`, `:target-before`, `:target-after`, and after `::scroll-marker` the user-action pseudo-classes, `:target-*` and `:is()`/`:not()` (so those three
+functions are allowed after `::scroll-marker` here too); it rejects `::column::scroll-marker-group`, `::before::column` and `::after::column`, which the library accepts as the
+specifications and WPT write them. `scroll-target-group` agrees (`none | auto`). `scroll-marker-group` differs: Chrome 156 takes `none`, `before` or `after` with an optional
+`links` or `tabs` after it in that order (`before links`, `after tabs`) and computes `before` as `before links`; the library follows the current grammar of the property table,
+`none | [ [ before | after ] || [ links | tabs ] ]`, so `links`, `tabs` and `links before` are valid here and `before` computes as written.
+
+**Properties.** `scroll-target-group` (`none | auto`, initial `none`, not inherited) and `scroll-marker-group` (`none | [ [ before | after ] || [ links | tabs ] ]`, initial `none`, not inherited)
+are typed by their grammars in the property table: an invalid value is dropped at parse time, so the cascade falls back to the previous declaration or the initial value.
 
 ### `@counter-style` rules
 

@@ -1938,6 +1938,20 @@ internal sealed class RuleGatherer
                     // Only a plain ::before, ::after, ::marker, ::selection, ::placeholder or range slider part (or a browser's name for it)
                     // as the last simple selector gets a style here.
                     Simple[] parts = list.Items[i].Compounds[^1].Parts;
+
+                    // ::scroll-marker takes pseudo-classes after it (::scroll-marker:target-current, CSS Overflow 5 section 3.3.1); they are matched against the
+                    // originating element, so the rule is filed under the pseudo-element before them.
+                    int end = parts.Length;
+                    while (end > 1 && parts[end - 1].Kind is SimpleKind.PseudoClass or SimpleKind.Logical)
+                    {
+                        end--;
+                    }
+
+                    if (end < parts.Length && parts[end - 1] is { Kind: SimpleKind.PseudoElement, Name: "scroll-marker" })
+                    {
+                        parts = parts[..end];
+                    }
+
                     if (parts.Length > 0 && parts[^1].Kind == SimpleKind.PseudoElement)
                     {
                         foreach (string pn in PseudoNames.Canonicals(parts))

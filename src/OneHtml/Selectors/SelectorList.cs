@@ -79,6 +79,7 @@ internal enum PseudoKind : byte
     FocusWithin,
     Target,
     TargetWithin,
+    TargetCurrent,
     Checked,
     Disabled,
     Enabled,

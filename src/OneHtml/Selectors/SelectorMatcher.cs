@@ -1249,6 +1249,9 @@ internal static class SelectorMatcher
                 return c.State is not null && InChain(ref c, c.State.Target, el, true);
             case PseudoKind.TargetWithin:
                 return c.State is not null && InChain(ref c, c.State.Target, el, false);
+            case PseudoKind.TargetCurrent:
+                // CSS Overflow 5 section 3.3.1: only the scroll target itself (and its scroll marker), no ancestors.
+                return c.State is not null && InChain(ref c, c.State.TargetCurrent, el, true);
 
             case PseudoKind.Checked:
                 return ElementState.IsChecked(n, c.State?.FormState);

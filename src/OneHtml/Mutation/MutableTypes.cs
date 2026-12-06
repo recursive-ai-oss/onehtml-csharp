@@ -136,6 +136,9 @@ public enum InteractionContexts
 
     /// <summary>The <c>:target</c> element.</summary>
     Target = 8,
+
+    /// <summary>The element whose scroll marker is the current one (<c>:target-current</c>).</summary>
+    TargetCurrent = 16,
 }
 
 /// <summary>Limits and settings of a <see cref="MutableDocument"/>. Every limit is checked before the work or allocation it guards; a violation throws <see cref="DomException"/> with kind <see cref="DomExceptionKind.LimitExceeded"/> and changes nothing.</summary>

@@ -106,6 +106,30 @@ public enum PseudoElementKind : byte
 
     /// <summary><c>::after::marker</c>, the marker of the <c>::after</c> box when that box is a list item. Like <see cref="BeforeMarker"/>, inheriting from the <c>::after</c> style.</summary>
     AfterMarker = 27,
+
+    /// <summary>
+    /// <c>::scroll-marker</c> (CSS Overflow 5 section 3.3), the marker a scroll target gets in the <c>::scroll-marker-group</c> of its scroll container. A generated
+    /// box like <see cref="Before"/>: its style exists when a rule styles it, and the box exists only if its <see cref="ComputedStyle.Content"/> is neither
+    /// <c>normal</c> nor <c>none</c>. It inherits from the originating element. A rule such as <c>::scroll-marker:target-current</c> reads
+    /// <see cref="StyleContext.TargetCurrent"/>.
+    /// </summary>
+    ScrollMarker = 28,
+
+    /// <summary>
+    /// <c>::column</c> (CSS Multicol 2), the columns of a multicol container. Columns are made by layout, so there is one style per multicol element, shared by
+    /// all its columns; it inherits from the element. Its box always exists when a rule styles it.
+    /// </summary>
+    Column = 29,
+
+    /// <summary>
+    /// <c>::column::scroll-marker</c> (CSS Multicol 2), the scroll marker of a column of a multicol container (one style per multicol element). Like <see cref="ScrollMarker"/>,
+    /// the box exists only if <see cref="ComputedStyle.Content"/> is neither <c>normal</c> nor <c>none</c>. It inherits from the <see cref="Column"/> style, or from the element when no
+    /// rule styles <c>::column</c>.
+    /// </summary>
+    ColumnScrollMarker = 30,
+
+    /// <summary><c>::column::scroll-marker-group</c> (CSS Multicol 2), the group of the column scroll markers of a multicol container. Inherits like <see cref="ColumnScrollMarker"/>.</summary>
+    ColumnScrollMarkerGroup = 31,
 }
 
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>
@@ -334,7 +358,7 @@ public sealed class DocumentStyles
             throw new ArgumentException("The style context's container sizes name elements of another document.", nameof(context));
         }
 
-        foreach (Node n in new[] { context.Focus, context.Hover, context.Active, context.Target })
+        foreach (Node n in new[] { context.Focus, context.Hover, context.Active, context.Target, context.TargetCurrent })
         {
             if (!n.IsNull && (!ReferenceEquals(n.Document, document) || !n.IsElement))
             {
@@ -430,7 +454,9 @@ public sealed class DocumentStyles
                 ? GetPseudoStyle(element, PseudoElementKind.SliderTrack) ?? StyleOf(element.Index)
                 : kind is PseudoElementKind.BeforeMarker or PseudoElementKind.AfterMarker
                     ? GetPseudoStyle(element, kind == PseudoElementKind.BeforeMarker ? PseudoElementKind.Before : PseudoElementKind.After)
-                    : StyleOf(element.Index);
+                    : kind is PseudoElementKind.ColumnScrollMarker or PseudoElementKind.ColumnScrollMarkerGroup
+                        ? GetPseudoStyle(element, PseudoElementKind.Column) ?? StyleOf(element.Index)
+                        : StyleOf(element.Index);
             built = parent is null ? null : _engine.ComputePseudo(element, name, parent, _match);
         }
 
@@ -701,7 +727,7 @@ public sealed class DocumentStyles
         // In a document with shadow trees the walk follows the flat tree, and a selector that looks sideways or reads focus through a
         // combinator inside a logical argument takes the full scan, as do the cases below.
         bool flat = _doc.Shadow.HasRoots;
-        if (anchors is null || (_engine.Db.StateNestedReach && flat) || (_engine.Db.HasSidewaysFocus && flat) || !from.Hover.Equals(to.Hover) || !from.Active.Equals(to.Active) || !from.Target.Equals(to.Target) || !from.FormState.Equals(to.FormState))
+        if (anchors is null || (_engine.Db.StateNestedReach && flat) || (_engine.Db.HasSidewaysFocus && flat) || !from.Hover.Equals(to.Hover) || !from.Active.Equals(to.Active) || !from.Target.Equals(to.Target) || !from.TargetCurrent.Equals(to.TargetCurrent) || !from.FormState.Equals(to.FormState))
         {
             return false;
         }
@@ -854,7 +880,7 @@ public sealed class DocumentStyles
     }
 
     private static bool SameInteraction(StyleContext a, StyleContext b) =>
-        a.Focus.Equals(b.Focus) && a.Hover.Equals(b.Hover) && a.Active.Equals(b.Active) && a.Target.Equals(b.Target)
+        a.Focus.Equals(b.Focus) && a.Hover.Equals(b.Hover) && a.Active.Equals(b.Active) && a.Target.Equals(b.Target) && a.TargetCurrent.Equals(b.TargetCurrent)
         && (a.Focus.IsNull || a.FocusSource == b.FocusSource) && a.FormState.Equals(b.FormState);
 
     private static bool SameMatches(List<RuleSel> a, List<RuleSel> b)
@@ -967,6 +993,11 @@ public sealed class DocumentStyles
         if (!before.Target.IsNull && after.Target.IsNull)
         {
             c |= InteractionContexts.Target;
+        }
+
+        if (!before.TargetCurrent.IsNull && after.TargetCurrent.IsNull)
+        {
+            c |= InteractionContexts.TargetCurrent;
         }
 
         return c;
@@ -1343,7 +1374,7 @@ public sealed class DocumentStyles
             return i < 0 || i >= doc.NodeCount ? default : doc.GetNode(i);
         }
 
-        return c with { Focus = Map(c.Focus), Hover = Map(c.Hover), Active = Map(c.Active), Target = Map(c.Target), FormState = c.FormState.Rebind(doc, oldToNew), ContainerSizes = c.ContainerSizes.Rebind(doc, oldToNew) };
+        return c with { Focus = Map(c.Focus), Hover = Map(c.Hover), Active = Map(c.Active), Target = Map(c.Target), TargetCurrent = Map(c.TargetCurrent), FormState = c.FormState.Rebind(doc, oldToNew), ContainerSizes = c.ContainerSizes.Rebind(doc, oldToNew) };
     }
 
     private static bool SameShape(Document a, Document b)

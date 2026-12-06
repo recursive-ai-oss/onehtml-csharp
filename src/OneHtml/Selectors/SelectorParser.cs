@@ -1086,7 +1086,11 @@ internal static class SelectorParser
         ["current"] = PseudoKind.Never,
         ["past"] = PseudoKind.Never,
         ["future"] = PseudoKind.Never,
-        ["target-current"] = PseudoKind.Never,
+        ["target-current"] = PseudoKind.TargetCurrent,
+
+        // :target-before and :target-after (CSS Overflow 5 section 3.3.1) need the order of the scroll markers, which the host keeps; no state feeds them.
+        ["target-before"] = PseudoKind.Never,
+        ["target-after"] = PseudoKind.Never,
         ["host"] = PseudoKind.Never,
         ["has-slotted"] = PseudoKind.HasSlotted,
         ["active-view-transition"] = PseudoKind.Never,
@@ -1193,8 +1197,12 @@ internal static class SelectorParser
             // (CSS Shadow Parts 1 §4, CSS Scoping 1 §3.3).
             // CSS Pseudo-Elements 4 §4.2: ::before::marker and ::after::marker are valid, the marker of a generated list item; no other pseudo-element chains.
             bool markerOfGenerated = lastPe is "before" or "after" && doubleColon && !isFn && lower == "marker";
+            // CSS Multicol 2: ::column::scroll-marker and ::column::scroll-marker-group are the markers and marker group of a column.
+            // WPT css-multicol/parsing/column-pseudo-valid.html also takes ::column after the generated boxes ::before and ::after.
+            bool ofColumn = (lastPe == "column" && doubleColon && !isFn && lower is "scroll-marker" or "scroll-marker-group")
+                || (lastPe is "before" or "after" && doubleColon && !isFn && lower == "column");
             if (!allowPe || lastPe == "slotted" && !s_afterSlotted.Contains(lower) || lastPe == "part" && lower is "part" or "slotted"
-                || lastPe is not null and not ("part" or "slotted") && !markerOfGenerated)
+                || lastPe is not null and not ("part" or "slotted") && !markerOfGenerated && !ofColumn)
             {
                 return null;
             }
@@ -1209,7 +1217,7 @@ internal static class SelectorParser
                 // ones, and after ::part() also the element-state ones. After ::slotted() only :is() and :where() parse, and every
                 // item of theirs is invalid (see below).
                 // ::highlight() takes no pseudo-class after it (WPT css-highlight-api/highlight-pseudo-parsing.html).
-                bool ok = lastPe != "highlight" && (lastPe == "part" ? s_afterPart.Contains(lower) : lastPe == "slotted" ? lower is "is" or "where" : s_afterPseudoElement.Contains(lower));
+                bool ok = lastPe != "highlight" && (lastPe == "part" ? s_afterPart.Contains(lower) : lastPe == "slotted" ? lower is "is" or "where" : s_afterPseudoElement.Contains(lower) || (lastPe == "scroll-marker" && lower is "target-current" or "target-before" or "target-after" or "is" or "where" or "not"));
                 if (!ok)
                 {
                     return null;
@@ -1262,7 +1270,7 @@ internal static class SelectorParser
             PseudoKind.Active => SelectorDependencies.Active,
             PseudoKind.Focus or PseudoKind.FocusVisible => SelectorDependencies.Focus,
             PseudoKind.FocusWithin => SelectorDependencies.FocusWithin,
-            PseudoKind.Target or PseudoKind.TargetWithin => SelectorDependencies.Target,
+            PseudoKind.Target or PseudoKind.TargetWithin or PseudoKind.TargetCurrent => SelectorDependencies.Target,
             PseudoKind.Defined or PseudoKind.State => SelectorDependencies.CustomState,
             PseudoKind.Never => SelectorDependencies.NeverMatches,
             PseudoKind.Checked or PseudoKind.Disabled or PseudoKind.Enabled or PseudoKind.Indeterminate or PseudoKind.ReadOnly or PseudoKind.ReadWrite
@@ -1794,7 +1802,7 @@ internal static class SelectorParser
         bool functionalOnly = lower is "slotted" or "part" or "highlight" or "picker" or "scroll-button";
         bool plainOnly = lower is "before" or "after" or "first-line" or "first-letter" or "marker" or "placeholder" or "selection" or "backdrop"
             or "file-selector-button" or "spelling-error" or "grammar-error" or "target-text" or "details-content"
-            or "slider-thumb" or "slider-track" or "slider-fill" or "-webkit-slider-thumb" or "-webkit-slider-runnable-track"
+            or "scroll-marker" or "scroll-marker-group" or "column" or "slider-thumb" or "slider-track" or "slider-fill" or "-webkit-slider-thumb" or "-webkit-slider-runnable-track"
             or "-moz-range-thumb" or "-moz-range-track" or "-moz-range-progress";
         if (!isFn)
         {

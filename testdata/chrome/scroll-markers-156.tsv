@@ -1,0 +1,51 @@
+# What Chrome for Testing 156.0.8078.47 (headless shell, Linux) answers for scroll markers, the column pseudo-elements, :target-current and the two scroll-group properties, from tools/capture/scroll_marker_probe.html.
+# Columns: kind (selector: CSS.supports("selector(...)"); value: CSS.supports(property, value); computed: getComputedStyle value of the property declared with the value), input, result.
+# Not recorded: getComputedStyle(element, "::scroll-marker") reads empty for an element that is not a scroll target, and the group's computed `content` is `normal`; both are layout's.
+selector	::scroll-marker	true
+selector	::scroll-marker-group	true
+selector	::column	true
+selector	::column::scroll-marker	true
+selector	::column::scroll-marker-group	false
+selector	::before::column	false
+selector	::before::column::scroll-marker	false
+selector	::after::column	false
+selector	::column::before	false
+selector	::column::column	false
+selector	::scroll-marker::before	false
+selector	::scroll-marker()	false
+selector	::column()	false
+selector	a::scroll-marker:target-current	true
+selector	:target-current	true
+selector	:target-before	true
+selector	:target-after	true
+selector	a::scroll-marker:target-before	true
+selector	a::scroll-marker:hover	true
+selector	a::scroll-marker:focus	true
+selector	a::scroll-marker:checked	false
+selector	a::scroll-marker:first-child	false
+selector	::scroll-marker-group:hover	true
+selector	::column::scroll-marker:target-current	true
+selector	a::before:target-current	false
+selector	::scroll-marker:not(:target-current)	true
+selector	::scroll-marker:is(:target-current)	true
+selector	:is(:target-current)	true
+value	scroll-target-group	none	true
+value	scroll-target-group	auto	true
+value	scroll-target-group	AUTO	true
+value	scroll-target-group	none auto	false
+value	scroll-target-group	tabs	false
+value	scroll-marker-group	none	true
+value	scroll-marker-group	before	true
+value	scroll-marker-group	after	true
+value	scroll-marker-group	links	false
+value	scroll-marker-group	tabs	false
+value	scroll-marker-group	before links	true
+value	scroll-marker-group	links before	false
+value	scroll-marker-group	after tabs	true
+value	scroll-marker-group	tabs after	false
+value	scroll-marker-group	before after	false
+value	scroll-marker-group	links tabs	false
+value	scroll-marker-group	none before	false
+computed	scroll-marker-group	before	before links
+computed	scroll-marker-group	after	after links
+computed	scroll-target-group	initial	none

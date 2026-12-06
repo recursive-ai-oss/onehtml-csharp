@@ -471,7 +471,7 @@ Before this, `:popover-open`, `:modal`, `:user-valid` and `:user-invalid` parsed
 
 `Focus.UpdateWithSource` and `Focus.FocusElementWithSource` record how focus arrived in `MutableDocument.FocusSource` (`Keyboard`, the default, or `PointingDevice`), and `FocusVisible` follows (keyboard: yes; pointer: only text-entry controls and editing hosts, as `LiveDocumentStyles` does). `GetElementStateChange(snapshot)` returns hover, active, target and focus with that source for the snapshot, and `LiveDocumentStyles.ApplyState` restyles `:focus`, `:focus-within`, `:focus-visible`, `:hover`, `:active` and `:target`. `FocusElement` and `Update` without a source leave `FocusSource` as it was.
 
-`:target` and `:target-within` are host-fed the same way: the host sets `MutableDocument.TargetElement` (from the URL fragment) and applies `GetElementStateChange(snapshot)` with `LiveDocumentStyles.ApplyState`, which restyles the element, its ancestors and dependents only. Live queries read `TargetElement` directly.
+`:target` and `:target-within` are host-fed the same way: the host sets `MutableDocument.TargetElement` (from the URL fragment) and applies `GetElementStateChange(snapshot)` with `LiveDocumentStyles.ApplyState`, which restyles the element, its ancestors and dependents only. Live queries read `TargetElement` directly. `:target-current` is fed the same way from `MutableDocument.TargetCurrentElement`, carried by `GetElementStateChange` as `ElementStateChange.WithTargetCurrent`.
 
 ### Decisions the specs leave open
 

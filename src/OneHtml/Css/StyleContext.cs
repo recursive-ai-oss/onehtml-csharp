@@ -227,6 +227,12 @@ public sealed record StyleContext
     /// <summary>The element the URL fragment names (<c>:target</c>; <c>:target-within</c> on its ancestors).</summary>
     public Node Target { get; init; }
 
+    /// <summary>
+    /// The scroll target whose scroll marker is the current one (<c>:target-current</c>, CSS Overflow 5 section 3.3.1); the null node for none. The host
+    /// that scrolls says which one it is. Only that element matches, and its <c>::scroll-marker</c> in a rule such as <c>::scroll-marker:target-current</c>.
+    /// </summary>
+    public Node TargetCurrent { get; init; }
+
     private FormStateOverrides _formState = FormStateOverrides.Empty;
 
     /// <summary>
@@ -239,8 +245,8 @@ public sealed record StyleContext
     /// <summary>True when any element has a form-state override.</summary>
     public bool HasFormState => !_formState.IsEmpty;
 
-    /// <summary>True when any of focus, hover, active or target is set.</summary>
-    public bool HasInteractionState => !Focus.IsNull || !Hover.IsNull || !Active.IsNull || !Target.IsNull;
+    /// <summary>True when any of focus, hover, active, target or target-current is set.</summary>
+    public bool HasInteractionState => !Focus.IsNull || !Hover.IsNull || !Active.IsNull || !Target.IsNull || !TargetCurrent.IsNull;
 
     /// <summary>A length context for the viewport of <see cref="Media"/> with the usual 16px initial font size.</summary>
     public LengthContext CreateLengthContext() => LengthContext.Default with { ViewportWidth = Media.Width, ViewportHeight = Media.Height };
@@ -263,7 +269,7 @@ public sealed record StyleContext
     public StyleContext WithHover(Node element) => this with { Hover = element };
 
     /// <summary>The same context without any focus, hover, active or target state (form-state overrides stay).</summary>
-    public StyleContext WithoutInteraction() => this with { Focus = default, Hover = default, Active = default, Target = default, FocusSource = FocusSource.Keyboard };
+    public StyleContext WithoutInteraction() => this with { Focus = default, Hover = default, Active = default, Target = default, TargetCurrent = default, FocusSource = FocusSource.Keyboard };
 
     /// <summary>
     /// The interaction state for the selector matcher, or null when there is none. <c>:focus-visible</c> matches after
@@ -286,6 +292,7 @@ public sealed record StyleContext
             Active = Active,
             ActiveControl = LabelControl.Of(Active),
             Target = Target,
+            TargetCurrent = TargetCurrent,
             FormState = HasFormState ? _formState : null,
         };
     }

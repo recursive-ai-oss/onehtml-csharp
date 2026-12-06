@@ -249,6 +249,7 @@ public sealed class InteractionState
     private Node _active;
     private Node _activeControl;
     private Node _target;
+    private Node _targetCurrent;
     private FormStateOverrides? _form;
 
     /// <summary>
@@ -278,12 +279,16 @@ public sealed class InteractionState
     /// <summary>The element the URL fragment names (<c>:target</c>); it and its ancestors match <c>:target-within</c>.</summary>
     public Node Target { get => _target; init => _target = value; }
 
+    /// <summary>The scroll target whose scroll marker is the active one (<c>:target-current</c>, CSS Overflow 5 section 3.3.1); only that element matches.</summary>
+    public Node TargetCurrent { get => _targetCurrent; init => _targetCurrent = value; }
+
     /// <summary>Points at the live form state this instance reads. Only the live style state calls this.</summary>
     internal void SetForm(FormStateOverrides? form) => _form = form;
 
     /// <summary>Overwrites every field but the form state. Only the live style state, which owns its instance and is single-writer, calls this.</summary>
-    internal void Set(Node focus, bool focusVisible, Node hover, Node hoverControl, Node active, Node activeControl, Node target)
+    internal void Set(Node focus, bool focusVisible, Node hover, Node hoverControl, Node active, Node activeControl, Node target, Node targetCurrent)
     {
+        _targetCurrent = targetCurrent;
         _focus = focus;
         _focusVisible = focusVisible;
         _hover = hover;
@@ -294,7 +299,7 @@ public sealed class InteractionState
     }
 
     internal void CopyFrom(InteractionState other) =>
-        Set(other._focus, other._focusVisible, other._hover, other._hoverControl, other._active, other._activeControl, other._target);
+        Set(other._focus, other._focusVisible, other._hover, other._hoverControl, other._active, other._activeControl, other._target, other._targetCurrent);
 }
 
 /// <summary>The custom element facts a live tree supplies to <c>:defined</c> and <c>:state()</c>.</summary>

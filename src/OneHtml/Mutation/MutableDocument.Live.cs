@@ -37,6 +37,7 @@ public sealed partial class MutableDocument
     private MutableNode _hover;
     private MutableNode _active;
     private MutableNode _target;
+    private MutableNode _targetCurrent;
     private bool _focusVisible = true;
     // Form state the host or an activation set, two bits per FormStateKind (as FormStateOverrides packs it): 0 none, 1 true, 2 false.
     private Dictionary<ulong, ushort>? _formStates;
@@ -71,6 +72,17 @@ public sealed partial class MutableDocument
     {
         get => _target;
         set => _target = CheckOwn(value);
+    }
+
+    /// <summary>
+    /// The scroll target whose scroll marker is the active one (CSS Overflow 5 section 3.3.1); it matches <c>:target-current</c>, and so does its
+    /// <c>::scroll-marker</c> in a rule such as <c>::scroll-marker:target-current</c>. Default the null node. Set by the host, which does the scrolling.
+    /// </summary>
+    /// <exception cref="DomException">The node belongs to another document.</exception>
+    public MutableNode TargetCurrentElement
+    {
+        get => _targetCurrent;
+        set => _targetCurrent = CheckOwn(value);
     }
 
     /// <summary>
@@ -378,7 +390,8 @@ public sealed partial class MutableDocument
             default,
             LiveHandle(_active),
             default,
-            LiveHandle(_target));
+            LiveHandle(_target),
+            LiveHandle(_targetCurrent));
         FormStateOverrides? form = null;
         if (_formStates is { Count: > 0 })
         {

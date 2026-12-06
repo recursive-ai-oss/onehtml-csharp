@@ -341,8 +341,8 @@ public static class DeclarationSupport
         if (target.Syntax is { } syntax)
         {
             // The legacy flexible box properties are small, fully defined grammars (Compatibility Standard section 5.2) whose integer ranges the keyword-and-type
-            // check below does not enforce, and browsers drop a value outside them at parse time, so the cascade matches them against the full grammar.
-            if (target.Name.StartsWith("-webkit-box-", StringComparison.Ordinal) || target.Name == "-webkit-line-clamp")
+            // check below does not enforce, and browsers drop a value outside them at parse time, so the cascade matches them against the full grammar. `scroll-marker-group` is matched the same way: its two keyword groups combine with `||`, which the keyword check below cannot see (CSS Overflow 5 section 3.1).
+            if (target.Name.StartsWith("-webkit-box-", StringComparison.Ordinal) || target.Name is "-webkit-line-clamp" or "scroll-marker-group")
             {
                 return ValueGrammar.Validate(ValueGrammar.PropertyDefinition(target.Name) ?? syntax, r, 0) != ValueGrammar.Outcome.NoMatch;
             }

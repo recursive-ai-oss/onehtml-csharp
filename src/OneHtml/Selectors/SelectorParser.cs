@@ -1217,7 +1217,9 @@ internal static class SelectorParser
                 // ones, and after ::part() also the element-state ones. After ::slotted() only :is() and :where() parse, and every
                 // item of theirs is invalid (see below).
                 // ::highlight() takes no pseudo-class after it (WPT css-highlight-api/highlight-pseudo-parsing.html).
-                bool ok = lastPe != "highlight" && (lastPe == "part" ? s_afterPart.Contains(lower) : lastPe == "slotted" ? lower is "is" or "where" : s_afterPseudoElement.Contains(lower) || (lastPe == "scroll-marker" && lower is "target-current" or "target-before" or "target-after" or "is" or "where" or "not"));
+                bool ok = lastPe != "highlight" && (lastPe == "part" ? s_afterPart.Contains(lower) : lastPe == "slotted" ? lower is "is" or "where" : s_afterPseudoElement.Contains(lower) || (lastPe == "scroll-marker" && lower is "target-current" or "target-before" or "target-after" or "is" or "where" or "not")
+                    // CSS Overflow 5 section 3.4: a scroll button is a button-like box that matches :enabled or :disabled by whether its container can scroll that way.
+                    || (lastPe == "scroll-button" && lower is "enabled" or "disabled"));
                 if (!ok)
                 {
                     return null;

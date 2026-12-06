@@ -826,8 +826,27 @@ CSS Overflow 5. `::scroll-button(<direction> | *)` takes `up`, `down`, `left`, `
 case-insensitive; the selector serializes them lower case) or `*`; any other argument, an empty one or none makes the selector invalid. `PseudoElementKind.ScrollButtonUp` to
 `ScrollButtonNext` are the ten directions, and a rule for `::scroll-button(*)` is indexed under all ten, with the specificity of any pseudo-element, so a rule for one direction
 wins over the star only by order or the part before the pseudo-element. `ScrollMarkerGroup` is `::scroll-marker-group`. They are regular generated boxes like
-`::before`: the style exists when a rule styles it (no check that the element scrolls; `content` decides whether a box exists), it inherits from the originating element, and
-the user-agent sheet gives no defaults. A pseudo-element key is 6 bits wide (kind 0 to 63) so the kinds can grow.
+`::before`: the style exists when an author or user rule styles it (no check that the element scrolls; `content` decides whether a box exists) and inherits from the originating
+element. A pseudo-element key is 6 bits wide (kind 0 to 63) so the kinds can grow.
+
+**Button defaults.** A scroll button is a button-like box (CSS Overflow 5 section 3.4), so the user-agent sheet gives `::scroll-button(*)` what it gives a `button`: `display: inline-block`,
+`box-sizing: border-box`, `text-align: center`, `appearance: auto`, `cursor: default`, the form control font (`13.3333px Arial`), `padding: 1px 6px`, `background-color: rgb(239, 239, 239)`,
+`border: 2px outset rgb(0, 0, 0)` and the same resets of `letter-spacing`, `word-spacing`, `line-height`, `text-transform`, `text-indent` and `text-shadow`; and the look of `button:disabled`
+(`color: rgba(16, 16, 16, 0.3)`, translucent background and border colours) for a disabled one. Like a `button`, the colour is otherwise inherited. They are user-agent rules, so any author
+declaration wins. They do not make a style exist: a scroll button that only the user-agent rules match has no style (`GetPseudoStyle` returns null), because the user-agent sheet never gives it
+`content`, and without `content` there is no box.
+
+**`:enabled` and `:disabled` after `::scroll-button()`** (`::scroll-button(inline-end):enabled`, `::scroll-button(*):disabled`) describe the button, not its originating element. A button is
+disabled when its scroll container cannot scroll that way, which only layout knows, so the host says: `StyleContext.DisabledScrollButtons` is a set of (element, `PseudoElementKind`)
+pairs, `StyleContext.WithDisabledScrollButtons(pairs)` makes a context with exactly those (null or empty: every button is enabled, the default; null nodes and duplicates are ignored; a kind outside
+`ScrollButtonUp` to `ScrollButtonNext` throws `ArgumentException`; reading gives the pairs sorted by element index then kind). The host names the kind it resolved, so the logical directions
+(`ScrollButtonInlineEnd` and the others) are asked for and marked by their own names: a rule written for `::scroll-button(*)` is matched once per kind. `GetPseudoStyle(element, kind)` matches
+`:disabled` for a pair in the set and `:enabled` for any other, in `DocumentStyles` (use `WithContext` for a new set) and in `LiveDocumentStyles`. On the live path
+`SetDisabledScrollButtons(pairs)` replaces the set and `SetScrollButtonDisabled(element, kind, disabled)` moves one button; `DisabledScrollButtons` reads it. Only the buttons whose state
+changed are rebuilt on their next read, and no element is restyled (`ChangedElementIndices` is untouched). A snapshot (`ToSnapshot`, `GetContext`) and `LiveDocumentStyles.Rebase` carry the set,
+mapping its elements and dropping those the new snapshot does not have. The pseudo-classes after `::scroll-button()` that are not `:enabled` or `:disabled` (`:hover`, `:focus`, ...) read the originating
+element as for `::before`; `:enabled` or `:disabled` written before the pseudo-element (`button:disabled::scroll-button(up)`) read the originating element too. The set is layout state, not
+interaction state: it does not change `HasInteractionState` or `WithoutInteraction()`.
 
 ### `::scroll-marker`, `::column` and the column forms
 

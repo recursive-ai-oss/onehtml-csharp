@@ -700,6 +700,19 @@ smSetLive.ApplyState(RecursiveAI.OneHtml.Css.ElementStateChange.TargetCurrentAdd
 smSetLive.ApplyState(RecursiveAI.OneHtml.Css.ElementStateChange.TargetCurrentAdd(smDoc.GetElementById("t")));
 scrollMarkerOk = scrollMarkerOk && smSetLive.TargetCurrentSet.Count == 2 && smSetLive.GetStyle(smA).GetPropertyValue("color") == "green"
     && smStyles.WithContext(RecursiveAI.OneHtml.Css.StyleContext.Default.WithTargetCurrentSet([smA])).GetStyle(smA).GetPropertyValue("color") == "green";
+// Scroll buttons: :enabled and :disabled after ::scroll-button() read the host's disabled set (static, live), and the button defaults apply.
+var sbDoc = RecursiveAI.OneHtml.Document.Parse(System.Text.Encoding.UTF8.GetBytes("<!doctype html><style>#s::scroll-button(*){content:'x';color:red} #s::scroll-button(*):disabled{color:blue}</style><div id=s></div>"));
+var sbEl = sbDoc.GetElementById("s");
+var sbStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(sbDoc);
+var sbDisabled = sbStyles.WithContext(RecursiveAI.OneHtml.Css.StyleContext.Default.WithDisabledScrollButtons([(sbEl, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonUp)]));
+var sbLive = RecursiveAI.OneHtml.Css.LiveDocumentStyles.Create(sbStyles);
+sbLive.SetScrollButtonDisabled(sbEl, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonNext, true);
+scrollMarkerOk = scrollMarkerOk && sbStyles.GetPseudoStyle(sbEl, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonUp)?.GetPropertyValue("color") == "red"
+    && sbDisabled.GetPseudoStyle(sbEl, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonUp)?.GetPropertyValue("color") == "blue"
+    && sbDisabled.GetPseudoStyle(sbEl, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonUp)?.GetPropertyValue("padding-left") == "6px"
+    && sbLive.GetPseudoStyle(sbEl, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonNext)?.GetPropertyValue("color") == "blue"
+    && sbLive.GetPseudoStyle(sbEl, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonPrev)?.GetPropertyValue("color") == "red"
+    && sbLive.DisabledScrollButtons.Count == 1;
 Console.WriteLine($"scrollMarkers={scrollMarkerOk}");
 // Declarative adopted style sheets: the resolver seam, a pending stand-in and its completion.
 var u100Opts = new RecursiveAI.OneHtml.Mutation.MutableDocumentOptions { AdoptedSheetSpecifierResolver = spec => spec == "a" ? RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Pending("k") : RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Unresolvable };

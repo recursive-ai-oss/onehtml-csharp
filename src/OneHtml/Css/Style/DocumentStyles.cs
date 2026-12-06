@@ -358,7 +358,7 @@ public sealed class DocumentStyles
             throw new ArgumentException("The style context's container sizes name elements of another document.", nameof(context));
         }
 
-        foreach (Node n in new[] { context.Focus, context.Hover, context.Active, context.Target, context.TargetCurrent }.Concat(context.TargetCurrentSet))
+        foreach (Node n in new[] { context.Focus, context.Hover, context.Active, context.Target, context.TargetCurrent }.Concat(context.TargetCurrentSet).Concat(context.DisabledScrollButtons.Select(p => p.Element)))
         {
             if (!n.IsNull && (!ReferenceEquals(n.Document, document) || !n.IsElement))
             {
@@ -1374,7 +1374,7 @@ public sealed class DocumentStyles
             return i < 0 || i >= doc.NodeCount ? default : doc.GetNode(i);
         }
 
-        return c with { Focus = Map(c.Focus), Hover = Map(c.Hover), Active = Map(c.Active), Target = Map(c.Target), TargetCurrent = Map(c.TargetCurrent), TargetCurrentSet = NodeSet.From(c.TargetCurrentSet.Select(Map)), FormState = c.FormState.Rebind(doc, oldToNew), ContainerSizes = c.ContainerSizes.Rebind(doc, oldToNew) };
+        return c with { Focus = Map(c.Focus), Hover = Map(c.Hover), Active = Map(c.Active), Target = Map(c.Target), TargetCurrent = Map(c.TargetCurrent), TargetCurrentSet = NodeSet.From(c.TargetCurrentSet.Select(Map)), DisabledScrollButtons = ScrollButtonSet.From(c.DisabledScrollButtons.Select(p => (Map(p.Element), p.Kind))), FormState = c.FormState.Rebind(doc, oldToNew), ContainerSizes = c.ContainerSizes.Rebind(doc, oldToNew) };
     }
 
     private static bool SameShape(Document a, Document b)

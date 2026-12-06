@@ -44,6 +44,16 @@ internal static class PseudoNames
     /// <summary>Whether a keyword is a direction <c>::scroll-button()</c> takes (lower case; <c>*</c> is handled apart).</summary>
     public static bool IsScrollButtonDirection(string lower) => Array.IndexOf(Directions, lower) >= 0;
 
+    /// <summary>Whether the kind is one of the ten <c>::scroll-button()</c> directions.</summary>
+    public static bool IsScrollButton(PseudoElementKind kind) => kind is >= PseudoElementKind.ScrollButtonUp and <= PseudoElementKind.ScrollButtonNext;
+
+    /// <summary>The scroll button kind an index name (<c>scroll-button(up)</c>) stands for, or -1 for any other name.</summary>
+    public static int ScrollButtonKindOf(string indexName)
+    {
+        int i = Array.IndexOf(ScrollButtonNames, indexName);
+        return i < 0 ? -1 : (int)PseudoElementKind.ScrollButtonUp + i;
+    }
+
     /// <summary>True for the highlight pseudo-elements, whose style inherits from the parent element's highlight style and takes only highlight properties.</summary>
     public static bool IsHighlight(PseudoElementKind kind) => kind is PseudoElementKind.Selection or PseudoElementKind.SpellingError or PseudoElementKind.GrammarError;
 

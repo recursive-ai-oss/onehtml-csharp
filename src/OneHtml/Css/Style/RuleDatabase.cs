@@ -1972,8 +1972,12 @@ internal sealed class RuleGatherer
                         end--;
                     }
 
-                    if (end < parts.Length && parts[end - 1] is { Kind: SimpleKind.PseudoElement, Name: "scroll-marker" })
+                    bool dynamicRule = r.Dynamic;
+                    if (end < parts.Length && parts[end - 1] is { Kind: SimpleKind.PseudoElement, Name: "scroll-marker" or "scroll-button" } trailed)
                     {
+                        // The :enabled and :disabled after ::scroll-button() read the host's disabled set, which the live path keeps per button. They
+                        // need no restyle pass, so a rule that reads nothing else (the user-agent rule for a disabled button) is not interaction-dependent.
+                        dynamicRule = r.Dynamic && (trailed.Name != "scroll-button" || ReadsOtherState(list.Items[i], end));
                         parts = parts[..end];
                     }
 
@@ -1987,8 +1991,8 @@ internal sealed class RuleGatherer
                             }
 
                             pi.Add(new RuleSel(r, i, list.GetSpecificity(i)), list.GetKey(i));
-                            _db.PseudoAnyDynamic |= r.Dynamic;
-                            _db.PseudoElementDynamic |= r.Dynamic;
+                            _db.PseudoAnyDynamic |= dynamicRule;
+                            _db.PseudoElementDynamic |= dynamicRule;
                         }
                     }
 
@@ -2128,6 +2132,30 @@ internal sealed class RuleGatherer
         }
 
         l.Add(rs);
+    }
+
+    // True when a selector ending in ::scroll-button() followed by pseudo-classes reads state beyond a trailing :enabled or :disabled.
+    private static bool ReadsOtherState(ComplexSelector cs, int end)
+    {
+        for (int c = 0; c < cs.Compounds.Length; c++)
+        {
+            Simple[] parts = cs.Compounds[c].Parts;
+            bool last = c == cs.Compounds.Length - 1;
+            for (int k = 0; k < parts.Length; k++)
+            {
+                if (last && k >= end && parts[k] is { Kind: SimpleKind.PseudoClass, Pseudo: PseudoKind.Enabled or PseudoKind.Disabled })
+                {
+                    continue;
+                }
+
+                if ((parts[k].Deps & StateDeps) != 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // The state a rule can read that is not in the document's attributes: interaction state, and form state scripts and users change.

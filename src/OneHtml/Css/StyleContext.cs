@@ -247,6 +247,24 @@ public sealed record StyleContext
     /// <param name="elements">The elements; null or empty clears the set.</param>
     public StyleContext WithTargetCurrentSet(IEnumerable<Node>? elements) => this with { TargetCurrentSet = NodeSet.From(elements) };
 
+    private ScrollButtonSet _disabledScrollButtons = ScrollButtonSet.Empty;
+
+    /// <summary>
+    /// The scroll buttons that are disabled, as (scroll container, <c>PseudoElementKind.ScrollButtonUp</c> to <c>ScrollButtonNext</c>) pairs (CSS Overflow 5 section 3.4). A scroll button is disabled
+    /// when its scroll container cannot scroll that way, which only layout knows, so the host says. Empty by default, so every scroll button is enabled. In
+    /// <see cref="DocumentStyles.GetPseudoStyle"/> the <c>:disabled</c> after <c>::scroll-button()</c> matches the pairs named here and <c>:enabled</c> matches all others; the
+    /// pairs name the direction the host resolved (for a button written as <c>::scroll-button(*)</c> or by its logical direction the host names the kind it asks for). Reading gives the
+    /// pairs sorted by element index then kind, without duplicates. The nodes must belong to the document the context is used with. Not interaction state: it does not change
+    /// <see cref="HasInteractionState"/> or <see cref="WithoutInteraction"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">(Setting) a kind is not a scroll button kind.</exception>
+    public IReadOnlyCollection<(Node Element, PseudoElementKind Kind)> DisabledScrollButtons { get => _disabledScrollButtons; init => _disabledScrollButtons = ScrollButtonSet.From(value); }
+
+    /// <summary>The same context with exactly these scroll buttons disabled (<see cref="DisabledScrollButtons"/>); null or empty enables every one.</summary>
+    /// <param name="buttons">The (element, kind) pairs; null nodes and duplicates are ignored.</param>
+    /// <exception cref="ArgumentException">A kind is not one of <c>PseudoElementKind.ScrollButtonUp</c> to <c>ScrollButtonNext</c>.</exception>
+    public StyleContext WithDisabledScrollButtons(IEnumerable<(Node Element, PseudoElementKind Kind)>? buttons) => this with { DisabledScrollButtons = ScrollButtonSet.From(buttons) };
+
     private FormStateOverrides _formState = FormStateOverrides.Empty;
 
     /// <summary>
@@ -292,12 +310,12 @@ public sealed record StyleContext
     /// </summary>
     internal InteractionState? ToInteractionState()
     {
-        if (!HasInteractionState && !HasFormState)
+        if (!HasInteractionState && !HasFormState && _disabledScrollButtons.Count == 0)
         {
             return null;
         }
 
-        return new InteractionState
+        var state = new InteractionState
         {
             Focus = Focus,
             FocusVisible = !Focus.IsNull && (FocusSource == FocusSource.Keyboard || ElementState.IsTextEntryOrEditingHost(Focus)),
@@ -310,5 +328,11 @@ public sealed record StyleContext
             TargetCurrentNodes = _targetCurrentSet.Count > 0 ? _targetCurrentSet : null,
             FormState = HasFormState ? _formState : null,
         };
+        if (_disabledScrollButtons.Count > 0)
+        {
+            state.SetDisabledScrollButtons(_disabledScrollButtons.Keys);
+        }
+
+        return state;
     }
 }

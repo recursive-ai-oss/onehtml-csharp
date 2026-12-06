@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using RecursiveAI.OneHtml.Mutation;
 using System.Collections.Generic;
@@ -210,7 +211,13 @@ public sealed class LiveDocumentStyles
     [ThreadStatic]
     private static List<int>? t_chain;
 
-    private readonly record struct PseudoSlot(ComputedStyle? Style, ComputedStyle? Origin, ComputedStyle? HighlightParent, int Version);
+    private readonly record struct PseudoSlot(ComputedStyle? Style, ComputedStyle? Origin, ComputedStyle? HighlightParent, int Version, int ButtonStamp);
+
+    // The scroll buttons the host says are disabled (keys of PseudoNames.Key), and, per button whose state ever changed, the number of the change. A cached
+    // button style is current only while its number is the one it was built under, so a change rebuilds exactly the buttons it moved.
+    private readonly HashSet<long> _disabledButtons = [];
+    private readonly Dictionary<long, int> _buttonStamps = [];
+    private int _buttonGeneration;
 
     // Per-change scratch, reused so a change allocates nothing.
     private readonly int[] _fullStamp;
@@ -283,6 +290,13 @@ public sealed class LiveDocumentStyles
         _state.SetCurrentIndices(_currentSet);
         _prevState.SetCurrentIndices(_prevSet);
         _prevState.SetForm(_formPrev);
+        foreach ((Node button, PseudoElementKind buttonKind) in c.DisabledScrollButtons)
+        {
+            _disabledButtons.Add(PseudoNames.Key(button.Index, buttonKind));
+        }
+
+        _state.SetDisabledScrollButtons(_disabledButtons);
+        _prevState.SetDisabledScrollButtons(_disabledButtons);
         _bulk = _engine.UsesBulkCaches ? new SelectorBulkCache() : null;
         var scratch = new MatchScratch();
         // Container queries read the sizes the starting context carried and the styles kept here (ancestors are always restyled before descendants).
@@ -399,11 +413,12 @@ public sealed class LiveDocumentStyles
         }
 
         StyleContext have = restyle.Styles.Context;
+        ScrollButtonSet buttons = ScrollButtonSet.From(old.DisabledScrollButtons.Select(p => (Map(p.Element), p.Kind)));
         FormStateOverrides form = old.FormState.Rebind(to.Document, oldToNew);
         DocumentStyles styles = restyle.Styles;
-        if (!have.Focus.Equals(focus) || !have.Hover.Equals(hover) || !have.Active.Equals(active) || !have.Target.Equals(target) || !have.TargetCurrent.Equals(targetCurrent) || !have.TargetCurrentSet.Equals(NodeSet.From(currentSet)) || have.FocusSource != old.FocusSource || !have.FormState.Equals(form))
+        if (!have.Focus.Equals(focus) || !have.Hover.Equals(hover) || !have.Active.Equals(active) || !have.Target.Equals(target) || !have.TargetCurrent.Equals(targetCurrent) || !have.TargetCurrentSet.Equals(NodeSet.From(currentSet)) || !have.DisabledScrollButtons.Equals(buttons) || have.FocusSource != old.FocusSource || !have.FormState.Equals(form))
         {
-            styles = styles.WithContext(have with { Focus = focus, FocusSource = focus.IsNull ? have.FocusSource : old.FocusSource, Hover = hover, Active = active, Target = target, TargetCurrent = targetCurrent, TargetCurrentSet = NodeSet.From(currentSet), FormState = form }, cancellationToken);
+            styles = styles.WithContext(have with { Focus = focus, FocusSource = focus.IsNull ? have.FocusSource : old.FocusSource, Hover = hover, Active = active, Target = target, TargetCurrent = targetCurrent, TargetCurrentSet = NodeSet.From(currentSet), DisabledScrollButtons = buttons, FormState = form }, cancellationToken);
         }
 
         return new RebaseResult(Create(styles), cleared);
@@ -526,12 +541,91 @@ public sealed class LiveDocumentStyles
         }
     }
 
+    /// <summary>The scroll buttons the host has said are disabled (see <see cref="StyleContext.DisabledScrollButtons"/>), sorted by element index then kind. Builds a new collection.</summary>
+    public IReadOnlyCollection<(Node Element, PseudoElementKind Kind)> DisabledScrollButtons
+    {
+        get
+        {
+            var pairs = new List<(Node Element, PseudoElementKind Kind)>(_disabledButtons.Count);
+            foreach (long key in _disabledButtons)
+            {
+                pairs.Add((new Node(_doc, (int)(key >> 6)), (PseudoElementKind)(key & 63)));
+            }
+
+            return ScrollButtonSet.From(pairs);
+        }
+    }
+
+    /// <summary>
+    /// Replaces the set of disabled scroll buttons (CSS Overflow 5 section 3.4; <see cref="StyleContext.DisabledScrollButtons"/>): a button in the set matches
+    /// <c>:disabled</c> after <c>::scroll-button()</c>, every other one matches <c>:enabled</c>. Only the buttons whose state changes are rebuilt on their next
+    /// <see cref="GetPseudoStyle"/>; no element is restyled, so <see cref="ChangedElementIndices"/> is not touched. Nothing is applied when an argument is invalid.
+    /// </summary>
+    /// <param name="buttons">The (element, kind) pairs that are disabled; null or empty enables every button. Null nodes and duplicates are ignored.</param>
+    /// <exception cref="ArgumentException">A node is not an element of the document, or a kind is not a scroll button kind.</exception>
+    public void SetDisabledScrollButtons(IEnumerable<(Node Element, PseudoElementKind Kind)>? buttons)
+    {
+        ScrollButtonSet set = ScrollButtonSet.From(buttons);
+        foreach ((Node element, _) in set)
+        {
+            CheckButtonElement(element);
+        }
+
+        HashSet<long> next = set.Keys;
+        foreach (long key in _disabledButtons)
+        {
+            if (!next.Contains(key))
+            {
+                _buttonStamps[key] = ++_buttonGeneration;
+            }
+        }
+
+        foreach (long key in next)
+        {
+            if (!_disabledButtons.Contains(key))
+            {
+                _buttonStamps[key] = ++_buttonGeneration;
+            }
+        }
+
+        _disabledButtons.Clear();
+        _disabledButtons.UnionWith(next);
+    }
+
+    /// <summary>Marks one scroll button disabled or enabled (see <see cref="SetDisabledScrollButtons"/>); the other buttons keep their state and their cached styles.</summary>
+    /// <param name="element">The scroll container.</param>
+    /// <param name="kind"><c>PseudoElementKind.ScrollButtonUp</c> to <c>ScrollButtonNext</c>.</param>
+    /// <param name="disabled">True for <c>:disabled</c>, false for <c>:enabled</c>.</param>
+    /// <exception cref="ArgumentException">The node is not an element of the document, or the kind is not a scroll button kind.</exception>
+    public void SetScrollButtonDisabled(Node element, PseudoElementKind kind, bool disabled)
+    {
+        CheckButtonElement(element);
+        if (!PseudoNames.IsScrollButton(kind))
+        {
+            throw new ArgumentException("The kind is not a scroll button.", nameof(kind));
+        }
+
+        long key = PseudoNames.Key(element.Index, kind);
+        if (disabled ? _disabledButtons.Add(key) : _disabledButtons.Remove(key))
+        {
+            _buttonStamps[key] = ++_buttonGeneration;
+        }
+    }
+
+    private void CheckButtonElement(Node element)
+    {
+        if (element.IsNull || !ReferenceEquals(element.Document, _doc) || !element.IsElement)
+        {
+            throw new ArgumentException("The node is not an element of the document.", nameof(element));
+        }
+    }
+
     /// <summary>True when a rule that styles <c>::before</c>, <c>::after</c> or <c>::marker</c> reads an interaction state, so <see cref="ChangedElementIndices"/> does not list every generated box that changed; read those through <see cref="GetPseudoStyle"/>.</summary>
     public bool HasInteractivePseudoElementRules => _engine.Db.PseudoElementDynamic;
 
     /// <summary>The current context: the starting media features with the current interaction state. Builds a new object, so it is not for the per-change path.</summary>
     public StyleContext GetContext() =>
-        _snapshot.Context with { Focus = _focus, FocusSource = _focusSource, Hover = _hover, Active = _active, Target = _target, TargetCurrent = _targetCurrent, TargetCurrentSet = TargetCurrentSet, FormState = _formCur.ToImmutable() };
+        _snapshot.Context with { Focus = _focus, FocusSource = _focusSource, Hover = _hover, Active = _active, Target = _target, TargetCurrent = _targetCurrent, TargetCurrentSet = TargetCurrentSet, DisabledScrollButtons = DisabledScrollButtons, FormState = _formCur.ToImmutable() };
 
     /// <summary>
     /// An immutable <see cref="DocumentStyles"/> equal to the current state, made as <see cref="DocumentStyles.WithContext"/> makes one
@@ -671,6 +765,8 @@ public sealed class LiveDocumentStyles
         return built;
     }
 
+    private int ButtonStampOf(long key) => _buttonStamps.Count > 0 && _buttonStamps.TryGetValue(key, out int stamp) ? stamp : 0;
+
     private bool TryCached(long key, ComputedStyle origin, ComputedStyle? highlightParent, out ComputedStyle? style)
     {
         lock (_pseudoGate)
@@ -678,6 +774,7 @@ public sealed class LiveDocumentStyles
             if (_pseudo.TryGetValue(key, out PseudoSlot slot)
                 && ReferenceEquals(slot.Origin, origin)
                 && ReferenceEquals(slot.HighlightParent, highlightParent)
+                && slot.ButtonStamp == ButtonStampOf(key)
                 && (!_engine.Db.PseudoAnyDynamic || slot.Version == _stateVersion))
             {
                 style = slot.Style;
@@ -693,7 +790,7 @@ public sealed class LiveDocumentStyles
     {
         lock (_pseudoGate)
         {
-            _pseudo[key] = new PseudoSlot(style, origin, highlightParent, _stateVersion);
+            _pseudo[key] = new PseudoSlot(style, origin, highlightParent, _stateVersion, ButtonStampOf(key));
         }
     }
 

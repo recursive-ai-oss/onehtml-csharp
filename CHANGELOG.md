@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **Scroll buttons: host-fed `:enabled` and `:disabled`, and button defaults.** `::scroll-button(inline-end):enabled` and `::scroll-button(*):disabled` are valid selectors (CSS Overflow 5 section 3.4). `StyleContext.DisabledScrollButtons` and `WithDisabledScrollButtons(pairs)` name the (element, `PseudoElementKind.ScrollButtonUp` to `ScrollButtonNext`) pairs whose scroll container cannot scroll that way; every button is enabled by default. `DocumentStyles.GetPseudoStyle` matches `:disabled` for a pair in the set and `:enabled` for any other. `LiveDocumentStyles.SetDisabledScrollButtons`, `SetScrollButtonDisabled` and `DisabledScrollButtons` move it in place and rebuild only the buttons that changed; `GetContext`, `ToSnapshot` and `Rebase` carry it. The user-agent sheet gives `::scroll-button(*)` the defaults of a `button` (and of `button:disabled` when disabled). See `docs/cascade.md`.
+
 ## [1.9.1] - 2026-12-06
 
 ### Changed

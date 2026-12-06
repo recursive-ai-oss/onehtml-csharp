@@ -438,7 +438,8 @@ internal static class BuiltInActivation
         {
             "button" or "meter" or "output" or "progress" or "select" or "textarea" => true,
             "input" => InputType(n) != "hidden",
-            _ => false,
+            // HTML 4.10.2: form-associated custom elements are labelable.
+            _ => n.Document!.CeIsFormAssociated(n.Slot) && Dom.TreeBuilder.IsValidCustomElementName(n.LocalName),
         };
     }
 

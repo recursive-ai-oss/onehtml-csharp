@@ -40,6 +40,15 @@ public sealed class ParseOptions
     /// </summary>
     public Func<string, bool>? CustomElementDisablesShadow { get; init; }
 
+    /// <summary>
+    /// Which custom element names are form-associated (<c>static formAssociated</c> in the definition, HTML 4.13.7). A parsed document has no
+    /// registry and runs no script, so the caller declares this: the predicate gets the local name of an HTML element whose name is a valid custom
+    /// element name, and a true result makes the element a labelable, form-associated custom element (HTML 4.10.2, 4.10.4) in
+    /// <see cref="Document.IsFormAssociatedCustomElement(Node)"/>, <see cref="Node.Labels"/>, <see cref="Node.Control"/> and the accessible name.
+    /// <see langword="null"/>, the default, declares none. An edit re-parses with the same predicate.
+    /// </summary>
+    public Func<string, bool>? FormAssociatedCustomElement { get; init; }
+
     /// <summary>The input and tree bounds. Default <see cref="ParseLimits.Default"/>.</summary>
     public ParseLimits? Limits { get; init; }
 
@@ -236,6 +245,9 @@ public sealed partial class Document
 
     /// <summary>Custom element states of the mutable document this snapshot was taken from, when it has any; null for a parsed document.</summary>
     internal CustomElementFacts? CustomFacts { get; init; }
+
+    /// <summary>The caller's form-associated declaration of a parsed document (see <see cref="ParseOptions.FormAssociatedCustomElement"/>).</summary>
+    internal Func<string, bool>? FormAssociatedCustomElement { get; init; }
 
     internal NameTable Names { get; }
 

@@ -94,6 +94,17 @@ A definition with `FormAssociated` makes its elements form-associated once they 
 
 For the host's own form code: `EnqueueFormAssociated`, `EnqueueFormReset`, `ResetForm(form)` (queues `formReset` for every form-associated element owned by the form, in tree order), `EnqueueFormStateRestore(element, state, mode)` and `RefreshFormAssociations()`. All but the last throw `NotSupportedError` for an element that is not a form-associated custom element.
 
+## Form-associated custom elements are labelable
+
+HTML 4.10.2 lists form-associated custom elements among the labelable elements, so for a `label` (4.10.4) the labeled control, `Node.Control`, `Node.Labels`, the label's activation behaviour, and the accessible name (HTML-AAM: a labelable element is named by its labels) all treat them like `input` or `select`. An autonomous custom element whose definition has `formAssociated` qualifies only once it is defined (custom or precustomized); a plain custom element and an undefined one are not labelable.
+
+How the library knows, by input:
+
+- **`MutableDocument`, its snapshots and its live view:** the definition's `FormAssociated`, per element.
+- **A parsed document** has no registry and runs no script, so the caller declares it: `ParseOptions.FormAssociatedCustomElement`, a predicate over the element's local name (called only for HTML elements with a valid custom element name), read through `Document.IsFormAssociatedCustomElement(node)`. The default declares nothing, so a parsed page behaves as before until the host (for example one that captured the DOM of a running page and knows which definitions set `formAssociated`) supplies the names. An edit's re-parse keeps the same predicate.
+
+The role and states of such an element come from its attributes and `ElementInternals` defaults as before; this adds only the label relation.
+
 ## 8. ElementInternals (4.13.7)
 
 `registry.AttachInternals(element)`: `NotSupportedError` when the element has an `is` value, is not `Precustomized` or `Custom`, its definition disables internals, or internals were attached before. `ElementInternals` holds:

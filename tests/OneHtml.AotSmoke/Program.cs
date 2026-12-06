@@ -863,7 +863,14 @@ bool highlightOk = hlStyles.GetHighlightStyle(hlDoc.GetElementById("b"), "x").Ge
     && hlStyles.GetStyle(hlDoc.GetElementById("p")).Display.ToCss() == "-webkit-box"
     && hlStyles.GetStyle(hlDoc.GetElementById("p")).Display.Inside == RecursiveAI.OneHtml.Css.DisplayInside.WebkitBox;
 Console.WriteLine($"highlight={highlightOk}");
-return highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
+// Form-associated custom elements are labelable: a declared name makes a wrapping label's control and the accessible name.
+RecursiveAI.OneHtml.Document faceDoc = RecursiveAI.OneHtml.Document.Parse("<label><x-face id=f></x-face>Name</label>", new RecursiveAI.OneHtml.ParseOptions { FormAssociatedCustomElement = n => n == "x-face" });
+RecursiveAI.OneHtml.Node faceNode = faceDoc.DocumentElement.QuerySelector("#f");
+bool faceOk = faceDoc.IsFormAssociatedCustomElement(faceNode) && faceNode.Labels.Count == 1
+    && RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(faceDoc, RecursiveAI.OneHtml.Css.DocumentStyles.Create(faceDoc)).Find(faceNode)?.Name.Value == "Name";
+Console.WriteLine($"formAssociatedLabel={faceOk}");
+
+return faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

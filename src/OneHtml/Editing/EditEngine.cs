@@ -237,6 +237,7 @@ internal static class EditEngine
                 ScriptingEnabled = doc.ScriptingEnabled,
                 DeclarativeShadowRoots = doc.DeclarativeShadowRoots,
                 ContentLanguage = doc.ContentLanguage,
+                FormAssociatedCustomElement = doc.FormAssociatedCustomElement,
                 ContentType = doc.IsXmlContent ? "application/xhtml+xml" : null,
                 Limits = src.Limits,
                 OverrideEncoding = bytes is not null ? src.Encoding : null,

@@ -22,6 +22,13 @@ namespace RecursiveAI.OneHtml.Differential;
 /// </summary>
 internal static class AxCommand
 {
+    private static readonly HashSet<string> s_formAssociated = new(StringComparer.Ordinal)
+    {
+        "md-checkbox", "md-radio", "md-switch", "md-slider", "md-filled-text-field", "md-outlined-text-field", "md-filled-select", "md-outlined-select",
+        "md-elevated-button", "md-filled-button", "md-filled-tonal-button", "md-outlined-button", "md-text-button",
+        "md-icon-button", "md-filled-icon-button", "md-filled-tonal-icon-button", "md-outlined-icon-button", "md-fab", "md-branded-fab",
+    };
+
     /// <summary>Version of the output files.</summary>
     public const string Schema = "onehtml-ax-differential/1";
 
@@ -233,7 +240,8 @@ internal static class AxCommand
         using JsonDocument domDoc = JsonDocument.Parse(domJson);
         string outer = domDoc.RootElement.GetProperty("outerHTML").GetString() ?? string.Empty;
         string doctype = domDoc.RootElement.TryGetProperty("doctype", out JsonElement dt) && dt.ValueKind == JsonValueKind.String ? dt.GetString()! : string.Empty;
-        Document doc = Document.Parse(doctype + outer, cancellationToken: ct);
+        // The captured DOM has no registry, so the form-associated components of the sampled pages are declared by name.
+        Document doc = Document.Parse(doctype + outer, new ParseOptions { FormAssociatedCustomElement = s_formAssociated.Contains }, ct);
 
         var context = StyleContext.Default.WithMedia(MediaFeatures.Default with { Width = width, Height = height, DevicePixelRatio = dpr });
         var options = new StyleSourceOptions { BaseUrl = baseUrl, Resolver = sheets is null ? null : sheets.Resolve };

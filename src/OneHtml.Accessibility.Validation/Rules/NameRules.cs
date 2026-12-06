@@ -448,7 +448,7 @@ internal static class FormFields
         {
             "button" or "meter" or "output" or "progress" or "select" or "textarea" => true,
             "input" => NameSupport.InputType(e) != "hidden",
-            _ => false,
+            _ => e.Document!.IsFormAssociatedCustomElement(e),
         };
     }
 

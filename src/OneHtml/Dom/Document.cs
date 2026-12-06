@@ -220,8 +220,13 @@ public sealed partial class Document
     /// <summary>The transport language, trimmed, or null when it names no single language (see <see cref="ParseOptions.ContentLanguage"/>).</summary>
     internal string? ContentLanguage { get; init; }
 
-    /// <summary>True when the parse was given an XML content type (<c>application/xhtml+xml</c>, <c>application/xml</c>, <c>text/xml</c> or <c>+xml</c>); <c>xml:lang</c> then counts for the language.</summary>
-    internal bool IsXmlContent { get; init; }
+    /// <summary>
+    /// True for a document that is not an HTML document in the DOM's sense: it was parsed with an XML content type (<c>application/xhtml+xml</c>, <c>application/xml</c>,
+    /// <c>text/xml</c> or any <c>+xml</c> type), or is a snapshot of a <c>MutableDocument</c> made by <c>ParseXml</c> (see <c>MutableDocument.IsXmlDocument</c>).
+    /// False for every HTML document, the default. In an XML document <c>xml:lang</c> counts for the language, and names compare exactly: type selectors, attribute
+    /// selectors, <c>attr()</c> and <see cref="Node.GetAttribute(string)"/> do not fold ASCII case even on HTML-namespace elements.
+    /// </summary>
+    public bool IsXmlContent { get; init; }
 
     /// <summary>True for a snapshot of a document the XML parser made (or an XML document made through the DOM): it has no source map, so the editor refuses it.</summary>
     internal bool IsXmlTree { get; init; }

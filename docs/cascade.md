@@ -88,10 +88,10 @@ the winner's layer **and every later layer** of that origin at both importances 
 normal and important levels"; element-attached styles roll back only themselves); `revert-rule` removes the winner's
 rule. After a rollback the cascade is evaluated again until a non-rollback winner remains; nothing left means unset.
 
-**Explicit `inherit`** takes the parent's *computed* value (Cascade 4 §7.2), not the parent's specified tokens read again in the child's context. Where the
+**Explicit `inherit`** (on a shorthand, on every longhand it covers, reset-only ones included: CSS Fonts 4 §2.8 for `font`) takes the parent's *computed* value (Cascade 4 §7.2), not the parent's specified tokens read again in the child's context. Where the
 parent's value holds a length in a font-relative unit (`em`, `ex`, `ch`, `ic`, `cap`, `lh` and their root forms) or a container unit (`cq*`), alone or inside
 `calc()`, `min()`, `max()` or `clamp()`, the inherited value has those lengths written as the pixels the parent resolved them to (`calc(1em + 10%)` under a
-10px parent is `calc(10% + 10px)`), so `outline-width: inherit` under `font-size: 10px; outline-width: 1em` is 10px on a child whose own font size is 5px. Percentages, `currentcolor`
+10px parent is `calc(10% + 10px)`), so `outline-width: inherit` under `font-size: 10px; outline-width: 1em` is 10px on a child whose own font size is 5px. The font size itself is the parent's computed pixels, because its own `em`, percentages and keywords resolve against the parent's size, not the size of the element that inherits it. Percentages, `currentcolor`
 (a colour that computes to the keyword and is resolved against the child's `color`), other colours and keywords stay as written. This holds for properties that do not
 inherit and for those that do (`text-indent: 2em` read through `inherit`), for shorthands (`outline: inherit`, `gap: inherit`), for a value that came from `var()`
 (the parent's substituted text), through a registered custom property (its computed typed value is substituted), and when a `revert-layer` or `revert-rule` rolls the

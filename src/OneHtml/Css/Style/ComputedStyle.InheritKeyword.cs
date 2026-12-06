@@ -19,6 +19,14 @@ public sealed partial class ComputedStyle
             return value;
         }
 
+        if (slot == PropertyIds.FontSize)
+        {
+            // The font size's own em, percentages and keywords resolve against the parent's size (CSS Fonts 4 section 2.5), so reading the specified tokens
+            // against this style's size again would scale them twice. The computed size is the pixels already worked out along the chain.
+            string px = CssUnits.FormatNumber(FontSizePx) + "px";
+            return Flag(slot, value, CssTree.ParseComponentValueList(px).Values, px);
+        }
+
         TokenRange r = TokenRange.Of(value.Tokens);
         if (r.IsEmpty)
         {

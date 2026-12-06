@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **`counter()` and `counters()` validate their style argument**: `none`, a string, a number, a CSS-wide keyword, `default`, a malformed `symbols()` and a trailing comma make the `content` declaration invalid at parse time, so an earlier valid declaration wins (CSS Counter Styles 3 section 3.1).
 - **`display: math`** alone is `inline math` and serializes as `math` (`block math` stays), and a floated or positioned box blockifies to `block math`.
 - **`overflow: overlay`** (and `overflow-x`, `-y`, `-block`, `-inline`) is accepted and computes as `auto`.
+- **`font-size: inherit`, `font: inherit` and `all: inherit` give the parent's computed font size.** The inherited value kept the parent's `em`, percentage or keyword size and the child resolved it against the parent's size again, so `div{font:1.25em/1 serif;width:10em} #c{font:inherit}` made the child 25px instead of 20px. The inherited font size is now the parent's computed pixels. Every other CSS-wide keyword on a shorthand (`inherit`, `initial`, `unset`, `revert`) already reached all its longhands, reset-only ones included; tests now pin that against Chrome 156.
 
 ## [1.9.0] - 2026-12-06
 

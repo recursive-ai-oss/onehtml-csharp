@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset=utf-8>
+<!-- Records what Chrome computes when a shorthand is given a CSS-wide keyword (testdata/chrome/shorthand-keyword-156.tsv).
+     Run with Chrome for Testing 156.0.8078.47: chrome-headless-shell --dump-dom --virtual-time-budget=5000 file://.../shorthand_keyword_probe.html
+     and keep the lines of <pre id=o>: markup, property, getComputedStyle value. -->
+<body>
+<pre id=o></pre>
+<script>
+const P = 'font-size:10px;';
+const cases = [
+  ['<style>#p{font:1.25em/1 serif} #c{font:inherit}</style><div id=p><div id=c></div></div>', 'font-size,line-height,font-family,font-style,font-weight,font-stretch'],
+  ['<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>', 'font-size,line-height,font-style,font-variant-caps,font-weight,font-stretch,font-kerning,font-variant-ligatures,font-size-adjust'],
+  ['<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:initial}</style><div id=p><div id=c></div></div>', 'font-size,line-height,font-style,font-weight,font-kerning'],
+  ['<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:unset}</style><div id=p><div id=c></div></div>', 'font-size,line-height,font-style,font-weight,font-kerning'],
+  ['<style>#p{font-size:10px} #p>div{font-size:150%} #c{font-size:inherit}</style><div id=p><div><div id=c></div></div></div>', 'font-size'],
+  ['<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:inherit;border:inherit}</style><div id=p><div id=c></div></div>', 'margin-top,margin-left,border-top-width,border-left-style,border-bottom-color'],
+  ['<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:initial;border:initial}</style><div id=p><div id=c></div></div>', 'margin-top,border-left-style'],
+  ['<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:unset;border:unset}</style><div id=p><div id=c></div></div>', 'margin-left,border-top-style'],
+  ['<style>#p{background:red no-repeat;background-position:3em 4em;font-size:10px} #c{font-size:5px;background:inherit}</style><div id=p><div id=c></div></div>', 'background-color,background-repeat,background-position'],
+  ['<style>#p{background:red no-repeat;font-size:10px} #c{font-size:5px;background:initial}</style><div id=p><div id=c></div></div>', 'background-color,background-repeat'],
+  ['<style>#p{background:red no-repeat;font-size:10px} #c{font-size:5px;background:unset}</style><div id=p><div id=c></div></div>', 'background-color,background-repeat'],
+  ['<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:inherit}</style><div id=p><div id=c></div></div>', 'margin-top,display,font-size,color,direction'],
+  ['<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:initial}</style><div id=p><div id=c></div></div>', 'margin-top,display,color'],
+  ['<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:unset}</style><div id=p><div id=c></div></div>', 'margin-top,color,display,direction'],
+  ['<style>#c{margin:7px;font:revert}</style><h1 id=c></h1>', 'margin-top,font-size'],
+  ['<style>#c{margin:revert}</style><h1 id=c></h1>', 'margin-top'],
+];
+const out = [];
+const box = document.createElement('div');
+document.body.append(box);
+for (const [markup, props] of cases) {
+  box.innerHTML = markup;
+  const c = box.querySelector('#c');
+  const cs = getComputedStyle(c);
+  for (const p of props.split(',')) out.push(markup + '\t' + p + '\t' + cs.getPropertyValue(p));
+  box.innerHTML = '';
+}
+document.getElementById('o').textContent = out.join('\n');
+</script>

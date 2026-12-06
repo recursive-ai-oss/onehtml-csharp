@@ -1,0 +1,59 @@
+# Computed values of Chrome for Testing 156.0.8078.47 (headless shell, Linux) for CSS-wide keywords on shorthands, from tools/capture/shorthand_keyword_probe.html.
+# Columns: markup (the element measured has id c), property, getComputedStyle(c).getPropertyValue(property).
+<style>#p{font:1.25em/1 serif} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-size	20px
+<style>#p{font:1.25em/1 serif} #c{font:inherit}</style><div id=p><div id=c></div></div>	line-height	20px
+<style>#p{font:1.25em/1 serif} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-family	serif
+<style>#p{font:1.25em/1 serif} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-style	normal
+<style>#p{font:1.25em/1 serif} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-weight	400
+<style>#p{font:1.25em/1 serif} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-stretch	100%
+<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-size	12px
+<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>	line-height	20px
+<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-style	italic
+<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-variant-caps	small-caps
+<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-weight	700
+<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-stretch	75%
+<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-kerning	none
+<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-variant-ligatures	none
+<style>#p{font:italic small-caps 700 12px/20px serif;font-stretch:condensed;font-kerning:none;font-variant-ligatures:none;font-size-adjust:0.5} #c{font:inherit}</style><div id=p><div id=c></div></div>	font-size-adjust	0.5
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:initial}</style><div id=p><div id=c></div></div>	font-size	16px
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:initial}</style><div id=p><div id=c></div></div>	line-height	normal
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:initial}</style><div id=p><div id=c></div></div>	font-style	normal
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:initial}</style><div id=p><div id=c></div></div>	font-weight	400
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:initial}</style><div id=p><div id=c></div></div>	font-kerning	auto
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:unset}</style><div id=p><div id=c></div></div>	font-size	20px
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:unset}</style><div id=p><div id=c></div></div>	line-height	30px
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:unset}</style><div id=p><div id=c></div></div>	font-style	italic
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:unset}</style><div id=p><div id=c></div></div>	font-weight	700
+<style>#p{font:italic 700 20px/30px serif;font-kerning:none} #c{font:unset}</style><div id=p><div id=c></div></div>	font-kerning	none
+<style>#p{font-size:10px} #p>div{font-size:150%} #c{font-size:inherit}</style><div id=p><div><div id=c></div></div></div>	font-size	15px
+<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:inherit;border:inherit}</style><div id=p><div id=c></div></div>	margin-top	10px
+<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:inherit;border:inherit}</style><div id=p><div id=c></div></div>	margin-left	20px
+<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:inherit;border:inherit}</style><div id=p><div id=c></div></div>	border-top-width	3px
+<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:inherit;border:inherit}</style><div id=p><div id=c></div></div>	border-left-style	solid
+<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:inherit;border:inherit}</style><div id=p><div id=c></div></div>	border-bottom-color	rgb(255, 0, 0)
+<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:initial;border:initial}</style><div id=p><div id=c></div></div>	margin-top	0px
+<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:initial;border:initial}</style><div id=p><div id=c></div></div>	border-left-style	none
+<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:unset;border:unset}</style><div id=p><div id=c></div></div>	margin-left	0px
+<style>#p{margin:1em 2em;border:3px solid red;font-size:10px} #c{font-size:5px;margin:unset;border:unset}</style><div id=p><div id=c></div></div>	border-top-style	none
+<style>#p{background:red no-repeat;background-position:3em 4em;font-size:10px} #c{font-size:5px;background:inherit}</style><div id=p><div id=c></div></div>	background-color	rgb(255, 0, 0)
+<style>#p{background:red no-repeat;background-position:3em 4em;font-size:10px} #c{font-size:5px;background:inherit}</style><div id=p><div id=c></div></div>	background-repeat	no-repeat
+<style>#p{background:red no-repeat;background-position:3em 4em;font-size:10px} #c{font-size:5px;background:inherit}</style><div id=p><div id=c></div></div>	background-position	30px 40px
+<style>#p{background:red no-repeat;font-size:10px} #c{font-size:5px;background:initial}</style><div id=p><div id=c></div></div>	background-color	rgba(0, 0, 0, 0)
+<style>#p{background:red no-repeat;font-size:10px} #c{font-size:5px;background:initial}</style><div id=p><div id=c></div></div>	background-repeat	repeat
+<style>#p{background:red no-repeat;font-size:10px} #c{font-size:5px;background:unset}</style><div id=p><div id=c></div></div>	background-color	rgba(0, 0, 0, 0)
+<style>#p{background:red no-repeat;font-size:10px} #c{font-size:5px;background:unset}</style><div id=p><div id=c></div></div>	background-repeat	repeat
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:inherit}</style><div id=p><div id=c></div></div>	margin-top	2px
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:inherit}</style><div id=p><div id=c></div></div>	display	inline-block
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:inherit}</style><div id=p><div id=c></div></div>	font-size	10px
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:inherit}</style><div id=p><div id=c></div></div>	color	rgb(255, 0, 0)
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:inherit}</style><div id=p><div id=c></div></div>	direction	rtl
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:initial}</style><div id=p><div id=c></div></div>	margin-top	0px
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:initial}</style><div id=p><div id=c></div></div>	display	inline
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:initial}</style><div id=p><div id=c></div></div>	color	rgb(0, 0, 0)
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:unset}</style><div id=p><div id=c></div></div>	margin-top	0px
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:unset}</style><div id=p><div id=c></div></div>	color	rgb(255, 0, 0)
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:unset}</style><div id=p><div id=c></div></div>	display	inline
+<style>#p{margin:2px;color:red;display:inline-block;font-size:10px;direction:rtl} #c{font-size:5px;all:unset}</style><div id=p><div id=c></div></div>	direction	rtl
+<style>#c{margin:7px;font:revert}</style><h1 id=c></h1>	margin-top	7px
+<style>#c{margin:7px;font:revert}</style><h1 id=c></h1>	font-size	32px
+<style>#c{margin:revert}</style><h1 id=c></h1>	margin-top	21.44px

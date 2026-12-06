@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
@@ -357,6 +358,31 @@ public sealed class XmlTests
         Assert.Equal("de", s.DocumentElement.QuerySelector("p").Language);
         Assert.Equal("fr", s.DocumentElement.QuerySelector("DIV").Language);
         Assert.Equal(2, s.DocumentElement.QuerySelectorAll(":lang(fr)").Count);
+    }
+
+    // DOM "get an attribute by name" folds case only for an HTML-namespace element of an HTML document; CSS Values 5 attr() names the attribute the same way.
+    [Fact]
+    public void Attribute_names_match_exactly_in_an_xml_document_and_case_insensitively_in_an_html_one()
+    {
+        MutableDocument x = P("<html xmlns='" + Xhtml + "'><head><style>#a::before{content:attr(Data-X)} #b::before{content:attr(data-x)}</style></head>"
+            + "<body><div id='a' Data-X='v'/><div id='b' Data-X='v'/></body></html>", "application/xhtml+xml");
+        Document xs = x.Snapshot().Document;
+        Assert.True(xs.IsXmlContent);
+        Node a = xs.GetElementById("a");
+        Assert.Equal("v", a.GetAttribute("Data-X"));
+        Assert.Null(a.GetAttribute("data-x"));
+        Assert.False(a.HasAttribute("DATA-X"));
+        Assert.Equal("v", x.GetElementById("a").GetAttribute("Data-X"));
+        Assert.Null(x.GetElementById("a").GetAttribute("data-x"));
+        DocumentStyles s = DocumentStyles.Create(xs);
+        Assert.Equal("\"v\"", s.GetPseudoStyle(a, PseudoElementKind.Before)!.GetComputedValue("content"));
+        Assert.Equal("\"\"", s.GetPseudoStyle(xs.GetElementById("b"), PseudoElementKind.Before)!.GetComputedValue("content"));
+
+        Document hs = Document.Parse("<style>#a::before{content:attr(DATA-X)}</style><div id=a Data-X=v></div>");
+        Assert.False(hs.IsXmlContent);
+        Node h = hs.GetElementById("a");
+        Assert.Equal("v", h.GetAttribute("DATA-X"));
+        Assert.Equal("\"v\"", DocumentStyles.Create(hs).GetPseudoStyle(h, PseudoElementKind.Before)!.GetComputedValue("content"));
     }
 
     [Fact]

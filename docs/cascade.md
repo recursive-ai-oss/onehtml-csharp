@@ -843,6 +843,15 @@ follow `::column` (`::column::before` is invalid), and `::scroll-marker()`, `::c
 `LiveDocumentStyles.TargetCurrent` and, on a live tree, `MutableDocument.TargetCurrentElement` (which `GetElementStateChange` carries). Only the named element matches, not
 its ancestors, and `::scroll-marker:target-current` (also after `::column`) reads the state of the originating element. `ApplyState` restyles the old and the new element, the
 elements their selectors reach, and the generated boxes whose rules read the state; `InteractionContexts.TargetCurrent` reports the state cleared when the node is removed.
+**Several groups.** Each scroll marker group has its own current marker, so several elements match `:target-current` at once. The host names them as a set:
+`StyleContext.TargetCurrentSet` (`IReadOnlyCollection<Node>`, sorted by document order and without duplicates when read; `StyleContext.WithTargetCurrentSet(nodes)`), on the live path
+`ElementStateChange.TargetCurrentSet(nodes)` (replaces the whole set), `TargetCurrentAdd(node)` and `TargetCurrentRemove(node)` (and the `With...` forms; a change holds one added and one
+removed node, applied after the replacement, removal first), `LiveDocumentStyles.TargetCurrentSet`, and on a live tree `MutableDocument.SetTargetCurrent(node, bool)`,
+`TargetCurrentElements` and `ClearTargetCurrent()`. The single node `TargetCurrent` is the one-element case and stays: an element matches when it is that node or a member of the set, and
+never through its ancestors. `ApplyState` restyles only the elements that entered or left the set (and what their selectors and inheritance reach); adding a member twice or removing a
+stranger changes nothing. `MutableDocument.GetElementStateChange` replaces the live set with the document's, and a removed node leaves the set at once; rebasing styles over a commit
+drops the removed members and reports `InteractionContexts.TargetCurrent`.
+
 `:target-before` and `:target-after` are valid selectors that match nothing: they depend on the order of the markers, which the host keeps. They may follow `::scroll-marker`
 like `:target-current`; after any other pseudo-element only the user-action pseudo-classes may follow, as before.
 

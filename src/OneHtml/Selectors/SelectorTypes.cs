@@ -250,6 +250,8 @@ public sealed class InteractionState
     private Node _activeControl;
     private Node _target;
     private Node _targetCurrent;
+    private NodeSet? _targetCurrentNodes;
+    private HashSet<int>? _targetCurrentLive;
     private FormStateOverrides? _form;
 
     /// <summary>
@@ -281,6 +283,16 @@ public sealed class InteractionState
 
     /// <summary>The scroll target whose scroll marker is the active one (<c>:target-current</c>, CSS Overflow 5 section 3.3.1); only that element matches.</summary>
     public Node TargetCurrent { get => _targetCurrent; init => _targetCurrent = value; }
+
+    /// <summary>More elements that are the current scroll target of their group; each matches <c>:target-current</c> like <see cref="TargetCurrent"/>. Null for none.</summary>
+    public IReadOnlyCollection<Node>? TargetCurrentNodes { get => _targetCurrentNodes; init => _targetCurrentNodes = value is null ? null : NodeSet.From(value); }
+
+    /// <summary>Points the state at the live style state's own set of current-target indices, which it edits in place. Not touched by <see cref="Set"/> or <see cref="CopyFrom"/>.</summary>
+    internal void SetCurrentIndices(HashSet<int>? live) => _targetCurrentLive = live;
+
+    /// <summary>Whether the element is a member of the current-target sets (not the single <see cref="TargetCurrent"/> node).</summary>
+    internal bool InTargetCurrentSets(int el) =>
+        (_targetCurrentNodes is not null && _targetCurrentNodes.Contains(el)) || (_targetCurrentLive is not null && _targetCurrentLive.Contains(el));
 
     /// <summary>Points at the live form state this instance reads. Only the live style state calls this.</summary>
     internal void SetForm(FormStateOverrides? form) => _form = form;

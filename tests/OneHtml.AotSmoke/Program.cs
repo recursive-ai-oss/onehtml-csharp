@@ -695,6 +695,11 @@ bool scrollMarkerOk = smStyles.GetPseudoStyle(smA, RecursiveAI.OneHtml.Css.Pseud
     && smStyles.GetPseudoStyle(smDoc.GetElementById("m"), RecursiveAI.OneHtml.Css.PseudoElementKind.ColumnScrollMarkerGroup) is not null
     && smStyles.GetStyle(smDoc.GetElementById("t")).GetPropertyValue("scroll-target-group") == "auto"
     && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(".m::column::scroll-marker:target-current").ToString() == ".m::column::scroll-marker:target-current";
+var smSetLive = RecursiveAI.OneHtml.Css.LiveDocumentStyles.Create(smStyles);
+smSetLive.ApplyState(RecursiveAI.OneHtml.Css.ElementStateChange.TargetCurrentAdd(smA));
+smSetLive.ApplyState(RecursiveAI.OneHtml.Css.ElementStateChange.TargetCurrentAdd(smDoc.GetElementById("t")));
+scrollMarkerOk = scrollMarkerOk && smSetLive.TargetCurrentSet.Count == 2 && smSetLive.GetStyle(smA).GetPropertyValue("color") == "green"
+    && smStyles.WithContext(RecursiveAI.OneHtml.Css.StyleContext.Default.WithTargetCurrentSet([smA])).GetStyle(smA).GetPropertyValue("color") == "green";
 Console.WriteLine($"scrollMarkers={scrollMarkerOk}");
 // Declarative adopted style sheets: the resolver seam, a pending stand-in and its completion.
 var u100Opts = new RecursiveAI.OneHtml.Mutation.MutableDocumentOptions { AdoptedSheetSpecifierResolver = spec => spec == "a" ? RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Pending("k") : RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Unresolvable };

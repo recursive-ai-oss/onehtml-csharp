@@ -89,3 +89,21 @@ Indicative, `--job short` (3 iterations) on a shared 4-core node lease (AMD Ryze
 |---|---:|---:|
 | `TextSetAndGetStyle` | 74.6 us | 65,619 B |
 | `TypedSetAndResolveInto` | 1.41 us | 0 B |
+
+
+## Small setters on a mutable document
+
+`MarkupSetterBenchmarks.cs`: one call of what a script runtime repeats on small elements. `ReplaceTextAndCommit` is `SetTextContent` on an element with one text node, the release of the replaced node and the commit; `SetSmallInnerHtmlAndCommit` is `SetInnerHtml` of a 29-character fragment, the release of the replaced children and the commit; `SerializeSmall` is `SerializeChildren` of an element holding `<b>x</b>`. The 3 KB `SetInnerHtml` and `SerializeChildren` rows are `InnerHtmlBenchmarks` above. Run with `--inProcess --job short --filter '*MarkupSetterBenchmarks*' '*InnerHtmlBenchmarks*'`.
+
+Indicative, `--job short` on a shared 4-core node lease (AMD Ryzen 9 7950X3D, machine load 19 to 29 throughout, .NET SDK 10.0.403, runtime 10.0.15, BenchmarkDotNet 0.15.8, AngleSharp 1.8.6); means move by tens of percent between runs, allocation does not. Before = the base commit, after = this change.
+
+| Row | Mean before | Mean after | Allocated before | Allocated after |
+|---|---:|---:|---:|---:|
+| Replace the text of an element, release, commit | 961 ns | 495 ns | 2.76 KB | 515 B |
+| `SetInnerHtml` of 29 characters, release, commit | 4.73 us | 3.46 us | 11.34 KB | 6.78 KB |
+| `SerializeChildren`, `<b>x</b>` | 565 ns | 78 ns | 2.36 KB | 40 B (the string) |
+| `SetInnerHtml` + commit + release, 3 KB fragment | 50.1 us | 46.6 us | 58.5 KB | 48.0 KB |
+| `SerializeChildren`, 3 KB fragment | 14.1 us | 4.0 us | 29.1 KB | 3.7 KB (the string) |
+
+What is left of the replace row is the change set the commit returns (an inserted and a removed record, the list of parents whose children changed, the object itself, the candidate keys the journal keeps) and the pool of characters, which makes one array every few hundred replacements. What is left of `SetInnerHtml` is the fragment parse, which builds a document of its own (arena columns, name table, tokenizer buffers, source copy) before its nodes are copied into the working tree.
+

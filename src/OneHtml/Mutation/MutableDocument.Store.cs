@@ -549,10 +549,12 @@ public sealed partial class MutableDocument
         _deadChars += length;
     }
 
-    // Copies the live values into a fresh array; snapshots keep the old one.
+    // Copies the live values into a fresh array; snapshots keep the old one. The array has room for the dead characters a pool may hold before the
+    // next compaction (twice the live ones and the slack PoolAdd allows), so a document that keeps replacing small values does not regrow the pool
+    // by doubling after every compaction.
     private void CompactPool()
     {
-        var fresh = new char[Math.Max(256, (int)Math.Min(_liveChars + _liveChars / 4 + 64, Array.MaxLength))];
+        var fresh = new char[Math.Max(256, (int)Math.Min(2L * _liveChars + 4096 + 512, Array.MaxLength))];
         int len = 0;
         for (int s = 0; s < _count; s++)
         {
@@ -1236,6 +1238,9 @@ public sealed partial class MutableDocument
     // The content of a template belongs to an inert document, so its elements have a null registry.
     private RegSel CeContextSel(int c) => (_ceData is null && _ceRegistry is null && _ceDocMode == RegMode.Global) ? RegSel.Global : CeIsHtml(c, "template") || CeInTemplateContent(c) ? RegSel.Null : CeSelOf(c);
 
+    private ParseOptions? _fragmentOptions;
+    private ParseOptions? _fragmentOptionsDeclarative;
+
     private MutableNode ParseFragmentCore(string html, int c, bool declarativeShadowRoots, RegSel registry)
     {
         bool tplCtx = (_ceData is not null || _ceRegistry is not null) && (CeIsHtml(c, "template") || CeInTemplateContent(c));
@@ -1251,7 +1256,14 @@ public sealed partial class MutableDocument
         }
 
         var fc = new FragmentContext((ElementNamespace)_ns[c], _names.NameOf(_name[c]), inForm, (_flags[c] & FIntegration) != 0, _mode);
-        Document parsed = Document.ParseFragment(html, fc, new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = declarativeShadowRoots, CustomElementDisablesShadow = CustomElementDisablesShadow });
+        // The options are the same for every call unless the shadow-host probe was replaced, so they are made once per setting.
+        ref ParseOptions? cached = ref declarativeShadowRoots ? ref _fragmentOptionsDeclarative : ref _fragmentOptions;
+        if (cached is null || !ReferenceEquals(cached.CustomElementDisablesShadow, CustomElementDisablesShadow))
+        {
+            cached = new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = declarativeShadowRoots, CustomElementDisablesShadow = CustomElementDisablesShadow };
+        }
+
+        Document parsed = Document.ParseFragment(html, fc, cached);
         MutableNode frag = CreateDocumentFragment();
         for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
         {

@@ -25,7 +25,7 @@ internal interface IBaseline
 
     string? Text(ulong key);
 
-    ulong[]? ChildOrder(ulong parent);
+    bool ChildOrder(ulong parent, out ReadOnlySpan<ulong> order);
 
     bool IsBaselineChild(ulong child, ulong parent);
 }
@@ -65,9 +65,16 @@ public sealed partial class MutableDocument
 
         public string? Text(ulong key) => R(key)?.Text;
 
-        public ulong[]? ChildOrder(ulong parent)
+        public bool ChildOrder(ulong parent, out ReadOnlySpan<ulong> order)
         {
-            return d._orderSnap.TryGetValue((int)(uint)parent, out ulong[]? list) ? list : null;
+            if (d._orderSnap.TryGetValue((int)(uint)parent, out (int Start, int Count) at))
+            {
+                order = d._orderBuf.AsSpan(at.Start, at.Count);
+                return true;
+            }
+
+            order = default;
+            return false;
         }
 
         public bool IsBaselineChild(ulong child, ulong parent)
@@ -159,12 +166,13 @@ public sealed partial class MutableDocument
             return new Node(e.Document, i).Data.ToString();
         }
 
-        public ulong[]? ChildOrder(ulong parent)
+        public bool ChildOrder(ulong parent, out ReadOnlySpan<ulong> order)
         {
             int i = e.IndexOf(parent);
             if (i < 0)
             {
-                return null;
+                order = default;
+                return false;
             }
 
             var keys = new List<ulong>();
@@ -173,14 +181,57 @@ public sealed partial class MutableDocument
                 keys.Add(e.KeyAt(c));
             }
 
-            return keys.ToArray();
+            order = keys.ToArray();
+            return true;
         }
 
         public bool IsBaselineChild(ulong child, ulong parent) => true;
     }
 
-    // Work lists reused by every call: classification runs inside a commit and calls no user code.
+    // Work lists reused by every call: classification runs inside a commit and calls no user code, so nothing else can be using them. What a
+    // call returns is built into exact-size arrays (and the shared empty array when there is nothing to report), because the result is kept
+    // by the journal and by every observer.
     private readonly List<int> _ccPath = [];
+    private static readonly List<ulong> s_noKeys = [];
+    private readonly HashSet<ulong> _clSeen = [];
+    private readonly Dictionary<int, bool> _clMemo = [];
+    private readonly HashSet<ulong> _clClcSeen = [];
+    private readonly List<ulong> _clSurvivors = [];
+    private readonly List<InsertedNode> _clInserted = [];
+    private readonly List<RemovedNode> _clRemoved = [];
+    private readonly List<MovedNode> _clMoved = [];
+    private readonly List<MutableNode> _clClc = [];
+    private readonly List<AttributeChange> _clAttributes = [];
+    private readonly List<ClassChange> _clClasses = [];
+    private readonly List<InlineStyleChange> _clInline = [];
+    private readonly List<TextChange> _clText = [];
+
+    // The list's contents as an array, and the list emptied for the next call (and cut back to size when one call made it big).
+    private static T[] TakeAll<T>(List<T> list)
+    {
+        if (list.Count == 0)
+        {
+            return [];
+        }
+
+        T[] result = list.ToArray();
+        list.Clear();
+        if (list.Capacity > 4096)
+        {
+            list.Capacity = 16;
+        }
+
+        return result;
+    }
+
+    private static void Reset<T>(HashSet<T> set)
+    {
+        set.Clear();
+        if (set.EnsureCapacity(0) > 4096)
+        {
+            set.TrimExcess();
+        }
+    }
     private readonly Stack<int> _shStack = new();
 
     private bool ConnectedKey(ulong key, Dictionary<int, bool> memo)
@@ -271,22 +322,34 @@ public sealed partial class MutableDocument
         return false;
     }
 
-    private DocumentChanges Classify(IBaseline p, IEnumerable<ulong> candidates, long from, long to)
+    private DocumentChanges Classify(IBaseline p, IReadOnlyList<ulong> candidates, long from, long to)
     {
-        // Sized from the candidate count when it is known, so a large transaction does not rehash its way up.
-        int expected = candidates is ICollection<ulong> known ? known.Count : 0;
-        var seen = new HashSet<ulong>(expected);
-        var memo = new Dictionary<int, bool>(expected);
-        var inserted = new List<InsertedNode>();
-        var removed = new List<RemovedNode>();
-        var moved = new List<MovedNode>();
-        var clc = new List<MutableNode>();
-        var clcSeen = new HashSet<ulong>();
-        var groups = new Dictionary<ulong, List<ulong>>();
-        var groupOrder = new List<ulong>();
-        var survivors = new List<ulong>();
+        HashSet<ulong> seen = _clSeen;
+        Dictionary<int, bool> memo = _clMemo;
+        HashSet<ulong> clcSeen = _clClcSeen;
+        List<InsertedNode> inserted = _clInserted;
+        List<RemovedNode> removed = _clRemoved;
+        List<MovedNode> moved = _clMoved;
+        List<MutableNode> clc = _clClc;
+        List<ulong> survivors = _clSurvivors;
+        Dictionary<ulong, List<ulong>>? groups = null;
+        List<ulong>? groupOrder = null;
         StyleImpact impact = StyleImpact.None;
         bool sheets = _sheetNodes > 0;
+
+        // A call that threw part way would have left its work lists dirty.
+        seen.Clear();
+        memo.Clear();
+        clcSeen.Clear();
+        survivors.Clear();
+        inserted.Clear();
+        removed.Clear();
+        moved.Clear();
+        clc.Clear();
+        _clAttributes.Clear();
+        _clClasses.Clear();
+        _clInline.Clear();
+        _clText.Clear();
 
         void AddClc(ulong parentKey)
         {
@@ -296,8 +359,9 @@ public sealed partial class MutableDocument
             }
         }
 
-        foreach (ulong key in candidates)
+        for (int ci = 0; ci < candidates.Count; ci++)
         {
+            ulong key = candidates[ci];
             if (key == 0 || !seen.Add(key))
             {
                 continue;
@@ -367,8 +431,11 @@ public sealed partial class MutableDocument
                         impact |= StyleImpact.StyleSheets;
                     }
                 }
-                else if (bp != 0)
+                else if (bp != 0 && p.ChildOrder(np, out _))
                 {
+                    // Only a parent whose child order was recorded can have survivors that changed place among their siblings.
+                    groups ??= [];
+                    groupOrder ??= [];
                     if (!groups.TryGetValue(np, out List<ulong>? g))
                     {
                         groups[np] = g = [];
@@ -382,10 +449,9 @@ public sealed partial class MutableDocument
 
         // Nodes that stayed under the same parent may still have changed place among their siblings: the nodes outside a longest
         // increasing subsequence of the survivors' order are the ones that moved.
-        foreach (ulong pk in groupOrder)
+        foreach (ulong pk in groupOrder ?? s_noKeys)
         {
-            ulong[]? order = p.ChildOrder(pk);
-            if (order is null || !Alive(pk))
+            if (!p.ChildOrder(pk, out ReadOnlySpan<ulong> order) || !Alive(pk))
             {
                 continue;
             }
@@ -445,10 +511,10 @@ public sealed partial class MutableDocument
             }
         }
 
-        var attributes = new List<AttributeChange>();
-        var classes = new List<ClassChange>();
-        var inline = new List<InlineStyleChange>();
-        var text = new List<TextChange>();
+        List<AttributeChange> attributes = _clAttributes;
+        List<ClassChange> classes = _clClasses;
+        List<InlineStyleChange> inline = _clInline;
+        List<TextChange> text = _clText;
         foreach (ulong key in survivors)
         {
             int slot = (int)(uint)key;
@@ -519,7 +585,16 @@ public sealed partial class MutableDocument
             }
         }
 
-        return new DocumentChanges(from, to, inserted, removed, moved, attributes, classes, inline, text, clc, impact, false);
+        Reset(seen);
+        memo.Clear();
+        if (memo.EnsureCapacity(0) > 4096)
+        {
+            memo.TrimExcess();
+        }
+
+        Reset(clcSeen);
+        survivors.Clear();
+        return new DocumentChanges(from, to, TakeAll(inserted), TakeAll(removed), TakeAll(moved), TakeAll(attributes), TakeAll(classes), TakeAll(inline), TakeAll(text), TakeAll(clc), impact, false);
     }
 
     private MutableNode HandleOf(ulong key) => key == 0 ? default : new MutableNode(this, (int)(uint)key, (int)(key >> 32));

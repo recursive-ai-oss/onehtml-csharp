@@ -108,20 +108,20 @@ internal sealed partial class TreeBuilder
 
     // The stack of open elements. _ttPrev[i] is the node of the nearest table or template below stack[i], so the
     // "last table or template" of foster parenting is found without a scan.
-    private int[] _stack = new int[64];
-    private int[] _ttPrev = new int[64];
+    private int[] _stack;
+    private int[] _ttPrev;
     private int _sp;
     private int _lastTt = -1;
-    private readonly int[] _cnt = new int[N.Count];
+    private int[] _cnt;
 
     // The list of active formatting elements; -1 is a marker.
-    private int[] _afe = new int[16];
-    private uint[] _afeHash = new uint[16];
+    private int[] _afe;
+    private uint[] _afeHash;
     private int _afeCount;
 
     private Mode _mode;
     private Mode _origMode;
-    private Mode[] _templateModes = new Mode[8];
+    private Mode[] _templateModes;
     private int _templateModeCount;
     private int _head = -1;
 
@@ -138,10 +138,10 @@ internal sealed partial class TreeBuilder
     private bool _skipLf;
 
     // The pending table character tokens of "in table text".
-    private char[] _pendChars = new char[64];
+    private char[] _pendChars;
     private int _pendLen;
     private int _pendSegs;
-    private int[] _pendInfo = new int[16];
+    private int[] _pendInfo;
     private bool _pendNonWhitespace;
 
     // Facts about the token being processed.
@@ -150,8 +150,82 @@ internal sealed partial class TreeBuilder
     private bool _tokIsEnd;
     private CancellationToken _ct;
 
+    // The builder's work arrays are the same size for every parse and are dead once the document is made, so a thread keeps one set between
+    // parses (a parse takes them out while it runs, so a parse started inside another gets its own). They are zeroed when taken, as new arrays
+    // would be. Sets that grew large are not kept.
+    private sealed class Scratch
+    {
+        private const int KeepElements = 4096;
+
+        [ThreadStatic]
+        private static Scratch? t_kept;
+
+        public int[] Stack = new int[64];
+        public int[] TtPrev = new int[64];
+        public int[] Cnt = new int[N.Count];
+        public int[] Afe = new int[16];
+        public uint[] AfeHash = new uint[16];
+        public Mode[] TemplateModes = new Mode[8];
+        public char[] PendChars = new char[64];
+        public int[] PendInfo = new int[16];
+
+        public static Scratch Rent()
+        {
+            Scratch? s = t_kept;
+            if (s is null)
+            {
+                return new Scratch();
+            }
+
+            t_kept = null;
+            Array.Clear(s.Stack);
+            Array.Clear(s.TtPrev);
+            Array.Clear(s.Cnt);
+            Array.Clear(s.Afe);
+            Array.Clear(s.AfeHash);
+            Array.Clear(s.TemplateModes);
+            Array.Clear(s.PendChars);
+            Array.Clear(s.PendInfo);
+            return s;
+        }
+
+        public void Keep(int[] stack, int[] ttPrev, int[] afe, uint[] afeHash, Mode[] templateModes, char[] pendChars, int[] pendInfo)
+        {
+            if (stack.Length > KeepElements || afe.Length > KeepElements || templateModes.Length > KeepElements || pendChars.Length > KeepElements)
+            {
+                return;
+            }
+
+            Stack = stack;
+            TtPrev = ttPrev;
+            Afe = afe;
+            AfeHash = afeHash;
+            TemplateModes = templateModes;
+            PendChars = pendChars;
+            PendInfo = pendInfo;
+            t_kept = this;
+        }
+    }
+
+    private Scratch _scratch;
+
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_scratch), nameof(_stack), nameof(_ttPrev), nameof(_cnt), nameof(_afe), nameof(_afeHash), nameof(_templateModes), nameof(_pendChars), nameof(_pendInfo))]
+    private void TakeScratch()
+    {
+        _scratch = Scratch.Rent();
+        _stack = _scratch.Stack;
+        _ttPrev = _scratch.TtPrev;
+        _cnt = _scratch.Cnt;
+        _afe = _scratch.Afe;
+        _afeHash = _scratch.AfeHash;
+        _templateModes = _scratch.TemplateModes;
+        _pendChars = _scratch.PendChars;
+        _pendInfo = _scratch.PendInfo;
+    }
+
     public TreeBuilder(SourceText source, ParseOptions options, FragmentContext? context)
     {
+        TakeScratch();
         _names = new NameTable();
         _source = source;
         _text = source.Text;
@@ -327,6 +401,7 @@ internal sealed partial class TreeBuilder
             _ = document.Shadow;
         }
 
+        _scratch.Keep(_stack, _ttPrev, _afe, _afeHash, _templateModes, _pendChars, _pendInfo);
         return document;
     }
 

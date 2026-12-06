@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **Cheaper `SetTextContent`, `SetInnerHtml`, commit and `SerializeChildren` on a `MutableDocument`.** Replacing the single text node of an element (the new node, the same records, ranges and change sets) allocates about 10 bytes per call once warm (was 185), and its commit 500 bytes (was 2,660), which is the change set, the commit object and the journal's keys; a small `SetInnerHtml` with its commit allocates 6.8 KB (was 11.9 KB); `SerializeChildren` and `SerializeNode` read the working tree directly instead of copying the subtree into an arena first, so a 3 KB fragment serializes in 4 us with 3.7 KB (was 14 us and 29 KB). The commit keeps its work lists between calls and builds the change set once; the tree builder keeps its work arrays per thread between parses; the pool of characters is sized so replacing small values does not regrow it after each compaction. No API or behaviour change.
+
 ### Added
 
 - **Allocation-free animation ticks for custom-property overrides.** `CustomPropertyOverrides.SetTyped(element, name, in TypedCustomValue, origin)` sets a registered property from a number, a length with its unit, a percentage or a colour (`TypedCustomValue.FromNumber`, `FromLength`, `FromPercentage`, `FromColor`) without text; it means the same as `Set` with `ToCss()` and replacing a value allocates nothing and no longer empties the style cache unless a `GetStyle` read filled it. `DocumentStyles.ResolveInto(element, overrides, StyleScratch)` and `LiveDocumentStyles.ResolveInto` write the changed custom properties and the standard properties that read them through `var()` or inherit them, for the element and its descendants, into a reusable `StyleScratch` (`ResolvedValue`: element, property, typed value or text); with typed overrides of registered properties and `var()`-only readers a call allocates 0 bytes once warm, and every other case falls back to the ordinary cascade with the same answer (`docs/cascade.md`).

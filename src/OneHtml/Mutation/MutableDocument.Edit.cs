@@ -30,7 +30,20 @@ public sealed partial class MutableDocument
     private readonly List<BaseRec> _baseRecs = [];
     private readonly List<int> _baseOrder = [];
     private int _baseUsed;
-    private readonly Dictionary<int, ulong[]> _orderSnap = [];
+    // The child order of a parent as it was when its first child was removed in the transaction: (start, count) into _orderBuf, which is reused.
+    private readonly Dictionary<int, (int Start, int Count)> _orderSnap = [];
+    private ulong[] _orderBuf = [];
+    private int _orderLen;
+
+    private void ClearOrderSnap()
+    {
+        _orderSnap.Clear();
+        _orderLen = 0;
+        if (_orderBuf.Length > 1 << 16)
+        {
+            _orderBuf = [];
+        }
+    }
     private bool _dirty;
 
     private bool BaseAttachedWalk(int x)
@@ -416,13 +429,25 @@ public sealed partial class MutableDocument
         RecordLinks(_next[n]);
         if (r.Parent == KeyOf(p) && !_orderSnap.ContainsKey(p))
         {
-            var snap = new List<ulong>();
+            int count = 0;
             for (int c = _first[p]; c >= 0; c = _next[c])
             {
-                snap.Add(KeyOf(c));
+                count++;
             }
 
-            _orderSnap[p] = snap.ToArray();
+            if (_orderLen + count > _orderBuf.Length)
+            {
+                Array.Resize(ref _orderBuf, Math.Max(_orderBuf.Length * 2, _orderLen + count));
+            }
+
+            int at = _orderLen;
+            for (int c = _first[p]; c >= 0; c = _next[c])
+            {
+                _orderBuf[at++] = KeyOf(c);
+            }
+
+            _orderSnap[p] = (_orderLen, count);
+            _orderLen = at;
         }
 
         int pr = _prev[n];

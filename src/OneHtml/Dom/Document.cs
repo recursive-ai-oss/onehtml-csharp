@@ -382,9 +382,9 @@ public sealed partial class Document
             throw new ArgumentException("The node belongs to another document.", nameof(node));
         }
 
-        var sb = new StringBuilder();
+        StringBuilder sb = HtmlSerializer.RentBuilder();
         HtmlSerializer.WriteChildren(this, node.Index, scriptingEnabled, sb);
-        return sb.ToString();
+        return HtmlSerializer.ReturnBuilder(sb);
     }
 
     /// <summary>
@@ -403,9 +403,9 @@ public sealed partial class Document
             throw new ArgumentException("The node belongs to another document.", nameof(node));
         }
 
-        var sb = new StringBuilder();
+        StringBuilder sb = HtmlSerializer.RentBuilder();
         HtmlSerializer.WriteChildren(this, node.Index, options.ScriptingEnabled, sb, options);
-        return sb.ToString();
+        return HtmlSerializer.ReturnBuilder(sb);
     }
 
     /// <summary><see cref="SerializeNode(Node, bool)"/> with the shadow root options of <c>getHTML</c>; see <see cref="SerializeChildren(Node, SerializeOptions)"/>.</summary>
@@ -420,9 +420,9 @@ public sealed partial class Document
             throw new ArgumentException("The node belongs to another document.", nameof(node));
         }
 
-        var sb = new StringBuilder();
+        StringBuilder sb = HtmlSerializer.RentBuilder();
         HtmlSerializer.WriteNode(this, node.Index, options.ScriptingEnabled, sb, options);
-        return sb.ToString();
+        return HtmlSerializer.ReturnBuilder(sb);
     }
 
     /// <summary>The markup of a node and its descendants: the node's own tag, then <see cref="SerializeChildren(Node, bool)"/>, then its end tag.</summary>
@@ -436,9 +436,9 @@ public sealed partial class Document
             throw new ArgumentException("The node belongs to another document.", nameof(node));
         }
 
-        var sb = new StringBuilder();
+        StringBuilder sb = HtmlSerializer.RentBuilder();
         HtmlSerializer.WriteNode(this, node.Index, scriptingEnabled, sb);
-        return sb.ToString();
+        return HtmlSerializer.ReturnBuilder(sb);
     }
 
     /// <summary>

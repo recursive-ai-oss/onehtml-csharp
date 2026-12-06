@@ -55,6 +55,7 @@ internal sealed partial class TreeBuilder
 
     public TreeBuilder(MutableDocument doc, HtmlTokenizer tokenizer, ParseOptions options, ParseLimits limits)
     {
+        TakeScratch();
         _doc = doc;
         _liveKeys = new ulong[64];
         _idOfKey = [];

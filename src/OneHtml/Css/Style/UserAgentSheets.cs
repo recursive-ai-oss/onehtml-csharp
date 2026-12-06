@@ -40,6 +40,9 @@ internal static class UserAgentSheets
         textarea { display: inline-block; background-color: rgb(255, 255, 255); border: 1px solid rgb(118, 118, 118); padding: 2px; overflow: auto; overflow-wrap: break-word; resize: both; cursor: text; }
         select { padding: 0; background-color: rgb(239, 239, 239); border: 1px solid rgb(118, 118, 118); border-top-left-radius: 0px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; border-bottom-left-radius: 0px; align-items: center; overflow: clip; overflow-clip-margin: content-box; white-space: pre; }
         select[multiple], select[size]:not([size="1"], [size="0"]) { background-color: rgb(255, 255, 255); border-top-left-radius: 2px; border-top-right-radius: 2px; border-bottom-right-radius: 2px; border-bottom-left-radius: 2px; align-items: flex-start; overflow-x: hidden; overflow-y: scroll; overflow-clip-margin: 0px; white-space: normal; text-wrap-mode: nowrap; vertical-align: text-bottom; }
+        /* The section's `select` rule gives every select the height of a list box (rows x line height, 4 rows by default). Only a list box has rows: a drop-down keeps its normal height. */
+        select:not([multiple], [size]:not([size="1"], [size="0"])) { block-size: auto; }
+        select[multiple][size="0"] { block-size: calc(max(24px, 1lh) * 4); }
         meter, progress { display: inline-block; box-sizing: border-box; vertical-align: -0.2em; }
 
         button:disabled, input:is([type=button i], [type=submit i], [type=reset i], [type=color i]):disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }

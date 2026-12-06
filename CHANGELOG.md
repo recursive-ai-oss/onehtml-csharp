@@ -4,10 +4,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Fixed
-
-- **Focus update order.** While `blur` and `focusout` fire, nothing is focused (`Focus.ActiveElement` is the null node, the body in a browser), as in browsers and WPT; the new element is designated just before `focus` and `focusin`. A listener that only clears focus no longer cancels the pending focus; one that moves focus still does. `EventHostHooks.FocusChanged` is called as `(old, null)` then `(null, new)`.
-
 ## [1.9.1] - 2026-12-06
 
 ### Changed
@@ -23,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- **Focus update order.** While `blur` and `focusout` fire, nothing is focused (`Focus.ActiveElement` is the null node, the body in a browser), as in browsers and WPT; the new element is designated just before `focus` and `focusin`. A listener that only clears focus no longer cancels the pending focus; one that moves focus still does. `EventHostHooks.FocusChanged` is called as `(old, null)` then `(null, new)`.
 - **CSS2 parser and cascade tail.** An `@import` is honoured after rules that were dropped at parse time: an unknown at-rule, `@media;`/`@page;`/`@keyframes k;` without a block, `@charset`, an `@layer` statement and a style rule with an invalid selector; the style resolver is asked only for honoured imports (CSS Cascade 4 section 2). An unterminated `url(` at the end of a sheet in `@import` applies. A nested rule with an empty selector, as in `div { { color: red } }`, is dropped instead of acting as a rule for `div`. Code points U+0080 to U+009F (and every code point from U+0080 up) are name characters, so identifiers such as counter names containing them tokenize as idents (CSS Syntax 3 section 4.2).
 - **`Node.GetAttribute`, `Node.HasAttribute` and `attr()` match attribute names exactly in an XML document** (DOM "get an attribute by name": only an HTML element of an HTML document folds ASCII case). Before, an HTML-namespace element of an XHTML document folded case.
 - **`counter()` and `counters()` validate their style argument**: `none`, a string, a number, a CSS-wide keyword, `default`, a malformed `symbols()` and a trailing comma make the `content` declaration invalid at parse time, so an earlier valid declaration wins (CSS Counter Styles 3 section 3.1).

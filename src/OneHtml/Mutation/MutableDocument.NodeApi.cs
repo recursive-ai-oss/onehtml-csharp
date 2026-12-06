@@ -168,7 +168,7 @@ public sealed partial class MutableDocument
     {
         _dirty = false;
         ClearBase();
-        _orderSnap.Clear();
+        ClearOrderSnap();
         _latest = null;
         Snapshot();
     }

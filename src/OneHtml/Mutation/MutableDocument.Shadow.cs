@@ -975,10 +975,18 @@ public sealed partial class MutableDocument
     // ---- what a commit reports ----
 
     // The shadow related lists of the transaction being committed, as handles; clears the transaction's records.
+    private readonly List<MutableNode> _tsFlat = [];
+    private readonly List<MutableNode> _tsSlots = [];
+    private readonly List<MutableNode> _tsRoots = [];
+    private readonly HashSet<int> _tsSeen = [];
+
     private (IReadOnlyList<MutableNode> Flat, IReadOnlyList<MutableNode> Slots, IReadOnlyList<MutableNode> Roots) TakeShadowTxn(IReadOnlyList<MutableNode> childListChanged)
     {
-        var flat = new List<MutableNode>();
-        var seen = new HashSet<int>();
+        // The work lists are kept between commits (nothing here calls user code); what is returned is exact-size arrays.
+        List<MutableNode> flat = _tsFlat;
+        HashSet<int> seen = _tsSeen;
+        flat.Clear();
+        seen.Clear();
         void AddFlat(int s)
         {
             if (s >= 0 && (_flags[s] & FLive) != 0 && seen.Add(s))
@@ -987,8 +995,9 @@ public sealed partial class MutableDocument
             }
         }
 
-        foreach (MutableNode p in childListChanged)
+        for (int ci = 0; ci < childListChanged.Count; ci++)
         {
+            MutableNode p = childListChanged[ci];
             int s = p.Slot;
             if (s < 0 || !Alive(p.Key))
             {
@@ -1015,7 +1024,8 @@ public sealed partial class MutableDocument
             AddFlat(s);
         }
 
-        var slots = new List<MutableNode>();
+        List<MutableNode> slots = _tsSlots;
+        slots.Clear();
         foreach (int s in _txnSlots)
         {
             // A slot is a flat-tree change when its assigned nodes differ from the start of the transaction, or when it is unfilled and its
@@ -1035,7 +1045,8 @@ public sealed partial class MutableDocument
             }
         }
 
-        var roots = new List<MutableNode>();
+        List<MutableNode> roots = _tsRoots;
+        roots.Clear();
         foreach (int r in _txnRoots)
         {
             if ((_flags[r] & FLive) != 0)
@@ -1049,7 +1060,7 @@ public sealed partial class MutableDocument
         _txnFallback.Clear();
         _txnAssignedBase.Clear();
         _txnRoots.Clear();
-        return (flat, slots, roots);
+        return (TakeAll(flat), TakeAll(slots), TakeAll(roots));
     }
 
     private bool AssignedEquals(int slot, int[] baseline)

@@ -146,11 +146,13 @@ public sealed partial class MutableDocument
     private WorkingSnapshot? _latest;
     private long _version;
     private DocumentCommit? _emptyCommit;
+    private TxnBaseline? _txnBaseline;
     private NameTable? _lastNamesClone;
     private int _lastNamesCount = -1;
     private readonly Queue<(long Version, DocumentChanges Changes, ulong[] Candidates)> _journal = new();
 
     private readonly List<Action<DocumentCommit>> _observers = [];
+    private Action<DocumentCommit>[]? _observerArray;
     private readonly Queue<DocumentCommit> _deliveries = new();
     private bool _delivering;
     private int _nested;
@@ -217,15 +219,40 @@ public sealed partial class MutableDocument
             return;
         }
 
-        var kids = new List<int>();
+        int count = 0;
         for (int c = _first[frag.Slot]; c >= 0; c = _next[c])
         {
-            kids.Add(c);
+            count++;
         }
 
-        ReplaceAllChildren(target, kids.ToArray());
+        // The buffer is taken out while in use: replacing the children can run hooks, and a hook may set inner HTML too.
+        int[] kids = _innerKids ?? new int[Math.Max(count, 8)];
+        _innerKids = null;
+        if (kids.Length < count)
+        {
+            kids = new int[count];
+        }
+
+        int k = 0;
+        for (int c = _first[frag.Slot]; c >= 0; c = _next[c])
+        {
+            kids[k++] = c;
+        }
+
+        ReplaceAllChildren(target, kids.AsSpan(0, count));
         ReleaseDetached(frag.Slot);
+        if (kids.Length <= 1024)
+        {
+            _innerKids = kids;
+        }
     }
+
+    // The serializer reads the working tree's own columns (the live view), as the selector matcher does, instead of copying the subtree into an
+    // arena first. A snapshot differs from the live view only by the custom element facts it carries (is values, registry boundaries), which the
+    // serializer writes, so a document with none can be written from the live view; one with some goes through the copy.
+    private bool LiveSerializable() => (_ceData is null || _ceData.Count == 0) && _ceDocMode != RegMode.Scoped;
+
+    private int[]? _innerKids;
 
     private void ReleaseDetached(int slot)
     {
@@ -269,6 +296,12 @@ public sealed partial class MutableDocument
     public string SerializeChildren(MutableNode node, bool scriptingEnabled = false)
     {
         int s = Check(node);
+        if (LiveSerializable())
+        {
+            Document live = LiveDocument();
+            return live.SerializeChildren(new Node(live, s), scriptingEnabled);
+        }
+
         Document d = BuildArena(s, false, default, out _, out _);
         return d.SerializeChildren(d.GetNode(0), scriptingEnabled);
     }
@@ -311,6 +344,12 @@ public sealed partial class MutableDocument
     public string SerializeNode(MutableNode node, bool scriptingEnabled = false)
     {
         int s = Check(node);
+        if (LiveSerializable())
+        {
+            Document live = LiveDocument();
+            return live.SerializeNode(new Node(live, s), scriptingEnabled);
+        }
+
         Document d = BuildArena(s, false, default, out _, out _);
         return d.SerializeNode(d.GetNode(0), scriptingEnabled);
     }
@@ -563,24 +602,28 @@ public sealed partial class MutableDocument
             keys[i] = _baseRecs[i].Key;
         }
 
-        DocumentChanges changes = Classify(new TxnBaseline(this), keys, _version, _version + 1);
+        // The classified result is complete before anyone sees it, so the lists the other parts of the commit report are set on it directly.
+        DocumentChanges changes = Classify(_txnBaseline ??= new TxnBaseline(this), keys, _version, _version + 1);
         if (_rootCount > 0 || _txnFlat.Count > 0 || changes.ChildListChanged.Count > 0)
         {
             (IReadOnlyList<MutableNode> flat, IReadOnlyList<MutableNode> slots, IReadOnlyList<MutableNode> roots) = TakeShadowTxn(changes.ChildListChanged);
-            changes = changes.WithShadow(flat, slots, roots);
+            changes.FlatChildrenChanged = flat;
+            changes.SlotsChanged = slots;
+            changes.ShadowRootsAttached = roots;
         }
 
         if (_ceTxnChanged is { Count: > 0 })
         {
-            changes = changes.WithCustomElements(CeTakeChanged());
+            changes.CustomElementsChanged = CeTakeChanged();
         }
 
         WorkingSnapshot? previous = _latest;
         _version++;
-        List<MutableNode> adopted = TakeAdoptedTxn(_version);
+        IReadOnlyList<MutableNode> adopted = TakeAdoptedTxn(_version);
         if (adopted.Count > 0)
         {
-            changes = changes.WithAdopted(adopted);
+            changes.AdoptedStyleSheetsChanged = adopted;
+            changes.Impact |= StyleImpact.StyleSheets;
         }
 
         _journal.Enqueue((_version, changes, keys));
@@ -590,7 +633,7 @@ public sealed partial class MutableDocument
         }
 
         ClearBase();
-        _orderSnap.Clear();
+        ClearOrderSnap();
         _dirty = false;
         _latest = null;
         _emptyCommit = null;
@@ -625,12 +668,17 @@ public sealed partial class MutableDocument
     {
         ArgumentNullException.ThrowIfNull(observer);
         _observers.Add(observer);
+        _observerArray = null;
         return new Registration(this, observer);
     }
 
     private sealed class Registration(MutableDocument d, Action<DocumentCommit> o) : IDisposable
     {
-        public void Dispose() => d._observers.Remove(o);
+        public void Dispose()
+        {
+            d._observers.Remove(o);
+            d._observerArray = null;
+        }
     }
 
     private void Deliver(DocumentCommit commit)
@@ -653,7 +701,9 @@ public sealed partial class MutableDocument
             while (_deliveries.Count > 0)
             {
                 DocumentCommit c = _deliveries.Dequeue();
-                foreach (Action<DocumentCommit> o in _observers.ToArray())
+                // The observers as they were when delivery of this commit began: one that registers or unregisters another takes effect from the
+                // next commit. The array is kept until the list changes.
+                foreach (Action<DocumentCommit> o in _observerArray ??= _observers.ToArray())
                 {
                     o(c);
                 }

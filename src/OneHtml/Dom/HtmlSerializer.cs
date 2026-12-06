@@ -7,6 +7,35 @@ namespace RecursiveAI.OneHtml.Dom;
 /// <summary>The HTML fragment serialization algorithm (HTML 13.3), written without recursion.</summary>
 internal static class HtmlSerializer
 {
+    // A serialization writes into one builder and keeps one work list, and neither is needed again once the string is made. They are kept per
+    // thread between calls (a call takes them out, so a nested call would simply make its own), which makes serializing a small subtree
+    // allocate little more than the result. A builder that grew past the cap is dropped instead of kept.
+    private const int KeepChars = 1 << 16;
+
+    [ThreadStatic]
+    private static StringBuilder? t_builder;
+
+    [ThreadStatic]
+    private static List<int>? t_stack;
+
+    public static StringBuilder RentBuilder()
+    {
+        StringBuilder sb = t_builder ?? new StringBuilder();
+        t_builder = null;
+        return sb.Clear();
+    }
+
+    public static string ReturnBuilder(StringBuilder sb)
+    {
+        string result = sb.ToString();
+        if (sb.Capacity <= KeepChars)
+        {
+            t_builder = sb;
+        }
+
+        return result;
+    }
+
     public static void WriteChildren(Document doc, int node, bool scripting, StringBuilder sb, SerializeOptions? options = null)
     {
         Arena a = doc.Arena;
@@ -132,7 +161,15 @@ internal static class HtmlSerializer
     // The frames are element nodes, or the complement of a host (~host) while its shadow root template is being written.
     private static void Walk(Document doc, Arena a, int holder, bool scripting, StringBuilder sb, SerializeOptions? options)
     {
-        var stack = new List<int>();
+        List<int> stack = t_stack ?? [];
+        t_stack = null;
+        stack.Clear();
+        WalkCore(doc, a, holder, scripting, sb, options, stack);
+        t_stack = stack;
+    }
+
+    private static void WalkCore(Document doc, Arena a, int holder, bool scripting, StringBuilder sb, SerializeOptions? options, List<int> stack)
+    {
         int cur;
         int firstRoot = RootToWrite(a, holder, options);
         if (firstRoot >= 0)

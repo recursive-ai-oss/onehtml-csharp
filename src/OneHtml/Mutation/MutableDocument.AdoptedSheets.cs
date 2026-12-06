@@ -117,7 +117,7 @@ public sealed partial class MutableDocument
     }
 
     // Called at a commit: the holders set in the transaction (those still alive), and the state this version keeps.
-    private List<MutableNode> TakeAdoptedTxn(long newVersion) => _takeAdoptedTxn is { } take ? take(newVersion) : new List<MutableNode>();
+    private IReadOnlyList<MutableNode> TakeAdoptedTxn(long newVersion) => _takeAdoptedTxn is { } take ? take(newVersion) : Array.Empty<MutableNode>();
 
     private List<MutableNode> TakeAdoptedTxnCore(long newVersion)
     {

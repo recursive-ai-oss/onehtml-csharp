@@ -72,6 +72,32 @@ public class AttrSubstitutionTests
         Assert.Equal("\"attr(\"", Value("content:attr(data-a)", "data-a='attr('", "content"));
     }
 
+    // GCPM 3 sections 2-3: the legacy attr(<name> url) is the URL reference of the target functions and stays as written for the renderer.
+    [Theory]
+    [InlineData("content:target-counter(attr(href url), page)", "target-counter(attr(href url), page)")]
+    [InlineData("content:target-counter(attr(href url), page, upper-roman)", "target-counter(attr(href url), page, upper-roman)")]
+    [InlineData("content:target-counters(attr(href url), section, \".\")", "target-counters(attr(href url), section, \".\")")]
+    [InlineData("content:target-text(attr(href url), content())", "target-text(attr(href url), content())")]
+    [InlineData("content:\"p. \" target-counter(attr(href url), page)", "\"p. \" target-counter(attr(href url), page)")]
+    [InlineData("content:target-counter(url(#a), page)", "target-counter(url(#a), page)")]
+    [InlineData("content:target-counter(\"#a\", page)", "target-counter(\"#a\", page)")]
+    [InlineData("content:target-counter(attr(href), page)", "target-counter(\"#sec\", page)")]
+    public void The_legacy_url_attr_is_kept_in_the_target_functions(string css, string expected)
+    {
+        Assert.Equal(expected, Value(css, "href='#sec'", "content"));
+    }
+
+    [Theory]
+    [InlineData("content:attr(href url)")]
+    [InlineData("content:\"x\" attr(href url)")]
+    [InlineData("content:counter(attr(href url))")]
+    [InlineData("content:target-counter(attr(href url), page) attr(href url)")]
+    [InlineData("content:target-counter(\"#a\", attr(href url))")]
+    public void The_url_attr_type_is_invalid_elsewhere(string css)
+    {
+        Assert.NotEqual(css.Substring("content:".Length), Value(css, "href='#sec'", "content"));
+    }
+
     [Fact]
     public void A_pseudo_element_reads_the_attribute_of_its_originating_element()
     {

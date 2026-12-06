@@ -15,7 +15,6 @@ namespace RecursiveAI.OneHtml.Tests.Css;
 public class CssParsingTests
 {
     // Key: "file#index". Value: the sentence of the current CSS Syntax that makes the 2021 expectation obsolete.
-    private const string NonAscii = "CSS Syntax 4.2 'non-ASCII ident code point': a code point whose value is any of U+00B7, between U+00C0 and U+00D6, ...; U+0080-U+00B6 are not ident code points, so they tokenize as delim tokens.";
     private const string NoUrange = "CSS Syntax 4.3.1 'consume a token': a unicode-range token is produced only 'If unicode ranges allowed is true', and 4.3.14 says the token 'is not produced by the tokenizer under normal circumstances'; only a unicode-range descriptor's value is tokenized that way.";
     private const string NoMatchTokens = "CSS Syntax 4 lists the tokens the tokenizer produces; there are no include-match, dash-match, prefix-match, suffix-match, substring-match or column tokens, so '~=', '|=', '^=', '$=', '*=' and '||' are pairs of delim tokens.";
     private const string DeclValue = "CSS Syntax 5.5.6 'consume a declaration': 'Discard whitespace from input' after the colon, then 'consume a list of component values ... with <semicolon-token> as the stop token', then 'While the last item in decl's value is a <whitespace-token>, remove that token'.";
@@ -24,7 +23,6 @@ public class CssParsingTests
 
     private static readonly Dictionary<string, string> Deviations = new(StringComparer.Ordinal)
     {
-        ["component_value_list.json#6"] = NonAscii,
         ["component_value_list.json#38"] = NoUrange,
         ["component_value_list.json#39"] = NoUrange,
         ["component_value_list.json#40"] = NoUrange,

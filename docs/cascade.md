@@ -48,7 +48,17 @@ Gathered in this order, each with an origin and a position in the cascade order:
    are skipped. A sheet the resolver does not return is reported as a `MissingStylesheet` diagnostic and contributes
    nothing; the library never fetches.
 5. **`@import`** (same resolver) is followed in place, with `layer()`, `supports()` and media conditions, only before other
-   rules (an `@import` after a rule is ignored). A cycle, or a chain deeper than `MaxImportDepth` (16), is reported
+   rules (an `@import` after a rule is ignored). The resolver is asked only for imports that are honoured. A rule that was
+   dropped at parse time is not a rule here (CSS Cascade 4 §2, CSS Syntax 3 §5.5.2), so the prelude stays open after an unknown
+   at-rule (`@badat-rule foo;`), a known at-rule missing its block (`@media;`, `@page;`, `@keyframes k;`), `@charset`, an `@layer` statement,
+   and a style rule whose selector is invalid (`1bad {}`, `# {}`, `:unknown {}`). It ends at the first valid style rule or
+   block at-rule (`@media`, `@supports`, `@keyframes`, a valid `@container`, `@font-face`, `@page`, `@property`, `@layer` block, ...).
+   This is what the CSS2 tests at-rule-008, at-rule-009 and at-import-009/-010 expect (their references are green, which only the
+   imported sheet gives), even though at-rule-008's `assert` text says the opposite, the CSS 2.1 wording. An `@import` is also
+   honoured when its `url(` is unterminated at the end of the sheet: the url token is returned at end of file (Syntax 3 §4.3.6).
+   A nested rule with an empty selector item (`div { { color: red } }`) is invalid and dropped, as in Nesting 1 §3; it is not a
+   rule for the parent. At-rules inside declaration blocks follow Syntax 3 §5.4.5: they are nested at-rules, not malformed
+   declarations, so CSS2 declarations-009 case `#c` gives red here (Chrome fails that file for the same reason). A cycle, or a chain deeper than `MaxImportDepth` (16), is reported
    (`ImportCycle`, `ImportDepthExceeded`) and skipped. A layered import establishes its layer even when the sheet is missing.
 6. **`style=""`** attributes, as an element-attached declaration source above all author rules of the same importance.
 

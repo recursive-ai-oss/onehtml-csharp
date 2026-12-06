@@ -20,28 +20,10 @@ internal static class CssChars
 
     public static bool IsLetter(char c) => (uint)((c | 0x20) - 'a') <= 25;
 
-    // CSS Syntax §4.2 "non-ASCII ident code point". Surrogates count: a pair is >= U+10000, and a lone surrogate
-    // is replaced by U+FFFD (§3.3), which is also an ident code point. U+0000 is replaced by U+FFFD too.
-    public static bool IsNonAsciiIdent(char c)
-    {
-        if (c < 0x80)
-        {
-            return c == 0;
-        }
-
-        return c == 0xB7
-            || (c >= 0xC0 && c <= 0xD6)
-            || (c >= 0xD8 && c <= 0xF6)
-            || (c >= 0xF8 && c <= 0x37D)
-            || (c >= 0x37F && c <= 0x1FFF)
-            || c == 0x200C || c == 0x200D || c == 0x203F || c == 0x2040
-            || (c >= 0x2070 && c <= 0x218F)
-            || (c >= 0x2C00 && c <= 0x2FEF)
-            || (c >= 0x3001 && c <= 0xD7FF)
-            || (c >= 0xD800 && c <= 0xDFFF)
-            || (c >= 0xF900 && c <= 0xFDCF)
-            || (c >= 0xFDF0 && c <= 0xFFFD);
-    }
+    // CSS Syntax §4.2 "non-ASCII ident code point": any code point at or above U+0080, so the C1 controls are name
+    // characters too. Surrogates count: a pair is >= U+10000, and a lone surrogate is replaced by U+FFFD (§3.3).
+    // U+0000 is replaced by U+FFFD as well.
+    public static bool IsNonAsciiIdent(char c) => c >= 0x80 || c == 0;
 
     public static bool IsIdentStart(char c) => IsLetter(c) || c == '_' || IsNonAsciiIdent(c);
 

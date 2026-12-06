@@ -99,6 +99,9 @@ internal enum PseudoKind : byte
     OutOfRange,
     Open,
     HeadingAny,
+    MeterOptimum,
+    MeterSuboptimum,
+    MeterEvenLessGood,
 }
 
 /// <summary>One simple selector. A single class with a kind keeps the matcher a flat switch.</summary>

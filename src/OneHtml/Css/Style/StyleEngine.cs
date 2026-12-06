@@ -461,7 +461,7 @@ internal sealed class StyleEngine
     }
 
     /// <summary>The used color scheme of an element being built: its own <c>color-scheme</c> declaration when it has a plain one, else what it inherits.</summary>
-    private bool UsedDarkFor(ComputedStyle? parent, int[] ids, StyleValue[] vals)
+    internal bool UsedDarkFor(ComputedStyle? parent, int[] ids, StyleValue[] vals)
     {
         bool inherited = parent?.UsedDarkScheme ?? false;
         int at = Array.IndexOf(ids, ColorSchemeId);
@@ -2542,7 +2542,7 @@ internal sealed class StyleEngine
 
     // The lengths a registered property's value resolves against: this element's font-size (read from its own cascaded declaration when that is
     // a plain value, else the parent's) and the root's. A font-size that itself uses var() resolves against the parent's here.
-    private LengthContext CustomLengthContext(ComputedStyle? parent, int[] ids, StyleValue[] vals)
+    internal LengthContext CustomLengthContext(ComputedStyle? parent, int[] ids, StyleValue[] vals)
     {
         double parentPx = parent?.FontSizePx ?? 16;
         double rootPx = 16;

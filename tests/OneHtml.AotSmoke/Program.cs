@@ -787,6 +787,18 @@ bool overrideOk = overrideStyles.GetStyle(overrideDoc.GetElementById("a"), overr
     && overrideStyles.GetStyle(overrideDoc.GetElementById("a")).Zoom == 1.5;
 Console.WriteLine($"customPropertyOverrides={overrideOk}");
 
+// Typed overrides: a registered length and a number set without text, read into caller-owned storage.
+var typedDoc = RecursiveAI.OneHtml.Document.Parse(Encoding.UTF8.GetBytes("<!doctype html><style>@property --w{syntax:'<length>';inherits:true;initial-value:1px}@property --n{syntax:'<number>';inherits:true;initial-value:0}div,p{margin-left:var(--w);opacity:var(--n)}</style><div id=a><p id=b></p></div>"));
+var typedStyles = DocumentStyles.Create(typedDoc);
+var typedSet = new CustomPropertyOverrides();
+var typedScratch = new StyleScratch();
+typedSet.SetTyped(typedDoc.GetElementById("a"), "--w", TypedCustomValue.FromLength(2, RecursiveAI.OneHtml.Css.CssUnit.Em));
+typedSet.SetTyped(typedDoc.GetElementById("a"), "--n", TypedCustomValue.FromNumber(0.5));
+typedStyles.ResolveInto(typedDoc.GetElementById("a"), typedSet, typedScratch);
+bool typedOverrideOk = typedScratch.Count == 8 && typedScratch[0].Property == "--w" && typedScratch[0].HasTypedValue && typedScratch[0].ToCss() == "32px"
+    && typedStyles.GetStyle(typedDoc.GetElementById("b"), typedSet).GetComputedValue("margin-left") == "32px";
+Console.WriteLine($"typedOverrides={typedOverrideOk}");
+
 // Container queries: caller-supplied sizes, a width query, a container unit and a chained marker.
 RecursiveAI.OneHtml.Document cqDoc = RecursiveAI.OneHtml.Document.Parse("<style>#c{container-type:inline-size} #t{color:black;margin-left:10cqw} @container (width > 400px){#t{color:red}} li::before{content:'a'} li::before::marker{color:blue}</style><div id=c><p id=t>x</p></div><ul><li id=l>y</ul>");
 var cqSizes = RecursiveAI.OneHtml.Css.ContainerSizes.Empty.With(cqDoc.GetElementById("c"), new RecursiveAI.OneHtml.Css.ContainerSize(500, 100));
@@ -851,7 +863,7 @@ bool highlightOk = hlStyles.GetHighlightStyle(hlDoc.GetElementById("b"), "x").Ge
     && hlStyles.GetStyle(hlDoc.GetElementById("p")).Display.ToCss() == "-webkit-box"
     && hlStyles.GetStyle(hlDoc.GetElementById("p")).Display.Inside == RecursiveAI.OneHtml.Css.DisplayInside.WebkitBox;
 Console.WriteLine($"highlight={highlightOk}");
-return highlightOk && kfOk && computedFormsOk && overrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
+return highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

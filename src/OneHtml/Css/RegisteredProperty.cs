@@ -349,6 +349,81 @@ public sealed class RegisteredProperty
 
     // ---- computing ----
 
+    /// <summary>
+    /// The computed form of a typed value under this syntax, as <see cref="Compute"/> gives for the text the value stands for, without the text: the first
+    /// alternative that accepts it decides (Properties and Values API 1 section 2.3), a length computes to px and the others keep their kind. Returns
+    /// false for the universal syntax and for a value no alternative accepts (invalid at computed-value time).
+    /// </summary>
+    internal bool TryComputeTyped(in TypedCustomValue value, in LengthContext context, out TypedCustomValue computed)
+    {
+        computed = default;
+        if (_alternatives is null)
+        {
+            return false;
+        }
+
+        foreach (Alternative alt in _alternatives)
+        {
+            string type = alt.Type;
+            if (type[0] == '\'')
+            {
+                continue;
+            }
+
+            // A list syntax (<length>+, <length>#) accepts a single component too, and computes it as the plain syntax does.
+            switch (value.Kind)
+            {
+                case TypedCustomValueKind.Length:
+                    if (type is "length" or "length-percentage")
+                    {
+                        double px = context.ToPx(value.Number, value.Unit);
+                        if (!double.IsFinite(px))
+                        {
+                            return false;
+                        }
+
+                        computed = TypedCustomValue.FromLength(px, CssUnit.Px);
+                        return true;
+                    }
+
+                    break;
+                case TypedCustomValueKind.Number:
+                    if (type is "number" || (type == "integer" && value.Number == Math.Floor(value.Number)))
+                    {
+                        computed = value;
+                        return true;
+                    }
+
+                    // The text 0 is a length too (CSS Values 4 section 6.1: a zero length may drop its unit).
+                    if (value.Number == 0 && type is "length" or "length-percentage")
+                    {
+                        computed = TypedCustomValue.FromLength(0, CssUnit.Px);
+                        return true;
+                    }
+
+                    break;
+                case TypedCustomValueKind.Percentage:
+                    if (type is "percentage" or "length-percentage")
+                    {
+                        computed = value;
+                        return true;
+                    }
+
+                    break;
+                default:
+                    if (type == "color")
+                    {
+                        computed = TypedCustomValue.FromColor(ComputedStyle.Concrete(value.Color));
+                        return true;
+                    }
+
+                    break;
+            }
+        }
+
+        return false;
+    }
+
     private string? ComputeCore(string text, in LengthContext ctx, bool independentOnly)
     {
         CssTree tree;

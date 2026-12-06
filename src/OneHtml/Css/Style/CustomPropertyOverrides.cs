@@ -39,13 +39,35 @@ public enum CustomPropertyOverrideOrigin
 /// </summary>
 public sealed class CustomPropertyOverrides
 {
-    private readonly Dictionary<int, List<(StyleValue Value, bool Transition)>> _byElement = [];
+    // The overrides of one element: the slots, and the (value, origin) list the cascade takes, built when first needed and dropped when a slot changes.
+    internal sealed class Slot(string name, bool transition)
+    {
+        public string Name { get; } = name;
+
+        public bool Transition { get; } = transition;
+
+        public bool IsTyped { get; set; }
+
+        public TypedCustomValue Typed { get; set; }
+
+        public StyleValue? Value { get; set; }
+    }
+
+    internal sealed class ElementSlots
+    {
+        public List<Slot> Slots { get; } = [];
+
+        public List<(StyleValue Value, bool Transition)>? Declared { get; set; }
+    }
+
+    private readonly Dictionary<int, ElementSlots> _byElement = [];
     private readonly object _gate = new();
     private Document? _document;
     private int _count;
     private object? _owner;
     private long _stamp;
     private ConcurrentDictionary<int, ComputedStyle> _cache = new();
+    private bool _cacheUsed;
 
     /// <summary>The number of overrides held.</summary>
     public int Count => _count;
@@ -62,6 +84,72 @@ public sealed class CustomPropertyOverrides
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
+        CheckTarget(element, name);
+
+        ComponentValueList tokens = CssTree.ParseComponentValueList(value).Values.Trimmed();
+        if (!VarSubstitution.IsValidSyntax(tokens) || !IsDeclarationValue(tokens))
+        {
+            throw new ArgumentException("The value is not valid in a custom property.", nameof(value));
+        }
+
+        var v = new StyleValue(-1, name, tokens, CssWideKeywords.Detect(tokens), null, false, null);
+        bool transition = origin == CustomPropertyOverrideOrigin.Transition;
+        Slot slot = SlotFor(element, name, transition, out bool added);
+        slot.IsTyped = false;
+        slot.Value = v;
+        if (added)
+        {
+            _count++;
+        }
+
+        _byElement[element.Index].Declared = null;
+        _document = element.Document;
+        Changed();
+    }
+
+    /// <summary>
+    /// Sets (or replaces) the override of one custom property on one element for an origin from a typed value: the same override as
+    /// <see cref="Set"/> with <see cref="TypedCustomValue.ToCss"/> as the text, without the text. Replacing the value of an existing typed override
+    /// allocates nothing and drops nothing but what the reads of this object cached, so a host can call it every frame, then read the result with
+    /// <see cref="DocumentStyles.ResolveInto"/>. The first call for an element and name allocates its slot.
+    /// <para>
+    /// Whether the value matches the property's registered syntax is decided when it is read, not here, exactly as for text: a value the syntax does
+    /// not accept is invalid at computed-value time, so the property behaves as <c>unset</c>. A name that is not registered takes the value as its
+    /// text (reads through <see cref="DocumentStyles.ResolveInto"/> then use the text path and allocate).
+    /// </para>
+    /// </summary>
+    /// <param name="element">An element. All elements of one object must belong to the same document.</param>
+    /// <param name="name">The custom property name, with its <c>--</c> prefix; case-sensitive.</param>
+    /// <param name="value">The typed value.</param>
+    /// <param name="origin">The origin; <see cref="CustomPropertyOverrideOrigin.Animation"/> by default.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <exception cref="ArgumentException">The node is not an element, belongs to another document than the earlier overrides, or the name is not a custom property name.</exception>
+    public void SetTyped(Node element, string name, in TypedCustomValue value, CustomPropertyOverrideOrigin origin = CustomPropertyOverrideOrigin.Animation)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        CheckTarget(element, name);
+        bool transition = origin == CustomPropertyOverrideOrigin.Transition;
+        Slot slot = SlotFor(element, name, transition, out bool added);
+        if (!added && slot.IsTyped && slot.Typed.Equals(value))
+        {
+            return;
+        }
+
+        slot.IsTyped = true;
+        slot.Typed = value;
+        slot.Value = null;
+        if (added)
+        {
+            _count++;
+        }
+
+        _byElement[element.Index].Declared = null;
+        _document = element.Document;
+        Changed();
+    }
+
+    private void CheckTarget(Node element, string name)
+    {
         if (element.IsNull || !element.IsElement)
         {
             throw new ArgumentException("The node is not an element.", nameof(element));
@@ -76,33 +164,29 @@ public sealed class CustomPropertyOverrides
         {
             throw new ArgumentException("The element belongs to another document than the earlier overrides.", nameof(element));
         }
+    }
 
-        ComponentValueList tokens = CssTree.ParseComponentValueList(value).Values.Trimmed();
-        if (!VarSubstitution.IsValidSyntax(tokens) || !IsDeclarationValue(tokens))
+    private Slot SlotFor(Node element, string name, bool transition, out bool added)
+    {
+        if (!_byElement.TryGetValue(element.Index, out ElementSlots? list))
         {
-            throw new ArgumentException("The value is not valid in a custom property.", nameof(value));
+            _byElement[element.Index] = list = new ElementSlots();
         }
 
-        var v = new StyleValue(-1, name, tokens, CssWideKeywords.Detect(tokens), null, false, null);
-        bool transition = origin == CustomPropertyOverrideOrigin.Transition;
-        if (!_byElement.TryGetValue(element.Index, out List<(StyleValue Value, bool Transition)>? list))
+        List<Slot> slots = list.Slots;
+        for (int i = 0; i < slots.Count; i++)
         {
-            _byElement[element.Index] = list = [];
+            if (slots[i].Transition == transition && string.Equals(slots[i].Name, name, StringComparison.Ordinal))
+            {
+                added = false;
+                return slots[i];
+            }
         }
 
-        int at = list.FindIndex(e => e.Transition == transition && string.Equals(e.Value.CustomName, name, StringComparison.Ordinal));
-        if (at >= 0)
-        {
-            list[at] = (v, transition);
-        }
-        else
-        {
-            list.Add((v, transition));
-            _count++;
-        }
-
-        _document = element.Document;
-        Changed();
+        var slot = new Slot(name, transition);
+        slots.Add(slot);
+        added = true;
+        return slot;
     }
 
     /// <summary>Removes the override of a custom property on an element for an origin.</summary>
@@ -113,21 +197,22 @@ public sealed class CustomPropertyOverrides
     public bool Remove(Node element, string name, CustomPropertyOverrideOrigin origin = CustomPropertyOverrideOrigin.Animation)
     {
         ArgumentNullException.ThrowIfNull(name);
-        if (element.IsNull || !_byElement.TryGetValue(element.Index, out List<(StyleValue Value, bool Transition)>? list) || !ReferenceEquals(element.Document, _document))
+        if (element.IsNull || !_byElement.TryGetValue(element.Index, out ElementSlots? list) || !ReferenceEquals(element.Document, _document))
         {
             return false;
         }
 
         bool transition = origin == CustomPropertyOverrideOrigin.Transition;
-        int at = list.FindIndex(e => e.Transition == transition && string.Equals(e.Value.CustomName, name, StringComparison.Ordinal));
+        int at = list.Slots.FindIndex(e => e.Transition == transition && string.Equals(e.Name, name, StringComparison.Ordinal));
         if (at < 0)
         {
             return false;
         }
 
-        list.RemoveAt(at);
+        list.Slots.RemoveAt(at);
+        list.Declared = null;
         _count--;
-        if (list.Count == 0)
+        if (list.Slots.Count == 0)
         {
             _byElement.Remove(element.Index);
         }
@@ -173,14 +258,51 @@ public sealed class CustomPropertyOverrides
     {
         lock (_gate)
         {
-            _cache = new ConcurrentDictionary<int, ComputedStyle>();
+            // Reads through the typed path leave the cache alone, so a changing typed value costs nothing here.
+            if (_cacheUsed)
+            {
+                _cache = new ConcurrentDictionary<int, ComputedStyle>();
+                _cacheUsed = false;
+            }
+
             _owner = null;
         }
     }
 
     internal bool Has(int elementIndex) => _byElement.ContainsKey(elementIndex);
 
-    internal List<(StyleValue Value, bool Transition)>? For(int elementIndex) => _byElement.TryGetValue(elementIndex, out var l) ? l : null;
+    internal Document? Document => _document;
+
+    internal ElementSlots? SlotsOf(int elementIndex) => _byElement.TryGetValue(elementIndex, out ElementSlots? l) ? l : null;
+
+    // The declared values of an element for the cascade; a typed override becomes the value its text would parse to, the first time it is asked for.
+    internal List<(StyleValue Value, bool Transition)>? For(int elementIndex)
+    {
+        if (!_byElement.TryGetValue(elementIndex, out ElementSlots? e))
+        {
+            return null;
+        }
+
+        if (e.Declared is { } made)
+        {
+            return made;
+        }
+
+        var list = new List<(StyleValue Value, bool Transition)>(e.Slots.Count);
+        foreach (Slot slot in e.Slots)
+        {
+            slot.Value ??= MakeValue(slot.Name, slot.Typed.ToCss());
+            list.Add((slot.Value, slot.Transition));
+        }
+
+        return e.Declared = list;
+    }
+
+    private static StyleValue MakeValue(string name, string text)
+    {
+        ComponentValueList tokens = CssTree.ParseComponentValueList(text).Values.Trimmed();
+        return new StyleValue(-1, name, tokens, CssWideKeywords.Detect(tokens), null, false, null);
+    }
 
     /// <summary>
     /// The style of an element under these overrides. <paramref name="owner"/> and <paramref name="stamp"/> identify the style view the cache belongs to
@@ -228,6 +350,7 @@ public sealed class CustomPropertyOverrides
                 _stamp = stamp;
             }
 
+            _cacheUsed = true;
             cache = _cache;
         }
 

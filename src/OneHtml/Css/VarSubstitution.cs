@@ -945,7 +945,7 @@ public static class VarSubstitution
     private static bool IsNameChar(char c) => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-' or '_' or '.' or '%' or '#' or '\\' or >= '\u0080';
 
     // var( --name [, fallback] ): name token and the token range of the fallback (-1 when there is no comma).
-    private static bool TryReferenceName(TokenRange r, int fn, out string? name, out int fallbackFrom, out int fallbackTo)
+    internal static bool TryReferenceName(TokenRange r, int fn, out string? name, out int fallbackFrom, out int fallbackTo)
     {
         name = null;
         fallbackFrom = -1;

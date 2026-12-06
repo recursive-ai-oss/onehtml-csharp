@@ -78,4 +78,4 @@ Left out of the translations, with the reason:
 - CDATA sections (`paras[5]` of the page's setup) are plain text nodes here; the layer has no CDATA node kind. They do not take part in the listed rows except as ordinary text nodes.
 - `Range-adopt-test` cases that move the range's container to another document, and `Range-test-iframe`, which needs a second browsing context: cross-document adoption and the iframe's window.
 - `NodeIterator-removal-during-filtering`: it drives a JavaScript filter callback through `nextNode`; traversal and filtering are the runtime's. The iterator's candidate reference, which that page exercises, is adjusted by the registry (`LiveRangeTests`).
-- Everything else under `dom/ranges/` and `dom/traversal/`: non-mutating Range algorithms, StaticRange, Selection interplay and TreeWalker.
+- Everything else under `dom/ranges/` and `dom/traversal/`: non-mutating Range algorithms, Selection interplay and TreeWalker. (`dom/ranges/StaticRange-constructor` is translated separately, in `StaticRangeTests`.)

@@ -1113,12 +1113,12 @@ internal sealed class StyleEngine
         {
             lock (bulk)
             {
-                SelectorMatcher.FilterMatchingPseudo(el, s.Candidates, options, s.Matched);
+                SelectorMatcher.FilterMatchingPseudo(el, s.Candidates, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
             }
         }
         else
         {
-            SelectorMatcher.FilterMatchingPseudo(el, s.Candidates, options, s.Matched);
+            SelectorMatcher.FilterMatchingPseudo(el, s.Candidates, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
         }
 
         if (scopedPseudo)
@@ -1127,6 +1127,13 @@ internal sealed class StyleEngine
         }
 
         if (s.Matched.Count == 0 && !inherits)
+        {
+            return null;
+        }
+
+        // A scroll button has a box only when a rule gives it `content`, and the user-agent sheet never does: with nothing but the button defaults
+        // matching, no rule styles it, as for ::before.
+        if (!inherits && PseudoNames.ScrollButtonKindOf(pseudo) >= 0 && s.Matched.TrueForAll(static m => m.Rule.Origin == StyleOrigin.UserAgent))
         {
             return null;
         }

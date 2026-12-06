@@ -79,6 +79,14 @@ internal static class UserAgentSheets
         input[type=range i]::slider-track { display: block; box-sizing: border-box; flex-grow: 1; flex-basis: 0%; align-self: center; appearance: none; unicode-bidi: isolate; }
         input[type=range i]::slider-thumb { display: block; box-sizing: border-box; appearance: auto; unicode-bidi: isolate; }
 
+        /* CSS Overflow 5 section 3.4: a scroll button is a button-like box. It gets what the button rules above and the HTML Standard's rendering section give a button. */
+        ::scroll-button(*) {
+          letter-spacing: initial; word-spacing: initial; line-height: initial; text-transform: initial; text-indent: initial; text-shadow: initial;
+          appearance: auto; text-align: center; display: inline-block; box-sizing: border-box; align-content: center;
+          font: 13.3333px Arial; cursor: default; background-color: rgb(239, 239, 239); border: 2px outset rgb(0, 0, 0); padding: 1px 6px;
+        }
+        ::scroll-button(*):disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
+
         meter::slider-track, meter::slider-fill { display: block; box-sizing: border-box; }
         meter::slider-track { block-size: 1em; inline-size: 100%; border: 1px solid currentColor; background-color: light-dark(transparent, rgb(255 255 255 / 4%)); }
         meter::slider-fill { block-size: 100%; background-color: currentColor; }

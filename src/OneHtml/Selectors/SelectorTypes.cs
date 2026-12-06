@@ -294,6 +294,14 @@ public sealed class InteractionState
     internal bool InTargetCurrentSets(int el) =>
         (_targetCurrentNodes is not null && _targetCurrentNodes.Contains(el)) || (_targetCurrentLive is not null && _targetCurrentLive.Contains(el));
 
+    private HashSet<long>? _disabledButtons;
+
+    /// <summary>Points the state at the set of disabled scroll buttons, as keys of <c>PseudoNames.Key</c> (a live state edits its own set in place).</summary>
+    internal void SetDisabledScrollButtons(HashSet<long>? keys) => _disabledButtons = keys;
+
+    /// <summary>Whether the host said this scroll button (the key of its element and kind) is disabled.</summary>
+    internal bool IsScrollButtonDisabled(long key) => _disabledButtons is not null && _disabledButtons.Contains(key);
+
     /// <summary>Points at the live form state this instance reads. Only the live style state calls this.</summary>
     internal void SetForm(FormStateOverrides? form) => _form = form;
 

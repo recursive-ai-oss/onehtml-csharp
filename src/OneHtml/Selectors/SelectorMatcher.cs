@@ -64,6 +64,12 @@ internal ref struct MatchCtx
     /// <summary>Match the originating element of a selector that ends in a pseudo-element: the trailing pseudo-element itself is ignored (Selectors 4 section 3.6).</summary>
     public bool IgnoreTrailingPseudo;
 
+    /// <summary>For the style of a scroll button, its <c>PseudoElementKind</c> plus one (zero for any other match): the originating element's <c>:enabled</c> and <c>:disabled</c> after <c>::scroll-button()</c> read the host's disabled set.</summary>
+    public int ButtonKindPlusOne;
+
+    /// <summary>True while the pseudo-classes written after <c>::scroll-button()</c> are being matched.</summary>
+    public bool OnButton;
+
     /// <summary>
     /// The shadow root whose style sheet the selector under test came from, or -1 for a selector of the document tree (or a query). While it is
     /// set, an ancestor step from the top of that root's tree reaches the root's host (CSS Scoping 1 §3.2: the host is the root's contextual parent).
@@ -285,10 +291,11 @@ internal static class SelectorMatcher
     /// Tests candidate selectors that end in a pseudo-element against the element the pseudo-element hangs from, ignoring
     /// the pseudo-element itself, and appends the ones that match.
     /// </summary>
-    internal static void FilterMatchingPseudo(Node element, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched)
+    internal static void FilterMatchingPseudo(Node element, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched, int buttonKind = -1)
     {
         MatchCtx c = Create(element, options, false);
         c.IgnoreTrailingPseudo = true;
+        c.ButtonKindPlusOne = buttonKind + 1;
         int el = element.Index;
         bool roots = c.Doc.Shadow.HasRoots;
         foreach (Css.RuleSel rs in candidates)
@@ -698,10 +705,12 @@ internal static class SelectorMatcher
         bool featureless = c.HostEl >= 0 && el == c.HostEl;
         bool mentionsHost = false;
         bool afterPart = false;
+        bool afterButton = false;
         foreach (Simple s in k.Parts)
         {
             if (s.Kind == SimpleKind.PseudoElement)
             {
+                afterButton |= s.Name == "scroll-button";
                 // CSS Scoping 1 §3.3: ::slotted() takes a compound that the slotted element must match; CSS Shadow Parts 1 §4: ::part() names
                 // the parts of the originating element's shadow tree. Both are tested only when the caller supplied the element.
                 if (s.Scope == ScopeKind.Slotted)
@@ -728,6 +737,20 @@ internal static class SelectorMatcher
             {
                 // What follows ::part() describes the part element, which is in another tree than the selector's.
                 if (!PlainMatchSimple(ref c, s, c.PartEl))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (afterButton && c.ButtonKindPlusOne != 0)
+            {
+                // CSS Overflow 5 section 3.4: :enabled and :disabled written after ::scroll-button() describe the button, not its originating element.
+                c.OnButton = true;
+                bool matched = MatchSimple(ref c, s, el);
+                c.OnButton = false;
+                if (!matched)
                 {
                     return false;
                 }
@@ -1256,8 +1279,18 @@ internal static class SelectorMatcher
             case PseudoKind.Checked:
                 return ElementState.IsChecked(n, c.State?.FormState);
             case PseudoKind.Disabled:
+                if (c.OnButton)
+                {
+                    return c.State is not null && c.State.IsScrollButtonDisabled(Css.PseudoNames.Key(el, (Css.PseudoElementKind)(c.ButtonKindPlusOne - 1)));
+                }
+
                 return ElementState.CanBeDisabled(n) && ElementState.IsDisabled(n, c.State?.FormState);
             case PseudoKind.Enabled:
+                if (c.OnButton)
+                {
+                    return c.State is null || !c.State.IsScrollButtonDisabled(Css.PseudoNames.Key(el, (Css.PseudoElementKind)(c.ButtonKindPlusOne - 1)));
+                }
+
                 return ElementState.CanBeDisabled(n) && !ElementState.IsDisabled(n, c.State?.FormState);
             case PseudoKind.Required:
                 return ElementState.RequiredOrOptionalApplies(n) && ElementState.Has(n, "required");

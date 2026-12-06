@@ -286,6 +286,9 @@ public sealed class StyleValue
     private string? _text;
     private int _usesContainerUnits;
 
+    /// <summary>Which custom properties the value reads through <c>var()</c>, found on first use.</summary>
+    internal VarShape? Shape;
+
     /// <summary>True when the text has a container query length unit (<c>cqw</c>, <c>cqh</c>, <c>cqi</c>, <c>cqb</c>, <c>cqmin</c>, <c>cqmax</c>), which means a different length under each query container.</summary>
     internal bool UsesContainerUnits
     {

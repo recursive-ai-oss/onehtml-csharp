@@ -77,3 +77,15 @@ Indicative, `--job short` on a shared 4-core node lease (AMD Ryzen 9 7950X3D, ma
 | AngleSharp `InnerHtml` get | 15.8 us | 14.5 us | 20.3 KB | 20.3 KB |
 
 What is left in a node's bytes is mostly the arena itself: eighteen node columns that double as the document grows (about 144 B per node, which `CreateElement` shows), plus the change set the commit returns. The dispatch time is the path build and the listener walk over a path of about nine entries, not allocation.
+
+
+## Custom-property animation ticks
+
+`OverrideTickBenchmarks.cs`: one tick of three registered, inheriting custom properties (a number, a length and a colour) on an element with eight descendants that read them through `var()`, then the resulting `opacity`, `margin-left` and `color` of all nine elements. "Text" is the way before `SetTyped`: `CustomPropertyOverrides.Set` with formatted text, then `GetStyle(element, overrides)` per element. "Typed" is `SetTyped` three times and one `DocumentStyles.ResolveInto` into a reused `StyleScratch`. Run with `--inProcess --job short --filter '*OverrideTickBenchmarks*'`.
+
+Indicative, `--job short` (3 iterations) on a shared 4-core node lease (AMD Ryzen 9 7950X3D, machine load 10 to 12 throughout, .NET SDK 10.0.403, runtime 10.0.14, BenchmarkDotNet 0.15.8); the text row mean moves by tens of percent between runs, the allocation does not.
+
+| Row | Mean | Allocated per tick |
+|---|---:|---:|
+| `TextSetAndGetStyle` | 74.6 us | 65,619 B |
+| `TypedSetAndResolveInto` | 1.41 us | 0 B |

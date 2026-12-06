@@ -150,6 +150,59 @@ winning declarations are the same objects, and an override is one more winning d
 - **Not changed.** `GetPseudoStyle`, `GetAnimationKeyframes` and the change reporting of `LiveDocumentStyles` read the plain styles. Keyframe values still
   resolve `var()` against the element's own custom properties without animations.
 
+### Typed overrides and `ResolveInto` (a tick that allocates nothing)
+
+A host that animates a registered property every frame can skip the text and the style objects:
+
+```csharp
+var scratch = new StyleScratch();                                    // keep one, reuse it for every call
+overrides.SetTyped(element, "--angle", TypedCustomValue.FromNumber(t));       // number, length + unit, percentage, colour
+styles.ResolveInto(element, overrides, scratch);                      // DocumentStyles or LiveDocumentStyles
+foreach (ResolvedValue v in scratch.Values) { /* v.Element, v.Property, v.Typed or v.Text */ }
+```
+
+- **`SetTyped`** is `Set` with `TypedCustomValue.ToCss()` as the text: same origin rules, same replacing, same `Remove`, and `GetStyle(node, overrides)`
+  gives the same style for either. It checks the arguments like `Set` (an element, a `--` name; a non-finite number or a non-length unit is refused when the
+  value is made). Whether the value matches the registered syntax is decided at read time, as for text: a length given to a `<number>` property is invalid at
+  computed-value time and the property behaves as `unset`. Replacing an existing typed value with another allocates nothing and does not rebuild the
+  cache of `GetStyle` (that cache is dropped only if a `GetStyle` read has filled it since the last change, so a host that mixes both reads pays one
+  rebuild per tick for the ordinary reads, not for `ResolveInto`).
+- **Typed to syntax.** The first alternative of the registered syntax that accepts the value decides, as for the text: a length computes to px under the
+  element's own font size and viewport (a length in `em` uses the same context the text path builds); a percentage stays a percentage in `<length-percentage>`;
+  a number zero is also a length, as the text `0` is; `<integer>` takes whole numbers only; a colour must be a `<color>` alternative.
+- **`ResolveInto(element, overrides, scratch)`** writes what the overrides set *on that element* change: its overridden custom properties (always, even when equal
+  to the plain value) and every standard property that reads one through `var()` or inherits such a value, for the element and the descendants in document order
+  (the element's entries first; within an element, custom properties first). The entries are exactly the differences between `GetStyle(node, overrides)` and
+  `GetStyle(node)`, plus the custom values. Overrides of other elements are not walked; call again for them. An element with no overrides gives an empty result.
+- **Which descendants.** A descendant takes the value when the property inherits and it declares no value of its own, or when it declares `inherit` (or `unset`
+  for an inheriting property). A descendant that declares the property (or has overrides of its own) keeps its own value, and a non-inheriting property reaches only
+  the element and the descendants that declare `inherit`. A standard property passes to descendants as it does in the cascade: an inherited one unless the
+  descendant declares its own, and any one the descendant declares `inherit` for.
+- **The allocation-free path** is taken for an element when all of this holds; otherwise the element, and everything below it, is computed by the ordinary
+  cascade (`GetStyle` with the same overrides) and its changed values are written as text (`ResolvedValue.HasTypedValue` is false). The results are equal; only
+  the cost differs.
+  - Every override on the element is typed, for a registered property whose syntax has a number, integer, length, percentage, length-percentage or colour
+    alternative that accepts it, with no two origins on one name. A colour is an sRGB colour made by `rgb()` or hex whose channels are 8-bit and whose alpha has
+    at most two decimals; a number is zero or between 1e-4 and 1e15 in magnitude (outside those ranges the written text may not read back as the same
+    number, so the text path decides).
+  - No ancestor of the element has overrides, and the document has no shadow roots.
+  - Below the element, a descendant with overrides of its own, one that declares a custom property built from an overridden one, or one whose
+    writing mode or direction differs from its parent's takes the ordinary path for itself and its subtree.
+  - Every declaration that reads the overridden property is `var(--name)` alone (a fallback is allowed) in a longhand that is not font-size, zoom, line-height,
+    color-scheme, direction, writing-mode, text-orientation or a container property, and whose grammar accepts every value of the kind. The check
+    is made once per property and kind by probing the grammar with nine magnitudes (from -1,000,000 to 1,000,000, whole and fractional) or four colours; a
+    property that accepts only some of them (width, which refuses negatives; an integer-only property, which refuses fractions; a range) takes the ordinary
+    path. A declaration such as `calc(var(--w) * 2)`, a shorthand that reads `var()`, or `attr()` in the same value does too.
+  - An overridden property blocked by an `!important` declaration (animation origin) gives no entries, as `GetStyle` shows no change.
+- **Allocation.** Once the scratch has grown to the result size and the per-declaration caches are filled (a few calls), a call allocates 0 bytes on the typed
+  path; `StyleScratch.MaxValues` (default 4,194,304) bounds the buffer, and `IsTruncated` says when it was hit. The scratch keeps a small table of length
+  contexts per distinct plain style it has seen (cleared past 1,024), which is how `em` lengths avoid rebuilding the context every call.
+- **Property names.** A flow-relative property is named by the physical property it maps to under the element's writing mode, as the cascade stores it.
+
+The tests are `TypedCustomOverrideTests`: 400 randomized rounds (all kinds, accepted and refused values, both origins, nested and ancestor overrides, an
+`!important` blocker, `inherit` and own declarations below) comparing every entry with the text overrides' `GetStyle`, and every change `GetStyle` shows with an
+entry; and a pass that sets four typed values and resolves them 640 times with 0 bytes allocated.
+
 Checked against the computed-style cases of css-properties-values-api/animation: an inherited variable animated on a parent shows in a standard
 property of its child (`custom-property-animation-inherited-used-by-standard-property`), a non-inherited one on the element itself
 (`...non-inherited-used-by-standard-property`), the transition forms, and a zoomed element (`custom-property-animation-with-zoom`).

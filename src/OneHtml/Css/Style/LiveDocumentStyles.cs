@@ -704,6 +704,19 @@ public sealed class LiveDocumentStyles
     }
 
     private Func<int, ComputedStyle>? _styleOfIndex;
+    private Func<Node, CustomPropertyOverrides, ComputedStyle>? _styleWith;
+
+    /// <summary>
+    /// Writes into <paramref name="scratch"/> what the custom property overrides of <paramref name="element"/> change, as
+    /// <see cref="DocumentStyles.ResolveInto"/> does, under the current state of this view.
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="overrides">The overrides, made for elements of this document.</param>
+    /// <param name="scratch">The caller's storage; it receives the result and is reused by the next call.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="overrides"/> or <paramref name="scratch"/> is null.</exception>
+    /// <exception cref="ArgumentException">The node is not an element of this document, or the overrides name elements of another document.</exception>
+    public void ResolveInto(Node element, CustomPropertyOverrides overrides, StyleScratch scratch) =>
+        TypedOverrideResolver.Resolve(_doc, _engine, _styleOfIndex ??= i => _styles[i]!, _styleWith ??= (n, o) => GetStyle(n, o), element, overrides, scratch);
     private long _generation;
 
     /// <summary>

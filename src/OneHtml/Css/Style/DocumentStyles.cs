@@ -401,6 +401,35 @@ public sealed class DocumentStyles
     }
 
     private Func<int, ComputedStyle>? _styleOf;
+    private Func<Node, CustomPropertyOverrides, ComputedStyle>? _styleWith;
+
+    /// <summary>
+    /// Writes into <paramref name="scratch"/> what the custom property overrides of <paramref name="element"/> change: the values of the overridden custom
+    /// properties, and every standard property that reads one through <c>var()</c> or inherits such a value, for the element and the descendants that
+    /// inherit it (in document order). It equals what <see cref="GetStyle(Node, CustomPropertyOverrides?)"/> gives, found without building a
+    /// <see cref="ComputedStyle"/> per element.
+    /// <para>
+    /// <b>The allocation-free path</b> applies when every override of the element is typed (<see cref="CustomPropertyOverrides.SetTyped"/>) for a registered
+    /// property of a typed syntax (<c>&lt;number&gt;</c>, <c>&lt;integer&gt;</c>, <c>&lt;length&gt;</c>, <c>&lt;percentage&gt;</c>, <c>&lt;length-percentage&gt;</c> or
+    /// <c>&lt;color&gt;</c>; a colour made by <c>rgb()</c> or hex), no ancestor and no descendant has overrides of its own, the document has no shadow roots, and
+    /// every declaration that reads the property is exactly <c>var(--name)</c> (a fallback is allowed) in a longhand that accepts the value whatever its
+    /// magnitude. After the buffers and the per-declaration caches are warm (a few calls), a call allocates nothing. Any element for which that does not hold
+    /// is computed by the ordinary cascade and its changed values are written as text (<see cref="ResolvedValue.HasTypedValue"/> is false); the result is
+    /// the same, only the cost differs.
+    /// </para>
+    /// <para>
+    /// Only the overrides set on <paramref name="element"/> itself are resolved: to read a descendant's own overrides, call again with that element. An element
+    /// without overrides gives an empty result. Values the overrides do not change are not written (read them from <see cref="GetStyle(Node)"/>), except
+    /// that an overridden custom property is always written for the element, even when it equals the plain value.
+    /// </para>
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="overrides">The overrides, made for elements of this document.</param>
+    /// <param name="scratch">The caller's storage; it receives the result and is reused by the next call.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="overrides"/> or <paramref name="scratch"/> is null.</exception>
+    /// <exception cref="ArgumentException">The node is not an element of this document, or the overrides name elements of another document.</exception>
+    public void ResolveInto(Node element, CustomPropertyOverrides overrides, StyleScratch scratch) =>
+        TypedOverrideResolver.Resolve(_doc, _engine, _styleOf ??= StyleOf, _styleWith ??= (n, o) => GetStyle(n, o), element, overrides, scratch);
 
     /// <summary>
     /// The computed style of a generated box of an element (CSS Pseudo-Elements 4): <c>::before</c>, <c>::after</c>,

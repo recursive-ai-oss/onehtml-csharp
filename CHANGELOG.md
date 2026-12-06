@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-06
+
 ### Changed
 
 - **Cheaper DOM scripting.** A `DomEvent` no longer allocates its dispatch path when it is built: the path exists only during a dispatch and comes from a per-thread spare, so an event costs 152 bytes (was 816) dispatched or not, and a reused event still allocates nothing. A `MutableDocument` transaction keeps its per-node base records in a pool indexed by slot instead of a dictionary of new objects, `Release` and the commit classification reuse their work lists, and `SerializeChildren` sizes its work by the subtree. Per node, indicative: `SetTextContent` 350 to 296 bytes and about 2x faster, `AppendChild` 180 to 116 bytes, create + text + append + commit 1,476 to 1,024 bytes and about 2.7x faster, the commit alone 677 to 375 bytes (see `bench/README.md`). No behaviour change.

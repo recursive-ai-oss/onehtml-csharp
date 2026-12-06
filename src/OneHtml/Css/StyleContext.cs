@@ -233,6 +233,20 @@ public sealed record StyleContext
     /// </summary>
     public Node TargetCurrent { get; init; }
 
+    private NodeSet _targetCurrentSet = NodeSet.Empty;
+
+    /// <summary>
+    /// Every scroll target whose scroll marker is the current one of its group (CSS Overflow 5 section 3.3.1), for a page with several scroll marker groups, each with a
+    /// current marker of its own. Empty by default; null reads as empty. Each named element matches <c>:target-current</c> (and so does its <c>::scroll-marker</c> in
+    /// <c>::scroll-marker:target-current</c>), no ancestors do. <see cref="TargetCurrent"/> is the one-element case and adds to this set; both may be used. The nodes
+    /// must belong to the document the context is used with. Reading it gives the set sorted by document order, without duplicates.
+    /// </summary>
+    public IReadOnlyCollection<Node> TargetCurrentSet { get => _targetCurrentSet; init => _targetCurrentSet = NodeSet.From(value); }
+
+    /// <summary>The same context with exactly these elements as current scroll targets (<see cref="TargetCurrentSet"/>).</summary>
+    /// <param name="elements">The elements; null or empty clears the set.</param>
+    public StyleContext WithTargetCurrentSet(IEnumerable<Node>? elements) => this with { TargetCurrentSet = NodeSet.From(elements) };
+
     private FormStateOverrides _formState = FormStateOverrides.Empty;
 
     /// <summary>
@@ -246,7 +260,7 @@ public sealed record StyleContext
     public bool HasFormState => !_formState.IsEmpty;
 
     /// <summary>True when any of focus, hover, active, target or target-current is set.</summary>
-    public bool HasInteractionState => !Focus.IsNull || !Hover.IsNull || !Active.IsNull || !Target.IsNull || !TargetCurrent.IsNull;
+    public bool HasInteractionState => !Focus.IsNull || !Hover.IsNull || !Active.IsNull || !Target.IsNull || !TargetCurrent.IsNull || _targetCurrentSet.Count > 0;
 
     /// <summary>A length context for the viewport of <see cref="Media"/> with the usual 16px initial font size.</summary>
     public LengthContext CreateLengthContext() => LengthContext.Default with { ViewportWidth = Media.Width, ViewportHeight = Media.Height };
@@ -269,7 +283,7 @@ public sealed record StyleContext
     public StyleContext WithHover(Node element) => this with { Hover = element };
 
     /// <summary>The same context without any focus, hover, active or target state (form-state overrides stay).</summary>
-    public StyleContext WithoutInteraction() => this with { Focus = default, Hover = default, Active = default, Target = default, TargetCurrent = default, FocusSource = FocusSource.Keyboard };
+    public StyleContext WithoutInteraction() => this with { Focus = default, Hover = default, Active = default, Target = default, TargetCurrent = default, TargetCurrentSet = NodeSet.Empty, FocusSource = FocusSource.Keyboard };
 
     /// <summary>
     /// The interaction state for the selector matcher, or null when there is none. <c>:focus-visible</c> matches after
@@ -293,6 +307,7 @@ public sealed record StyleContext
             ActiveControl = LabelControl.Of(Active),
             Target = Target,
             TargetCurrent = TargetCurrent,
+            TargetCurrentNodes = _targetCurrentSet.Count > 0 ? _targetCurrentSet : null,
             FormState = HasFormState ? _formState : null,
         };
     }

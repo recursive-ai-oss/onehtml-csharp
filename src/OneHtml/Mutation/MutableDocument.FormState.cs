@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Events;
@@ -168,6 +169,7 @@ public sealed partial class MutableDocument
             .WithActive(Map(_active))
             .WithTarget(Map(_target))
             .WithTargetCurrent(Map(_targetCurrent))
+            .WithTargetCurrentSet(TargetCurrentElements.Select(Map).Where(n => !n.IsNull).ToArray())
             .WithFocus(focus, _focusSource);
     }
 

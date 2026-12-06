@@ -244,6 +244,161 @@ public class ScrollMarkerTests
         Assert.Equal(snap.ToNode(b).Index, change.TargetCurrentNode.Index);
     }
 
+    private const string Groups = "<style>a{color:black} a:target-current{color:green} a::scroll-marker{content:'';color:red} a::scroll-marker:target-current{color:blue}</style><div><a id=a1>1</a><a id=a2>2</a></div><div><a id=b1>1</a><a id=b2>2</a></div><p id=p>z</p>";
+
+    [Fact]
+    public void Several_groups_can_each_have_a_current_target_through_the_style_context()
+    {
+        Document doc = Parse(Groups);
+        Node a1 = doc.GetElementById("a1");
+        Node b2 = doc.GetElementById("b2");
+        DocumentStyles st = DocumentStyles.Create(doc, StyleContext.Default.WithTargetCurrentSet([b2, a1, a1, default]));
+        Assert.Equal(2, st.Context.TargetCurrentSet.Count);
+        Assert.Equal([a1.Index, b2.Index], st.Context.TargetCurrentSet.Select(n => n.Index).ToArray());
+        Assert.Equal("green", st.GetStyle(a1).GetPropertyValue("color"));
+        Assert.Equal("green", st.GetStyle(b2).GetPropertyValue("color"));
+        Assert.Equal("black", st.GetStyle(doc.GetElementById("a2")).GetPropertyValue("color"));
+        Assert.Equal("CanvasText", st.GetStyle(doc.GetElementById("p")).GetPropertyValue("color"));
+        Assert.Equal("blue", st.GetPseudoStyle(a1, PseudoElementKind.ScrollMarker)!.GetPropertyValue("color"));
+        Assert.Equal("blue", st.GetPseudoStyle(b2, PseudoElementKind.ScrollMarker)!.GetPropertyValue("color"));
+        Assert.Equal("red", st.GetPseudoStyle(doc.GetElementById("b1"), PseudoElementKind.ScrollMarker)!.GetPropertyValue("color"));
+
+        // The single node and the set add up; moving the set later restyles only the elements that enter or leave it.
+        StyleContext both = StyleContext.Default with { TargetCurrent = doc.GetElementById("p"), TargetCurrentSet = [a1] };
+        Assert.True(both.HasInteractionState);
+        DocumentStyles moved = st.WithContext(both);
+        Assert.Equal("green", moved.GetStyle(a1).GetPropertyValue("color"));
+        Assert.Equal("black", moved.GetStyle(b2).GetPropertyValue("color"));
+        Assert.True(StyleContext.Default.WithTargetCurrentSet([a1]).WithoutInteraction().TargetCurrentSet.Count == 0);
+        Assert.True(StyleContext.Default.WithTargetCurrentSet([a1]).Equals(StyleContext.Default.WithTargetCurrentSet([a1, a1])));
+    }
+
+    [Fact]
+    public void Live_add_remove_and_replace_move_the_set_and_restyle_only_entering_and_leaving_elements()
+    {
+        Document doc = Parse(Groups);
+        DocumentStyles baseStyles = DocumentStyles.Create(doc);
+        LiveDocumentStyles live = LiveDocumentStyles.Create(baseStyles);
+        Node a1 = doc.GetElementById("a1");
+        Node a2 = doc.GetElementById("a2");
+        Node b1 = doc.GetElementById("b1");
+        Node b2 = doc.GetElementById("b2");
+        Node p = doc.GetElementById("p");
+
+        live.ApplyState(ElementStateChange.TargetCurrentAdd(a1));
+        Assert.Equal([a1.Index], live.ChangedElementIndices.ToArray());
+        live.ApplyState(ElementStateChange.TargetCurrentAdd(b1));
+        Assert.Equal([b1.Index], live.ChangedElementIndices.ToArray());
+        Assert.Equal(2, live.TargetCurrentSet.Count);
+        Assert.Equal("green", live.GetStyle(a1).GetPropertyValue("color"));
+        Assert.Equal("green", live.GetStyle(b1).GetPropertyValue("color"));
+        Assert.Equal("blue", live.GetPseudoStyle(b1, PseudoElementKind.ScrollMarker)!.GetPropertyValue("color"));
+
+        // Each group moves its own current marker with one change: remove the old, add the new.
+        live.ApplyState(ElementStateChange.TargetCurrentRemove(a1).WithTargetCurrentAdd(a2));
+        Assert.Equal([a1.Index, a2.Index], live.ChangedElementIndices.ToArray().OrderBy(i => i).ToArray());
+        Assert.Equal("black", live.GetStyle(a1).GetPropertyValue("color"));
+        Assert.Equal("green", live.GetStyle(a2).GetPropertyValue("color"));
+        Assert.Equal("green", live.GetStyle(b1).GetPropertyValue("color"));
+        Assert.Equal("red", live.GetPseudoStyle(a1, PseudoElementKind.ScrollMarker)!.GetPropertyValue("color"));
+        Assert.Equal("blue", live.GetPseudoStyle(a2, PseudoElementKind.ScrollMarker)!.GetPropertyValue("color"));
+
+        // The live result equals a fresh computation under the same context, for elements and generated boxes.
+        DocumentStyles fresh = baseStyles.WithContext(live.GetContext());
+        foreach (Node n in new[] { a1, a2, b1, b2, p })
+        {
+            Assert.Null(fresh.GetStyle(n).FirstDifference(live.GetStyle(n)));
+            Assert.Null(fresh.GetPseudoStyle(n, PseudoElementKind.ScrollMarker)?.FirstDifference(live.GetPseudoStyle(n, PseudoElementKind.ScrollMarker)!));
+        }
+
+        // Adding a member again, or removing a stranger, changes nothing.
+        live.ApplyState(ElementStateChange.TargetCurrentAdd(a2));
+        Assert.Empty(live.ChangedElementIndices.ToArray());
+        live.ApplyState(ElementStateChange.TargetCurrentRemove(b2));
+        Assert.Empty(live.ChangedElementIndices.ToArray());
+
+        // Replacing the set names the whole set.
+        live.ApplyState(ElementStateChange.TargetCurrentSet([b2, a1]));
+        Assert.Equal([a1.Index, a2.Index, b1.Index, b2.Index], live.ChangedElementIndices.ToArray().OrderBy(i => i).ToArray());
+        Assert.Equal([a1.Index, b2.Index], live.TargetCurrentSet.Select(n => n.Index).ToArray());
+        Assert.Equal("green", live.GetStyle(b2).GetPropertyValue("color"));
+        Assert.Equal("black", live.GetStyle(b1).GetPropertyValue("color"));
+        live.ApplyState(ElementStateChange.TargetCurrentSet(null));
+        Assert.Empty(live.TargetCurrentSet);
+        Assert.Equal("black", live.GetStyle(b2).GetPropertyValue("color"));
+    }
+
+    [Fact]
+    public void The_set_and_the_single_node_are_independent_and_the_single_node_api_is_unchanged()
+    {
+        Document doc = Parse(Groups);
+        LiveDocumentStyles live = LiveDocumentStyles.Create(DocumentStyles.Create(doc));
+        Node a1 = doc.GetElementById("a1");
+        Node b1 = doc.GetElementById("b1");
+        live.ApplyState(ElementStateChange.TargetCurrent(a1));
+        live.ApplyState(ElementStateChange.TargetCurrentAdd(b1));
+        Assert.Equal(a1.Index, live.TargetCurrent.Index);
+        Assert.Equal([b1.Index], live.TargetCurrentSet.Select(n => n.Index).ToArray());
+        Assert.Equal("green", live.GetStyle(a1).GetPropertyValue("color"));
+        Assert.Equal("green", live.GetStyle(b1).GetPropertyValue("color"));
+        live.ApplyState(ElementStateChange.TargetCurrent(default));
+        Assert.Equal("black", live.GetStyle(a1).GetPropertyValue("color"));
+        Assert.Equal("green", live.GetStyle(b1).GetPropertyValue("color"));
+        Assert.Throws<ArgumentException>(() => live.ApplyState(ElementStateChange.TargetCurrentAdd(Parse("<a id=z>x</a>").GetElementById("z"))));
+        Assert.Equal([b1.Index], live.TargetCurrentSet.Select(n => n.Index).ToArray());
+    }
+
+    [Fact]
+    public void The_mutable_document_keeps_a_set_of_current_targets_and_drops_removed_nodes()
+    {
+        MutableDocument d = RecursiveAI.OneHtml.Tests.Mutation.MutableDocumentTests.Doc("<a id=a>x</a><a id=b>y</a><a id=c>z</a>");
+        MutableNode a = d.GetElementById("a");
+        MutableNode b = d.GetElementById("b");
+        MutableNode c = d.GetElementById("c");
+        d.SetTargetCurrent(a, true);
+        d.SetTargetCurrent(b, true);
+        d.SetTargetCurrent(b, true);
+        Assert.Equal(2, d.Root.QuerySelectorAll("a:target-current").Count);
+        Assert.Equal(2, d.TargetCurrentElements.Count);
+        d.TargetCurrentElement = c;
+        Assert.Equal(3, d.Root.QuerySelectorAll("a:target-current").Count);
+        d.TargetCurrentElement = default;
+        WorkingSnapshot snap = d.Snapshot();
+        ElementStateChange change = d.GetElementStateChange(snap);
+        Assert.True(change.SetsTargetCurrentSet);
+        Assert.Equal([snap.ToNode(a).Index, snap.ToNode(b).Index], change.TargetCurrentSetNodes!.Select(n => n.Index).ToArray());
+        d.SetTargetCurrent(a, false);
+        Assert.Equal([b], d.Root.QuerySelectorAll("a:target-current").ToArray());
+        b.Remove();
+        Assert.Empty(d.Root.QuerySelectorAll("a:target-current"));
+        // A detached node is still alive, so it stays in the set until it is released or taken out; it just is not in the tree to match.
+        Assert.Single(d.TargetCurrentElements);
+        d.SetTargetCurrent(b, false);
+        Assert.Empty(d.TargetCurrentElements);
+        d.ClearTargetCurrent();
+    }
+
+    [Fact]
+    public void A_removed_node_leaves_the_set_and_is_reported_when_styles_are_rebased()
+    {
+        MutableDocument d = RecursiveAI.OneHtml.Tests.Mutation.MutableDocumentTests.Doc("<style>a:target-current{color:green}</style><a id=a>x</a><a id=b>y</a>");
+        WorkingSnapshot s0 = d.Snapshot();
+        MutableNode a = d.GetElementById("a");
+        MutableNode b = d.GetElementById("b");
+        LiveDocumentStyles live = LiveDocumentStyles.Create(DocumentStyles.Create(s0.Document));
+        d.SetTargetCurrent(a, true);
+        d.SetTargetCurrent(b, true);
+        live.ApplyState(d.GetElementStateChange(s0));
+        Assert.Equal(2, live.TargetCurrentSet.Count);
+        a.Remove();
+        DocumentCommit c = d.Commit();
+        RestyleResult rr = live.ToSnapshot().Restyle(c);
+        RebaseResult rb = LiveDocumentStyles.Rebase(live, rr, s0, c.Snapshot);
+        Assert.Equal(InteractionContexts.TargetCurrent, rb.ClearedContexts);
+        Assert.Equal([c.Snapshot.ToNode(b).Index], rb.Styles.TargetCurrentSet.Select(n => n.Index).ToArray());
+        Assert.Equal("green", rb.Styles.GetStyle(c.Snapshot.ToNode(b)).GetPropertyValue("color"));
+    }
+
     [Theory]
     [InlineData("scroll-target-group", "none", "none")]
     [InlineData("scroll-target-group", "auto", "auto")]

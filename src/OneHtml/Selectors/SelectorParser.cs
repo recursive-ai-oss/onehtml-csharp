@@ -1069,20 +1069,20 @@ internal static class SelectorParser
         ["even-less-good"] = PseudoKind.MeterEvenLessGood,
         ["heading"] = PseudoKind.HeadingAny,
 
-        // Valid selectors that match nothing here: they need script, user interaction, a media element, a shadow tree,
+        // Valid selectors that match nothing here: they need script, user interaction, a shadow tree,
         // a visited-link history, a document URL or a top layer.
         ["visited"] = PseudoKind.Never,
         ["local-link"] = PseudoKind.Never,
         ["autofill"] = PseudoKind.Never,
         ["fullscreen"] = PseudoKind.Never,
         ["picture-in-picture"] = PseudoKind.Never,
-        ["playing"] = PseudoKind.Never,
-        ["paused"] = PseudoKind.Never,
-        ["seeking"] = PseudoKind.Never,
-        ["buffering"] = PseudoKind.Never,
-        ["stalled"] = PseudoKind.Never,
-        ["muted"] = PseudoKind.Never,
-        ["volume-locked"] = PseudoKind.Never,
+        ["playing"] = PseudoKind.Playing,
+        ["paused"] = PseudoKind.Paused,
+        ["seeking"] = PseudoKind.Seeking,
+        ["buffering"] = PseudoKind.Buffering,
+        ["stalled"] = PseudoKind.Stalled,
+        ["muted"] = PseudoKind.Muted,
+        ["volume-locked"] = PseudoKind.VolumeLocked,
         ["current"] = PseudoKind.Never,
         ["past"] = PseudoKind.Never,
         ["future"] = PseudoKind.Never,
@@ -1275,6 +1275,8 @@ internal static class SelectorParser
             PseudoKind.Target or PseudoKind.TargetWithin or PseudoKind.TargetCurrent => SelectorDependencies.Target,
             PseudoKind.Defined or PseudoKind.State => SelectorDependencies.CustomState,
             PseudoKind.Never => SelectorDependencies.NeverMatches,
+            PseudoKind.Playing or PseudoKind.Paused or PseudoKind.Seeking or PseudoKind.Buffering or PseudoKind.Stalled or PseudoKind.Muted or PseudoKind.VolumeLocked => SelectorDependencies.HostState,
+            PseudoKind.Open => SelectorDependencies.FormState | SelectorDependencies.HostState,
             PseudoKind.Checked or PseudoKind.Disabled or PseudoKind.Enabled or PseudoKind.Indeterminate or PseudoKind.ReadOnly or PseudoKind.ReadWrite
                 or PseudoKind.PlaceholderShown or PseudoKind.InRange or PseudoKind.OutOfRange
                 or PseudoKind.Valid or PseudoKind.Invalid or PseudoKind.UserValid or PseudoKind.UserInvalid or PseudoKind.PopoverOpen or PseudoKind.Modal

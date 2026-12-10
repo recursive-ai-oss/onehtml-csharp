@@ -1328,14 +1328,33 @@ internal static class SelectorMatcher
                 return ElementState.MeterRegion(n) == 2;
             case PseudoKind.MeterEvenLessGood:
                 return ElementState.MeterRegion(n) == 3;
+            case PseudoKind.Playing:
+            case PseudoKind.Paused:
+            case PseudoKind.Seeking:
+            case PseudoKind.Buffering:
+            case PseudoKind.Stalled:
+            case PseudoKind.Muted:
+            case PseudoKind.VolumeLocked:
+                return c.State?.FormState is { } hs && FormStateOverrides.StateOf(hs.Get(n.Index), MediaKind(s.Pseudo)) is true;
             case PseudoKind.Open:
-                return ElementState.IsOpen(n);
+                return c.State?.FormState is { } os && FormStateOverrides.OpenOf(os.Get(n.Index)) is { } ov ? ov : ElementState.IsOpen(n);
             case PseudoKind.HeadingAny:
                 return ElementState.HeadingLevel(n) > 0;
             default:
                 return false;
         }
     }
+
+    private static FormStateKind MediaKind(PseudoKind k) => k switch
+    {
+        PseudoKind.Playing => FormStateKind.Playing,
+        PseudoKind.Paused => FormStateKind.Paused,
+        PseudoKind.Seeking => FormStateKind.Seeking,
+        PseudoKind.Buffering => FormStateKind.Buffering,
+        PseudoKind.Stalled => FormStateKind.Stalled,
+        PseudoKind.Muted => FormStateKind.Muted,
+        _ => FormStateKind.VolumeLocked,
+    };
 
     /// <summary>True when <paramref name="target"/> is this element (<paramref name="selfOnly"/>) or this element or one of its descendants.</summary>
     private static bool InChain(ref MatchCtx c, Node target, int el, bool selfOnly)

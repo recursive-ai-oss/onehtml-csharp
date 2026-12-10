@@ -129,9 +129,14 @@ public sealed partial class MutableDocument
 
             done.Add(key);
             var n = new Node(snapshot.Document, index);
-            ushort flags = _formStates is not null && _formStates.TryGetValue(key, out ushort f) ? f : (ushort)0;
-            for (int k = 0; k <= (int)FormStateKind.Modal; k++)
+            uint flags = _formStates is not null && _formStates.TryGetValue(key, out uint f) ? f : (uint)0;
+            for (int k = 0; k <= (int)FormStateKind.Open; k++)
             {
+                if (k == (int)FormStateKind.Value)
+                {
+                    continue; // carried as text below
+                }
+
                 into.Add(new FormStateChange(n, (FormStateKind)k, DecodeForm(flags, (FormStateKind)k)));
             }
 

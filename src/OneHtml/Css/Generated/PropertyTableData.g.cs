@@ -8,6 +8,7 @@
 // tests css/css-grid/grid-lanes/tentative/parsing/ at commit ffc4686d117de150daf1287809302e3edea82dc6.
 // The -webkit-box-* properties get a grammar, initial value and inheritance from the generator's PROPERTY_PATCHES (the Compatibility
 // Standard names them without defining them), and -webkit-box-direction is added to OVERRIDES.
+// app-region and its -webkit- alias are added to OVERRIDES too: a non-standard property the Chromium family uses to mark draggable regions of a frameless window.
 // text-box gets its two longhands from the generator's LONGHAND_PATCHES: CSS Inline 3 defines it as a shorthand of text-box-trim and
 // text-box-edge (https://drafts.csswg.org/css-inline-3/#text-box-shorthand), but the extract's row lists none.
 // The data is extracted from the W3C and WHATWG CSS specifications' property definitions; see
@@ -63,6 +64,7 @@ internal static class PropertyTableData
         P("-webkit-animation-name", null, 4, 3, null, null, null, "[ none | <keyframes-name> ]#", "animation-name", null, null, null, 0),
         P("-webkit-animation-play-state", null, 4, 3, null, null, null, "<single-animation-play-state>#", "animation-play-state", null, null, null, 0),
         P("-webkit-animation-timing-function", null, 4, 3, null, null, null, "<easing-function>#", "animation-timing-function", null, null, null, 0),
+        P("-webkit-app-region", null, 4, 3, null, null, null, "none | drag | no-drag", "app-region", null, null, null, null, 0),
         P("-webkit-appearance", null, 4, 3, null, null, null, "none | auto | base | base-select | <compat-auto> | <compat-special>", "appearance", null, null, null, 0),
         P("-webkit-backface-visibility", null, 4, 3, null, null, null, "visible | hidden", "backface-visibility", null, null, null, 0),
         P("-webkit-background-clip", null, 4, 3, null, null, null, "<visual-box>#", "background-clip", null, null, null, 0),
@@ -162,6 +164,7 @@ internal static class PropertyTableData
         P("animation-timeline", "auto", 0, 0, "all elements", "N/A", "list, each item either the keyword none, the keyword auto, a case-sensitive css identifier, a computed scroll() function, or a computed view() function", "<single-animation-timeline>#", null, null, null, null, 0),
         P("animation-timing-function", "ease", 0, 0, "all elements", "N/A", "list, each item a computed <easing-function>", "<easing-function>#", null, null, null, null, 0),
         P("animation-trigger", "none", 0, 0, "all elements", "N/A", "as specified", "[ none | [ <dashed-ident> <animation-action>+ ]+ ]#", null, null, null, null, 0),
+        P("app-region", "none", 0, 0, null, null, null, "none | drag | no-drag", null, null, null, null, 0),
         P("appearance", "none", 0, 0, "all elements", "n/a", "specified keyword", "none | auto | base | base-select | <compat-auto> | <compat-special>", null, null, null, null, 0),
         P("aspect-ratio", "auto", 0, 0, "all elements except inline boxes and internal ruby or table boxes", "n/a", "specified keyword or a pair of numbers", "auto || <ratio>", null, null, null, null, 0),
         P("backdrop-filter", "none", 0, 0, "All elements. In SVG, it applies to container elements without the defs element and all graphics elements", "n/a", "as specified", "none | <filter-value-list>", null, null, null, null, 0),

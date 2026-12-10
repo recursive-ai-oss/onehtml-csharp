@@ -103,6 +103,13 @@ internal enum PseudoKind : byte
     MeterOptimum,
     MeterSuboptimum,
     MeterEvenLessGood,
+    Playing,
+    Paused,
+    Seeking,
+    Buffering,
+    Stalled,
+    Muted,
+    VolumeLocked,
 }
 
 /// <summary>One simple selector. A single class with a kind keeps the matcher a flat switch.</summary>

@@ -42,7 +42,7 @@ public sealed partial class MutableDocument
     private HashSet<int>? _targetCurrentSlots;
     private bool _focusVisible = true;
     // Form state the host or an activation set, two bits per FormStateKind (as FormStateOverrides packs it): 0 none, 1 true, 2 false.
-    private Dictionary<ulong, ushort>? _formStates;
+    private Dictionary<ulong, uint>? _formStates;
     private FormStateOverrides? _formOverrides;
 
     private const int SelectorCacheLimit = 512;
@@ -221,7 +221,7 @@ public sealed partial class MutableDocument
     public bool? GetFormState(MutableNode element, FormStateKind kind)
     {
         Check(element);
-        return _formStates is not null && _formStates.TryGetValue(element.Key, out ushort f) ? DecodeForm(f, kind) : null;
+        return _formStates is not null && _formStates.TryGetValue(element.Key, out uint f) ? DecodeForm(f, kind) : null;
     }
 
     /// <summary>
@@ -260,10 +260,10 @@ public sealed partial class MutableDocument
 
     private void SetFormFlag(ulong key, FormStateKind kind, bool? value)
     {
-        ushort cur = 0;
+        uint cur = 0;
         _formStates?.TryGetValue(key, out cur);
         int shift = (int)kind * 2;
-        ushort now = (ushort)((cur & ~(3 << shift)) | ((value is null ? 0 : value.Value ? 1 : 2) << shift));
+        uint now = (cur & ~(3u << shift)) | ((uint)(value is null ? 0 : value.Value ? 1 : 2) << shift);
         if (now == cur)
         {
             return;
@@ -282,11 +282,11 @@ public sealed partial class MutableDocument
         NoteFormChange(key);
     }
 
-    private static bool? DecodeForm(ushort flags, FormStateKind kind) => ((flags >> ((int)kind * 2)) & 3) switch { 1 => true, 2 => false, _ => null };
+    private static bool? DecodeForm(uint flags, FormStateKind kind) => ((flags >> ((int)kind * 2)) & 3) switch { 1 => true, 2 => false, _ => null };
 
     // The state of an element for the code that reads it (activation, focusability): the override, or null.
     internal bool? FormFlag(MutableNode element, FormStateKind kind) =>
-        _formStates is not null && _formStates.TryGetValue(element.Key, out ushort f) ? DecodeForm(f, kind) : null;
+        _formStates is not null && _formStates.TryGetValue(element.Key, out uint f) ? DecodeForm(f, kind) : null;
 
     private MutableNode CheckOwn(MutableNode node)
     {
@@ -484,7 +484,7 @@ public sealed partial class MutableDocument
     private FormStateOverrides BuildFormOverrides(Document doc, WorkingSnapshot? via)
     {
         var changes = new List<FormStateChange>();
-        foreach (KeyValuePair<ulong, ushort> kv in _formStates!)
+        foreach (KeyValuePair<ulong, uint> kv in _formStates!)
         {
             if (!Alive(kv.Key))
             {
@@ -498,8 +498,13 @@ public sealed partial class MutableDocument
             }
 
             var n = new Node(doc, index);
-            for (int k = 0; k <= (int)FormStateKind.Modal; k++)
+            for (int k = 0; k <= (int)FormStateKind.Open; k++)
             {
+                if (k == (int)FormStateKind.Value)
+                {
+                    continue; // carried as text below
+                }
+
                 if (DecodeForm(kv.Value, (FormStateKind)k) is { } v)
                 {
                     changes.Add(new FormStateChange(n, (FormStateKind)k, v));

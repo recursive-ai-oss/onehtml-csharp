@@ -90,7 +90,7 @@ to a pseudo-class, `:where` is zero, pseudo-elements count in C.
 - `:scope` is the `SelectorMatchOptions.Scope` node, else the document element for queries on the document and the
   element itself for queries on an element.
 - `:defined` matches every element that is not a custom element (no script runs, so custom elements are never defined).
-- `:link`/`:any-link`: `a` and `area` with an `href`. `:visited`, `:local-link`, `:autofill`, `:popover-open`, `:modal`
+- `:link`/`:any-link`: `a` and `area` with an `href`. `:visited` (the host's visited pass in `cascade.md` is the only place it matches), `:local-link`, `:autofill`, `:popover-open`, `:modal`
   never match.
 - `:lang()` matches the language of HTML 3.2.6.2: an element's `lang` in the XML namespace wins over its `lang` in no namespace (which
   counts on HTML and SVG elements); otherwise the parent's (a shadow root's host for the top of a shadow tree); at the top, the

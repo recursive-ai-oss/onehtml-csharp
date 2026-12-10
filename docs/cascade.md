@@ -38,7 +38,7 @@ Gathered in this order, each with an origin and a position in the cascade order:
 3. **Presentational hints** (their own tier between user and author, HTML §15.3.x): `bgcolor`, `text`, `font`
    `color/face/size`, `align` on `div`, `p` and `h1`–`h6`, `width`/`height` on `img`, `video`, `iframe`, `embed`,
    `object`, `input type=image`, `table`, `td`, `th` (HTML §15.4.3), `aspect-ratio: auto W / H` from a `width` and `height` pair (on `img`, `video` and `input type=image` when both parse as dimensions and neither is a percentage; on `canvas` when both parse as non-negative integers; `canvas` gets no `width`/`height` hint), `nowrap`, and the `body` element's `link` attribute, which colours every `a[href]` and `area[href]` of the
-   document (HTML Rendering, "Page"), with the legacy colour parser. **Left out:** `vlink`/`alink` (`:visited` never matches; `:active` is a
+   document (HTML Rendering, "Page"), with the legacy colour parser. **Left out:** `vlink`/`alink` (`:visited` matches only in the visited pass, below; `:active` is a
    context state),
    `border`, `cellpadding`, `cellspacing`, `valign`, list `type`, `hr` attributes, `frame`/`rules`. SVG elements have their own
    hints, see "SVG presentation attributes" below.
@@ -71,7 +71,7 @@ content; the resolved selector text is capped at 64 KB). The element match index
 (for `p[align=left]` the attribute instead, so only the `p` elements that have an `align` see it), else an attribute it requires
 (`[hidden]`, and `:link` and `:any-link`, which need `href`), the heading types for `:heading`, or the types listed in a
 `:is()` or `:where()`. Candidates from the index are always matched in full, so the key only decides which elements try a selector. A
-selector with a pseudo-class that never matches here (`:visited`, `:autofill`, `:modal` and the like) is not filed. Rules with a pseudo-element selector are kept out of the element match index; those that end in `::before`, `::after` or
+selector with a pseudo-class that never matches here (`:autofill`, `:modal` and the like) is not filed. Rules with a pseudo-element selector are kept out of the element match index; those that end in `::before`, `::after` or
 `::marker` (or the single-colon forms of the first two) go into a separate index per pseudo-element (see
 "Pseudo-element styles").
 
@@ -353,15 +353,25 @@ media features. They feed the selector matcher's `InteractionState`:
 - `:hover` on the hovered element and its ancestors, and on the control a hovered `<label>` labels (HTML §4.10.4); `:active`
   likewise.
 - `:target` and `:target-within`.
-- `:visited` never matches.
+- `:visited`: see Visited links below. Selector matches and `GetStyle` treat every link as unvisited, so `:visited` never matches there.
 - Host state (`FormStateKind.Playing` ... `VolumeLocked`, `Open`): `:playing`, `:paused`, `:seeking`, `:buffering`, `:stalled`, `:muted`
   and `:volume-locked` match the elements the host marked, and `:open` matches `details[open]`, `dialog[open]` and any element the host
   marked open (a `select` or input picker). See `mutable-document.md` (the `FormStateKind` table).
 
+**Visited links.** The host says which links are visited with `StyleContext.VisitedLinks` (a function over the `a` or `area` element, which
+resolves its `href` against the base URL itself) or `WithVisitedLinks(elements)`. `DocumentStyles.GetVisitedStyle(element)` then answers
+with a second cascade in which a link the host accepts matches `:visited` and not `:link`, and descendants inherit its colors. HTML 4.16.3
+and Selectors 4 section 8.3 limit what a page can learn: `GetStyle` (what `getComputedStyle` answers) and every selector API, including
+`matches(':visited')`, behave as if no link were visited, and a renderer reads only the properties in `DocumentStyles.VisitedColorProperties`
+from the visited style (layout always comes from `GetStyle`). Not done: an alpha on a `:visited` color is not forced opaque, `:visited`
+inside `:has()` is not blocked, and `LiveDocumentStyles` has no visited pass of its own (use `ToSnapshot().GetVisitedStyle`). The second
+cascade is made on first use and kept with the `DocumentStyles` object; a changed history needs a new context.
+
 **Forced colors and app regions.** `forced-color-adjust` (CSS Color Adjust 1 section 3.1: `auto`, `none`, `preserve-parent-color`; inherited,
 initial `auto`) is read through `ComputedStyle.ForcedColorAdjust`; the library does not recolor anything, a renderer's forced-colors pass
-checks it. With `MediaFeatures.ForcedColors` on, the user-agent sheet gives `:link` and `:visited` the system colors `LinkText` and
-`VisitedText` (`ActiveText` while active), which follow the used color scheme; the user-agent rules are then gathered per context instead
+checks it. These are user-agent rules, so an author rule on a link (such as `a { color: inherit }`) wins in the cascade; Chrome replaces author colors
+under forced colors, which a renderer's pass has to do for links (`LinkText`, `VisitedText`) as for text (`CanvasText`). With `MediaFeatures.ForcedColors` on, the user-agent sheet gives `:link` and `:visited` the system colors `LinkText` and
+`VisitedText` (`ActiveText` while active, `VisitedText` in the visited pass), which follow the used color scheme; the user-agent rules are then gathered per context instead
 of shared. `app-region` (`none`, `drag`, `no-drag`; `ComputedStyle.AppRegion`, with the `-webkit-app-region` alias) is a non-standard
 property that application shells use to mark the draggable parts of a frameless window; it is not inherited, and the library only parses it.
 - Script-driven state is invisible, so these results are CSS only.

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using RecursiveAI.OneHtml.Accessibility.Aria;
+using RecursiveAI.OneHtml.Accessibility.Tree;
 
 namespace RecursiveAI.OneHtml.Accessibility;
 
@@ -128,6 +129,51 @@ public sealed class AxNode
 
     /// <summary>A selector that matches exactly this element in the document, generated on demand; null for text and the document, or when none can be built.</summary>
     public string? Locator => Kind == AxNodeKind.Element ? _tree.LocatorOf(DomNode) : null;
+
+    /// <summary>
+    /// The live region this node is part of: itself when it states <c>aria-live</c> as <c>polite</c> or <c>assertive</c> (an alert, log or
+    /// status by role too), else the nearest ancestor that does; null outside a live region. Its <see cref="AxStates.Live"/>,
+    /// <see cref="AxStates.Atomic"/>, <see cref="AxStates.Relevant"/> and <see cref="AxStates.Busy"/> are the container-live, container-atomic,
+    /// container-relevant and container-busy of WAI-ARIA 1.2. A nested region with <c>aria-live="off"</c> ends the outer one.
+    /// </summary>
+    public AxNode? LiveRegion
+    {
+        get
+        {
+            for (AxNode? n = this; n is not null; n = n.Parent)
+            {
+                if (n.Kind == AxNodeKind.Element && n.States.Live is not null)
+                {
+                    return n;
+                }
+
+                if (n.Kind == AxNodeKind.Element && n.DomNode.Namespace == ElementNamespace.Html && n.DomNode.GetAttribute("aria-live") is { } v
+                    && TreeText.EqualsIgnoreCase(TreeText.Trim(v), "off"))
+                {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>True when the node or an ancestor is busy (<c>aria-busy="true"</c>), so assistive technology holds back changes inside it (WAI-ARIA 1.2 container-busy).</summary>
+    public bool ContainerBusy
+    {
+        get
+        {
+            for (AxNode? n = this; n is not null; n = n.Parent)
+            {
+                if (n.Kind == AxNodeKind.Element && n.States.Busy)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>The relation of a kind, or null when the node has none.</summary>
     /// <param name="kind">Which relation.</param>

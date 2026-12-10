@@ -260,6 +260,14 @@ public sealed class InteractionState
     private HashSet<int>? _targetCurrentLive;
     private FormStateOverrides? _form;
 
+    /// <summary>The host's answer to "has this link been visited"; null means none has. Read only when <see cref="VisitedPass"/> is set.</summary>
+    internal Func<Node, bool>? VisitedLinks { get; init; }
+
+    /// <summary>True for the pass that computes how visited links paint: <c>:visited</c> matches the links <see cref="VisitedLinks"/> accepts and <c>:link</c> does not. Every other match treats every link as unvisited, so a page cannot learn the history from a selector or a computed style.</summary>
+    internal bool VisitedPass { get; init; }
+
+    internal bool IsVisited(Node link) => VisitedLinks is { } f && f(link);
+
     /// <summary>
     /// Form state that differs from the document's attributes (<c>:checked</c>, <c>:disabled</c>, <c>:enabled</c>, <c>:indeterminate</c>, <c>:read-only</c>,
     /// <c>:read-write</c>); null or empty for none. Its elements must belong to the document queried.

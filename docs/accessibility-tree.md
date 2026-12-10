@@ -127,7 +127,13 @@ the name did not come from `title`.
 `AxNode.States` (`AxStates`) holds, when present: expanded, checked, selected, pressed (tristate where ARIA has one),
 disabled (own, fieldset, `aria-disabled` of an ancestor), required, invalid, readonly, level, position in set and set size,
 value, range (now, min, max, text), live, atomic, relevant, busy, modal, current, haspopup, orientation, multiselectable,
-multiline, autocomplete, keyshortcuts, roledescription, url, editable. ARIA attributes count only for roles that support
+multiline, autocomplete, keyshortcuts, roledescription, url, editable.
+
+**Live regions.** A node with `aria-live` of `polite` or `assertive` (or the implicit one of `alert`, `log`, `status`) states `Live`, `Atomic`
+and `Relevant`, whatever its role, and a role-less `div` or `span` is a node of its own (an `aria-*` attribute keeps a generic container in
+the tree). `AxNode.LiveRegion` gives the region a node is part of (itself, else the nearest ancestor; null under `aria-live="off"` or outside
+one), whose values are WAI-ARIA 1.2's container-live, container-atomic and container-relevant; `AxNode.ContainerBusy` is container-busy.
+`aria-atomic`, `aria-relevant` and `aria-busy` alone do not make a region live (ARIA 1.2: `aria-live` defaults to `off`). ARIA attributes count only for roles that support
 them (global attributes always), prohibited ones never; the native mapping of HTML-AAM section 3.6 (`HtmlImplicitProperties`)
 comes first. Default values are in profile entry `default-states`; heading level defaults to 2.
 

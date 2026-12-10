@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using RecursiveAI.OneHtml.Css;
@@ -61,13 +62,13 @@ public class HostStateTests
         Assert.True(d.GetFormState(i, FormStateKind.VolumeLocked));
     }
 
-    [Fact] // the selector reports the new dependency, and :visited and friends still never match
+    [Fact] // the selector reports the new dependency, and :autofill and friends still never match
     public void Dependencies_name_host_state()
     {
         Assert.NotEqual(SelectorDependencies.None, SelectorList.Parse("video:muted").Dependencies & SelectorDependencies.HostState);
         Assert.NotEqual(SelectorDependencies.None, SelectorList.Parse("select:open").Dependencies & SelectorDependencies.HostState);
         Assert.Equal(SelectorDependencies.None, SelectorList.Parse("div:hover").Dependencies & SelectorDependencies.HostState);
-        Assert.NotEqual(SelectorDependencies.None, SelectorList.Parse("a:visited").Dependencies & SelectorDependencies.NeverMatches);
+        Assert.NotEqual(SelectorDependencies.None, SelectorList.Parse("a:autofill").Dependencies & SelectorDependencies.NeverMatches);
     }
 
     private static string Color(LiveDocumentStyles live, WorkingSnapshot s, MutableDocument d, string id) =>
@@ -196,5 +197,56 @@ public class HostStateTests
         Assert.Equal("rgb(0, 0, 238)", Style(Page, "t").GetComputedValue("color"));
         Assert.Equal("rgb(158, 158, 255)", Style(Page, "t", forced: true).GetComputedValue("color"));
         Assert.Equal("rgb(0, 0, 238)", Style("<a id=t href='/x'>x</a>", "t", forced: true).GetComputedValue("color"));
+    }
+
+    private static (Document Doc, DocumentStyles Styles) Visited(string html, bool forced = false, params string[] visitedIds)
+    {
+        Document doc = Document.Parse(Encoding.UTF8.GetBytes("<!doctype html>" + html));
+        StyleContext ctx = forced ? StyleContext.Default.WithMedia(MediaFeatures.Default with { ForcedColors = true }) : StyleContext.Default;
+        ctx = ctx.WithVisitedLinks(visitedIds.Select(id => doc.GetElementById(id)).ToArray());
+        return (doc, DocumentStyles.Create(doc, ctx));
+    }
+
+    [Fact] // Selectors 4 8.3: :visited paints visited links; the ordinary style and selectors answer as if nothing were visited
+    public void Visited_links_paint_with_visited_rules_and_nothing_else_shows_them()
+    {
+        (Document doc, DocumentStyles st) = Visited("<style>a:link{color:blue} a:visited{color:red;margin-left:9px} a:visited span{color:green}</style><a id=v href=/v><span id=s>x</span></a><a id=u href=/u>y</a>", false, "v");
+        Node v = doc.GetElementById("v");
+        Node u = doc.GetElementById("u");
+        Assert.Equal("rgb(0, 0, 255)", st.GetStyle(v).GetComputedValue("color"));
+        Assert.Equal("0px", st.GetStyle(v).GetComputedValue("margin-left"));
+        Assert.Equal("rgb(255, 0, 0)", st.GetVisitedStyle(v).GetComputedValue("color"));
+        Assert.Equal("rgb(0, 128, 0)", st.GetVisitedStyle(doc.GetElementById("s")).GetComputedValue("color"));
+        Assert.Equal("rgb(0, 0, 255)", st.GetVisitedStyle(u).GetComputedValue("color"));
+        Assert.False(v.Matches(":visited"));
+        Assert.True(v.Matches(":link"));
+        Assert.True(v.Matches(":any-link"));
+        Assert.True(doc.Root.QuerySelector("a:visited").IsNull);
+        Assert.Contains("color", DocumentStyles.VisitedColorProperties);
+        Assert.DoesNotContain("margin-left", DocumentStyles.VisitedColorProperties);
+    }
+
+    [Fact]
+    public void Without_a_visited_function_the_visited_style_is_the_plain_style()
+    {
+        Document doc = Document.Parse(Encoding.UTF8.GetBytes("<!doctype html><style>a:visited{color:red}</style><a id=v href=/v>x</a>"));
+        DocumentStyles st = DocumentStyles.Create(doc);
+        Assert.Same(st.GetStyle(doc.GetElementById("v")), st.GetVisitedStyle(doc.GetElementById("v")));
+        Assert.Equal("rgb(0, 0, 238)", st.GetVisitedStyle(doc.GetElementById("v")).GetComputedValue("color"));
+    }
+
+    [Fact] // forced colors: links take LinkText, visited links VisitedText; an author color on the link wins at this layer
+    public void Forced_colors_give_links_link_text_and_visited_text()
+    {
+        (Document doc, DocumentStyles st) = Visited("<a id=v href=/v>x</a><a id=u href=/u>y</a>", true, "v");
+        Node v = doc.GetElementById("v");
+        Node u = doc.GetElementById("u");
+        Assert.Equal("rgb(0, 0, 238)", st.GetStyle(v).GetComputedValue("color"));
+        Assert.Equal("rgb(85, 26, 139)", st.GetVisitedStyle(v).GetComputedValue("color"));
+        Assert.Equal("rgb(0, 0, 238)", st.GetVisitedStyle(u).GetComputedValue("color"));
+        // A reset such as `a { color: inherit }` is an author rule and beats the user-agent colors in the cascade, so the link takes its parent's
+        // text color. Chrome overrides author colors under forced colors; that pass belongs to the renderer, which knows forced-color-adjust.
+        (Document d2, DocumentStyles s2) = Visited("<style>a{color:inherit}</style><a id=v href=/v>x</a>", true);
+        Assert.Equal(s2.GetStyle(d2.GetElementById("v")).GetComputedValue("color"), s2.GetStyle(d2.Root.QuerySelector("body")).GetComputedValue("color"));
     }
 }

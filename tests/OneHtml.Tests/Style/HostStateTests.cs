@@ -80,13 +80,13 @@ public class HostStateTests
         WorkingSnapshot s = d.Snapshot();
         LiveDocumentStyles live = LiveDocumentStyles.Create(DocumentStyles.Create(s.Document));
         string before = Color(live, s, d, "v");
-        Assert.NotEqual("rgb(255, 0, 0)", before);
+        Assert.NotEqual("red", before);
 
         d.SetFormState(EV.In(d, "v"), FormStateKind.Muted, true);
         var changes = new List<FormStateChange>();
         Assert.True(d.TakeFormStateChanges(s, changes) > 0);
         live.ApplyFormState(CollectionsMarshal.AsSpan(changes));
-        Assert.Equal("rgb(255, 0, 0)", Color(live, s, d, "v"));
+        Assert.Equal("red", Color(live, s, d, "v"));
         Assert.Equal(before, Color(live, s, d, "w"));
         Assert.True(live.ChangedElementCount > 0);
         Assert.True(live.ChangedElementCount <= 2, "only the marked element (and nothing wide) restyles");
@@ -95,7 +95,7 @@ public class HostStateTests
         changes.Clear();
         d.TakeFormStateChanges(s, changes);
         live.ApplyFormState(CollectionsMarshal.AsSpan(changes));
-        Assert.Equal("rgb(0, 0, 255)", Color(live, s, d, "v")); // :playing is declared after :muted at equal specificity
+        Assert.Equal("blue", Color(live, s, d, "v")); // :playing is declared after :muted at equal specificity
 
         DocumentStyles fresh = DocumentStyles.Create(s.Document, new StyleContext { FormState = d.GetFormStateOverrides(s) });
         foreach (string id in new[] { "v", "w", "x" })
@@ -117,9 +117,9 @@ public class HostStateTests
     {
         Document doc = Document.Parse(Encoding.UTF8.GetBytes("<!doctype html><style>audio:muted{color:red}</style><audio id=a></audio>"));
         Node a = doc.GetElementById("a");
-        Assert.NotEqual("rgb(255, 0, 0)", DocumentStyles.Create(doc).GetStyle(a).GetPropertyValue("color"));
+        Assert.NotEqual("red", DocumentStyles.Create(doc).GetStyle(a).GetPropertyValue("color"));
         var ctx = new StyleContext { FormState = FormStateOverrides.Empty.WithMuted(a, true) };
-        Assert.Equal("rgb(255, 0, 0)", DocumentStyles.Create(doc, ctx).GetStyle(a).GetPropertyValue("color"));
+        Assert.Equal("red", DocumentStyles.Create(doc, ctx).GetStyle(a).GetPropertyValue("color"));
         Assert.True(FormStateOverrides.Empty.WithMuted(a, true).GetMuted(a));
     }
 
@@ -149,12 +149,12 @@ public class HostStateTests
         MutableDocument d = EV.Doc("<style>select{color:black} select:open{color:red}</style><select id=s><option>a</option></select>");
         WorkingSnapshot s = d.Snapshot();
         LiveDocumentStyles live = LiveDocumentStyles.Create(DocumentStyles.Create(s.Document));
-        Assert.Equal("rgb(0, 0, 0)", Color(live, s, d, "s"));
+        Assert.Equal("black", Color(live, s, d, "s"));
         d.SetFormState(EV.In(d, "s"), FormStateKind.Open, true);
         var changes = new List<FormStateChange>();
         d.TakeFormStateChanges(s, changes);
         live.ApplyFormState(CollectionsMarshal.AsSpan(changes));
-        Assert.Equal("rgb(255, 0, 0)", Color(live, s, d, "s"));
+        Assert.Equal("red", Color(live, s, d, "s"));
     }
 
     private static ComputedStyle Style(string html, string id, bool forced = false, bool dark = false)

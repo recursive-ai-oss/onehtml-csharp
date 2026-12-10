@@ -64,7 +64,7 @@ internal static class PropertyTableData
         P("-webkit-animation-name", null, 4, 3, null, null, null, "[ none | <keyframes-name> ]#", "animation-name", null, null, null, 0),
         P("-webkit-animation-play-state", null, 4, 3, null, null, null, "<single-animation-play-state>#", "animation-play-state", null, null, null, 0),
         P("-webkit-animation-timing-function", null, 4, 3, null, null, null, "<easing-function>#", "animation-timing-function", null, null, null, 0),
-        P("-webkit-app-region", null, 4, 3, null, null, null, "none | drag | no-drag", "app-region", null, null, null, null, 0),
+        P("-webkit-app-region", null, 4, 3, null, null, null, "none | drag | no-drag", "app-region", null, null, null, 0),
         P("-webkit-appearance", null, 4, 3, null, null, null, "none | auto | base | base-select | <compat-auto> | <compat-special>", "appearance", null, null, null, 0),
         P("-webkit-backface-visibility", null, 4, 3, null, null, null, "visible | hidden", "backface-visibility", null, null, null, 0),
         P("-webkit-background-clip", null, 4, 3, null, null, null, "<visual-box>#", "background-clip", null, null, null, 0),

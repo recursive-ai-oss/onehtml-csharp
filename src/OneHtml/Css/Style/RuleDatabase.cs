@@ -777,7 +777,9 @@ internal sealed class RuleGatherer
 
         if (_opts.IncludeUserAgentSheet)
         {
-            if (SharedUserAgentRules.For(_db.Quirks) is { } shared && shared.Rules.Count <= _opts.MaxRules && shared.Sheets.Count <= _opts.MaxSheets && shared.KeyframeEntries.Count <= _opts.MaxRules)
+            // The shared rules were gathered under the default media features. The user-agent sheet has one media-dependent rule (links under
+            // forced colors), so a context with forced colors on gathers its own.
+            if (!_ctx.Media.ForcedColors && SharedUserAgentRules.For(_db.Quirks) is { } shared && shared.Rules.Count <= _opts.MaxRules && shared.Sheets.Count <= _opts.MaxSheets && shared.KeyframeEntries.Count <= _opts.MaxRules)
             {
                 UseShared(shared);
             }

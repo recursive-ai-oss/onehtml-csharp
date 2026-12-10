@@ -572,7 +572,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         int h = _count;
         foreach ((int index, uint flags) in Entries())
         {
-            h += index * 31 + flags;
+            h += unchecked(index * 31 + (int)flags);
         }
 
         return h;

@@ -173,6 +173,51 @@ public class MeterRegionTests
     }
 
     [Fact]
+    public void Chromes_meter_part_names_style_the_track_and_the_fill_in_their_own_region_only()
+    {
+        const string h = "<style>"
+            + "meter::-webkit-meter-bar{outline-width:4px}"
+            + "meter::-webkit-meter-optimum-value{outline-width:1px}"
+            + "meter::-webkit-meter-suboptimum-value{outline-width:2px}"
+            + "meter::-webkit-meter-even-less-good-value{outline-width:3px}"
+            + "input::-webkit-meter-optimum-value{outline-width:9px}</style>"
+            + "<meter id=o value=0.5></meter>"
+            + "<meter id=s low=0.7 high=0.9 optimum=0.8 value=0.5></meter>"
+            + "<meter id=e low=3 high=7 optimum=1 min=0 max=10 value=8></meter>"
+            + "<input id=r type=range><progress id=p></progress>";
+        Document doc = Document.Parse(h);
+        DocumentStyles styles = DocumentStyles.Create(doc);
+        string? Fill(string id) => styles.GetPseudoStyle(doc.GetElementById(id), PseudoElementKind.SliderFill)?.GetPropertyValue("outline-width");
+        Assert.Equal("1px", Fill("o"));
+        Assert.Equal("2px", Fill("s"));
+        Assert.Equal("3px", Fill("e"));
+        Assert.Equal("4px", styles.GetPseudoStyle(doc.GetElementById("e"), PseudoElementKind.SliderTrack)!.GetPropertyValue("outline-width"));
+        // Not a meter: no box for the fill, and the track of a range input is not the meter's bar.
+        Assert.NotEqual("9px", Fill("r"));
+        Assert.Null(styles.GetPseudoStyle(doc.GetElementById("p"), PseudoElementKind.SliderFill));
+        Assert.NotEqual("4px", styles.GetPseudoStyle(doc.GetElementById("r"), PseudoElementKind.SliderTrack)!.GetPropertyValue("outline-width"));
+    }
+
+    [Fact]
+    public void A_meter_value_part_weighs_a_pseudo_element_and_its_state_and_the_inner_element_stays_unknown()
+    {
+        // (0,1,1) beats a plain (0,0,2) selector, loses to (0,2,1), and the later of two equals wins.
+        const string h = "<style>meter.x::slider-fill{outline-width:5px}meter::-webkit-meter-optimum-value{outline-width:1px}"
+            + "meter::slider-fill{outline-width:7px}meter:optimum:not(:hover)::slider-fill{outline-width:6px}"
+            + "meter::-webkit-meter-inner-element{outline-width:8px}</style><meter id=a class=x value=0.5></meter><meter id=b value=0.5></meter>";
+        Document doc = Document.Parse(h);
+        DocumentStyles styles = DocumentStyles.Create(doc);
+        // a: meter.x::slider-fill is (0,1,2) and wins over the (0,1,1) rule; b: :optimum:not(:hover) is (0,2,1) and wins over everything.
+        Assert.Equal("6px", styles.GetPseudoStyle(doc.GetElementById("b"), PseudoElementKind.SliderFill)!.GetPropertyValue("outline-width"));
+        Assert.Equal("6px", styles.GetPseudoStyle(doc.GetElementById("a"), PseudoElementKind.SliderFill)!.GetPropertyValue("outline-width"));
+        Assert.NotEqual("8px", styles.GetPseudoStyle(doc.GetElementById("a"), PseudoElementKind.SliderTrack)!.GetPropertyValue("outline-width"));
+
+        const string h2 = "<style>meter::-webkit-meter-optimum-value{outline-width:1px}meter::slider-fill{outline-width:7px}</style><meter id=a value=0.5></meter>";
+        Document d2 = Document.Parse(h2);
+        Assert.Equal("1px", DocumentStyles.Create(d2).GetPseudoStyle(d2.GetElementById("a"), PseudoElementKind.SliderFill)!.GetPropertyValue("outline-width"));
+    }
+
+    [Fact]
     public void Range_inputs_keep_their_parts_and_their_defaults()
     {
         Document doc = Document.Parse("<input id=r type=range><input id=t>");

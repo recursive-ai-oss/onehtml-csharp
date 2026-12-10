@@ -161,7 +161,8 @@ internal static class PseudoNames
         "-webkit-input-placeholder" => "placeholder",
         "-webkit-slider-thumb" or "-moz-range-thumb" => "slider-thumb",
         "-webkit-slider-runnable-track" or "-moz-range-track" => "slider-track",
-        "-moz-range-progress" => "slider-fill",
+        "-moz-range-progress" or "-webkit-meter-optimum-value" or "-webkit-meter-suboptimum-value" or "-webkit-meter-even-less-good-value" => "slider-fill",
+        "-webkit-meter-bar" => "slider-track",
         _ => null,
     };
 

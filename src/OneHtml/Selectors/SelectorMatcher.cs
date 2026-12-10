@@ -711,6 +711,16 @@ internal static class SelectorMatcher
             if (s.Kind == SimpleKind.PseudoElement)
             {
                 afterButton |= s.Name == "scroll-button";
+                // ::-webkit-meter-*-value is the meter's fill in one region only, and the ::-webkit-meter-* names style only a meter.
+                if (s.Name.StartsWith("-webkit-meter-", StringComparison.Ordinal))
+                {
+                    var meter = new Node(c.Doc, el);
+                    if (!ElementState.IsMeter(meter) || s.Pseudo != PseudoKind.Never && ElementState.MeterRegion(meter) != (int)(s.Pseudo - PseudoKind.MeterOptimum) + 1)
+                    {
+                        return false;
+                    }
+                }
+
                 // CSS Scoping 1 §3.3: ::slotted() takes a compound that the slotted element must match; CSS Shadow Parts 1 §4: ::part() names
                 // the parts of the originating element's shadow tree. Both are tested only when the caller supplied the element.
                 if (s.Scope == ScopeKind.Slotted)

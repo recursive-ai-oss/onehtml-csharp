@@ -1072,6 +1072,8 @@ border-box; block-size: 1em; inline-size: 100%; border: 1px solid currentColor; 
 `meter::slider-fill { display: block; box-sizing: border-box; block-size: 100%; background-color: currentColor }`. They are declared whatever the meter's
 `appearance`; the library has no used values, and the fill's inline size (the value's share of the gauge) is layout's. The fill inherits from the track,
 the track from the meter. A rule such as `meter:suboptimum::slider-fill` follows the meter's regions (see `selectors.md`) and its attribute edits.
+Chrome's names work too, on a `meter` only: `::-webkit-meter-bar` is `::slider-track`, and `::-webkit-meter-optimum-value`, `::-webkit-meter-suboptimum-value`
+and `::-webkit-meter-even-less-good-value` are `::slider-fill` in the matching region, weighing a pseudo-element plus a pseudo-class. `::-webkit-meter-inner-element` is not served.
 `progress` is not served yet.
 
 **Not done.**

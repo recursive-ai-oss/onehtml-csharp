@@ -1803,6 +1803,27 @@ internal static class SelectorParser
         }
 
         var s = new Simple { Kind = SimpleKind.PseudoElement, Name = lower, Specificity = new Specificity(0, 0, 1), Deps = SelectorDependencies.NeverMatches };
+        if (lower.StartsWith("-webkit-meter-", StringComparison.Ordinal))
+        {
+            // Chrome's names for the parts of a meter. The bar is the track; each value pseudo-element is the fill in one region, so it also
+            // carries that region's state, and its specificity is that of a pseudo-element plus a pseudo-class. The inner element has no
+            // counterpart here and stays an unknown vendor pseudo-element.
+            PseudoKind region = lower switch
+            {
+                "-webkit-meter-optimum-value" => PseudoKind.MeterOptimum,
+                "-webkit-meter-suboptimum-value" => PseudoKind.MeterSuboptimum,
+                "-webkit-meter-even-less-good-value" => PseudoKind.MeterEvenLessGood,
+                _ => PseudoKind.Never,
+            };
+            if (region != PseudoKind.Never)
+            {
+                s.Pseudo = region;
+                s.Specificity = new Specificity(0, 1, 1);
+            }
+
+            return isFn ? null : s;
+        }
+
         bool functionalOnly = lower is "slotted" or "part" or "highlight" or "picker" or "scroll-button";
         bool plainOnly = lower is "before" or "after" or "first-line" or "first-letter" or "marker" or "placeholder" or "selection" or "backdrop"
             or "file-selector-button" or "spelling-error" or "grammar-error" or "target-text" or "details-content"

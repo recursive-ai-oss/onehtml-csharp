@@ -458,8 +458,10 @@ The library performs no constraint validation and has no top layer; the host rep
 | `UserInteracted` | the user edited the control or tried to submit its form (Selectors 4 section 6.3) | `:user-valid`, `:user-invalid`: candidate controls only, never without the flag |
 | `PopoverOpen` | the popover showing state | `:popover-open` |
 | `Modal` | in the top layer as a modal (`showModal()`, fullscreen) | `:modal` |
+| `Playing`, `Paused`, `Seeking`, `Buffering`, `Stalled`, `Muted`, `VolumeLocked` | the media element is in that resource state (the host owns the media clock and sets each flag; none is derived from another) | `:playing`, `:paused`, `:seeking`, `:buffering`, `:stalled`, `:muted`, `:volume-locked` |
+| `Open` | the picker or popup of a `select` or an `input` is showing; when set it replaces the `open` attribute for `details` and `dialog` too | `:open` (without a host value: `details[open]` and `dialog[open]`) |
 
-Before this, `:popover-open`, `:modal`, `:user-valid` and `:user-invalid` parsed but never matched; the user-agent sheet's `[popover]:not(:popover-open)` therefore hid every popover. Now a popover is hidden until the host sets `PopoverOpen`. These selectors are state-dependent rules (`SelectorDependencies.ScriptFormState`), so a change restyles the element and its dependents only; a `Valid` change on a control also restyles its fieldsets and form owner.
+Before this, `:popover-open`, `:modal`, `:user-valid` and `:user-invalid` parsed but never matched; the user-agent sheet's `[popover]:not(:popover-open)` therefore hid every popover. Now a popover is hidden until the host sets `PopoverOpen`. These selectors are state-dependent rules (`SelectorDependencies.ScriptFormState`), so a change restyles the element and its dependents only. The media and `Open` selectors report `SelectorDependencies.HostState`; they read the same overrides, so `LiveDocumentStyles.ApplyFormState` and `StyleContext.FormState` carry them like the others. A `Valid` change on a control also restyles its fieldsets and form owner.
 
 ### Hooks
 

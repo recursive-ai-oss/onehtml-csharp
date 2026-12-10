@@ -268,6 +268,30 @@ public sealed record StyleContext
     private FormStateOverrides _formState = FormStateOverrides.Empty;
 
     /// <summary>
+    /// Which links the user has visited, as the host knows it: called with an <c>a</c> or <c>area</c> element that has an <c>href</c>, it says whether the
+    /// link's target is in the history (the host resolves the <c>href</c> against the document's base URL). Null means no link is visited. The function may be
+    /// called from any thread that reads styles and must not change the document. Only <see cref="DocumentStyles.GetVisitedStyle"/> uses it: every other style
+    /// and every selector match treats all links as unvisited, so a page's rules and scripts cannot learn the history (HTML Standard 4.16.3; Selectors 4 section 8.3).
+    /// Changing it needs a new context, as every other field does.
+    /// </summary>
+    public Func<Node, bool>? VisitedLinks { get; init; }
+
+    /// <summary>The same context with this visited-link function (<see cref="VisitedLinks"/>); null clears it.</summary>
+    /// <param name="visited">Says whether a link element's target was visited.</param>
+    public StyleContext WithVisitedLinks(Func<Node, bool>? visited) => this with { VisitedLinks = visited };
+
+    /// <summary>The same context with exactly these link elements visited (<see cref="VisitedLinks"/>); null or empty clears it.</summary>
+    /// <param name="links">The visited <c>a</c> and <c>area</c> elements of the document.</param>
+    public StyleContext WithVisitedLinks(IEnumerable<Node>? links)
+    {
+        NodeSet set = NodeSet.From(links);
+        return set.Count == 0 ? this with { VisitedLinks = null } : this with { VisitedLinks = n => set.Contains(n.Index) };
+    }
+
+    /// <summary>True for the context of the pass that computes how visited links paint; set only by <see cref="DocumentStyles.GetVisitedStyle"/>.</summary>
+    internal bool VisitedPass { get; init; }
+
+    /// <summary>
     /// Form state that differs from the document's attributes: checkboxes and radio buttons the user toggled, controls a script disabled,
     /// tri-state checkboxes. Any number of elements. <see cref="FormStateOverrides.Empty"/> by default (a null value reads as empty); its elements
     /// must belong to the document the context is used with. See <see cref="FormStateOverrides"/> for what follows from it. The accessibility tree reads the same overrides (checkedness, selectedness, disabled state and values).
@@ -310,7 +334,7 @@ public sealed record StyleContext
     /// </summary>
     internal InteractionState? ToInteractionState()
     {
-        if (!HasInteractionState && !HasFormState && _disabledScrollButtons.Count == 0)
+        if (!HasInteractionState && !HasFormState && _disabledScrollButtons.Count == 0 && !VisitedPass)
         {
             return null;
         }
@@ -327,6 +351,8 @@ public sealed record StyleContext
             TargetCurrent = TargetCurrent,
             TargetCurrentNodes = _targetCurrentSet.Count > 0 ? _targetCurrentSet : null,
             FormState = HasFormState ? _formState : null,
+            VisitedPass = VisitedPass,
+            VisitedLinks = VisitedPass ? VisitedLinks : null,
         };
         if (_disabledScrollButtons.Count > 0)
         {

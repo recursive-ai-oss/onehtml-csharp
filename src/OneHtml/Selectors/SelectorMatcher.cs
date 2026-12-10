@@ -1246,9 +1246,13 @@ internal static class SelectorMatcher
                 if (c.Custom is { } stateProbe)
                     return stateProbe.HasCustomState(n, s.Value!);
                 return n.Document!.CustomFacts is { } facts && facts.HasState(n.Index, s.Value);
-            case PseudoKind.Link:
             case PseudoKind.AnyLink:
                 return ElementState.IsLink(n);
+            case PseudoKind.Link:
+                // Without a visited pass every link is unvisited; in the pass a link the host calls visited is not :link (Selectors 4 section 8.3).
+                return ElementState.IsLink(n) && !(c.State is { VisitedPass: true } lp && lp.IsVisited(n));
+            case PseudoKind.Visited:
+                return c.State is { VisitedPass: true } vp && ElementState.IsLink(n) && vp.IsVisited(n);
 
             case PseudoKind.Hover:
             {

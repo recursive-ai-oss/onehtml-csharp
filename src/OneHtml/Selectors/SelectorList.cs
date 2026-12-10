@@ -110,6 +110,7 @@ internal enum PseudoKind : byte
     Stalled,
     Muted,
     VolumeLocked,
+    Visited,
 }
 
 /// <summary>One simple selector. A single class with a kind keeps the matcher a flat switch.</summary>

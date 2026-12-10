@@ -1038,6 +1038,7 @@ internal static class SelectorParser
         ["defined"] = PseudoKind.Defined,
         ["link"] = PseudoKind.Link,
         ["any-link"] = PseudoKind.AnyLink,
+        ["visited"] = PseudoKind.Visited,
         ["hover"] = PseudoKind.Hover,
         ["active"] = PseudoKind.Active,
         ["focus"] = PseudoKind.Focus,
@@ -1070,8 +1071,7 @@ internal static class SelectorParser
         ["heading"] = PseudoKind.HeadingAny,
 
         // Valid selectors that match nothing here: they need script, user interaction, a shadow tree,
-        // a visited-link history, a document URL or a top layer.
-        ["visited"] = PseudoKind.Never,
+        // a document URL or a top layer.
         ["local-link"] = PseudoKind.Never,
         ["autofill"] = PseudoKind.Never,
         ["fullscreen"] = PseudoKind.Never,
@@ -1264,7 +1264,7 @@ internal static class SelectorParser
         var s = new Simple { Kind = SimpleKind.PseudoClass, Pseudo = kind, Name = lower, Specificity = new Specificity(0, 1, 0), Scope = lower == "host" ? ScopeKind.Host : ScopeKind.None, MentionsHost = lower == "host" };
         s.Deps = kind switch
         {
-            PseudoKind.Root or PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.HeadingAny or PseudoKind.HasSlotted => SelectorDependencies.None,
+            PseudoKind.Root or PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Visited or PseudoKind.HeadingAny or PseudoKind.HasSlotted => SelectorDependencies.None,
             PseudoKind.Empty => SelectorDependencies.Empty,
             PseudoKind.FirstChild or PseudoKind.LastChild or PseudoKind.OnlyChild or PseudoKind.FirstOfType or PseudoKind.LastOfType or PseudoKind.OnlyOfType => SelectorDependencies.Structural,
             PseudoKind.Scope => SelectorDependencies.Scope,

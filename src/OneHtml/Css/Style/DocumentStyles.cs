@@ -381,6 +381,39 @@ public sealed class DocumentStyles
     }
 
     /// <summary>
+    /// The properties whose <c>:visited</c> values take effect: the color-type ones (HTML Standard 4.16.3 and Selectors 4 section 8.3). Everything else a
+    /// <c>:visited</c> rule sets is for layout and so is never read from <see cref="GetVisitedStyle"/>.
+    /// </summary>
+    public static IReadOnlyList<string> VisitedColorProperties { get; } =
+    [
+        "color", "background-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+        "border-block-start-color", "border-block-end-color", "border-inline-start-color", "border-inline-end-color",
+        "outline-color", "column-rule-color", "text-decoration-color", "text-emphasis-color", "caret-color", "fill", "stroke",
+    ];
+
+    private DocumentStyles? _visitedPass;
+
+    /// <summary>
+    /// The style the element paints its colors with, where <see cref="StyleContext.VisitedLinks"/> says which links are visited: links the host accepts
+    /// match <c>:visited</c> and not <c>:link</c>, and a descendant of one inherits its colors. Read only the properties in <see cref="VisitedColorProperties"/>
+    /// from the result; layout and every other property come from <see cref="GetStyle(Node)"/>, which answers as if no link were visited, as does every
+    /// selector match, so neither a script's <c>getComputedStyle</c> nor a selector can reveal the history. Without a visited-link function this is
+    /// <see cref="GetStyle(Node)"/>. The second cascade is made on first use and kept with this object.
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <exception cref="ArgumentException">The node is not an element of this document.</exception>
+    public ComputedStyle GetVisitedStyle(Node element)
+    {
+        if (_context.VisitedLinks is null)
+        {
+            return GetStyle(element);
+        }
+
+        DocumentStyles pass = _visitedPass ??= Create(_doc, _context with { VisitedPass = true }, _options);
+        return pass.GetStyle(element);
+    }
+
+    /// <summary>
     /// The computed style of an element when the caller supplies values for some custom properties (see <see cref="CustomPropertyOverrides"/>):
     /// animated values that sit in the animation origin of the cascade, so <c>var()</c> in standard properties, registered-property computation and
     /// inheritance into descendants all follow them. Elements the overrides do not reach (not an overridden element and not below one) return the

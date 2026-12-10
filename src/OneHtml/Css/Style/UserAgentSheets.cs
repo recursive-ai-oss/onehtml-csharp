@@ -154,7 +154,7 @@ internal static class PresentationalHints
 
                 break;
             case "a" or "area":
-                // HTML 15.3.1 "Page": the body element's link attribute colours the unvisited links of the document. (:visited never matches here.)
+                // HTML 15.3.1 "Page": the body element's link attribute colours the unvisited links of the document. (:visited matches only in the host's visited pass, see DocumentStyles.GetVisitedStyle.)
                 if (element.HasAttribute("href") && BodyOf(element) is { IsNull: false } body && body.GetAttribute("link") is { } link && TryLegacyColor(link, out string lc))
                 {
                     Append(ref sb, "color", lc);

@@ -125,7 +125,7 @@ internal sealed class RuleIndex
                     // the name in lower case, others as written; the bucket is the lower-cased name and lookups fold the element's names.
                     Bucket(_byAttribute, p.LowerName).Add(rs);
                     return true;
-                case SimpleKind.PseudoClass when p.Pseudo is PseudoKind.Link or PseudoKind.AnyLink:
+                case SimpleKind.PseudoClass when p.Pseudo is PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Visited:
                     // HTML section 4.16.3: :link and :any-link match a and area elements that have an href attribute.
                     Bucket(_byAttribute, "href").Add(rs);
                     return true;

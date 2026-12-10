@@ -40,6 +40,27 @@ public sealed class ChromeFixTests
         export.RootElement.GetProperty("nodes")[node.Id].GetProperty("role").GetProperty("value").GetString()!;
 
     [Fact]
+    public void A_roleless_live_region_is_in_the_tree_and_its_descendants_know_their_region()
+    {
+        (Document doc, AccessibilityTree tree, _) = Build("<div id=a aria-live=assertive aria-atomic=true aria-relevant=text><span id=b>x</span><p id=n aria-live=off><i id=o>y</i></p></div><span id=s aria-live=polite aria-busy=true>z</span><div id=d aria-atomic=true>w</div>");
+        AxNode a = Find(doc, tree, "#a");
+        Assert.False(a.IsIgnored);
+        Assert.Equal("assertive", a.States.Live);
+        Assert.Equal(true, a.States.Atomic);
+        Assert.Equal("text", a.States.Relevant);
+        AxNode span = Find(doc, tree, "#s");
+        Assert.False(span.IsIgnored);
+        Assert.Equal("polite", span.States.Live);
+        Assert.True(span.States.Busy);
+        Assert.True(span.ContainerBusy);
+        Assert.False(Find(doc, tree, "#d").IsIgnored);
+        Assert.Null(Find(doc, tree, "#d").LiveRegion);
+        Assert.Same(a, Find(doc, tree, "#b").LiveRegion);
+        Assert.Null(Find(doc, tree, "#n").LiveRegion);
+        Assert.Null(Find(doc, tree, "#o").LiveRegion);
+    }
+
+    [Fact]
     public void HasPopup_true_is_menu_and_a_list_autocomplete_opens_a_listbox()
     {
         (Document doc, AccessibilityTree tree, _) = Build("<div id=a role=button aria-haspopup=true>a</div><div id=b role=button aria-haspopup=dialog>b</div><input id=c role=combobox aria-autocomplete=list><input id=d role=combobox aria-autocomplete=both>");

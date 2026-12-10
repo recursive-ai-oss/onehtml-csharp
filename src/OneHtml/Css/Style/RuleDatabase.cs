@@ -777,7 +777,9 @@ internal sealed class RuleGatherer
 
         if (_opts.IncludeUserAgentSheet)
         {
-            if (SharedUserAgentRules.For(_db.Quirks) is { } shared && shared.Rules.Count <= _opts.MaxRules && shared.Sheets.Count <= _opts.MaxSheets && shared.KeyframeEntries.Count <= _opts.MaxRules)
+            // The shared rules were gathered under the default media features. The user-agent sheet has one media-dependent rule (links under
+            // forced colors), so a context with forced colors on gathers its own.
+            if (!_ctx.Media.ForcedColors && SharedUserAgentRules.For(_db.Quirks) is { } shared && shared.Rules.Count <= _opts.MaxRules && shared.Sheets.Count <= _opts.MaxSheets && shared.KeyframeEntries.Count <= _opts.MaxRules)
             {
                 UseShared(shared);
             }
@@ -2160,7 +2162,7 @@ internal sealed class RuleGatherer
 
     // The state a rule can read that is not in the document's attributes: interaction state, and form state scripts and users change.
     private const SelectorDependencies StateDeps =
-        SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Focus | SelectorDependencies.FocusWithin | SelectorDependencies.Target | SelectorDependencies.ScriptFormState;
+        SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Focus | SelectorDependencies.FocusWithin | SelectorDependencies.Target | SelectorDependencies.ScriptFormState | SelectorDependencies.HostState;
 
     // True when a state pseudo-class sits inside the argument of :is(), :where(), :not() or :nth-*(of) in a selector with a combinator
     // ("a:not(.x:hover b)"). The element that matches is then not on the chain the state moved along, so the anchors cannot find it and

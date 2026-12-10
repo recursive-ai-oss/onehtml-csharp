@@ -8,7 +8,7 @@ namespace RecursiveAI.OneHtml.Css;
 /// <summary>The user-agent sheets, parsed once: the CSS of the HTML Standard's Rendering section (see <c>docs/cascade.md</c>).</summary>
 internal static class UserAgentSheets
 {
-    private static readonly Lazy<Stylesheet> StandardSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Standard + FormControlDefaults + SvgDefaults + PseudoElementDefaults, "about:user-agent", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<Stylesheet> StandardSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Standard + FormControlDefaults + SvgDefaults + PseudoElementDefaults + ForcedColorsDefaults, "about:user-agent", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly Lazy<Stylesheet> QuirksSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Quirks, "about:user-agent-quirks", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
 
     // What Chrome's computed style of a form control shows beyond the HTML Standard's rendering section (black-box, Chrome for Testing 156 on Linux with light colours):
@@ -52,6 +52,17 @@ internal static class UserAgentSheets
         input[type=range i]:disabled { color: rgb(197, 197, 197); background-color: transparent; }
         input:disabled, textarea:disabled, select:disabled, button:disabled { cursor: default; }
         select:disabled { color: rgb(128, 128, 128); opacity: 0.7; border-color: rgba(118, 118, 118, 0.3); }
+        """;
+
+    // CSS Color Adjust 1 section 3: under forced colors a link takes the system link colors, not the fixed blue, purple and red of the HTML Standard's
+    // rendering section (which are the same system colors' light-scheme values). Kept after the rendering rules so it wins at equal specificity.
+    private const string ForcedColorsDefaults = """
+
+        @media (forced-colors: active) {
+          :link { color: LinkText; }
+          :visited { color: VisitedText; }
+          :link:active, :visited:active { color: ActiveText; }
+        }
         """;
 
     // The default style sheet of SVG 2: the elements that establish a viewport clip to it, unless the svg element is the document element. `*|` because

@@ -354,6 +354,16 @@ media features. They feed the selector matcher's `InteractionState`:
   likewise.
 - `:target` and `:target-within`.
 - `:visited` never matches.
+- Host state (`FormStateKind.Playing` ... `VolumeLocked`, `Open`): `:playing`, `:paused`, `:seeking`, `:buffering`, `:stalled`, `:muted`
+  and `:volume-locked` match the elements the host marked, and `:open` matches `details[open]`, `dialog[open]` and any element the host
+  marked open (a `select` or input picker). See `mutable-document.md` (the `FormStateKind` table).
+
+**Forced colors and app regions.** `forced-color-adjust` (CSS Color Adjust 1 section 3.1: `auto`, `none`, `preserve-parent-color`; inherited,
+initial `auto`) is read through `ComputedStyle.ForcedColorAdjust`; the library does not recolor anything, a renderer's forced-colors pass
+checks it. With `MediaFeatures.ForcedColors` on, the user-agent sheet gives `:link` and `:visited` the system colors `LinkText` and
+`VisitedText` (`ActiveText` while active), which follow the used color scheme; the user-agent rules are then gathered per context instead
+of shared. `app-region` (`none`, `drag`, `no-drag`; `ComputedStyle.AppRegion`, with the `-webkit-app-region` alias) is a non-standard
+property that application shells use to mark the draggable parts of a frameless window; it is not inherited, and the library only parses it.
 - Script-driven state is invisible, so these results are CSS only.
 
 `WithContext` returns a view that keeps the base view's styles and stores new ones for the elements the new state can

@@ -50,6 +50,35 @@ public enum OverflowValue : byte
     Auto,
 }
 
+/// <summary>A <c>forced-color-adjust</c> keyword (CSS Color Adjust 1 section 3.1).</summary>
+public enum ForcedColorAdjustValue : byte
+{
+    /// <summary><c>auto</c>: under forced colors the user agent replaces the element's colors with the user's palette.</summary>
+    Auto,
+
+    /// <summary><c>none</c>: the element keeps its author colors under forced colors.</summary>
+    None,
+
+    /// <summary><c>preserve-parent-color</c>: like <c>none</c>, but the <c>color</c> keeps the parent's forced value, so text stays readable on the forced background.</summary>
+    PreserveParentColor,
+}
+
+/// <summary>
+/// An <c>app-region</c> keyword. A non-standard property that application shells use to mark the parts of a frameless window that
+/// drag it (<c>drag</c>) and the parts inside those that stay clickable (<c>no-drag</c>).
+/// </summary>
+public enum AppRegionValue : byte
+{
+    /// <summary><c>none</c>: the element is not part of a drag region.</summary>
+    None,
+
+    /// <summary><c>drag</c>: the element's border box moves the window.</summary>
+    Drag,
+
+    /// <summary><c>no-drag</c>: the element's border box is cut out of a drag region.</summary>
+    NoDrag,
+}
+
 /// <summary>A <c>pointer-events</c> keyword (SVG 2 §... and CSS UI 4 §6.1).</summary>
 public enum PointerEventsValue : byte
 {
@@ -539,6 +568,58 @@ public static class TypedProperties
         // CSS Overflow 3 section 3.1 legacy value: `overlay` behaves as `auto`, so it computes to `auto`.
         result = w switch { "visible" => OverflowValue.Visible, "hidden" => OverflowValue.Hidden, "clip" => OverflowValue.Clip, "scroll" => OverflowValue.Scroll, _ => OverflowValue.Auto };
         return true;
+    }
+
+    /// <summary>Parses <c>forced-color-adjust</c>; keyword case is ignored.</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="result">The keyword.</param>
+    public static bool TryParseForcedColorAdjust(ComponentValueList value, out ForcedColorAdjustValue result)
+    {
+        result = default;
+        if (!OneIdent(value, out _, out string w))
+        {
+            return false;
+        }
+
+        switch (w)
+        {
+            case "auto":
+                return true;
+            case "none":
+                result = ForcedColorAdjustValue.None;
+                return true;
+            case "preserve-parent-color":
+                result = ForcedColorAdjustValue.PreserveParentColor;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Parses <c>app-region</c>; keyword case is ignored.</summary>
+    /// <param name="value">The value.</param>
+    /// <param name="result">The keyword.</param>
+    public static bool TryParseAppRegion(ComponentValueList value, out AppRegionValue result)
+    {
+        result = default;
+        if (!OneIdent(value, out _, out string w))
+        {
+            return false;
+        }
+
+        switch (w)
+        {
+            case "none":
+                return true;
+            case "drag":
+                result = AppRegionValue.Drag;
+                return true;
+            case "no-drag":
+                result = AppRegionValue.NoDrag;
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>Parses <c>pointer-events</c>; keyword case is ignored.</summary>

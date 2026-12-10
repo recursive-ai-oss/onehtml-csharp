@@ -141,6 +141,12 @@ public enum SelectorDependencies
     /// <summary><c>:defined</c> or <c>:state()</c>: the result follows an element's custom element state, which a restyle is told about through the commit's list of custom element changes rather than through attributes.</summary>
     CustomState = 16384,
 
+    /// <summary>
+    /// A pseudo-class that reads state the host supplies about an element through <see cref="FormStateOverrides" /> (<c>:playing</c>, <c>:paused</c>, <c>:seeking</c>, <c>:buffering</c>, <c>:stalled</c>,
+    /// <c>:muted</c>, <c>:volume-locked</c>, and <c>:open</c> for a picker): its result can change with a <see cref="FormStateChange"/>.
+    /// </summary>
+    HostState = 32768,
+
     /// <summary>A selector that can never match an element in this library (pseudo-elements, <c>:visited</c>, <c>:autofill</c>, …).</summary>
     NeverMatches = 4096,
 }
@@ -375,7 +381,7 @@ internal sealed class SelectorBulkCache
     public HashSet<ComplexSelector> StaleHasMarks { get; } = [];
 
     private const SelectorDependencies StateDeps =
-        SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Focus | SelectorDependencies.FocusWithin | SelectorDependencies.Target | SelectorDependencies.ScriptFormState;
+        SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Focus | SelectorDependencies.FocusWithin | SelectorDependencies.Target | SelectorDependencies.ScriptFormState | SelectorDependencies.HostState;
 
     /// <summary>
     /// Drops what the cache learned under the old interaction state: the marks of <c>:has()</c> arguments and the <c>:nth-*(of S)</c> tables

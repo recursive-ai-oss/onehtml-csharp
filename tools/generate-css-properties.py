@@ -52,6 +52,9 @@ OVERRIDES = [
      "longhands": ["grid-template-rows", "grid-template-columns", "grid-template-areas", "grid-lanes-direction"],
      "syntax": "[ <'grid-template-areas'> || <track-list> || <'grid-lanes-direction'> ]"},
     {"name": "-webkit-box-direction", "initial": "normal", "inherited": "no", "syntax": "normal | reverse"},
+    # Non-standard (no specification): marks the draggable regions of a frameless application window. Not inherited.
+    {"name": "app-region", "initial": "none", "inherited": "no", "syntax": "none | drag | no-drag"},
+    {"name": "-webkit-app-region", "legacyAliasOf": "app-region", "syntax": "none | drag | no-drag"},
 ]
 
 

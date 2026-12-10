@@ -42,6 +42,33 @@ public enum FormStateKind : byte
     /// <c>:invalid</c> and the accessibility tree's value read it.
     /// </summary>
     Value = 7,
+
+    /// <summary>Host state of a media element for <c>:playing</c> (Selectors 4, resource states): true when the element is in the state; fed by the host, which owns the media clock.</summary>
+    Playing = 8,
+
+    /// <summary>Host state of a media element for <c>:paused</c> (Selectors 4, resource states): true when the element is in the state; fed by the host, which owns the media clock.</summary>
+    Paused = 9,
+
+    /// <summary>Host state of a media element for <c>:seeking</c> (Selectors 4, resource states): true when the element is in the state; fed by the host, which owns the media clock.</summary>
+    Seeking = 10,
+
+    /// <summary>Host state of a media element for <c>:buffering</c> (Selectors 4, resource states): true when the element is in the state; fed by the host, which owns the media clock.</summary>
+    Buffering = 11,
+
+    /// <summary>Host state of a media element for <c>:stalled</c> (Selectors 4, resource states): true when the element is in the state; fed by the host, which owns the media clock.</summary>
+    Stalled = 12,
+
+    /// <summary>Host state of a media element for <c>:muted</c> (Selectors 4, resource states): true when the element is in the state; fed by the host, which owns the media clock.</summary>
+    Muted = 13,
+
+    /// <summary>Host state of a media element for <c>:volume-locked</c> (Selectors 4, resource states): true when the element is in the state; fed by the host, which owns the media clock.</summary>
+    VolumeLocked = 14,
+
+    /// <summary>
+    /// Whether the picker or popup of an element is open, for <c>:open</c> (Selectors 4, HTML): a <c>select</c> or an <c>input</c> whose picker the host shows. An element that
+    /// has a value here uses it in place of its <c>open</c> attribute, so a host can also close a <c>details</c> or <c>dialog</c> in style without touching the attribute.
+    /// </summary>
+    Open = 15,
 }
 
 /// <summary>
@@ -127,6 +154,46 @@ public readonly struct FormStateChange
     /// <param name="element">The element.</param>
     /// <param name="value">The state, or <see langword="null"/> for not modal.</param>
     public static FormStateChange Modal(Node element, bool? value) => new(element, FormStateKind.Modal, value);
+
+    /// <summary>Sets the host state behind <c>:playing</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True when the element is in the state, or <see langword="null"/> for not.</param>
+    public static FormStateChange Playing(Node element, bool? value) => new(element, FormStateKind.Playing, value);
+
+    /// <summary>Sets the host state behind <c>:paused</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True when the element is in the state, or <see langword="null"/> for not.</param>
+    public static FormStateChange Paused(Node element, bool? value) => new(element, FormStateKind.Paused, value);
+
+    /// <summary>Sets the host state behind <c>:seeking</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True when the element is in the state, or <see langword="null"/> for not.</param>
+    public static FormStateChange Seeking(Node element, bool? value) => new(element, FormStateKind.Seeking, value);
+
+    /// <summary>Sets the host state behind <c>:buffering</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True when the element is in the state, or <see langword="null"/> for not.</param>
+    public static FormStateChange Buffering(Node element, bool? value) => new(element, FormStateKind.Buffering, value);
+
+    /// <summary>Sets the host state behind <c>:stalled</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True when the element is in the state, or <see langword="null"/> for not.</param>
+    public static FormStateChange Stalled(Node element, bool? value) => new(element, FormStateKind.Stalled, value);
+
+    /// <summary>Sets the host state behind <c>:muted</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True when the element is in the state, or <see langword="null"/> for not.</param>
+    public static FormStateChange Muted(Node element, bool? value) => new(element, FormStateKind.Muted, value);
+
+    /// <summary>Sets the host state behind <c>:volume-locked</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True when the element is in the state, or <see langword="null"/> for not.</param>
+    public static FormStateChange VolumeLocked(Node element, bool? value) => new(element, FormStateKind.VolumeLocked, value);
+
+    /// <summary>Sets the host state behind <c>:open</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True when the element is in the state, or <see langword="null"/> for not.</param>
+    public static FormStateChange Open(Node element, bool? value) => new(element, FormStateKind.Open, value);
 }
 
 /// <summary>
@@ -169,19 +236,27 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     private const int PopoverOpenShift = 10;
     private const int ModalShift = 12;
     private const int ValueShift = 14;
+    private const int PlayingShift = 16;
+    private const int PausedShift = 18;
+    private const int SeekingShift = 20;
+    private const int BufferingShift = 22;
+    private const int StalledShift = 24;
+    private const int MutedShift = 26;
+    private const int VolumeLockedShift = 28;
+    private const int OpenShift = 30;
 
     /// <summary>No overrides.</summary>
     public static FormStateOverrides Empty { get; } = new(null, null);
 
     private readonly Document? _doc;
-    private readonly Dictionary<int, ushort>? _sparse;
-    private readonly ushort[]? _dense;
+    private readonly Dictionary<int, uint>? _sparse;
+    private readonly uint[]? _dense;
     private Dictionary<int, string>? _text;
     private Dictionary<int, int>? _deltaSparse;
     private int[]? _deltaDense;
     private int _count;
 
-    private FormStateOverrides(Document? doc, Dictionary<int, ushort>? sparse)
+    private FormStateOverrides(Document? doc, Dictionary<int, uint>? sparse)
     {
         _doc = doc;
         _sparse = sparse;
@@ -191,7 +266,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     private FormStateOverrides(Document doc)
     {
         _doc = doc;
-        _dense = new ushort[doc.NodeCount];
+        _dense = new uint[doc.NodeCount];
         _deltaDense = new int[doc.Index.Forms.RadioGroupMembers.Length];
     }
 
@@ -225,6 +300,87 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <param name="element">The element.</param>
     public bool? GetPopoverOpen(Node element) => Decode(Read(element), PopoverOpenShift);
 
+
+    /// <summary>The host state behind <c>:playing</c> of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetPlaying(Node element) => Decode(Read(element), PlayingShift);
+
+    /// <summary>These overrides with the host state behind <c>:playing</c> of one element changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithPlaying(Node element, bool? value) => With(FormStateChange.Playing(element, value));
+
+    /// <summary>The host state behind <c>:paused</c> of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetPaused(Node element) => Decode(Read(element), PausedShift);
+
+    /// <summary>These overrides with the host state behind <c>:paused</c> of one element changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithPaused(Node element, bool? value) => With(FormStateChange.Paused(element, value));
+
+    /// <summary>The host state behind <c>:seeking</c> of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetSeeking(Node element) => Decode(Read(element), SeekingShift);
+
+    /// <summary>These overrides with the host state behind <c>:seeking</c> of one element changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithSeeking(Node element, bool? value) => With(FormStateChange.Seeking(element, value));
+
+    /// <summary>The host state behind <c>:buffering</c> of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetBuffering(Node element) => Decode(Read(element), BufferingShift);
+
+    /// <summary>These overrides with the host state behind <c>:buffering</c> of one element changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithBuffering(Node element, bool? value) => With(FormStateChange.Buffering(element, value));
+
+    /// <summary>The host state behind <c>:stalled</c> of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetStalled(Node element) => Decode(Read(element), StalledShift);
+
+    /// <summary>These overrides with the host state behind <c>:stalled</c> of one element changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithStalled(Node element, bool? value) => With(FormStateChange.Stalled(element, value));
+
+    /// <summary>The host state behind <c>:muted</c> of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetMuted(Node element) => Decode(Read(element), MutedShift);
+
+    /// <summary>These overrides with the host state behind <c>:muted</c> of one element changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithMuted(Node element, bool? value) => With(FormStateChange.Muted(element, value));
+
+    /// <summary>The host state behind <c>:volume-locked</c> of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetVolumeLocked(Node element) => Decode(Read(element), VolumeLockedShift);
+
+    /// <summary>These overrides with the host state behind <c>:volume-locked</c> of one element changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithVolumeLocked(Node element, bool? value) => With(FormStateChange.VolumeLocked(element, value));
+
+    /// <summary>The host state behind <c>:open</c> of an element, or <see langword="null"/> when not set.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetOpen(Node element) => Decode(Read(element), OpenShift);
+
+    /// <summary>These overrides with the host state behind <c>:open</c> of one element changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">The state, or <see langword="null"/> to remove it.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithOpen(Node element, bool? value) => With(FormStateChange.Open(element, value));
+
     /// <summary>The modal state of an element, or <see langword="null"/> when not set.</summary>
     /// <param name="element">The element.</param>
     public bool? GetModal(Node element) => Decode(Read(element), ModalShift);
@@ -247,7 +403,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
 
         var indices = new SortedSet<int>();
-        foreach ((int index, ushort flags) in Entries())
+        foreach ((int index, uint flags) in Entries())
         {
             if (other.Get(index) != flags || !string.Equals(TextOf(index), other.TextOf(index), StringComparison.Ordinal))
             {
@@ -255,7 +411,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
             }
         }
 
-        foreach ((int index, ushort flags) in other.Entries())
+        foreach ((int index, uint flags) in other.Entries())
         {
             if (Get(index) != flags || !string.Equals(TextOf(index), other.TextOf(index), StringComparison.Ordinal))
             {
@@ -346,7 +502,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
             return this;
         }
 
-        var copy = new FormStateOverrides(doc, _sparse is null ? [] : new Dictionary<int, ushort>(_sparse));
+        var copy = new FormStateOverrides(doc, _sparse is null ? [] : new Dictionary<int, uint>(_sparse));
         if (_deltaSparse is not null)
         {
             copy._deltaSparse = new Dictionary<int, int>(_deltaSparse);
@@ -396,7 +552,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
             return false;
         }
 
-        foreach ((int index, ushort flags) in Entries())
+        foreach ((int index, uint flags) in Entries())
         {
             if (other.Get(index) != flags || !string.Equals(TextOf(index), other.TextOf(index), StringComparison.Ordinal))
             {
@@ -414,9 +570,9 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     public override int GetHashCode()
     {
         int h = _count;
-        foreach ((int index, ushort flags) in Entries())
+        foreach ((int index, uint flags) in Entries())
         {
-            h += index * 31 + flags;
+            h += unchecked(index * 31 + (int)flags);
         }
 
         return h;
@@ -426,31 +582,35 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
 
     internal static FormStateOverrides CreateLive(Document doc) => new(doc);
 
-    internal ushort Get(int index)
+    internal uint Get(int index)
     {
         if (_dense is not null)
         {
-            return (uint)index < (uint)_dense.Length ? _dense[index] : (ushort)0;
+            return (uint)index < (uint)_dense.Length ? _dense[index] : (uint)0;
         }
 
-        return _sparse is not null && _sparse.TryGetValue(index, out ushort f) ? f : (ushort)0;
+        return _sparse is not null && _sparse.TryGetValue(index, out uint f) ? f : (uint)0;
     }
 
-    internal static bool? CheckedOf(ushort flags) => Decode(flags, CheckedShift);
+    internal static bool? CheckedOf(uint flags) => Decode(flags, CheckedShift);
 
-    internal static bool? DisabledOf(ushort flags) => Decode(flags, DisabledShift);
+    internal static bool? DisabledOf(uint flags) => Decode(flags, DisabledShift);
 
-    internal static bool? IndeterminateOf(ushort flags) => Decode(flags, IndeterminateShift);
+    internal static bool? IndeterminateOf(uint flags) => Decode(flags, IndeterminateShift);
 
-    internal static bool? ValidOf(ushort flags) => Decode(flags, ValidShift);
+    internal static bool? ValidOf(uint flags) => Decode(flags, ValidShift);
 
-    internal static bool? UserInteractedOf(ushort flags) => Decode(flags, UserInteractedShift);
+    internal static bool? UserInteractedOf(uint flags) => Decode(flags, UserInteractedShift);
 
-    internal static bool? PopoverOpenOf(ushort flags) => Decode(flags, PopoverOpenShift);
+    internal static bool? PopoverOpenOf(uint flags) => Decode(flags, PopoverOpenShift);
 
-    internal static bool? ModalOf(ushort flags) => Decode(flags, ModalShift);
+    internal static bool? ModalOf(uint flags) => Decode(flags, ModalShift);
 
-    internal static bool? HasValueOf(ushort flags) => Decode(flags, ValueShift);
+    internal static bool? HasValueOf(uint flags) => Decode(flags, ValueShift);
+
+    internal static bool? OpenOf(uint flags) => Decode(flags, OpenShift);
+
+    internal static bool? StateOf(uint flags, FormStateKind kind) => Decode(flags, (int)kind * 2);
 
     /// <summary>The text of the value override of an element, or null.</summary>
     internal string? TextOf(int index) => _text is not null && _text.TryGetValue(index, out string? t) ? t : null;
@@ -486,7 +646,8 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         FormStateKind.UserInteracted => UserInteractedShift,
         FormStateKind.PopoverOpen => PopoverOpenShift,
         FormStateKind.Value => ValueShift,
-        _ => ModalShift,
+        FormStateKind.Modal => ModalShift,
+        _ => (int)kind * 2,
     };
 
     /// <summary>The checked members a radio group gains (or loses, when negative) from the overrides, relative to its attributes.</summary>
@@ -509,8 +670,8 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     {
         int shift = ShiftOf(kind);
         int v = value is null ? 0 : value.Value ? 1 : 2;
-        ushort old = Get(index);
-        ushort now = (ushort)((old & ~(3 << shift)) | (v << shift));
+        uint old = Get(index);
+        uint now = (old & ~(3u << shift)) | ((uint)v << shift);
         if (old == now)
         {
             return false;
@@ -560,10 +721,10 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         return true;
     }
 
-    private static int EffectiveChecked(ushort flags, bool attribute) => Decode(flags, CheckedShift) is { } b ? (b ? 1 : 0) : (attribute ? 1 : 0);
+    private static int EffectiveChecked(uint flags, bool attribute) => Decode(flags, CheckedShift) is { } b ? (b ? 1 : 0) : (attribute ? 1 : 0);
 
     /// <summary>The elements with overrides and their flag bytes, in no defined order.</summary>
-    internal IEnumerable<(int Index, ushort Flags)> Entries()
+    internal IEnumerable<(int Index, uint Flags)> Entries()
     {
         if (_dense is not null)
         {
@@ -577,7 +738,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
         else if (_sparse is not null)
         {
-            foreach (KeyValuePair<int, ushort> kv in _sparse)
+            foreach (KeyValuePair<int, uint> kv in _sparse)
             {
                 yield return (kv.Key, kv.Value);
             }
@@ -593,7 +754,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
 
         var copy = new FormStateOverrides(_doc, []);
-        foreach ((int index, ushort flags) in Entries())
+        foreach ((int index, uint flags) in Entries())
         {
             copy.SetFlags(index, flags, TextOf(index));
         }
@@ -615,7 +776,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
 
         var copy = new FormStateOverrides(newDoc, []);
-        foreach ((int index, ushort flags) in Entries())
+        foreach ((int index, uint flags) in Entries())
         {
             int to = oldToNew is null ? index : index < oldToNew.Length ? oldToNew[index] : -1;
             if (to >= 0 && to < newDoc.NodeCount && newDoc.Arena.Kind[to] == (byte)NodeKind.Element)
@@ -630,7 +791,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <summary>Applies every override of <paramref name="other"/> (same document) to this in-place instance.</summary>
     internal void CopyFrom(FormStateOverrides other)
     {
-        foreach ((int index, ushort flags) in other.Entries())
+        foreach ((int index, uint flags) in other.Entries())
         {
             SetFlags(index, flags, other.TextOf(index));
         }
@@ -639,7 +800,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     internal bool? ValueOf(int index, FormStateKind kind) =>
         Decode(Get(index), ShiftOf(kind));
 
-    private void SetFlags(int index, ushort flags, string? text)
+    private void SetFlags(int index, uint flags, string? text)
     {
         SetText(index, text);
         Set(index, FormStateKind.Checked, Decode(flags, CheckedShift));
@@ -649,18 +810,22 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         Set(index, FormStateKind.UserInteracted, Decode(flags, UserInteractedShift));
         Set(index, FormStateKind.PopoverOpen, Decode(flags, PopoverOpenShift));
         Set(index, FormStateKind.Modal, Decode(flags, ModalShift));
+        for (int k = (int)FormStateKind.Playing; k <= (int)FormStateKind.Open; k++)
+        {
+            Set(index, (FormStateKind)k, Decode(flags, k * 2));
+        }
     }
 
-    private static bool? Decode(ushort flags, int shift) => ((flags >> shift) & 3) switch { 1 => true, 2 => false, _ => null };
+    private static bool? Decode(uint flags, int shift) => ((flags >> shift) & 3) switch { 1 => true, 2 => false, _ => null };
 
-    private ushort Read(Node element)
+    private uint Read(Node element)
     {
         if (element.IsNull || !element.IsElement)
         {
             throw new ArgumentException("The node is not an element.", nameof(element));
         }
 
-        return _count == 0 || !ReferenceEquals(element.Document, _doc) ? (ushort)0 : Get(element.Index);
+        return _count == 0 || !ReferenceEquals(element.Document, _doc) ? (uint)0 : Get(element.Index);
     }
 
     private static void Check(Node element, ref Document? doc)

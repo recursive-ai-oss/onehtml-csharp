@@ -12,7 +12,7 @@ public sealed partial class ComputedStyle
     private const int KDisplay = 0, KVisibility = 1, KOpacity = 2, KBackgroundColor = 3, KOutlineColor = 4, KFontStyle = 5, KFontFamily = 6,
         KPosition = 7, KTop = 8, KRight = 9, KBottom = 10, KLeft = 11, KOverflowX = 12, KOverflowY = 13, KPointerEvents = 14, KSpeak = 15,
         KContent = 16, KClip = 17, KOutlineStyle = 18, KOutlineWidth = 19, KOutlineOffset = 20, KClipPath = 21, KBackgroundImage = 22,
-        KSpeakAs = 23, KRunningName = 24, KZoom = 25, KOutlineOffsetInset = 26, KOutlineColorAuto = 27, KCount = 28;
+        KSpeakAs = 23, KRunningName = 24, KZoom = 25, KOutlineOffsetInset = 26, KOutlineColorAuto = 27, KForcedColorAdjust = 28, KAppRegion = 29, KCount = 30;
 
     internal const int DeclColor = 1, DeclFontSize = 2, DeclFontWeight = 4;
 
@@ -179,6 +179,15 @@ public sealed partial class ComputedStyle
 
     /// <summary>The <c>pointer-events</c> keyword.</summary>
     public PointerEventsValue PointerEvents => Parse<PointerEventsValue>(PropertyIds.Get("pointer-events"), KPointerEvents, TypedProperties.TryParsePointerEvents, default, "auto");
+
+    /// <summary>
+    /// The computed <c>forced-color-adjust</c> (CSS Color Adjust 1 section 3.1): inherited, <c>auto</c> by default. A renderer's forced-colors pass leaves an element
+    /// alone unless this is <see cref="ForcedColorAdjustValue.Auto"/>.
+    /// </summary>
+    public ForcedColorAdjustValue ForcedColorAdjust => Parse<ForcedColorAdjustValue>(PropertyIds.Get("forced-color-adjust"), KForcedColorAdjust, TypedProperties.TryParseForcedColorAdjust, default, "auto");
+
+    /// <summary>The <c>app-region</c> of the element (non-standard; see <see cref="AppRegionValue"/>). Not inherited; <see cref="AppRegionValue.None"/> by default.</summary>
+    public AppRegionValue AppRegion => Parse<AppRegionValue>(PropertyIds.Get("app-region"), KAppRegion, TypedProperties.TryParseAppRegion, default, "none");
 
     /// <summary>The <c>speak</c> keyword (<c>auto</c>, <c>never</c> or <c>always</c>).</summary>
     public string Speak => Parse<string>(PropertyIds.Get("speak"), KSpeak, TypedProperties.TryParseSpeak, "auto", "auto");

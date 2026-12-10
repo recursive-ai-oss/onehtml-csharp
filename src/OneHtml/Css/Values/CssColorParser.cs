@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -14,6 +15,12 @@ internal static class CssColorParser
 
     private static readonly FrozenDictionary<string, int> Named = BuildNamed();
     private static readonly FrozenDictionary<string, int> System = BuildSystem();
+    private static readonly FrozenDictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> SystemByName =
+        System.Keys.ToFrozenDictionary(static k => k, static k => k, StringComparer.OrdinalIgnoreCase).GetAlternateLookup<ReadOnlySpan<char>>();
+
+    /// <summary>The canonical spelling of a system color keyword (CSS Color 4 section 6.2, deprecated names included), or null when the name is not one. Allocation-free.</summary>
+    internal static string? SystemColorName(ReadOnlySpan<char> name) =>
+        SystemByName.TryGetValue(name, out string? canonical) ? canonical : null;
 
     private static FrozenDictionary<string, int> BuildNamed()
     {

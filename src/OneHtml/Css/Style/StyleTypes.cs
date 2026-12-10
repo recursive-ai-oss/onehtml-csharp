@@ -372,7 +372,56 @@ public sealed class StyleValue
     internal AttrScope? NewAttrScope() => NeedsAttrs && !AttrElement.IsNull ? new AttrScope(AttrElement.GetAttribute) : null;
 
     /// <summary>This value made for an element, so substitution can read its attributes. Styles are shared by value, so the caller interns the result per attribute signature.</summary>
-    internal StyleValue ForElement(Node element) => new(PropertyId, CustomName, Tokens, Keyword, Declaration, Pending, _text) { NeedsAttrs = NeedsAttrs, AttrElement = element };
+    internal StyleValue ForElement(Node element) => new(PropertyId, CustomName, Tokens, Keyword, Declaration, Pending, _text) { NeedsAttrs = NeedsAttrs, AttrElement = element, RolledBackFrom = RolledBackFrom };
+
+    /// <summary>For a value a rollback keyword (<c>revert</c>, <c>revert-layer</c>, <c>revert-rule</c>) chose: the declaration's value that held the keyword. The value itself is the declaration the rollback fell back to.</summary>
+    internal StyleValue? RolledBackFrom { get; init; }
+
+    private (StyleValue From, StyleValue Result)[]? _rollbackVariants;
+
+    /// <summary>
+    /// This value, as chosen by the rollback keyword in <paramref name="from"/>: a copy that remembers it, so a style can say how the property was
+    /// specified. Copies are kept per keyword value, so elements rolling back the same way still share a style. Pass <c>this == from</c> when
+    /// nothing was left to fall back to, which is the same as <c>unset</c>.
+    /// </summary>
+    internal StyleValue RolledBack(StyleValue from)
+    {
+        (StyleValue From, StyleValue Result)[]? list = System.Threading.Volatile.Read(ref _rollbackVariants);
+        if (list is not null)
+        {
+            foreach ((StyleValue f, StyleValue r) in list)
+            {
+                if (ReferenceEquals(f, from))
+                {
+                    return r;
+                }
+            }
+        }
+
+        StyleValue made = ReferenceEquals(this, from)
+            ? new StyleValue(PropertyId, CustomName, Tokens, CssWideKeyword.Unset, Declaration, false, _text) { RolledBackFrom = from }
+            : new StyleValue(PropertyId, CustomName, Tokens, Keyword, Declaration, Pending, _text) { NeedsAttrs = NeedsAttrs, AttrElement = AttrElement, RolledBackFrom = from };
+        while (true)
+        {
+            (StyleValue From, StyleValue Result)[]? seen = System.Threading.Volatile.Read(ref _rollbackVariants);
+            int n = seen?.Length ?? 0;
+            var next = new (StyleValue From, StyleValue Result)[n + 1];
+            seen?.CopyTo(next, 0);
+            next[n] = (from, made);
+            if (System.Threading.Interlocked.CompareExchange(ref _rollbackVariants, next, seen) == seen)
+            {
+                return made;
+            }
+
+            foreach ((StyleValue f, StyleValue r) in System.Threading.Volatile.Read(ref _rollbackVariants)!)
+            {
+                if (ReferenceEquals(f, from))
+                {
+                    return r;
+                }
+            }
+        }
+    }
 
     /// <summary>This value with another keyword, for an <c>attr()</c> that substituted to a CSS-wide keyword.</summary>
     internal StyleValue WithKeyword(CssWideKeyword keyword) => new(PropertyId, CustomName, Tokens, keyword, Declaration, false, _text) { NeedsAttrs = false };
@@ -438,3 +487,30 @@ internal sealed class ShapeSeed
 
     public required int[] Parents { get; init; }
 }
+
+/// <summary>How a property's computed value was specified (see <see cref="ComputedStyle.GetSpecified(string)"/>).</summary>
+public enum SpecifiedKind : byte
+{
+    /// <summary>No declaration won: the property has its initial value, or inherits it from the parent.</summary>
+    None,
+
+    /// <summary>A declaration with an ordinary value won. <see cref="SpecifiedValue.Origin"/> tells whether it is the user-agent's, the user's or the author's.</summary>
+    Value,
+
+    /// <summary>A declaration whose value is a system color keyword won (CSS Color 4 section 6.2); <see cref="SpecifiedValue.SystemColor"/> names it.</summary>
+    SystemColor,
+
+    /// <summary>A declaration whose value is a CSS-wide keyword won; <see cref="SpecifiedValue.Keyword"/> says which.</summary>
+    CssWide,
+}
+
+/// <summary>
+/// How the cascade's winning declaration for a property specified its value: what a renderer needs to apply CSS Color Adjustment 1 forced
+/// colors, which treat a system color keyword and a CSS-wide keyword differently from an author's color.
+/// </summary>
+/// <param name="Kind">What kind of value won.</param>
+/// <param name="Origin">The origin of the winning declaration; <see cref="StyleOrigin.UserAgent"/> when <paramref name="Kind"/> is <see cref="SpecifiedKind.None"/>. For a CSS-wide <c>revert</c> it is the origin of the declaration that said <c>revert</c>.</param>
+/// <param name="IsImportant">True when the winning declaration is <c>!important</c>.</param>
+/// <param name="Keyword">The CSS-wide keyword for <see cref="SpecifiedKind.CssWide"/>, otherwise <see cref="CssWideKeyword.None"/>.</param>
+/// <param name="SystemColor">The system color keyword in its canonical spelling (<c>CanvasText</c>, <c>LinkText</c>, ...) for <see cref="SpecifiedKind.SystemColor"/>, otherwise null.</param>
+public readonly record struct SpecifiedValue(SpecifiedKind Kind, StyleOrigin Origin, bool IsImportant, CssWideKeyword Keyword, string? SystemColor);

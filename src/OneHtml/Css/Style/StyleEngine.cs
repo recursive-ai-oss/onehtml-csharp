@@ -1490,11 +1490,15 @@ internal sealed class StyleEngine
                 Cand? r = Rescan(s, id, id, null, mode, c);
                 if (r is { } rc)
                 {
+                    // The winner is the declaration the rollback fell back to; the value remembers the keyword for ComputedStyle.GetSpecified.
+                    rc.V = rc.V!.RolledBack(c.V!);
                     s.Best[id] = rc;
                 }
                 else
                 {
-                    s.Stamp[id] = 0;
+                    // Nothing left to fall back to: the property is unset, which the value says while remembering the keyword.
+                    c.V = c.V!.RolledBack(c.V!);
+                    s.Best[id] = c;
                 }
             }
         }

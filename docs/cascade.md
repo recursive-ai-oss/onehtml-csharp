@@ -117,6 +117,22 @@ parse time for well-formed `var()` syntax; the fallback of a `var()` may not con
 **Provenance.** Each winning value keeps the declaration that supplied it (`DeclarationSource`). For rules from an inline
 `style` attribute or a presentational hint, `Owner` is the null node, because rules are shared by text between elements.
 
+## How a value was specified (`GetSpecified`)
+
+`ComputedStyle.GetSpecified(string property)` (or by id) says how the winning declaration of a longhand specified its value, which the computed value cannot: `a { color: CanvasText }` and `a { color: inherit }` can compute to the same color, but CSS Color Adjustment 1 section 3 treats them differently under forced colors.
+
+| `SpecifiedValue.Kind` | Meaning | Other fields |
+|---|---|---|
+| `None` | No declaration won: the initial value, or the parent's for an inherited property | all default |
+| `Value` | An ordinary value | `Origin` (`UserAgent`, `User`, `Author`), `IsImportant` |
+| `SystemColor` | The value is a system color keyword (CSS Color 4 section 6.2, deprecated names included) | `SystemColor` in canonical spelling (`CanvasText`), `Origin`, `IsImportant` |
+| `CssWide` | The value is `initial`, `inherit`, `unset`, `revert`, `revert-layer` or `revert-rule` | `Keyword`, `Origin`, `IsImportant` |
+
+- A shorthand reports through its longhands (`border-color: CanvasText red` makes `border-top-color` a system color and `border-right-color` a value); the shorthand's own name, a custom property and an unknown name report `None`. Logical names read through the writing mode.
+- `var()` and `attr()` report what they substituted to; one that is invalid at computed-value time reports `None`.
+- A rollback keyword reports as itself, with the `Origin` of the declaration that said it, although the value comes from the declaration it fell back to. With nothing to fall back to it computes as `unset`.
+- Origin means the origin of the declaration (presentational hints are author). Reading is a short scan of the style's winning declarations and allocates nothing; the cascade itself pays only when a rollback keyword is used (one shared copy of the winning value per keyword).
+
 ## Custom property overrides (animation and transition origins)
 
 A host that runs animations animates custom properties itself (CSS Properties and Values API 1 with Web Animations) and needs every standard property that

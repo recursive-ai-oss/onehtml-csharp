@@ -511,6 +511,71 @@ public sealed partial class ComputedStyle
         return sb.Append(sb.Length == 0 ? string.Empty : " ").Append(direction).ToString();
     }
 
+    /// <summary>
+    /// How the cascade specified a property: by a CSS-wide keyword (which), by a system color keyword (which), by an ordinary value of the
+    /// user-agent, user or author origin, or not at all. Read from the winning declaration, so <c>a { color: CanvasText }</c> and
+    /// <c>a { color: inherit }</c> differ although both can compute to the same color; a <c>var()</c> reports what it substituted to. A
+    /// rollback keyword (<c>revert</c>, <c>revert-layer</c>, <c>revert-rule</c>) reports as itself even though another declaration supplies the value.
+    /// For a shorthand's longhand (<c>border-top-color</c> for <c>border-color</c>) it is the declaration that set the longhand.
+    /// Allocation-free; call it on the UI thread or any thread, the style is immutable.
+    /// </summary>
+    /// <param name="property">A longhand property name, any ASCII case; aliases read their standard property. A shorthand or unknown name, or a custom property, reports <see cref="SpecifiedKind.None"/>.</param>
+    /// <returns>How the value was specified.</returns>
+    public SpecifiedValue GetSpecified(string property)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        int id = PropertyIds.Get(property);
+        return id < 0 ? default : GetSpecified(id);
+    }
+
+    /// <summary>As <see cref="GetSpecified(string)"/>, by property id (<see cref="PropertyTable.IdOf"/>); an id that is not a property reports <see cref="SpecifiedKind.None"/>.</summary>
+    /// <param name="propertyId">An id from <see cref="PropertyTable.IdOf"/>.</param>
+    /// <returns>How the value was specified.</returns>
+    public SpecifiedValue GetSpecified(int propertyId)
+    {
+        if ((uint)propertyId >= (uint)PropertyIds.Count)
+        {
+            return default;
+        }
+
+        int slot = LogicalMap.Physical(propertyId, _mode) is var p and >= 0 ? p : propertyId;
+        int at = Array.IndexOf(_keyIds, slot);
+        if (at < 0)
+        {
+            return default;
+        }
+
+        StyleValue v = _keyVals[at];
+        if (v.RolledBackFrom is { } from)
+        {
+            return new SpecifiedValue(SpecifiedKind.CssWide, from.Source?.Origin ?? StyleOrigin.Author, from.Source?.IsImportant ?? false, from.Keyword, null);
+        }
+
+        DeclarationSource? src = v.Source;
+        StyleOrigin origin = src?.Origin ?? StyleOrigin.UserAgent;
+        bool important = src?.IsImportant ?? false;
+        if (v.Keyword != CssWideKeyword.None)
+        {
+            return new SpecifiedValue(SpecifiedKind.CssWide, origin, important, v.Keyword, null);
+        }
+
+        // The computed value is what var() or attr() substituted to; an invalid substitution computes to the default, which nothing specified.
+        StyleValue resolved = Get(slot);
+        if (v.Pending && resolved.Source is null)
+        {
+            return default;
+        }
+
+        TokenRange r = TokenRange.Of(resolved.Tokens).Trim();
+        if (!r.IsEmpty && r.Next(r.From) == r.To && r.Kind(r.From) == CssTokenKind.Ident
+            && CssColorParser.SystemColorName(r.Name(r.From, out _)) is { } system)
+        {
+            return new SpecifiedValue(SpecifiedKind.SystemColor, origin, important, CssWideKeyword.None, system);
+        }
+
+        return new SpecifiedValue(SpecifiedKind.Value, origin, important, CssWideKeyword.None, null);
+    }
+
     /// <summary>Where a property's value was declared (see <see cref="StyleValue.Source"/>); null for an initial value or unknown property.</summary>
     /// <param name="property">A property name; custom properties included.</param>
     public DeclarationSource? GetSource(string property)

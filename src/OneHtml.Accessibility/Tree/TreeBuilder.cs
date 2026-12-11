@@ -1449,6 +1449,13 @@ internal sealed class TreeBuilder
         AddRelation(ref list, n, "aria-labelledby", AxRelationKind.LabelledBy, false);
         AddRelation(ref list, n, "aria-describedby", AxRelationKind.DescribedBy, false);
         AddRelation(ref list, n, "aria-details", AxRelationKind.Details, true);
+        if (list?.Exists(r => r.Kind == AxRelationKind.Details) != true && Aria.HtmlImplicitProperties.PopoverInvoked(el) is { IsNull: false } invoked
+            && (_styles.Context.HasFormState ? _styles.Context.FormState : null)?.GetPopoverOpen(invoked) is true && _byDom[invoked.Index] is { } popoverNode)
+        {
+            // A button whose popover is showing points at it as its details (Chromium); a closed popover is no relation.
+            (list ??= []).Add(new AxRelation(AxRelationKind.Details, "popovertarget", [invoked], [popoverNode], []));
+        }
+
         AddRelation(ref list, n, "aria-errormessage", AxRelationKind.ErrorMessage, true);
         AddRelation(ref list, n, "aria-flowto", AxRelationKind.FlowTo, true);
         AddRelation(ref list, n, "aria-activedescendant", AxRelationKind.ActiveDescendant, true);

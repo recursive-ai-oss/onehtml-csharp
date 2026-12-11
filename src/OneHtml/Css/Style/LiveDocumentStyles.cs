@@ -744,11 +744,12 @@ public sealed class LiveDocumentStyles
     public ComputedStyle? GetPseudoStyle(Node element, PseudoElementKind kind)
     {
         ComputedStyle style = GetStyle(element);
-        string name = PseudoNames.Of(kind);
-        if (!_engine.Db.PseudoIndex.ContainsKey(name) || PseudoNames.IsMissingBox(element, kind) || (kind == PseudoElementKind.Backdrop && !PseudoNames.InTopLayer(element, _cur)))
+        if (_engine.NoRuleStyles(kind) || PseudoNames.IsMissingBox(element, kind) || (kind == PseudoElementKind.Backdrop && !PseudoNames.InTopLayer(element, _cur)))
         {
             return null;
         }
+
+        string name = PseudoNames.Of(kind);
 
         if (PseudoNames.IsHighlight(kind))
         {

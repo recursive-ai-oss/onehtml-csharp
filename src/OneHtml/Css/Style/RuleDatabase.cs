@@ -42,6 +42,9 @@ internal sealed class RuleIndex
 
     private int OwnCount { get; set; }
 
+    /// <summary>True when this index holds selectors of its own, apart from the shared user-agent ones it builds on.</summary>
+    public bool HasOwnSelectors => OwnCount > 0;
+
     public void Add(RuleSel rs, SelectorKey key)
     {
         OwnCount++;

@@ -8,6 +8,8 @@
 
 Use it where you would reach for AngleSharp, HtmlAgilityPack or ExCSS: scraping and transforming HTML, extracting text, sanitising, checking or rewriting pages and stylesheets, and anything that needs to know which CSS rule wins on an element without a browser.
 
+This example needs `RecursiveAI.OneHtml` and `RecursiveAI.OneHtml.Accessibility`:
+
 ```csharp
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
@@ -34,11 +36,11 @@ foreach (AxNode node in tree.Nodes.Where(n => !n.IsIgnored && n.Role != "StaticT
 
 ## Why OneHtml
 
-- **It parses the way browsers do.** The WHATWG tokenizer and every insertion mode, with encoding sniffing, `<template>`, foreign content and fragment parsing. It passes html5lib-tests and the WPT parsing tests, and builds the same tree as AngleSharp on about 90% of a 13,857-page crawl, with every difference traced to a cause ([conformance](docs/conformance.md)).
-- **Fast.** About 3× AngleSharp's and 2.5× HtmlAgilityPack's speed parsing real pages from bytes, with less memory allocated ([method and numbers](docs/performance.md)).
-- **CSS that resolves like a browser's.** A CSS parser and the cascade for every known property: layers, `!important`, `var()`, shorthands, nesting, media and supports conditions, pseudo-classes under a viewport, focus and hover context. Selectors Level 4, with 2,537 WPT selector tests passing ([selectors](docs/selectors.md), [cascade](docs/cascade.md)).
-- **Edit without reformatting.** `doc.Apply(edits)` splices only the bytes an edit touches, re-parses and verifies the result, and returns a new snapshot; untouched markup and CSS stay byte-for-byte ([editing](docs/editing.md)).
-- **A mutable live DOM.** `MutableDocument` takes the DOM Standard's mutation methods, keeps node handles stable and returns a change set per commit, so styles and the accessibility tree update incrementally ([mutable DOM](docs/mutable-document.md)).
+- **It parses the way browsers do.** The WHATWG tokenizer and every insertion mode, with encoding sniffing, `<template>`, foreign content and fragment parsing. It passes html5lib-tests and the web-platform-tests parsing tests, and builds the same tree as AngleSharp on 12,469 of 13,857 crawled pages (about 90%), with every difference traced to a cause ([method and results](docs/anglesharp-differential.md)).
+- **Fast.** About 3× AngleSharp's and 2.5× HtmlAgilityPack's speed parsing 100 real pages (36 MB) from bytes, with less memory allocated ([hardware, method and numbers](docs/performance.md)).
+- **CSS that resolves like a browser's.** A CSS parser and the cascade for every known property: layers, `!important`, `var()`, shorthands, nesting, media and supports conditions, pseudo-classes under a viewport, focus and hover context. Selectors Level 4, with 2,537 web-platform-tests selector tests passing and 43 known failures listed ([selectors](docs/selectors.md); cascade results in [cascade](docs/cascade.md)).
+- **Edit without reformatting.** `doc.Apply(edits)` changes only the bytes an edit touches, re-parses to verify the result, and returns a new document; the rest of your markup and CSS stays exactly as written ([editing](docs/editing.md)).
+- **A mutable live DOM.** `MutableDocument` takes the DOM Standard's mutation methods, keeps node handles stable and reports what changed on each commit, so styles and the accessibility tree update incrementally ([mutable DOM](docs/mutable-document.md)).
 - **The accessibility tree, and checks on it.** Roles, names and states from WAI-ARIA 1.2, HTML-AAM and AccName 1.2 with Chromium's choices written down, plus a WCAG rule catalogue with axe-compatible and SARIF output, all without a browser ([tree](docs/accessibility-tree.md), [checker](docs/checker.md)).
 - **Safe on hostile input.** Bounds-checked managed code with no `unsafe`, and limits on depth, size and complexity checked before the work they guard. NativeAOT- and trim-compatible.
 
@@ -64,7 +66,9 @@ Targets `net10.0`. Runtime dependencies: the .NET base class library only.
 
 ## Edit and check
 
-An edit changes only the bytes it touches, and the old snapshot stays valid:
+Change a document without reformatting it, then check it for accessibility problems. The first example needs `RecursiveAI.OneHtml`, the second `RecursiveAI.OneHtml.Accessibility.Validation`.
+
+An edit changes only the bytes it touches, and the original document stays valid:
 
 ```csharp
 using RecursiveAI.OneHtml;
@@ -75,7 +79,7 @@ EditResult edit = doc.Apply(new[] { Edit.SetAttribute(link, "title", "A link") }
 byte[] output = edit.Document!.ToLosslessBytes();
 ```
 
-Check a page for accessibility problems and export the results:
+Check a page and export the results:
 
 ```csharp
 using RecursiveAI.OneHtml.Accessibility.Validation;
@@ -90,8 +94,8 @@ string sarif = report.ToSarifJson();
 
 ## Limits
 
-- No layout and no painting; layout-dependent results use `RenderedFacts` you capture from a browser.
-- No script (scripts are inert text) and no fetching: stylesheets and snapshots are supplied by the caller.
+- No layout and no painting; results that depend on layout need layout data you capture from a browser and pass in ([details](docs/rendered-facts.md)).
+- No script (scripts are inert text) and no fetching: linked stylesheets are supplied by the caller.
 - The checker decides what markup, the cascade and supplied facts can decide, and reports `needs-review` or `needs-render` for the rest.
 
 ## Documentation

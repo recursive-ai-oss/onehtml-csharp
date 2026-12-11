@@ -69,6 +69,10 @@ public class DeclarationSupportChromeTests
     [InlineData("interest-delay", "normal 1s")]
     [InlineData("appearance", "menulist-button")]
     [InlineData("appearance", "base-select")]
+    // CSS Forms 1 (a renderer lays controls out for it); Chrome 149 predates it.
+    [InlineData("appearance", "base")]
+    [InlineData("-webkit-appearance", "base")]
+    [InlineData("position-anchor", "match-parent")]
     [InlineData("-webkit-appearance", "button")]
     [InlineData("-webkit-transform", "rotate(1deg)")]
     [InlineData("-webkit-animation", "1s ease foo")]
@@ -158,6 +162,8 @@ public class DeclarationSupportChromeTests
 
     // The properties a browser checks when it parses the declaration drop a value outside their grammar in the cascade too.
     [Theory]
+    [InlineData("appearance", "base", true)]
+    [InlineData("position-anchor", "match-parent", true)]
     [InlineData("anchor-name", "a", false)]
     [InlineData("anchor-name", "--a, --b", true)]
     [InlineData("overscroll-behavior-x", "banana", false)]

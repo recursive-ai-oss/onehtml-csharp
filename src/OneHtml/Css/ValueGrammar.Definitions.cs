@@ -317,7 +317,7 @@ internal static partial class ValueGrammar
         // CSS Anchor Positioning 1.
         ["anchor-name"] = "none | <dashed-ident>#",
         ["anchor-scope"] = "none | all | <dashed-ident>#",
-        ["position-anchor"] = "auto | <dashed-ident> | none",
+        ["position-anchor"] = "auto | <dashed-ident> | none | match-parent",
         ["position-area"] = "<position-area>",
         ["position-try"] = "<'position-try-order'>? <'position-try-fallbacks'>",
         ["position-try-fallbacks"] = "none | [ [ <dashed-ident> || <try-tactic> ] | <position-area> ]#",
@@ -329,7 +329,8 @@ internal static partial class ValueGrammar
         ["overscroll-behavior"] = "[ contain | none | auto ]{1,2}",
         ["overscroll-behavior-x"] = "contain | none | auto",
         ["overscroll-behavior-y"] = "contain | none | auto",
-        ["appearance"] = "none | auto | base-select | <compat-auto> | <compat-special>",
+        // `base` is CSS Forms 1's opt-in to the base appearance; the engine lays form controls out for it.
+        ["appearance"] = "none | auto | base | base-select | <compat-auto> | <compat-special>",
         // CSS Multi-column 2 section 5.1: the integer form spans that many columns and `auto` is the current draft's. A zero or negative integer is invalid.
         ["column-span"] = "none | <integer [1,\u221E]> | all | auto",
         // CSS Containment 3 section 3.3: the name list is that of container-name, so `none` is a name only on its own.

@@ -31,6 +31,43 @@ public class ReadmeSampleTests
         Assert.StartsWith("<p>Hello <a href=/x", Encoding.UTF8.GetString(output), StringComparison.Ordinal);
     }
 
+    // README: parse, select, cascade and the accessibility tree in one page.
+    [Fact]
+    public void Readme_overview_sample()
+    {
+        Document doc = Document.Parse("""
+            <style>
+              .note { color: #b00; font-size: 1.25em }
+              p { margin: 0 0 1em }
+            </style>
+            <main><p class="note">Hello <a href="/docs">docs</a></p><button>Save</button></main>
+            """);
+
+        Node note = doc.Root.QuerySelector("main > p.note");       // selectors, Level 4
+        DocumentStyles styles = DocumentStyles.Create(doc);        // the cascade
+        ComputedStyle style = styles.GetStyle(note);
+        Console.WriteLine(style.GetPropertyValue("color"));          // #b00
+        Console.WriteLine(style.GetPropertyValue("margin-bottom"));  // 1em
+
+        AccessibilityTree tree = AccessibilityTree.Build(doc, styles);
+        foreach (AxNode node in tree.Nodes.Where(n => !n.IsIgnored && n.Role != "StaticText"))
+            Console.WriteLine($"{node.Role} \"{node.Name.Value}\"");  // RootWebArea, main, paragraph, link "docs", button "Save"
+
+        Assert.Contains(tree.Nodes, n => n.Role == "button" && n.Name.Value == "Save");
+        Assert.Contains(tree.Nodes, n => n.Role == "link" && n.Name.Value == "docs");
+    }
+
+    // README: the lossless edit, as the overview shows it.
+    [Fact]
+    public void Readme_edit_sample()
+    {
+        Document doc = Document.Parse("<p>Hello <a href=/x>world</a>");
+        Node link = doc.Root.QuerySelector("a[href]");
+        EditResult edit = doc.Apply(new[] { Edit.SetAttribute(link, "title", "A link") });
+        byte[] output = edit.Document!.ToLosslessBytes();   // the edited page as bytes; everything else is unchanged
+        Assert.Contains("title=\"A link\"", Encoding.UTF8.GetString(output), StringComparison.Ordinal);
+    }
+
     // OneHtml: styles under a style context.
     [Fact]
     public void Styles_sample()

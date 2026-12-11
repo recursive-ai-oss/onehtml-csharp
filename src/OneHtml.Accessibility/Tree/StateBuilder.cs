@@ -113,6 +113,14 @@ internal static class StateBuilder
             s.SetSize = setsize;
         }
 
+        // ---- grid and table positions (given; the tree computes the rest) ----
+        s.RowIndex = GivenInt(hasAria, el, role, "aria-rowindex", 1);
+        s.ColIndex = GivenInt(hasAria, el, role, "aria-colindex", 1);
+        s.RowCount = GivenInt(hasAria, el, role, "aria-rowcount", -1);
+        s.ColCount = GivenInt(hasAria, el, role, "aria-colcount", -1);
+        s.RowSpan = GivenInt(hasAria, el, role, "aria-rowspan", 0);
+        s.ColSpan = GivenInt(hasAria, el, role, "aria-colspan", 1);
+
         BuildRange(hasAria, el, role, native, html, roleName, markupFocusable, s);
 
         // ---- value ----
@@ -418,6 +426,10 @@ internal static class StateBuilder
         v = TreeText.AsciiLower(TreeText.Trim(v));
         return v.Length == 0 || v == "undefined" ? null : v;
     }
+
+    /// <summary>An integer attribute at least <paramref name="min"/> (WAI-ARIA 1.2 lower bounds); anything else counts as absent.</summary>
+    private static int? GivenInt(bool hasAria, Node el, AriaRole? role, string name, int min) =>
+        Aria(hasAria, el, role, name) is { } v && TryInt(v, out int x) && x >= min ? x : null;
 
     private static void BuildRange(bool hasAria, Node el, AriaRole? role, List<ImplicitProperty> nativeProps, bool html, string? roleName, bool focusable, AxStates s)
     {

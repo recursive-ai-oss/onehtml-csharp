@@ -279,6 +279,24 @@ public sealed class AxStates
     /// <summary>Size of the set, given or computed.</summary>
     public int? SetSize { get; internal set; }
 
+    /// <summary>Row position in a table or grid, counting from 1: <c>aria-rowindex</c> when given, otherwise worked out from the rows (HTML-AAM table rules). Set on rows and cells.</summary>
+    public int? RowIndex { get; internal set; }
+
+    /// <summary>Number of rows in a table or grid: <c>aria-rowcount</c> when given (-1 means unknown), otherwise the rows counted.</summary>
+    public int? RowCount { get; internal set; }
+
+    /// <summary>Column position of a cell, counting from 1: <c>aria-colindex</c> when given, otherwise where the cell sits after the spans of the cells before it.</summary>
+    public int? ColIndex { get; internal set; }
+
+    /// <summary>Number of columns in a table or grid: <c>aria-colcount</c> when given (-1 means unknown), otherwise the widest row.</summary>
+    public int? ColCount { get; internal set; }
+
+    /// <summary>Rows a cell spans: <c>aria-rowspan</c> or, on a <c>td</c> or <c>th</c>, its <c>rowspan</c> (0 reaches the end of the row group).</summary>
+    public int? RowSpan { get; internal set; }
+
+    /// <summary>Columns a cell spans: <c>aria-colspan</c> or, on a <c>td</c> or <c>th</c>, its <c>colspan</c>.</summary>
+    public int? ColSpan { get; internal set; }
+
     /// <summary>The current value of a range or the text value (<c>aria-valuenow</c> or native).</summary>
     public double? ValueNow { get; internal set; }
 

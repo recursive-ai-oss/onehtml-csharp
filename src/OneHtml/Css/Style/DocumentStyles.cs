@@ -492,12 +492,12 @@ public sealed class DocumentStyles
             throw new ArgumentException("The node is not an element of this document.", nameof(element));
         }
 
-        string name = PseudoNames.Of(kind);
-        if (!_engine.Db.PseudoIndex.ContainsKey(name) || PseudoNames.IsMissingBox(element, kind) || (kind == PseudoElementKind.Backdrop && !PseudoNames.InTopLayer(element, _match)))
+        if (_engine.NoRuleStyles(kind) || PseudoNames.IsMissingBox(element, kind) || (kind == PseudoElementKind.Backdrop && !PseudoNames.InTopLayer(element, _match)))
         {
             return null;
         }
 
+        string name = PseudoNames.Of(kind);
         long key = PseudoNames.Key(element.Index, kind);
         if (_pseudo.TryGetValue(key, out ComputedStyle? cached))
         {

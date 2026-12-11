@@ -197,7 +197,9 @@ internal sealed class StyleEngine
 
     private static readonly StyleValue?[] NoInherited = new StyleValue?[PropertyIds.InheritedIds.Length];
 
-    private readonly Dictionary<int, ComputedStyle> _cache = [];
+    // Shared computed styles by key hash; a hash's styles form a chain through CacheNext. Reads take no lock: a chain is published whole
+    // (CacheNext is set before the entry is) and never changes once published, so a read sees a complete chain or the older one.
+    private readonly ConcurrentDictionary<int, ComputedStyle> _cache = [];
     private readonly ConcurrentDictionary<string, StyleRule?> _inlineRules = new(StringComparer.Ordinal);
     private readonly CssParseOptions _parse;
     private readonly DeclarationValidator? _validator;
@@ -1077,6 +1079,51 @@ internal sealed class StyleEngine
         }
     }
 
+    // The rule index of each generated-box kind, looked up once instead of by name on every element. The set of names only grows while
+    // rules are gathered, so the table is rebuilt when the count of names differs from the one it was built for.
+    private sealed class KindRules
+    {
+        public int Names;
+        public readonly RuleIndex?[] Index = new RuleIndex?[(int)PseudoElementKind.ColumnScrollMarkerGroup + 1];
+    }
+
+    private KindRules? _kindRules;
+
+    private RuleIndex? PseudoRulesOf(PseudoElementKind kind)
+    {
+        KindRules? k = Volatile.Read(ref _kindRules);
+        if (k is null || k.Names != Db.PseudoIndex.Count)
+        {
+            k = new KindRules { Names = Db.PseudoIndex.Count };
+            for (int i = 0; i < k.Index.Length; i++)
+            {
+                Db.PseudoIndex.TryGetValue(PseudoNames.Of((PseudoElementKind)i), out k.Index[i]);
+            }
+
+            Volatile.Write(ref _kindRules, k);
+        }
+
+        if ((uint)kind >= (uint)k.Index.Length)
+        {
+            // Not a kind: the name lookup says so, as it always has.
+            _ = PseudoNames.Of(kind);
+            return null;
+        }
+
+        return k.Index[(int)kind];
+    }
+
+    /// <summary>
+    /// True when no rule can give an element a style for this generated box, so the answer is null whatever the element: no rule names it, or
+    /// it is a <c>::scroll-button()</c> that only the user-agent sheet styles, which never gives one a box of its own (see
+    /// <see cref="ComputePseudo"/>). Decided once per kind from the rule set, not per element.
+    /// </summary>
+    public bool NoRuleStyles(PseudoElementKind kind)
+    {
+        RuleIndex? index = PseudoRulesOf(kind);
+        return index is null || (PseudoNames.IsScrollButton(kind) && !index.HasOwnSelectors && !Db.HasScopedRules);
+    }
+
     /// <summary>
     /// Computes the style of a generated box (<c>::before</c>, <c>::after</c>, <c>::marker</c>) of an element: the declarations
     /// of the rules whose selector ends in that pseudo-element and whose rest matches the element, inheriting from the
@@ -1899,16 +1946,13 @@ internal sealed class StyleEngine
         int animScope = AnimationScopeOf(el, s);
         int hash = KeyHash(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), s.KeyCNames.AsSpan(0, cn), s.KeyCVals.AsSpan(0, cn)) ^ unchecked(animScope * -1640531535);
 
-        lock (_cache)
+        if (_cache.TryGetValue(hash, out ComputedStyle? head))
         {
-            if (_cache.TryGetValue(hash, out ComputedStyle? chain))
+            for (ComputedStyle? c = head; c is not null; c = c.CacheNext)
             {
-                for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
+                if (c.KeyMatches(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), s.KeyCNames.AsSpan(0, cn), s.KeyCVals.AsSpan(0, cn), animScope))
                 {
-                    if (c.KeyMatches(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), s.KeyCNames.AsSpan(0, cn), s.KeyCVals.AsSpan(0, cn), animScope))
-                    {
-                        return c;
-                    }
+                    return c;
                 }
             }
         }
@@ -1932,25 +1976,39 @@ internal sealed class StyleEngine
             return built;
         }
 
-        lock (_cache)
+        return Publish(hash, built, parent, keyIds, keyVals, cNames, cVals, animScope);
+    }
+
+    // Adds a built style to its hash's chain, or returns the equal one another thread published first.
+    private ComputedStyle Publish(int hash, ComputedStyle built, ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int animScope)
+    {
+        while (true)
         {
-            if (_cache.TryGetValue(hash, out ComputedStyle? chain))
+            if (!_cache.TryGetValue(hash, out ComputedStyle? chain))
             {
-                for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
+                built.CacheNext = null;
+                if (_cache.TryAdd(hash, built))
                 {
-                    if (c.KeyMatches(parent, keyIds, keyVals, cNames, cVals, animScope))
-                    {
-                        return c;
-                    }
+                    return built;
                 }
 
-                built.CacheNext = chain;
+                continue;
             }
 
-            _cache[hash] = built;
-        }
+            for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
+            {
+                if (c.KeyMatches(parent, ids, vals, cNames, cVals, animScope))
+                {
+                    return c;
+                }
+            }
 
-        return built;
+            built.CacheNext = chain;
+            if (_cache.TryUpdate(hash, built, chain))
+            {
+                return built;
+            }
+        }
     }
 
     private static readonly int AnimationNameId = PropertyIds.Get("animation-name");
@@ -2051,16 +2109,13 @@ internal sealed class StyleEngine
 
         old.GetKey(out int[] ids, out StyleValue[] vals, out string[] cNames, out StyleValue[] cVals);
         int hash = KeyHash(parent, ids, vals, cNames, cVals) ^ unchecked(old.AnimationScope * -1640531535);
-        lock (_cache)
+        if (_cache.TryGetValue(hash, out ComputedStyle? head))
         {
-            if (_cache.TryGetValue(hash, out ComputedStyle? chain))
+            for (ComputedStyle? c = head; c is not null; c = c.CacheNext)
             {
-                for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
+                if (c.KeyMatches(parent, ids, vals, cNames, cVals, old.AnimationScope))
                 {
-                    if (c.KeyMatches(parent, ids, vals, cNames, cVals, old.AnimationScope))
-                    {
-                        return c;
-                    }
+                    return c;
                 }
             }
         }
@@ -2072,25 +2127,7 @@ internal sealed class StyleEngine
             return built;
         }
 
-        lock (_cache)
-        {
-            if (_cache.TryGetValue(hash, out ComputedStyle? chain))
-            {
-                for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
-                {
-                    if (c.KeyMatches(parent, ids, vals, cNames, cVals, old.AnimationScope))
-                    {
-                        return c;
-                    }
-                }
-
-                built.CacheNext = chain;
-            }
-
-            _cache[hash] = built;
-        }
-
-        return built;
+        return Publish(hash, built, parent, ids, vals, cNames, cVals, old.AnimationScope);
     }
 
     // Ordinal sort of the first n names without the delegate that Array.Sort with a comparer allocates (a shell sort: no recursion, no buffer).

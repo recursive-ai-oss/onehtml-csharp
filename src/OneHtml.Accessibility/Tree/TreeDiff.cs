@@ -290,6 +290,14 @@ public sealed class TreeDiff
             yield return ("setsize", s.SetSize is { } z ? I(z) : "");
         }
 
+        foreach ((string name, int? value) in new (string, int?)[] { ("rowindex", s.RowIndex), ("rowcount", s.RowCount), ("colindex", s.ColIndex), ("colcount", s.ColCount), ("rowspan", s.RowSpan), ("colspan", s.ColSpan) })
+        {
+            if (names || value is not null)
+            {
+                yield return (name, value is { } v ? I(v) : "");
+            }
+        }
+
         if (names || s.ValueNow is not null)
         {
             yield return ("valuenow", s.ValueNow is { } vn ? N(vn) : "");

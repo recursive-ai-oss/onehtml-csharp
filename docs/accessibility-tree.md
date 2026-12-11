@@ -139,6 +139,8 @@ comes first. Default values are in profile entry `default-states`; heading level
 
 **Position in set** is the given `aria-posinset`/`aria-setsize` or computed per profile entry `set-position`.
 
+**Grid and table positions** (`AxStates.RowIndex`, `RowCount`, `ColIndex`, `ColCount`, `RowSpan`, `ColSpan`): a value the author gave in `aria-rowindex`, `aria-rowcount`, `aria-colindex`, `aria-colcount`, `aria-rowspan` or `aria-colspan` stays (values below the specification's lower bound count as absent; `-1` is a valid count meaning unknown). The rest is worked out for every `table`, `grid` and `treegrid` as the HTML table processing model places cells: rows in tree order with the footer group's rows last, a row span holding its columns in the rows below and ending at the end of its row group (`rowspan="0"` reaches that end), `colspan` and `rowspan` read from `td` and `th` only. A row or cell without its own index counts on from the one before it that had one, so a window onto a long grid is numbered by the indexes its rows carry. A row adopted by `aria-owns` is a row of the grid at its place in tree order, which is last. Nested tables count separately and a table with a presentational role has none. Chrome's accessibility export carries none of the six, so the export is unchanged.
+
 **Relations** (`AxNode.Relations`): `Owns` (adopted elements only), `Controls` (also the `list` attribute of an input),
 `LabelledBy`, `DescribedBy`, `Details`, `ErrorMessage`, `FlowTo`, `ActiveDescendant`. Each lists the elements the valid IDs
 name, the tree nodes among them, and the IDs that name nothing.

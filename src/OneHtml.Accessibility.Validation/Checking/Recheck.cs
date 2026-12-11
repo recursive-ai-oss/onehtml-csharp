@@ -810,7 +810,8 @@ public sealed partial class Checker
 
         private static bool SameStates(AxStates x, AxStates y) =>
             x.Expanded == y.Expanded && x.Checked == y.Checked && x.Selected == y.Selected && x.Pressed == y.Pressed && x.Disabled == y.Disabled && x.Required == y.Required
-            && x.Invalid == y.Invalid && x.ReadOnly == y.ReadOnly && x.Level == y.Level && x.PosInSet == y.PosInSet && x.SetSize == y.SetSize && x.ValueNow == y.ValueNow
+            && x.Invalid == y.Invalid && x.ReadOnly == y.ReadOnly && x.Level == y.Level && x.PosInSet == y.PosInSet && x.SetSize == y.SetSize && x.RowIndex == y.RowIndex && x.RowCount == y.RowCount && x.ColIndex == y.ColIndex
+            && x.ColCount == y.ColCount && x.RowSpan == y.RowSpan && x.ColSpan == y.ColSpan && x.ValueNow == y.ValueNow
             && x.ValueMin == y.ValueMin && x.ValueMax == y.ValueMax && x.ValueText == y.ValueText && x.Value == y.Value && x.Live == y.Live && x.Atomic == y.Atomic
             && x.Relevant == y.Relevant && x.Busy == y.Busy && x.Modal == y.Modal && x.Current == y.Current && x.HasPopup == y.HasPopup && x.Orientation == y.Orientation
             && x.MultiSelectable == y.MultiSelectable && x.Multiline == y.Multiline && x.AutoComplete == y.AutoComplete && x.KeyShortcuts == y.KeyShortcuts

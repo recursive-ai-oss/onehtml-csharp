@@ -77,6 +77,7 @@ internal sealed class TreeBuilder
         MarkAutofocus();
         ComputeListItemLevels();
         ComputePositions();
+        GridPositions.Compute(_tree.Nodes);
         CheckContextAndOwned();
         Collect();
         return _tree;

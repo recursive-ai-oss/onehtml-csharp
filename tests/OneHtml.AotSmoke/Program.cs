@@ -103,6 +103,11 @@ bool gridLanesOk = DisplayValue.TryParse(CssTree.ParseComponentValueList("inline
     && laneDisplay.Inside == DisplayInside.GridLanes && laneDisplay.ToCss() == "inline grid-lanes"
     && TypedProperties.TrySerialize("grid-lanes-direction", CssTree.ParseComponentValueList("column track-reverse").Values, out string laneDirection) && laneDirection == "column track-reverse"
     && laneLonghands.Length == 4 && SupportsCondition.Parse("(fit-tolerance: 1em)").Evaluate();
+EnvironmentValues envValues = EnvironmentValues.Default.With("safe-area-inset-top", "24px");
+LiveDocumentStyles envLive = LiveDocumentStyles.Create(DocumentStyles.Create(RecursiveAI.OneHtml.Document.Parse("<div id=e style='padding-top:env(safe-area-inset-top, 1px)'>x</div>")));
+envLive.ApplyEnvironment(envValues);
+bool envOk = envLive.GetStyle(envLive.Document.GetElementById("e")).GetComputedValue("padding-top") == "24px" && envLive.ChangedElementCount == 1;
+Console.WriteLine($"env={envOk}");
 Console.WriteLine($"var: {substituted.Status} [{substituted.Text}] bytes: {byteRules}");
 Console.WriteLine($"values: table={valuesOk} color={colorOk} calc={calcOk} var={varOk} shorthand={shorthandOk} media={mediaOk} supports={supportsOk} bytes={bytesOk} gridLanes={gridLanesOk}");
 bool valueApiOk = valuesOk && colorOk && calcOk && varOk && shorthandOk && mediaOk && supportsOk && bytesOk && gridLanesOk;
@@ -870,7 +875,7 @@ bool faceOk = faceDoc.IsFormAssociatedCustomElement(faceNode) && faceNode.Labels
     && RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(faceDoc, RecursiveAI.OneHtml.Css.DocumentStyles.Create(faceDoc)).Find(faceNode)?.Name.Value == "Name";
 Console.WriteLine($"formAssociatedLabel={faceOk}");
 
-return faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
+return faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

@@ -1917,12 +1917,18 @@ internal sealed class StyleEngine
         StyleValue[] keyVals = vals.AsSpan(0, n).ToArray();
         string[] cNames = cn == 0 ? [] : s.KeyCNames.AsSpan(0, cn).ToArray();
         StyleValue[] cVals = cn == 0 ? [] : s.KeyCVals.AsSpan(0, cn).ToArray();
-        ComputedStyle built = Build(parent, keyIds, keyVals, cNames, cVals, mode);
+        ComputedStyle built = BuildWithEnvironment(s.Options, parent, keyIds, keyVals, cNames, cVals, mode);
         built.AnimationScope = animScope;
         if (built.UsesContainerUnits)
         {
             // The same text is another length under another query container, so this style belongs to one element and is not looked up again.
             built.Container = ContainerBoxFor(el, s);
+            return built;
+        }
+
+        if (built.UsesEnvironment)
+        {
+            // The same text is another value under other environment values, so this style is not shared either.
             return built;
         }
 
@@ -2036,9 +2042,9 @@ internal sealed class StyleEngine
     /// finds the shared style by the old style's key. Returns null when the new parent could change how logical properties map
     /// (its writing mode or direction differs from the old parent's), so the caller must run <see cref="Compute"/>.
     /// </summary>
-    public ComputedStyle? Reparent(ComputedStyle old, ComputedStyle parent)
+    public ComputedStyle? Reparent(ComputedStyle old, ComputedStyle parent, SelectorMatchOptions? options = null)
     {
-        if (old.Parent is not { } before || before.Mode != parent.Mode || old.UsesContainerUnits)
+        if (old.Parent is not { } before || before.Mode != parent.Mode || old.UsesContainerUnits || old.UsesEnvironment)
         {
             return null;
         }
@@ -2059,8 +2065,13 @@ internal sealed class StyleEngine
             }
         }
 
-        ComputedStyle built = Build(parent, ids, vals, cNames, cVals, old.Mode);
+        ComputedStyle built = BuildWithEnvironment(options, parent, ids, vals, cNames, cVals, old.Mode);
         built.AnimationScope = old.AnimationScope;
+        if (built.UsesEnvironment)
+        {
+            return built;
+        }
+
         lock (_cache)
         {
             if (_cache.TryGetValue(hash, out ComputedStyle? chain))
@@ -2100,6 +2111,35 @@ internal sealed class StyleEngine
                 names[j] = t;
             }
         }
+    }
+
+    /// <summary>True once any style built by this engine evaluated an <c>env()</c>; until then a change of the environment values cannot change a style.</summary>
+    internal bool EnvironmentUsed => Volatile.Read(ref _environmentUsed);
+
+    private bool _environmentUsed;
+
+    // Builds with the context's environment values in reach of env(), and marks the style when a substitution read one.
+    private ComputedStyle BuildWithEnvironment(SelectorMatchOptions? options, ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int mode)
+    {
+        EnvironmentValues? previous = EnvironmentVariables.Enter(options?.Environment);
+        int reads = EnvironmentVariables.Reads;
+        ComputedStyle built;
+        try
+        {
+            built = Build(parent, ids, vals, cNames, cVals, mode);
+        }
+        finally
+        {
+            EnvironmentVariables.Leave(previous);
+        }
+
+        if (EnvironmentVariables.Reads != reads)
+        {
+            built.UsesEnvironment = true;
+            Volatile.Write(ref _environmentUsed, true);
+        }
+
+        return built;
     }
 
     private ComputedStyle Build(ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int mode)

@@ -229,6 +229,30 @@ public sealed record StyleContext
     /// </summary>
     public ContainerSizes ContainerSizes { get; init; } = ContainerSizes.Empty;
 
+    /// <summary>
+    /// What <c>env()</c> reads (CSS Environment Variables 1): the safe-area and keyboard insets, the title-bar area of a window-controls-overlay app and the like.
+    /// <see cref="EnvironmentValues.Default"/> by default, which is a plain rectangular window. A host that knows better (a phone with system bars, an on-screen
+    /// keyboard, a window that draws into its title bar) sets the values it has; a value that changes restyles only the elements whose style read <c>env()</c>
+    /// (see <see cref="DocumentStyles.WithContext"/> and <see cref="LiveDocumentStyles.ApplyEnvironment"/>). It is used by style and custom property values
+    /// and by <c>calc()</c> and the other math functions inside them; it is not read by media queries, container queries or <c>@keyframes</c>, as in Chrome.
+    /// </summary>
+    public EnvironmentValues Environment { get; init; } = EnvironmentValues.Default;
+
+    /// <summary>The same context with one environment variable (without indices) set; see <see cref="EnvironmentValues.With(string, string)"/>.</summary>
+    /// <param name="name">The variable name, for example <c>safe-area-inset-top</c>.</param>
+    /// <param name="value">The CSS text, for example <c>24px</c>.</param>
+    /// <exception cref="ArgumentException">The name or value is not usable.</exception>
+    public StyleContext WithEnvironmentVariable(string name, string value) => this with { Environment = Environment.With(name, value) };
+
+    /// <summary>The same context with other environment values.</summary>
+    /// <param name="values">The values; they replace the current ones.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="values"/> is null.</exception>
+    public StyleContext WithEnvironment(EnvironmentValues values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        return this with { Environment = values };
+    }
+
     /// <summary>The same context with other container sizes.</summary>
     /// <param name="sizes">The sizes; they replace the current ones.</param>
     /// <exception cref="ArgumentNullException"><paramref name="sizes"/> is null.</exception>

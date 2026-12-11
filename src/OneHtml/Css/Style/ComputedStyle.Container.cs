@@ -38,6 +38,12 @@ public sealed partial class ComputedStyle
     /// </summary>
     internal bool UsesContainerUnits { get; set; }
 
+    /// <summary>
+    /// True when building this style evaluated an <c>env()</c>. Such a style is not shared with other elements or looked up again, because the same text is another
+    /// value under other environment values, and it is the set a change of the values restyles.
+    /// </summary>
+    internal bool UsesEnvironment { get; set; }
+
     /// <summary>The query containers the element's <c>cq*</c> units are relative to; null when it has none, which means the small viewport. Set before the style is shared.</summary>
     internal ContainerBox? Container
     {

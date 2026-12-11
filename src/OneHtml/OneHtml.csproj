@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>HTML and CSS parsing, selectors, cascade and lossless editing: a WHATWG-conformant parser, an immutable arena DOM with a byte-exact source map, Selectors Level 4, CSS cascade under a style context, and edits that change only the bytes they touch. Pure C#, safe code, NativeAOT-compatible.</Description>
+    <Description>A spec-compliant HTML parser, DOM, CSS parser and cascade for .NET: selectors, computed styles, a mutable live DOM and lossless editing of HTML and CSS. Pure C# with no dependency beyond .NET itself; tested against html5lib-tests and the web-platform-tests.</Description>
     <PackageTags>html html5 parser dom css selectors cascade lossless-editing nativeaot</PackageTags>
   </PropertyGroup>
   <ItemGroup>

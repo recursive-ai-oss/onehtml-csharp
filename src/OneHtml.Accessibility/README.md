@@ -1,6 +1,6 @@
 # RecursiveAI.OneHtml.Accessibility
 
-The accessibility tree a browser exposes to screen readers, computed from a `RecursiveAI.OneHtml` document and its cascade with no browser. Chromium is the default where the specifications leave room, and each such choice is in one documented list.
+The accessibility tree for [RecursiveAI.OneHtml](https://www.nuget.org/packages/RecursiveAI.OneHtml) documents, computed without a browser: roles, names, states, relations, a reading view, navigation lists and diffs, from WAI-ARIA 1.2, HTML-AAM and AccName 1.2. Where the specifications leave room it follows Chromium, and each such choice is in one documented list. Pure C# with no dependency beyond .NET itself.
 
 - **Tree.** For every node: role (and how it was derived), accessible name and description with the AccName step that produced them, states and properties, relations, focus order, hidden status with its reason, diagnostics (invalid roles, broken ID references, missing required parents) and the source node. Specifications: WAI-ARIA 1.2, HTML-AAM, AccName 1.2, Core-AAM, SVG-AAM.
 - **Incremental.** `tree.Update(edit, restyle)` recomputes only what an edit's change set reached; the result equals a full rebuild.

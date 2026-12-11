@@ -402,12 +402,36 @@ public sealed partial class MutableDocument
         CheckDepth(parent, node);
     }
 
+    // Whether the focused element is the node or inside it, through shadow roots to their hosts.
+    private bool FocusedIsInside(int n)
+    {
+        MutableNode f = _events!.Focused;
+        if (f.IsStale || !f.IsConnected)
+        {
+            return false;
+        }
+
+        return RecursiveAI.OneHtml.Events.TreeAlgo<MutableNode, RecursiveAI.OneHtml.Events.MutableNav>.IsShadowIncludingInclusiveAncestor(Make(n), f);
+    }
+
     private void UnlinkFromParent(int n)
     {
         int p = _parent[n];
         if (p < 0)
         {
             return;
+        }
+
+        if (_events is { Focused.IsNull: false } && FocusedIsInside(n))
+        {
+            // Taking the focused element (or one holding it) out of the tree blurs it first, while it is still in place. The HTML
+            // focus fixup steps leave focus on the viewport without events; Chrome fires blur and focusout at the removed element
+            // (related target null, activeElement already the body), and so do we.
+            RecursiveAI.OneHtml.Events.Focus.Update(this, _events.Focused, default);
+            if (_parent[n] != p)
+            {
+                return;
+            }
         }
 
         if (_lrOn)

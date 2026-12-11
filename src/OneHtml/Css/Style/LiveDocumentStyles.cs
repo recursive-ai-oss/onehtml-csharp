@@ -782,10 +782,105 @@ public sealed class LiveDocumentStyles
 
     private int ButtonStampOf(long key) => _buttonStamps.Count > 0 && _buttonStamps.TryGetValue(key, out int stamp) ? stamp : 0;
 
+    // "No style" for a generated box is by far the commonest answer, so it is kept as one bit per element and kind, valid while the element's own
+    // style object is the one it was found under (a different object clears the element's bits) and, when rules read interaction state, while
+    // the state version is unchanged. A key with a button stamp, a highlight parent or a derived origin keeps a full slot.
+    private long[]?[] _absentBits = new long[]?[64];
+    private ComputedStyle?[] _absentOrigin = [];
+    private int _absentVersion;
+
+    private bool UsesAbsentBit(long key, ComputedStyle origin, ComputedStyle? highlightParent)
+    {
+        if (key < 0 || highlightParent is not null)
+        {
+            return false;
+        }
+
+        long idx = key >> 6;
+        return idx < _styles.Length && ReferenceEquals(_styles[idx], origin) && ButtonStampOf(key) == 0;
+    }
+
+    private void SyncAbsentVersion()
+    {
+        if (_engine.Db.PseudoAnyDynamic && _absentVersion != _stateVersion)
+        {
+            foreach (long[]? words in _absentBits)
+            {
+                if (words is not null)
+                {
+                    Array.Clear(words);
+                }
+            }
+
+            _absentVersion = _stateVersion;
+        }
+    }
+
+    private bool AbsentBitSet(long key, ComputedStyle origin)
+    {
+        int idx = (int)(key >> 6);
+        long[]? words = _absentBits[(int)(key & 63)];
+        int w = idx >> 6;
+        return words is not null && w < words.Length && idx < _absentOrigin.Length && ReferenceEquals(_absentOrigin[idx], origin)
+            && (words[w] & (1L << (idx & 63))) != 0;
+    }
+
+    private void ClearAbsentBit(long key)
+    {
+        long[]? words = key < 0 ? null : _absentBits[(int)(key & 63)];
+        int idx = (int)(key >> 6);
+        if (words is not null && (idx >> 6) < words.Length)
+        {
+            words[idx >> 6] &= ~(1L << (idx & 63));
+        }
+    }
+
+    private void SetAbsentBit(long key, ComputedStyle origin)
+    {
+        int idx = (int)(key >> 6);
+        int w = idx >> 6;
+        int kind = (int)(key & 63);
+        if (_absentOrigin.Length <= idx)
+        {
+            Array.Resize(ref _absentOrigin, Math.Max(_styles.Length, idx + 1));
+        }
+
+        if (!ReferenceEquals(_absentOrigin[idx], origin))
+        {
+            // The element's style changed since its other bits were recorded.
+            foreach (long[]? other in _absentBits)
+            {
+                if (other is not null && w < other.Length)
+                {
+                    other[w] &= ~(1L << (idx & 63));
+                }
+            }
+
+            _absentOrigin[idx] = origin;
+        }
+
+        long[]? words = _absentBits[kind];
+        if (words is null || w >= words.Length)
+        {
+            Array.Resize(ref words, Math.Max((_styles.Length >> 6) + 1, w + 1));
+            _absentBits[kind] = words;
+        }
+
+        words[w] |= 1L << (idx & 63);
+    }
+
     private bool TryCached(long key, ComputedStyle origin, ComputedStyle? highlightParent, out ComputedStyle? style)
     {
         lock (_pseudoGate)
         {
+            SyncAbsentVersion();
+            bool bit = UsesAbsentBit(key, origin, highlightParent);
+            if (bit && AbsentBitSet(key, origin))
+            {
+                style = null;
+                return true;
+            }
+
             if (_pseudo.TryGetValue(key, out PseudoSlot slot)
                 && ReferenceEquals(slot.Origin, origin)
                 && ReferenceEquals(slot.HighlightParent, highlightParent)
@@ -805,6 +900,15 @@ public sealed class LiveDocumentStyles
     {
         lock (_pseudoGate)
         {
+            SyncAbsentVersion();
+            if (style is null && UsesAbsentBit(key, origin, highlightParent))
+            {
+                SetAbsentBit(key, origin);
+                _pseudo.Remove(key);
+                return;
+            }
+
+            ClearAbsentBit(key);
             _pseudo[key] = new PseudoSlot(style, origin, highlightParent, _stateVersion, ButtonStampOf(key));
         }
     }

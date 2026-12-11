@@ -300,8 +300,9 @@ public static class DeclarationSupport
         }
 
         // Value definitions written out where the table's entry cannot be matched as it stands decide the value when they can; the older
-        // checks below decide the rest.
-        if (strict && ValueGrammar.PropertyDefinition(info.Name) is { } definition)
+        // checks below decide the rest. A property browsers check at parse time is decided the same way in the cascade.
+        PropertyInfo definedFor = PropertyTable.ResolveAlias(info);
+        if ((strict ? ValueGrammar.PropertyDefinition(definedFor.Name) : ValueGrammar.ParseTimeDefinition(definedFor.Name)) is { } definition)
         {
             switch (ValueGrammar.Validate(definition, r, 0))
             {

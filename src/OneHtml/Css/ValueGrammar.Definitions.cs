@@ -108,6 +108,96 @@ internal static partial class ValueGrammar
         ["content-value"] = "normal | none | <content-item>+ [ / [ <string> | <counter-fn> ]+ ]?",
         // CSS UI 4.
         ["cursor-keyword"] = "auto | default | none | context-menu | help | pointer | progress | wait | cell | crosshair | text | vertical-text | alias | copy | move | no-drop | not-allowed | grab | grabbing | e-resize | n-resize | ne-resize | nw-resize | s-resize | se-resize | sw-resize | w-resize | ew-resize | ns-resize | nesw-resize | nwse-resize | col-resize | row-resize | all-scroll | zoom-in | zoom-out",
+        // CSS Display 3 section 2.
+        ["display-outside"] = "block | inline | run-in",
+        ["display-inside"] = "flow | flow-root | table | flex | grid | ruby",
+        ["display-listitem"] = "<display-outside>? && [ flow | flow-root ]? && list-item",
+        ["display-internal"] = "table-row-group | table-header-group | table-footer-group | table-row | table-cell | table-column-group | table-column | table-caption | ruby-base | ruby-text | ruby-base-container | ruby-text-container",
+        ["display-box"] = "contents | none",
+        // The legacy two-keyword forms of CSS Display 3 section 2.7, and the prefixed box types browsers still accept.
+        ["display-legacy"] = "inline-block | inline-table | inline-flex | inline-grid | -webkit-box | -webkit-inline-box",
+        // CSS Box Alignment 3 section 4.
+        ["self-position"] = "center | start | end | self-start | self-end | flex-start | flex-end",
+        ["content-distribution"] = "space-between | space-around | space-evenly | stretch",
+        ["content-position"] = "center | start | end | flex-start | flex-end",
+        ["overflow-position"] = "unsafe | safe",
+        ["baseline-position"] = "[ first | last ]? && baseline",
+        // CSS Easing 2 section 2 and CSS Transitions 2 and CSS Animations 2.
+        ["easing-function"] = "linear | ease | ease-in | ease-out | ease-in-out | step-start | step-end | <linear()> | cubic-bezier(<number>#{4}) | steps(<integer> [ , [ jump-start | jump-end | jump-none | jump-both | start | end ] ]?)",
+        ["single-animation-direction"] = "normal | reverse | alternate | alternate-reverse",
+        ["single-animation-fill-mode"] = "none | forwards | backwards | both",
+        ["single-animation-iteration-count"] = "infinite | <number [0,\u221E]>",
+        ["single-animation-play-state"] = "running | paused",
+        ["single-animation-composition"] = "replace | add | accumulate",
+        ["single-animation-timeline"] = "auto | none | <dashed-ident> | <scroll()> | <view()>",
+        ["keyframes-name"] = "<custom-ident> | <string>",
+        ["single-animation"] = "<time> || <easing-function> || <time> || <single-animation-iteration-count> || <single-animation-direction> || <single-animation-fill-mode> || <single-animation-play-state> || [ none | <keyframes-name> ] || <single-animation-timeline>",
+        ["single-transition-property"] = "all | <custom-ident>",
+        ["transition-behavior-value"] = "normal | allow-discrete",
+        ["single-transition"] = "[ none | <single-transition-property> ] || <time> || <easing-function> || <time> || <transition-behavior-value>",
+        // CSS Backgrounds 3 section 3 and CSS Images 4.
+        ["bg-image"] = "none | <image>",
+        ["bg-position"] = "<position>",
+        ["bg-layer"] = "<bg-image> || <position> [ / <bg-size> ]? || <repeat-style> || [ scroll | fixed | local ] || <visual-box> || <visual-box>",
+        ["final-bg-layer"] = "<color> || <bg-image> || <position> [ / <bg-size> ]? || <repeat-style> || [ scroll | fixed | local ] || <visual-box> || <visual-box>",
+        ["repetition"] = "repeat | space | round | no-repeat",
+        ["image-1D"] = "<image>",
+        ["mask-reference"] = "none | <image> | <url>",
+        ["opacity-value"] = "<number> | <percentage>",
+        // CSS Fonts 4.
+        ["absolute-size"] = "xx-small | x-small | small | medium | large | x-large | xx-large | xxx-large",
+        ["relative-size"] = "larger | smaller",
+        ["font-weight-absolute"] = "normal | bold | <number [1,1000]>",
+        ["font-family-name"] = "<string> | <custom-ident>+",
+        ["generic-font-family"] = "serif | sans-serif | cursive | fantasy | monospace | system-ui | ui-serif | ui-sans-serif | ui-monospace | ui-rounded | emoji | math | fangsong",
+        ["system-font-family-name"] = "caption | icon | menu | message-box | small-caption | status-bar",
+        ["font-variant-css2"] = "normal | small-caps",
+        ["font-width-css3"] = "normal | ultra-condensed | extra-condensed | condensed | semi-condensed | semi-expanded | expanded | extra-expanded | ultra-expanded",
+        ["common-lig-values"] = "common-ligatures | no-common-ligatures",
+        ["discretionary-lig-values"] = "discretionary-ligatures | no-discretionary-ligatures",
+        ["historical-lig-values"] = "historical-ligatures | no-historical-ligatures",
+        ["contextual-alt-values"] = "contextual | no-contextual",
+        ["numeric-figure-values"] = "lining-nums | oldstyle-nums",
+        ["numeric-spacing-values"] = "proportional-nums | tabular-nums",
+        ["numeric-fraction-values"] = "diagonal-fractions | stacked-fractions",
+        ["east-asian-variant-values"] = "jis78 | jis83 | jis90 | jis04 | simplified | traditional",
+        ["east-asian-width-values"] = "full-width | proportional-width",
+        ["font-feature-value-name"] = "<custom-ident>",
+        // CSS Basic UI 4 section 4.
+        ["outline-line-style"] = "none | dotted | dashed | solid | double | groove | ridge | inset | outset",
+        // SVG 2 section 13.
+        ["paint"] = "none | <color> | <url> [ none | <color> ]? | context-fill | context-stroke",
+        ["marker-ref"] = "none | <url>",
+        // CSS Anchor Positioning 1.
+        ["anchor-name"] = "<dashed-ident>",
+        // CSS Backgrounds 3 and CSS Images 4, as the property table writes them.
+        ["border-radius"] = "<length-percentage [0,\u221E]>{1,2}",
+        // CSS Gap Decorations 1: the lists of widths, styles and colours of the gap rules, and their insets.
+        ["inset-value"] = "<length-percentage> | overlap-join",
+        ["filter-value-list"] = "<filter-fn>+",
+        ["transform-list"] = "<transform-function>+",
+        // CSS Anchor Positioning 1 sections 3, 4 and 5.
+        ["position-area"] = "none | [ [ left | center | right | span-left | span-right | x-start | x-end | span-x-start | span-x-end | x-self-start | x-self-end | span-x-self-start | span-x-self-end | span-all ] || [ top | center | bottom | span-top | span-bottom | y-start | y-end | span-y-start | span-y-end | y-self-start | y-self-end | span-y-self-start | span-y-self-end | span-all ] | [ block-start | center | block-end | span-block-start | span-block-end | span-all ] || [ inline-start | center | inline-end | span-inline-start | span-inline-end | span-all ] | [ self-block-start | center | self-block-end | span-self-block-start | span-self-block-end | span-all ] || [ self-inline-start | center | self-inline-end | span-self-inline-start | span-self-inline-end | span-all ] | [ start | center | end | span-start | span-end | span-all ]{1,2} | [ self-start | center | self-end | span-self-start | span-self-end | span-all ]{1,2} ]",
+        // CSS Gap Decorations 1 section 3: comma-separated lists of values, with repeat() for runs of them.
+        ["line-width-list"] = "[ <line-width> | repeat(<integer [1,\u221E]> , [ <line-width> ]#) ]#",
+        ["auto-line-width-list"] = "[ [ <line-width> | repeat(<integer [1,\u221E]> , [ <line-width> ]#) ]# , ]? repeat(auto , [ <line-width> ]#) [ , [ <line-width> | repeat(<integer [1,\u221E]> , [ <line-width> ]#) ]# ]?",
+        ["line-style-list"] = "[ <line-style> | repeat(<integer [1,\u221E]> , [ <line-style> ]#) ]#",
+        ["auto-line-style-list"] = "[ [ <line-style> | repeat(<integer [1,\u221E]> , [ <line-style> ]#) ]# , ]? repeat(auto , [ <line-style> ]#) [ , [ <line-style> | repeat(<integer [1,\u221E]> , [ <line-style> ]#) ]# ]?",
+        ["line-color-list"] = "[ <color> | repeat(<integer [1,\u221E]> , [ <color> ]#) ]#",
+        ["auto-line-color-list"] = "[ [ <color> | repeat(<integer [1,\u221E]> , [ <color> ]#) ]# , ]? repeat(auto , [ <color> ]#) [ , [ <color> | repeat(<integer [1,\u221E]> , [ <color> ]#) ]# ]?",
+        ["gap-rule"] = "<line-width> || <line-style> || <color>",
+        ["gap-rule-or-repeat"] = "<gap-rule> | repeat(<integer [1,\u221E]> , <gap-rule>#)",
+        ["gap-rule-list"] = "<gap-rule-or-repeat>#",
+        ["gap-auto-rule-list"] = "[ <gap-rule-or-repeat># , ]? repeat(auto , <gap-rule>#) [ , <gap-rule-or-repeat># ]?",
+        // CSS Containment 3 section 3.1: the names `none`, `and`, `not` and `or` are not container names.
+        ["container-name-list"] = "none | <ident-not:none,and,not,or>+",
+        // CSS Basic UI 4 section 4.2 and Chrome's legacy keyword set for the property.
+        ["compat-auto"] = "searchfield | textarea | checkbox | radio | menulist | listbox | meter | progress-bar | button",
+        ["compat-special"] = "textfield | menulist-button",
+        ["try-size"] = "most-width | most-height | most-block-size | most-inline-size",
+        ["try-tactic"] = "flip-block || flip-inline || flip-start",
+        // CSS Shapes 1 section 3.1 (the shapes the rectangle forms of basic-shape name).
+        ["basic-shape-rect"] = "inset(<length-percentage>{1,4} [ round <'border-radius'> ]?) | rect([ <length-percentage> | auto ]{4} [ round <'border-radius'> ]?) | xywh(<length-percentage>{2} <length-percentage [0,\u221E]>{2} [ round <'border-radius'> ]?)",
     };
 
     // A property's whole value definition where the property table's entry cannot be matched as it stands. The check is conjunctive: a
@@ -166,8 +256,8 @@ internal static partial class ValueGrammar
         ["ruby-overhang"] = "auto | none | spaces",
         ["line-clamp"] = "none | [ <integer [1,∞]> || [ no-ellipsis | ellipsis | auto | <string> ] || [ auto | discard ] ] -webkit-legacy?",
         ["text-emphasis-position"] = "auto | [ over | under ] && [ right | left ]?",
-        ["outline-color"] = "auto | <color>",
-        ["outline-offset"] = "<length> | inset",
+        ["outline-color"] = "<color>",
+        ["outline-offset"] = "<length>",
         ["clip-path"] = "none | <url> | [ <basic-shape> || <geometry-box> ]",
         ["shape-outside"] = "none | [ <basic-shape> || <shape-box> ] | <image>",
         ["shape-image-threshold"] = "<number> | <percentage>",
@@ -184,9 +274,6 @@ internal static partial class ValueGrammar
         ["contain-intrinsic-block-size"] = "auto? [ none | <length [0,\u221E]> ]",
         ["column-count"] = "auto | <integer [1,\u221E]>",
         ["column-width"] = "auto | <length [0,\u221E]>",
-        ["column-rule-color"] = "<color>",
-        ["column-rule-style"] = "<line-style>",
-        ["column-rule-width"] = "<line-width>",
         ["border-block-start-color"] = "<color>",
         ["border-block-end-color"] = "<color>",
         ["border-inline-start-color"] = "<color>",
@@ -212,11 +299,121 @@ internal static partial class ValueGrammar
         ["counter-set"] = "[ <ident-not:none> <integer>? ]+ | none",
         ["counter-reset"] = "[ <ident-not:none> <integer>? | reversed(<ident-not:none>) <integer>? ]+ | none",
         ["cursor"] = "[ [ <cursor-image> [ <number> <number> ]? ] , ]* <cursor-keyword>",
+        // SVG 2 geometry properties also take a bare number, as browsers read them.
+        ["x"] = "<length-percentage> | <number>",
+        ["y"] = "<length-percentage> | <number>",
+        ["cx"] = "<length-percentage> | <number>",
+        ["cy"] = "<length-percentage> | <number>",
+        ["r"] = "<length-percentage [0,\u221E]> | <number [0,\u221E]>",
+        ["rx"] = "auto | <length-percentage [0,\u221E]> | <number [0,\u221E]>",
+        ["ry"] = "auto | <length-percentage [0,\u221E]> | <number [0,\u221E]>",
+        ["baseline-shift"] = "<length-percentage> | <number> | sub | super | top | center | bottom",
         ["will-change"] = "auto | [ scroll-position | contents | <ident-not:will-change,none,all,auto,scroll-position,contents> ]#",
     };
 
+    // Definitions of properties that browsers check when the declaration is parsed, so a value outside them drops the declaration in the
+    // cascade as well as failing CSS.supports. Each is the property's grammar from its specification, as Chrome accepts it.
+    private static readonly Dictionary<string, string> ParseTime = new(StringComparer.Ordinal)
+    {
+        // CSS Anchor Positioning 1.
+        ["anchor-name"] = "none | <dashed-ident>#",
+        ["anchor-scope"] = "none | all | <dashed-ident>#",
+        ["position-anchor"] = "auto | <dashed-ident> | none",
+        ["position-area"] = "<position-area>",
+        ["position-try"] = "<'position-try-order'>? <'position-try-fallbacks'>",
+        ["position-try-fallbacks"] = "none | [ [ <dashed-ident> || <try-tactic> ] | <position-area> ]#",
+        ["position-try-order"] = "normal | <try-size>",
+        ["position-visibility"] = "always | [ anchors-visible || no-overflow ]",
+        // CSS Shapes 1 and CSS Images 4.
+        ["object-view-box"] = "none | <basic-shape-rect>",
+        // CSS Overscroll Behavior 1 section 2: the shorthand takes one or two keywords.
+        ["overscroll-behavior"] = "[ contain | none | auto ]{1,2}",
+        ["overscroll-behavior-x"] = "contain | none | auto",
+        ["overscroll-behavior-y"] = "contain | none | auto",
+        ["appearance"] = "none | auto | base-select | <compat-auto> | <compat-special>",
+        // CSS Multi-column 2 section 5.1 (the integer form is not implemented by browsers).
+        ["column-span"] = "none | all",
+        // CSS Containment 3 section 3.3: the name list is that of container-name, so `none` is a name only on its own.
+        ["container"] = "<container-name-list> [ / <'container-type'> ]?",
+        // CSS Borders 4 section 4: border colours are colours.
+        ["border-top-color"] = "<color>",
+        ["border-right-color"] = "<color>",
+        ["border-bottom-color"] = "<color>",
+        ["border-left-color"] = "<color>",
+        ["border-start-start-radius"] = LpNn + "{1,2}",
+        ["border-start-end-radius"] = LpNn + "{1,2}",
+        ["border-end-start-radius"] = LpNn + "{1,2}",
+        ["border-end-end-radius"] = LpNn + "{1,2}",
+        // SVG 2 and CSS Masking 1.
+        ["fill"] = "<paint>",
+        ["stroke"] = "<paint>",
+        ["fill-opacity"] = "<number> | <percentage>",
+        ["stroke-opacity"] = "<number> | <percentage>",
+        ["flood-opacity"] = "<number> | <percentage>",
+        ["stop-opacity"] = "<number> | <percentage>",
+        ["stroke-width"] = "<length-percentage [0,\u221E]> | <number [0,\u221E]>",
+        ["stroke-miterlimit"] = "<number [0,\u221E]>",
+        ["stroke-dasharray"] = "none | [ <length-percentage [0,\u221E]> | <number [0,\u221E]> ]+#",
+        ["marker"] = "none | <url>",
+        ["marker-start"] = "none | <url>",
+        ["marker-mid"] = "none | <url>",
+        ["marker-end"] = "none | <url>",
+        ["mask-image"] = "<mask-reference>#",
+        // CSS Transforms 2 section 5: a zero angle is written with its unit.
+        ["rotate"] = "none | <angle-strict> | [ x | y | z | <number>{3} ] && <angle-strict>",
+        ["hyphenate-limit-chars"] = "[ auto | <integer [1,\u221E]> ]{1,3}",
+        ["view-transition-class"] = "none | <ident-not:none>+",
+        // CSS Gap Decorations 1: the longhands take lists, the insets lengths.
+        ["column-rule-inset-cap-start"] = "<inset-value>",
+        ["column-rule-inset-cap-end"] = "<inset-value>",
+        ["column-rule-inset-junction-start"] = "<inset-value>",
+        ["column-rule-inset-junction-end"] = "<inset-value>",
+        ["row-rule-inset-cap-start"] = "<inset-value>",
+        ["row-rule-inset-cap-end"] = "<inset-value>",
+        ["row-rule-inset-junction-start"] = "<inset-value>",
+        ["row-rule-inset-junction-end"] = "<inset-value>",
+        ["column-rule-inset-cap"] = "<inset-value>{1,2}",
+        ["row-rule-inset-cap"] = "<inset-value>{1,2}",
+        ["column-rule-inset-junction"] = "<inset-value>{1,2}",
+        ["row-rule-inset-junction"] = "<inset-value>{1,2}",
+        ["rule-inset-cap"] = "<inset-value>{1,2}",
+        ["rule-inset-junction"] = "<inset-value>{1,2}",
+        ["column-rule-inset-start"] = "<inset-value>",
+        ["column-rule-inset-end"] = "<inset-value>",
+        ["row-rule-inset-start"] = "<inset-value>",
+        ["row-rule-inset-end"] = "<inset-value>",
+        ["rule-inset-start"] = "<inset-value>",
+        ["rule-inset-end"] = "<inset-value>",
+        ["column-rule-inset"] = "<inset-value>{1,2} [ / <inset-value>{1,2} ]?",
+        ["row-rule-inset"] = "<inset-value>{1,2} [ / <inset-value>{1,2} ]?",
+        ["rule-inset"] = "<inset-value>{1,2} [ / <inset-value>{1,2} ]?",
+        ["column-rule-color"] = "<line-color-list> | <auto-line-color-list>",
+        ["column-rule-style"] = "<line-style-list> | <auto-line-style-list>",
+        ["column-rule-width"] = "<line-width-list> | <auto-line-width-list>",
+        ["column-rule"] = "<gap-rule-list> | <gap-auto-rule-list>",
+        ["row-rule"] = "<gap-rule-list> | <gap-auto-rule-list>",
+        ["rule"] = "<gap-rule-list> | <gap-auto-rule-list>",
+        ["row-rule-color"] = "<line-color-list> | <auto-line-color-list>",
+        ["row-rule-style"] = "<line-style-list> | <auto-line-style-list>",
+        ["row-rule-width"] = "<line-width-list> | <auto-line-width-list>",
+        ["rule-color"] = "<line-color-list> | <auto-line-color-list>",
+        ["rule-style"] = "<line-style-list> | <auto-line-style-list>",
+        ["rule-width"] = "<line-width-list> | <auto-line-width-list>",
+        ["interest-delay"] = "[ normal | <time [0s,\u221E]> ]{1,2}",
+    };
+
     /// <summary>The hand-written value definition for <paramref name="property"/>, or null when the property table's own entry is used.</summary>
-    internal static string? PropertyDefinition(string property) => Properties.TryGetValue(property, out string? d) ? d : null;
+    internal static string? PropertyDefinition(string property) =>
+        ParseTime.TryGetValue(property, out string? p) ? p : Properties.TryGetValue(property, out string? d) ? d : null;
+
+    /// <summary>The definition of a property that is checked when its declaration is parsed (see <see cref="ParseTime"/>), or null.</summary>
+    internal static string? ParseTimeDefinition(string property) => ParseTime.TryGetValue(property, out string? d) ? d : null;
+
+    /// <summary>Whether <paramref name="name"/> is a value type the matcher defines or decides itself, so a grammar naming it is checked in full.</summary>
+    internal static bool IsDefined(string name) =>
+        name is "custom-ident" or "dashed-ident" or "ident" or "image" or "angle-strict" or "nonzero-integer" or "opentype-tag" or "lang-tag" or "area-string" or "svg-path"
+        || name.StartsWith("ident-not:", StringComparison.Ordinal)
+        || Named.ContainsKey(name) || Extra.ContainsKey(name) || SimpleSyntax.Supported(name);
 
     private static GNode? NamedGrammar(string name)
     {

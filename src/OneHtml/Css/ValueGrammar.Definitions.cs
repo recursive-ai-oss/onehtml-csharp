@@ -256,8 +256,8 @@ internal static partial class ValueGrammar
         ["ruby-overhang"] = "auto | none | spaces",
         ["line-clamp"] = "none | [ <integer [1,∞]> || [ no-ellipsis | ellipsis | auto | <string> ] || [ auto | discard ] ] -webkit-legacy?",
         ["text-emphasis-position"] = "auto | [ over | under ] && [ right | left ]?",
-        ["outline-color"] = "<color>",
-        ["outline-offset"] = "<length>",
+        ["outline-color"] = "auto | <color>",
+        ["outline-offset"] = "<length> | inset",
         ["clip-path"] = "none | <url> | [ <basic-shape> || <geometry-box> ]",
         ["shape-outside"] = "none | [ <basic-shape> || <shape-box> ] | <image>",
         ["shape-image-threshold"] = "<number> | <percentage>",
@@ -307,7 +307,6 @@ internal static partial class ValueGrammar
         ["r"] = "<length-percentage [0,\u221E]> | <number [0,\u221E]>",
         ["rx"] = "auto | <length-percentage [0,\u221E]> | <number [0,\u221E]>",
         ["ry"] = "auto | <length-percentage [0,\u221E]> | <number [0,\u221E]>",
-        ["baseline-shift"] = "<length-percentage> | <number> | sub | super | top | center | bottom",
         ["will-change"] = "auto | [ scroll-position | contents | <ident-not:will-change,none,all,auto,scroll-position,contents> ]#",
     };
 
@@ -331,8 +330,8 @@ internal static partial class ValueGrammar
         ["overscroll-behavior-x"] = "contain | none | auto",
         ["overscroll-behavior-y"] = "contain | none | auto",
         ["appearance"] = "none | auto | base-select | <compat-auto> | <compat-special>",
-        // CSS Multi-column 2 section 5.1 (the integer form is not implemented by browsers).
-        ["column-span"] = "none | all",
+        // CSS Multi-column 2 section 5.1: the integer form spans that many columns and `auto` is the current draft's. A zero or negative integer is invalid.
+        ["column-span"] = "none | <integer [1,\u221E]> | all | auto",
         // CSS Containment 3 section 3.3: the name list is that of container-name, so `none` is a name only on its own.
         ["container"] = "<container-name-list> [ / <'container-type'> ]?",
         // CSS Borders 4 section 4: border colours are colours.

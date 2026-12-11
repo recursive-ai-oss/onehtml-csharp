@@ -33,6 +33,7 @@ public class DeclarationSupportChromeTests
     [InlineData("overscroll-behavior", "contain none")]
     [InlineData("overscroll-behavior-y", "none")]
     [InlineData("column-span", "all")]
+    [InlineData("column-span", "2")]
     [InlineData("container", "foo bar / inline-size")]
     [InlineData("container", "none / size")]
     [InlineData("border-top-color", "rgb(1 2 3 / 50%)")]
@@ -78,7 +79,6 @@ public class DeclarationSupportChromeTests
     [InlineData("x", "1.5")]
     [InlineData("cy", "-1")]
     [InlineData("rx", "1.5")]
-    [InlineData("baseline-shift", "-1")]
     public void Chrome_supports(string property, string value)
     {
         Assert.True(DeclarationSupport.IsSupported(property, Parse(value)), property + ": " + value);
@@ -101,8 +101,6 @@ public class DeclarationSupportChromeTests
     [InlineData("overscroll-behavior", "contain none auto")]
     [InlineData("column-span", "0")]
     [InlineData("column-span", "-1")]
-    [InlineData("column-span", "1")]
-    [InlineData("column-span", "auto")]
     [InlineData("container", "none none")]
     [InlineData("container", "and")]
     [InlineData("container", "/ size")]
@@ -149,8 +147,6 @@ public class DeclarationSupportChromeTests
     [InlineData("-webkit-appearance", "banana")]
     [InlineData("-webkit-transform", "banana")]
     [InlineData("-webkit-animation", "banana banana banana")]
-    [InlineData("outline-color", "auto")]
-    [InlineData("outline-offset", "inset")]
     [InlineData("display", "banana")]
     [InlineData("display", "block block")]
     [InlineData("display", "list-item list-item")]

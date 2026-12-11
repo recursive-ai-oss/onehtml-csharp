@@ -42,6 +42,6 @@ public sealed class AnyPointerTests
         Assert.False(Matches("(any-pointer: fine)", coarse));
         Assert.Equal(PointerCapability.Fine, (MediaFeatures.Default with { AnyPointers = PointerCapabilities.Fine | PointerCapabilities.Coarse }).AnyPointer);
         Assert.True(Matches("(any-pointer: fine)", MediaFeatures.Default));
-        Assert.False(Matches("(any-pointer: none)", MediaFeatures.Default with { AnyPointer = PointerCapability.None }));
+        Assert.True(Matches("(any-pointer: none)", MediaFeatures.Default with { AnyPointer = PointerCapability.None }));
     }
 }

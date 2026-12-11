@@ -110,6 +110,12 @@ public static class HtmlImplicitProperties
             result.Add(new ImplicitProperty("aria-controls", v.ToString(), "list"));
         }
 
+        // popovertarget, command and commandfor: a button that invokes a popover states whether it is showing (Chromium; HTML-AAM has no entry yet).
+        if (PopoverInvoked(element) is { IsNull: false } invoked)
+        {
+            result.Add(new ImplicitProperty("aria-expanded", form?.GetPopoverOpen(invoked) is true ? "true" : "false", "popover-invoker"));
+        }
+
         // att-min, att-max, att-value-meter: meter and progress.
         if (local is "meter" or "progress")
         {
@@ -178,5 +184,33 @@ public static class HtmlImplicitProperties
                 result.Add(new ImplicitProperty("aria-expanded", HtmlSemantics.Has(parent, "open") ? "true" : "false", "open-details"));
             }
         }
+    }
+
+    /// <summary>
+    /// The element a button invokes as a popover: the target of <c>commandfor</c> when <c>command</c> is <c>show-popover</c>, <c>hide-popover</c> or
+    /// <c>toggle-popover</c> (ASCII case-insensitive), otherwise the target of <c>popovertarget</c>. A button of the form that is disabled, an
+    /// <c>input</c> button for <c>command</c>, and an id that names nothing invoke nothing. The target need not have a <c>popover</c> attribute.
+    /// </summary>
+    internal static Node PopoverInvoked(Node element)
+    {
+        string local = element.LocalName;
+        bool button = local == "button";
+        if (!button && !(local == "input" && HtmlSemantics.GetInputType(element) is HtmlInputType.Button or HtmlInputType.Submit or HtmlInputType.Reset or HtmlInputType.Image))
+        {
+            return default;
+        }
+
+        if (HtmlSemantics.Has(element, "disabled"))
+        {
+            return default;
+        }
+
+        if (button && element.GetAttribute("commandfor") is { Length: > 0 } forId && element.GetAttribute("command") is { } command
+            && (command.Equals("show-popover", StringComparison.OrdinalIgnoreCase) || command.Equals("hide-popover", StringComparison.OrdinalIgnoreCase) || command.Equals("toggle-popover", StringComparison.OrdinalIgnoreCase)))
+        {
+            return element.GetReferencedElement(forId);
+        }
+
+        return element.GetAttribute("popovertarget") is { Length: > 0 } id ? element.GetReferencedElement(id) : default;
     }
 }

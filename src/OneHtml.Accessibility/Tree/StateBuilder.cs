@@ -34,7 +34,8 @@ internal static class StateBuilder
 
         // ---- expanded ----
         // Chromium states aria-expanded on a list item too, which WAI-ARIA 1.2 does not allow it (profile entry expanded-list-item).
-        string? expanded = Aria(hasAria, el, role, "aria-expanded") ?? Native(native, "aria-expanded")
+        // A popover invoker's expanded state follows the popover; an author's aria-expanded on it is not read (Chromium).
+        string? expanded = NativeFrom(native, "aria-expanded", "popover-invoker") ?? Aria(hasAria, el, role, "aria-expanded") ?? Native(native, "aria-expanded")
             ?? (roleName == "listitem" && hasAria && AriaAttr(el, "aria-expanded") is { } rawExpanded && TreeText.AsciiLower(TreeText.Trim(rawExpanded)) is "true" or "false" ? TreeText.AsciiLower(TreeText.Trim(rawExpanded)) : null);
         if (expanded is "true" or "false")
         {
@@ -363,6 +364,19 @@ internal static class StateBuilder
 
     // An aria-* attribute of the page, else the default a custom element's class set through ElementInternals (HTML 4.13.7); the attribute wins.
     internal static string? AriaAttr(Node el, string name) => el.GetAttribute(name) ?? el.Document!.GetElementInternalsAriaDefault(el, name);
+
+    private static string? NativeFrom(List<ImplicitProperty> native, string name, string source)
+    {
+        foreach (ImplicitProperty p in native)
+        {
+            if (p.Name == name && p.Source == source)
+            {
+                return p.Value;
+            }
+        }
+
+        return null;
+    }
 
     private static string? Native(List<ImplicitProperty> native, string name)
     {

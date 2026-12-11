@@ -999,6 +999,23 @@ internal static class MediaQueryParser
     private static Tri EvalFeature(MqFeature f, MediaFeatures m)
     {
         MqDescriptor d = f.Descriptor;
+        if (f.Name == "any-pointer")
+        {
+            // A set of devices (Media Queries 4 section 5.3): the value matches when any device has it, and none only when there is no device.
+            PointerCapabilities set = m.AnyPointers;
+            if (f.IsBoolean)
+            {
+                return set != PointerCapabilities.None ? Tri.True : Tri.False;
+            }
+
+            return f.PlainWord switch
+            {
+                "fine" => set.HasFlag(PointerCapabilities.Fine) ? Tri.True : Tri.False,
+                "coarse" => set.HasFlag(PointerCapabilities.Coarse) ? Tri.True : Tri.False,
+                _ => set == PointerCapabilities.None ? Tri.True : Tri.False,
+            };
+        }
+
         return d.Kind == MqValueKind.Keyword ? EvalWord(f, d.Word(m)) : EvalNumber(f, d.Number(m));
     }
 

@@ -60,6 +60,20 @@ public enum HoverCapability : byte
     Hover,
 }
 
+/// <summary>The accuracies of a set of pointing devices (<c>any-pointer</c>): each member present is one the host has.</summary>
+[System.Flags]
+public enum PointerCapabilities : byte
+{
+    /// <summary>No pointing device (<c>any-pointer: none</c>).</summary>
+    None = 0,
+
+    /// <summary>At least one coarse pointer, such as a touchscreen.</summary>
+    Coarse = 1,
+
+    /// <summary>At least one fine pointer, such as a mouse.</summary>
+    Fine = 2,
+}
+
 /// <summary>The pointing device accuracy (<c>pointer</c>, <c>any-pointer</c>).</summary>
 public enum PointerCapability : byte
 {
@@ -112,14 +126,26 @@ public sealed record MediaFeatures
     /// <summary><c>hover</c>.</summary>
     public HoverCapability Hover { get; init; } = HoverCapability.Hover;
 
-    /// <summary><c>any-hover</c>.</summary>
+    /// <summary><c>any-hover</c>: <see cref="HoverCapability.Hover"/> when any input device of the host can hover, whatever the primary one does
+    /// (Media Queries 4 section 5.4), so a host with a touchscreen as its primary input and a mouse sets <see cref="HoverCapability.Hover"/> here and
+    /// <see cref="HoverCapability.None"/> in <see cref="Hover"/>.</summary>
     public HoverCapability AnyHover { get; init; } = HoverCapability.Hover;
 
     /// <summary><c>pointer</c>.</summary>
     public PointerCapability PrimaryPointer { get; init; } = PointerCapability.Fine;
 
-    /// <summary><c>any-pointer</c>.</summary>
-    public PointerCapability AnyPointer { get; init; } = PointerCapability.Fine;
+    /// <summary><c>any-pointer</c> as a single device: setting it is the same as setting <see cref="AnyPointers"/> to that one accuracy.
+    /// Reads the most accurate member of <see cref="AnyPointers"/>.</summary>
+    public PointerCapability AnyPointer
+    {
+        get => AnyPointers.HasFlag(PointerCapabilities.Fine) ? PointerCapability.Fine : AnyPointers.HasFlag(PointerCapabilities.Coarse) ? PointerCapability.Coarse : PointerCapability.None;
+        init => AnyPointers = value switch { PointerCapability.Fine => PointerCapabilities.Fine, PointerCapability.Coarse => PointerCapabilities.Coarse, _ => PointerCapabilities.None };
+    }
+
+    /// <summary><c>any-pointer</c> as the set of the host's pointing devices (Media Queries 4 section 5.3): with a mouse and a touchscreen,
+    /// <c>(any-pointer: fine)</c> and <c>(any-pointer: coarse)</c> both match, and <c>none</c> matches only when the set is empty.
+    /// Defaults to a fine pointer.</summary>
+    public PointerCapabilities AnyPointers { get; init; } = PointerCapabilities.Fine;
 
     /// <summary>Bits per color component (<c>color</c>); 8 by default, 0 for a monochrome device.</summary>
     public int ColorBits { get; init; } = 8;

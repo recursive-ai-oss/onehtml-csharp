@@ -128,7 +128,20 @@ public static class Focus
     public static bool FocusElementWithSource(MutableNode target, FocusSource source, FocusTrigger trigger = FocusTrigger.Other, double timeStamp = 0, EventHostHooks? hooks = null) =>
         FocusCore(target, trigger, timeStamp, hooks, source);
 
-    private static bool FocusCore(MutableNode target, FocusTrigger trigger, double timeStamp, EventHostHooks? hooks, FocusSource? source)
+    /// <summary>
+    /// <see cref="FocusElementWithSource"/> with a choice of the order the focus events fire in; see <see cref="FocusEventOrder"/>.
+    /// </summary>
+    /// <param name="target">The element to focus.</param>
+    /// <param name="order">The order of the four focus events.</param>
+    /// <param name="source">How focus arrives.</param>
+    /// <param name="trigger">What caused the focus change.</param>
+    /// <param name="timeStamp">The host's clock reading for the events.</param>
+    /// <param name="hooks">Host hooks; null uses the document's.</param>
+    /// <returns>True when the element (or its delegate) now has focus.</returns>
+    public static bool FocusElementInOrder(MutableNode target, FocusEventOrder order, FocusSource? source = null, FocusTrigger trigger = FocusTrigger.Other, double timeStamp = 0, EventHostHooks? hooks = null) =>
+        FocusCore(target, trigger, timeStamp, hooks, source, order);
+
+    private static bool FocusCore(MutableNode target, FocusTrigger trigger, double timeStamp, EventHostHooks? hooks, FocusSource? source, FocusEventOrder order = FocusEventOrder.Standard)
     {
         MutableDocument doc = target.Document!;
         hooks ??= doc.EventHooks ?? s_defaults;
@@ -149,7 +162,7 @@ public static class Focus
             return true;
         }
 
-        UpdateCore(doc, current, area, timeStamp, hooks, source);
+        UpdateCore(doc, current, area, timeStamp, hooks, source, order);
         return true;
     }
 
@@ -202,7 +215,20 @@ public static class Focus
     public static void UpdateWithSource(MutableDocument document, MutableNode oldFocus, MutableNode newFocus, FocusSource source, double timeStamp = 0, EventHostHooks? hooks = null) =>
         UpdateCore(document, oldFocus, newFocus, timeStamp, hooks, source);
 
-    private static void UpdateCore(MutableDocument document, MutableNode oldFocus, MutableNode newFocus, double timeStamp, EventHostHooks? hooks, FocusSource? source)
+    /// <summary>
+    /// <see cref="UpdateWithSource"/> with a choice of the order the focus events fire in; see <see cref="FocusEventOrder"/>.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="oldFocus">The element losing focus, or the null node.</param>
+    /// <param name="newFocus">The element gaining focus, or the null node.</param>
+    /// <param name="order">The order of the four focus events.</param>
+    /// <param name="source">How focus arrives, or null to leave it.</param>
+    /// <param name="timeStamp">The host's clock reading for the events.</param>
+    /// <param name="hooks">Host hooks; null uses the document's.</param>
+    public static void UpdateInOrder(MutableDocument document, MutableNode oldFocus, MutableNode newFocus, FocusEventOrder order, FocusSource? source = null, double timeStamp = 0, EventHostHooks? hooks = null) =>
+        UpdateCore(document, oldFocus, newFocus, timeStamp, hooks, source, order);
+
+    private static void UpdateCore(MutableDocument document, MutableNode oldFocus, MutableNode newFocus, double timeStamp, EventHostHooks? hooks, FocusSource? source, FocusEventOrder order = FocusEventOrder.Standard)
     {
         hooks ??= document.EventHooks ?? s_defaults;
         EventState st = document.Events;
@@ -224,18 +250,28 @@ public static class Focus
         // HTML 6.6.4 "focus update steps" with UI Events' focus order, as browsers run them: the old focused area stops being the
         // focused area before blur and focusout fire (activeElement is the body then, and the old element has no :focus), and the new
         // element is designated afterwards, right before focus and focusin.
+        //
+        // A listener that moves focus ends the part of the update that would announce the change to an element that lost focus again.
+        // Chrome (observed; the specs say nothing about listeners that move focus): when blur's listener moves focus, focusout still
+        // fires at the old element, with no related target; when focus's listener moves focus, focusin is not fired at that element.
         int generation;
+        bool deferOut = order == FocusEventOrder.FocusInOutAfter;
         if (!oldFocus.IsNull)
         {
             st.SetFocused(default);
             generation = st.FocusGeneration;
             hooks.FocusChanged(oldFocus, default);
             Fire(oldFocus, "blur", false, newFocus, timeStamp, hooks);
-            Fire(oldFocus, "focusout", true, newFocus, timeStamp, hooks);
+            if (!deferOut || newFocus.IsNull || st.FocusGeneration != generation)
+            {
+                Fire(oldFocus, "focusout", true, st.FocusGeneration != generation ? default : newFocus, timeStamp, hooks);
+                deferOut = false;
+            }
         }
         else
         {
             generation = st.FocusGeneration;
+            deferOut = false;
         }
 
         if (newFocus.IsNull)
@@ -256,9 +292,18 @@ public static class Focus
             document.FocusSource = how;
         }
 
+        int designated = st.FocusGeneration;
         hooks.FocusChanged(default, newFocus);
         Fire(newFocus, "focus", false, oldFocus, timeStamp, hooks);
-        Fire(newFocus, "focusin", true, oldFocus, timeStamp, hooks);
+        if (deferOut)
+        {
+            Fire(oldFocus, "focusout", true, st.FocusGeneration != designated ? default : newFocus, timeStamp, hooks);
+        }
+
+        if (st.FocusGeneration == designated)
+        {
+            Fire(newFocus, "focusin", true, oldFocus, timeStamp, hooks);
+        }
     }
 
     private static void Fire(MutableNode target, string type, bool bubbles, MutableNode related, double timeStamp, EventHostHooks hooks)
@@ -276,4 +321,21 @@ public static class Focus
         };
         EventDispatcher.Dispatch(target, e, hooks);
     }
+}
+
+/// <summary>The order the four focus events fire in when focus moves from one element to another.</summary>
+public enum FocusEventOrder
+{
+    /// <summary>
+    /// <c>blur</c> and <c>focusout</c> at the old element, then <c>focus</c> and <c>focusin</c> at the new one (UI Events, "focus event
+    /// order"). What a click, Tab, script focus, a dialog closed by script or Escape, and <c>blur()</c> do in Chrome.
+    /// </summary>
+    Standard = 0,
+
+    /// <summary>
+    /// <c>blur</c> at the old element, <c>focus</c> at the new one, then <c>focusout</c> and <c>focusin</c>. What Chrome does when focus
+    /// returns to the previously focused element as a <c>&lt;form method="dialog"&gt;</c> submission closes its dialog. A host
+    /// passes it for that one path.
+    /// </summary>
+    FocusInOutAfter = 1,
 }

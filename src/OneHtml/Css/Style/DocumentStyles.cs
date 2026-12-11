@@ -190,6 +190,7 @@ public sealed class DocumentStyles
             State = context.ToInteractionState(),
             BulkCache = engine.UsesBulkCaches ? new SelectorBulkCache() : null,
             Containers = engine.Db.HasContainerRules || !context.ContainerSizes.IsEmpty ? new ContainerEnv(doc, context.ContainerSizes, StyleOf) : null,
+            Environment = context.Environment,
         };
         if (fallback is null)
         {
@@ -721,7 +722,22 @@ public sealed class DocumentStyles
         }
 
         AddContainerDescendants(_context.ContainerSizes, context.ContainerSizes, affected, cancellationToken);
-        view.RunWorklist(affected, false, cancellationToken);
+        bool environmentChanged = !context.Environment.Equals(_context.Environment);
+        if (environmentChanged)
+        {
+            // Only a style that evaluated env() reads the values; the worklist carries a changed one on to the elements that inherit from it. Styles are
+            // computed lazily and the view shares this one's, so every element is computed here (under the values it was asked for) before it is known.
+            foreach (Node e in AllElements(_doc))
+            {
+                if (StyleOf(e.Index).UsesEnvironment)
+                {
+                    affected.Add(e.Index);
+                }
+            }
+        }
+
+        // An env() style is rebuilt as a new object whether or not its values moved, so a change of environment compares by value.
+        view.RunWorklist(affected, environmentChanged, cancellationToken);
         return view;
     }
 

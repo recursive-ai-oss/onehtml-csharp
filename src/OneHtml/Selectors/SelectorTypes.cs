@@ -367,6 +367,9 @@ public sealed class SelectorMatchOptions
     /// <summary>What container queries read while the cascade runs: the caller's container sizes and the styles of an element's ancestors.</summary>
     internal Css.ContainerEnv? Containers { get; init; }
 
+    /// <summary>What <c>env()</c> reads while the cascade runs; null means the defaults. Set by the owner of the styles.</summary>
+    internal Css.EnvironmentValues? Environment { get; set; }
+
     /// <summary>Tables reused by successive matches of one single-threaded owner (the live style state), so a match allocates nothing for its memos.</summary>
     internal MatchScratch? Scratch { get; init; }
 

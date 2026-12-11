@@ -381,7 +381,7 @@ public sealed class CustomPropertyOverrides
                 if (own is null && parent is not null)
                 {
                     // Nothing declared here changed: only what it inherits did, so the winning declarations are the plain style's.
-                    built = engine.Reparent(baseStyle(idx), parent);
+                    built = engine.Reparent(baseStyle(idx), parent, match);
                 }
 
                 built ??= engine.Compute(node, parent, match, staticMatches, own);

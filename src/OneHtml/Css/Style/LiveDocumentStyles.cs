@@ -199,6 +199,7 @@ public sealed class LiveDocumentStyles
     private readonly List<FormStateKind> _formTouchedKind = [];
     private readonly List<int> _formRoots = [];
     private readonly SelectorMatchOptions _cur;
+    private EnvironmentValues _env;
     private readonly SelectorMatchOptions _prev;
     private readonly SelectorBulkCache? _bulk;
     // Generated-box styles, kept for as long as what they were computed from is unchanged (see GetPseudoStyle). Never cleared; an entry is
@@ -280,6 +281,7 @@ public sealed class LiveDocumentStyles
 
         _prevSet.UnionWith(_currentSet);
         _focusSource = c.Focus.IsNull ? FocusSource.Keyboard : c.FocusSource;
+        _env = c.Environment;
         SetState(_state, _focus, _focusSource, _hover, _active, _target, _targetCurrent);
         _prevState.CopyFrom(_state);
         _formCur = FormStateOverrides.CreateLive(_doc);
@@ -301,8 +303,8 @@ public sealed class LiveDocumentStyles
         var scratch = new MatchScratch();
         // Container queries read the sizes the starting context carried and the styles kept here (ancestors are always restyled before descendants).
         ContainerEnv? containers = _engine.Db.HasContainerRules || !c.ContainerSizes.IsEmpty ? new ContainerEnv(_doc, c.ContainerSizes, i => _styles![i]) : null;
-        _cur = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _state, BulkCache = _bulk, Scratch = scratch, Containers = containers };
-        _prev = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _prevState, Scratch = scratch, Containers = containers };
+        _cur = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _state, BulkCache = _bulk, Scratch = scratch, Containers = containers, Environment = _env };
+        _prev = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _prevState, Scratch = scratch, Containers = containers, Environment = _env };
 
         int n = _doc.NodeCount;
         _styles = new ComputedStyle?[n];
@@ -416,9 +418,9 @@ public sealed class LiveDocumentStyles
         ScrollButtonSet buttons = ScrollButtonSet.From(old.DisabledScrollButtons.Select(p => (Map(p.Element), p.Kind)));
         FormStateOverrides form = old.FormState.Rebind(to.Document, oldToNew);
         DocumentStyles styles = restyle.Styles;
-        if (!have.Focus.Equals(focus) || !have.Hover.Equals(hover) || !have.Active.Equals(active) || !have.Target.Equals(target) || !have.TargetCurrent.Equals(targetCurrent) || !have.TargetCurrentSet.Equals(NodeSet.From(currentSet)) || !have.DisabledScrollButtons.Equals(buttons) || have.FocusSource != old.FocusSource || !have.FormState.Equals(form))
+        if (!have.Focus.Equals(focus) || !have.Hover.Equals(hover) || !have.Active.Equals(active) || !have.Target.Equals(target) || !have.TargetCurrent.Equals(targetCurrent) || !have.TargetCurrentSet.Equals(NodeSet.From(currentSet)) || !have.DisabledScrollButtons.Equals(buttons) || have.FocusSource != old.FocusSource || !have.FormState.Equals(form) || !have.Environment.Equals(old.Environment))
         {
-            styles = styles.WithContext(have with { Focus = focus, FocusSource = focus.IsNull ? have.FocusSource : old.FocusSource, Hover = hover, Active = active, Target = target, TargetCurrent = targetCurrent, TargetCurrentSet = NodeSet.From(currentSet), DisabledScrollButtons = buttons, FormState = form }, cancellationToken);
+            styles = styles.WithContext(have with { Environment = old.Environment, Focus = focus, FocusSource = focus.IsNull ? have.FocusSource : old.FocusSource, Hover = hover, Active = active, Target = target, TargetCurrent = targetCurrent, TargetCurrentSet = NodeSet.From(currentSet), DisabledScrollButtons = buttons, FormState = form }, cancellationToken);
         }
 
         return new RebaseResult(Create(styles), cleared);
@@ -625,7 +627,7 @@ public sealed class LiveDocumentStyles
 
     /// <summary>The current context: the starting media features with the current interaction state. Builds a new object, so it is not for the per-change path.</summary>
     public StyleContext GetContext() =>
-        _snapshot.Context with { Focus = _focus, FocusSource = _focusSource, Hover = _hover, Active = _active, Target = _target, TargetCurrent = _targetCurrent, TargetCurrentSet = TargetCurrentSet, DisabledScrollButtons = DisabledScrollButtons, FormState = _formCur.ToImmutable() };
+        _snapshot.Context with { Environment = _env, Focus = _focus, FocusSource = _focusSource, Hover = _hover, Active = _active, Target = _target, TargetCurrent = _targetCurrent, TargetCurrentSet = TargetCurrentSet, DisabledScrollButtons = DisabledScrollButtons, FormState = _formCur.ToImmutable() };
 
     /// <summary>
     /// An immutable <see cref="DocumentStyles"/> equal to the current state, made as <see cref="DocumentStyles.WithContext"/> makes one
@@ -1027,6 +1029,45 @@ public sealed class LiveDocumentStyles
         }
 
         AddScopedAffected();
+        Restyle();
+    }
+
+    /// <summary>
+    /// Sets the values <c>env()</c> reads (<see cref="StyleContext.Environment"/>) and restyles what depends on them: the elements whose style evaluated an
+    /// <c>env()</c> and the descendants whose inherited values change with them. Nothing else is touched, and a page that never wrote <c>env()</c> does no work.
+    /// The result equals <see cref="DocumentStyles.WithContext"/> with the same environment. Read what changed from <see cref="ChangedElementIndices"/>
+    /// (cleared by this call as by <see cref="ApplyState"/>). Hover, focus, active, target and form state are untouched.
+    /// </summary>
+    /// <param name="environment">The new values; equal values change nothing.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="environment"/> is null.</exception>
+    public void ApplyEnvironment(EnvironmentValues environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        _changedCount = 0;
+        if (environment.Equals(_env))
+        {
+            return;
+        }
+
+        _env = environment;
+        _cur.Environment = environment;
+        _prev.Environment = environment;
+        _stateVersion++;
+        if (!_engine.EnvironmentUsed)
+        {
+            return;
+        }
+
+        BeginEpoch();
+        _affectedCount = 0;
+        for (int i = 0; i < _styles.Length; i++)
+        {
+            if (_styles[i] is { UsesEnvironment: true })
+            {
+                AddAffected(i);
+            }
+        }
+
         Restyle();
     }
 
@@ -1501,13 +1542,19 @@ public sealed class LiveDocumentStyles
             ComputedStyle? parent = p >= 0 && _a.Kind[p] == (byte)NodeKind.Element ? _styles[p] : null;
             // An element no rule match moved for only inherits something new: its winning declarations are the ones it has, so the
             // cascade is not run again, the shared style for them under the new parent is looked up.
-            ComputedStyle? fresh = _affectedStamp[idx] != _epoch && parent is not null && !_engine.Db.HasContainerRules && _styles[idx] is { } before ? _engine.Reparent(before, parent) : null;
+            ComputedStyle? fresh = _affectedStamp[idx] != _epoch && parent is not null && !_engine.Db.HasContainerRules && _styles[idx] is { } before ? _engine.Reparent(before, parent, _cur) : null;
             if (fresh is null)
             {
                 fresh = _engine.Compute(new Node(_doc, idx), parent, _cur, _staticMatches);
             }
 
             if (ReferenceEquals(fresh, _styles[idx]))
+            {
+                continue;
+            }
+
+            // A style that read env() is never shared, so a recompute makes a new object even when nothing it computes moved: keep the old one then.
+            if (fresh.UsesEnvironment && _styles[idx] is { } kept && ReferenceEquals(kept.Parent, parent) && fresh.FastValueEquals(kept))
             {
                 continue;
             }

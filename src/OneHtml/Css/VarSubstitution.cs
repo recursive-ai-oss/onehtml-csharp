@@ -627,7 +627,7 @@ public static class VarSubstitution
                         return Fail(SubstitutionStatus.Syntax);
                     }
 
-                    text = EnvironmentVariables.Lookup(name!, indices);
+                    text = EnvironmentVariables.Lookup(name!, indices, r.Inner(i));
                 }
                 else
                 {
@@ -1108,33 +1108,35 @@ public static class VarSubstitution
 }
 
 /// <summary>
-/// The environment variables a user agent defines for a plain, rectangular, single-segment viewport (CSS Environment Variables 1 section 2).
-/// Names are case-sensitive, as in Chrome; a name with the wrong number of indices is unknown.
+/// Where <c>env()</c> reads its values while a style is computed (CSS Environment Variables 1): the values of the <see cref="StyleContext"/> the computation is for,
+/// held per thread for the duration of one build, and a count of the reads so a built style can tell that it depends on them.
 /// </summary>
 internal static class EnvironmentVariables
 {
-    // Section 2.1 and 2.2: the safe-area insets are zero on a rectangular display. The keyboard insets (VirtualKeyboard API) are zero while no
-    // on-screen keyboard overlays the page. The text scale (section 2.4) is 1 while the user has not changed the default text size. Chrome 156 defines no others on a desktop page: the viewport-segment-* variables exist only with two or more
-    // segments (section 2.3), the titlebar-area-* ones only for a window-controls-overlay app, and a link-parameter variable only when a link sets it.
-    private static readonly Dictionary<string, string> Values = new(StringComparer.Ordinal)
+    [ThreadStatic]
+    private static EnvironmentValues? t_current;
+
+    [ThreadStatic]
+    private static int t_reads;
+
+    /// <summary>The number of <c>env()</c> evaluations on this thread so far; it moves whenever a substitution looks a name up, found or not.</summary>
+    public static int Reads => t_reads;
+
+    /// <summary>Makes <paramref name="values"/> the ones <c>env()</c> reads; returns what to hand to <see cref="Leave"/>.</summary>
+    public static EnvironmentValues? Enter(EnvironmentValues? values)
     {
-        ["safe-area-inset-top"] = "0px",
-        ["safe-area-inset-right"] = "0px",
-        ["safe-area-inset-bottom"] = "0px",
-        ["safe-area-inset-left"] = "0px",
-        ["safe-area-max-inset-top"] = "0px",
-        ["safe-area-max-inset-right"] = "0px",
-        ["safe-area-max-inset-bottom"] = "0px",
-        ["safe-area-max-inset-left"] = "0px",
-        ["keyboard-inset-top"] = "0px",
-        ["keyboard-inset-right"] = "0px",
-        ["keyboard-inset-bottom"] = "0px",
-        ["keyboard-inset-left"] = "0px",
-        ["keyboard-inset-width"] = "0px",
-        ["keyboard-inset-height"] = "0px",
-        ["preferred-text-scale"] = "1",
-    };
+        EnvironmentValues? previous = t_current;
+        t_current = values;
+        return previous;
+    }
+
+    /// <summary>Restores what <see cref="Enter"/> returned.</summary>
+    public static void Leave(EnvironmentValues? previous) => t_current = previous;
 
     /// <summary>The value's text, or null when the name is not defined for this many indices.</summary>
-    public static string? Lookup(string name, int indices) => indices == 0 && Values.TryGetValue(name, out string? v) ? v : null;
+    public static string? Lookup(string name, int indices, TokenRange args)
+    {
+        t_reads++;
+        return (t_current ?? EnvironmentValues.Default).Lookup(name, indices, args);
+    }
 }

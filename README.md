@@ -60,7 +60,7 @@ Targets `net10.0`. Runtime dependencies: the .NET base class library only.
 
 | Package | What it is |
 |---|---|
-| [`RecursiveAI.OneHtml`](src/OneHtml/README.md) | Parser, DOM, selectors, CSS parser and cascade, lossless editing, the mutable DOM. |
+| [`RecursiveAI.OneHtml`](src/OneHtml/README.md) | Parser, DOM, selectors, CSS parser and cascade, editing that leaves untouched text exact, the mutable DOM. |
 | [`RecursiveAI.OneHtml.Accessibility`](src/OneHtml.Accessibility/README.md) | The accessibility tree, reading view, navigation lists and diffs. |
 | [`RecursiveAI.OneHtml.Accessibility.Validation`](src/OneHtml.Accessibility.Validation/README.md) | WCAG and best-practice rule catalogue with native, axe and SARIF results. |
 
@@ -76,7 +76,7 @@ using RecursiveAI.OneHtml.Editing;
 Document doc = Document.Parse("<p>Hello <a href=/x>world</a>");
 Node link = doc.Root.QuerySelector("a[href]");
 EditResult edit = doc.Apply(new[] { Edit.SetAttribute(link, "title", "A link") });
-byte[] output = edit.Document!.ToLosslessBytes();
+byte[] output = edit.Document!.ToLosslessBytes();   // the edited page as bytes; everything else is unchanged
 ```
 
 Check a page and export the results:

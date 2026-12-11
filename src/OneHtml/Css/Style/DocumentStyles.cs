@@ -173,7 +173,7 @@ public sealed class DocumentStyles
     private readonly ComputedStyle?[]? _styles;
     private readonly DocumentStyles? _fallback;
     private readonly Dictionary<int, ComputedStyle>? _overlay;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<long, ComputedStyle?> _pseudo = new();
+    private readonly PseudoStyleCache _pseudo = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<long, ComputedStyle?> _highlights = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _highlightNames = new(StringComparer.Ordinal);
 

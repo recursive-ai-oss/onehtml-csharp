@@ -1225,7 +1225,7 @@ internal sealed class StyleEngine
     /// else from the parent element's highlight style, else from the element's own style. Null when neither the element nor an ancestor has
     /// a matching rule. Parents are computed first with an explicit loop, so depth never recurses; every step is cached in <paramref name="cache"/>.
     /// </summary>
-    public ComputedStyle? ComputeHighlight(Node el, PseudoElementKind kind, Func<int, ComputedStyle> styleOf, ConcurrentDictionary<long, ComputedStyle?> cache, SelectorMatchOptions? options)
+    public ComputedStyle? ComputeHighlight(Node el, PseudoElementKind kind, Func<int, ComputedStyle> styleOf, PseudoStyleCache cache, SelectorMatchOptions? options)
     {
         Arena a = el.Document!.Arena;
         var chain = new List<int>();

@@ -82,7 +82,7 @@ public static partial class Shorthands
     public static bool HasGrammar(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return PropertyTable.TryGet(name, out PropertyInfo? p) && p.IsShorthand && Classify(p) != Kind.None;
+        return PropertyTable.TryGet(name, out PropertyInfo? p) && PropertyTable.ResolveAlias(p) is { IsShorthand: true } target && Classify(target) != Kind.None;
     }
 
     /// <summary>

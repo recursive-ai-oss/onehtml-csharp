@@ -86,6 +86,8 @@ The cascade's own parse-time check (`ParsedDeclaration.IsValidLonghand`) stays a
 is unchanged. Moving it onto the matcher would also drop declarations like the `margin-trim` one above, correctly, but the evidence for it is the `testdata`
 run only (the larger corpus was not available for this change), so it waits for a run over that corpus.
 
+Properties browsers check at parse time (anchor positioning, SVG paint, overscroll, gap decorations, `appearance`, `rotate`, border colours and logical radii, `container`, `column-span`, `mask-image` and the like) have a value definition written from the specification and checked against Chrome's `CSS.supports` with `tools/chrome-supports/probe.mjs`. Both `CSS.supports` and the cascade drop a value outside it. Where Chrome accepts less than the specification (`position-visibility: anchors-valid`, `appearance: base`, `outline-color: auto`) the definition follows Chrome; where Chrome has no support for a property at all, the library keeps accepting the specification's values.
+
 ## 4. calc() simplification
 
 CSS Values 4 section 10.10 and 10.13. `SpecifiedValueText.Serialize(values)` writes a specified value with each math function simplified at any depth:

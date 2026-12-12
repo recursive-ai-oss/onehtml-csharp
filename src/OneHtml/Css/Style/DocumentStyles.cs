@@ -1540,7 +1540,9 @@ public sealed class DocumentStyles
 
         // A rule whose selectors read only the element itself (a class, an attribute, a tag) can match differently only on the elements that changed,
         // which are restyled already.
-        rules.RemoveAll(static r => r.Selectors!.ReadsOnlyTheSubject);
+        // A rule made of host forms (the built-in style sheet has some) matches nothing in a document with no shadow roots.
+        bool noShadow = !view._doc.Shadow.HasRoots && !_doc.Shadow.HasRoots;
+        rules.RemoveAll(r => r.Selectors!.ReadsOnlyTheSubject || (noShadow && r.Selectors.OnlyHostForms));
 
         // A rule that reaches only downward and to later siblings (descendant, child and sibling combinators) can match differently only on the
         // elements below a changed one and below its later siblings.

@@ -340,6 +340,33 @@ public sealed class SelectorList
         return true;
     }
 
+    // The dependencies a restyle follows through the state-reading rules (form state, :lang(), :dir(), custom and host state), which it compares for
+    // the elements the edit can reach, so they do not widen what a rule that names an attribute has to be compared for.
+    private const SelectorDependencies StateDependencies = SelectorDependencies.FormState | SelectorDependencies.ScriptFormState | SelectorDependencies.LangOrDir
+        | SelectorDependencies.CustomState | SelectorDependencies.HostState;
+
+    /// <summary>True when every selector of the list is a host form (<c>:host</c>, <c>:host()</c>, <c>:host-context()</c>), which matches nothing outside a shadow tree.</summary>
+    internal bool OnlyHostForms
+    {
+        get
+        {
+            if (IsRelative || Items.Length == 0)
+            {
+                return false;
+            }
+
+            foreach (ComplexSelector c in Items)
+            {
+                if (!c.HasHostForm)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
     private bool Compute()
     {
         if (IsRelative || Items.Length == 0)
@@ -349,7 +376,7 @@ public sealed class SelectorList
 
         foreach (ComplexSelector c in Items)
         {
-            if (c.Compounds.Length != 1 || c.Deps != SelectorDependencies.None || c.IsRelative || c.HasHostForm || c.Invalid)
+            if (c.Compounds.Length != 1 || (c.Deps & ~StateDependencies) != SelectorDependencies.None || c.IsRelative || c.HasHostForm || c.Invalid)
             {
                 return false;
             }
@@ -362,7 +389,7 @@ public sealed class SelectorList
 
             foreach (Simple part in k.Parts)
             {
-                if (part.Sub is not null)
+                if (part.Sub is not null && (part.Kind != SimpleKind.Logical || part.Logical == LogicalKind.Has || !part.Sub.ReadsOnlyTheSubject))
                 {
                     return false;
                 }

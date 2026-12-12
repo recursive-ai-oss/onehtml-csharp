@@ -12,7 +12,7 @@ using RecursiveAI.OneHtml.Mutation;
 // commit, snapshot, restyle, then the accessibility tree update with and without change records.
 // Usage: AxEditCost [elements ...]   (default 1000 20000 100000)
 int[] sizes = args.Length > 0 ? args.Select(int.Parse).ToArray() : [1000, 20000, 100000];
-string[] kinds = ["type", "append", "remove", "move", "attribute", "class", "name", "labeltext", "target", "style", "cell", "rowclass", "checked", "disabled", "details", "hide", "option", "ownedtext", "rowadd", "rowremove", "rowmove", "celladd"];
+string[] kinds = ["type", "append", "remove", "move", "attribute", "class", "name", "labeltext", "target", "style", "cell", "rowclass", "checked", "disabled", "details", "hide", "option", "ownedtext", "rowadd", "rowremove", "rowmove", "celladd", "rowtext"];
 if (Environment.GetEnvironmentVariable("KINDS") is { Length: > 0 } only)
 {
     kinds = kinds.Where(k => only.Split(',').Contains(k)).ToArray();
@@ -196,6 +196,9 @@ static void Run(int elements, string kind)
                 break;
             }
 
+            case "rowtext":
+                rowList[mid].FirstChild.FirstChild.SetData("Entry " + rep);
+                break;
             case "style":
                 rowList[mid].SetAttribute("style", "height:" + (20 + rep) + "px");
                 break;

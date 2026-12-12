@@ -18,8 +18,16 @@ public sealed class WorkingSnapshot
     private readonly int[]? _indexOfSlot;
     private readonly ulong[]? _keys;
 
-    internal WorkingSnapshot(MutableDocument source, long version, Document document, int[]? indexOfSlot, ulong[]? keys)
+    // Which character pool layout the document's offsets follow (see MutableDocument.CompactPool).
+    internal int PoolEpoch { get; }
+
+    internal int[]? SlotMap => _indexOfSlot;
+
+    internal ulong[]? Keys => _keys;
+
+    internal WorkingSnapshot(MutableDocument source, long version, Document document, int[]? indexOfSlot, ulong[]? keys, int poolEpoch = 0)
     {
+        PoolEpoch = poolEpoch;
         Source = source;
         Version = version;
         Document = document;
@@ -113,6 +121,20 @@ public sealed class WorkingSnapshot
         var map = new int[Document.NodeCount];
         MapTo(newer, map);
         return map;
+    }
+
+    /// <summary>
+    /// <see cref="MapTo(WorkingSnapshot)"/> for readers inside the library: when the two versions share their node numbering (a commit that
+    /// changed only values) the answer is one identity array kept by the working document, which must not be written to.
+    /// </summary>
+    internal int[] MapToShared(WorkingSnapshot newer)
+    {
+        if (_indexOfSlot is not null && ReferenceEquals(_indexOfSlot, newer._indexOfSlot) && ReferenceEquals(_keys, newer._keys) && ReferenceEquals(Source, newer.Source))
+        {
+            return Source.IdentityMap(Document.NodeCount);
+        }
+
+        return MapTo(newer);
     }
 
     /// <summary>The same, written into <paramref name="oldToNew"/>; allocates nothing.</summary>
@@ -381,9 +403,197 @@ public sealed partial class MutableDocument
             throw new InvalidOperationException("Edits are pending; commit them before taking a snapshot.");
         }
 
+        // A commit that changed only character data and attribute values makes its snapshot from the one before it, at the cost of what changed.
+        if (_patchBasis is { } basis && _patchChanges is { } changes && PatchSnapshot(basis, changes) is { } patched)
+        {
+            _patchBasis = null;
+            _patchChanges = null;
+            return patched;
+        }
+
         Document d = BuildArena(0, true, ct, out int[]? indexOfSlot, out ulong[]? keys);
-        _latest = new WorkingSnapshot(this, _version, d, indexOfSlot, keys);
+        _latest = new WorkingSnapshot(this, _version, d, indexOfSlot, keys, _poolEpoch);
+        _patchBasis = null;
+        _patchChanges = null;
         return _latest;
+    }
+
+    // The snapshot before the latest commit (when it had been built) and what the commit changed: what PatchSnapshot starts from.
+    private WorkingSnapshot? _patchBasis;
+    private DocumentChanges? _patchChanges;
+
+    /// <summary>
+    /// The snapshot of the latest version made from the one before it when the commit changed only character data and the values of attributes
+    /// that were already there: the node numbering, the links and the names are the earlier snapshot's, and only the value columns are copied.
+    /// Null when the commit changed anything else, so the caller builds the snapshot whole.
+    /// </summary>
+    internal WorkingSnapshot? PatchSnapshot(WorkingSnapshot previous, DocumentChanges ch)
+    {
+        if (_latest is not null || _dirty || previous.SlotMap is not { } map || previous.Keys is not { } keys || previous.Version + 1 != _version || ch.ToVersion != _version
+            || ch.FromVersion != previous.Version || previous.PoolEpoch != _poolEpoch || !ReferenceEquals(previous.Source, this))
+        {
+            return null;
+        }
+
+        if (ch.IsApproximate || ch.Inserted.Count != 0 || ch.Removed.Count != 0 || ch.Moved.Count != 0 || ch.ChildListChanged.Count != 0 || ch.FlatChildrenChanged.Count != 0
+            || ch.SlotsChanged.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.CustomElementsChanged.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
+            || _rootCount != 0 || !LiveSerializable() || (_manualLists is not null && _manualLists.Count != 0))
+        {
+            return null;
+        }
+
+        Document before = previous.Document;
+        Arena old = before.Arena;
+        int count = old.Count;
+        int[]? dataOff = null, dataLen = null, valOff = null, valLen = null;
+        foreach (TextChange t in ch.Text)
+        {
+            int s = t.Node.Slot;
+            int i = IndexIn(map, keys, t.Node.Key, count);
+            if (i < 0 || s < 0 || (NodeKind)old.Kind[i] is not (NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction) || _kind[s] != old.Kind[i])
+            {
+                return null;
+            }
+
+            dataOff ??= (int[])old.DataOff.Clone();
+            dataLen ??= (int[])old.DataLen.Clone();
+            dataOff[i] = _dataOff[s];
+            dataLen[i] = _dataLen[s];
+        }
+
+        foreach (AttributeChange c in ch.Attributes)
+        {
+            foreach (AttributeDelta d in c.Deltas)
+            {
+                if (d.Old is null || d.New is null)
+                {
+                    return null;
+                }
+            }
+
+            if (!PatchValues(c.Element, map, keys, old, ref valOff, ref valLen))
+            {
+                return null;
+            }
+        }
+
+        foreach (ClassChange c in ch.Classes)
+        {
+            if (!PatchValues(c.Element, map, keys, old, ref valOff, ref valLen))
+            {
+                return null;
+            }
+        }
+
+        foreach (InlineStyleChange c in ch.InlineStyles)
+        {
+            if (!PatchValues(c.Element, map, keys, old, ref valOff, ref valLen))
+            {
+                return null;
+            }
+        }
+
+        Arena a = old.ShareColumns();
+        if (dataOff is not null)
+        {
+            a.DataOff = dataOff;
+            a.DataLen = dataLen!;
+        }
+
+        if (valOff is not null)
+        {
+            a.AValOff = valOff;
+            a.AValLen = valLen!;
+        }
+
+        a.Side = _pool;
+        a.SideLen = _poolLen;
+        var doc = new Document(a, NamesForSnapshot(), s_emptySource, _mode, before.IsFragment, before.DocumentElementIndex, before.DoctypeIndex, before.DoctypePublicId, before.DoctypeSystemId, [])
+        {
+            ScriptingEnabled = _scripting,
+            IsXmlContent = _xml,
+            IsXmlTree = _xml,
+        };
+        doc.InheritStructure(before);
+        if (DocumentCommit.KeepsIds(ch))
+        {
+            doc.InheritIds(before);
+        }
+
+        _latest = new WorkingSnapshot(this, _version, doc, map, keys, _poolEpoch);
+        return _latest;
+    }
+
+    private static int IndexIn(int[] map, ulong[] keys, ulong key, int count)
+    {
+        if (key == 0)
+        {
+            return -1;
+        }
+
+        int slot = (int)(uint)key;
+        if (slot >= map.Length)
+        {
+            return -1;
+        }
+
+        int i = map[slot];
+        return i >= 0 && i < count && keys[i] == key ? i : -1;
+    }
+
+    // Copies the value columns the first time an element's attributes are read, then writes the element's rows into the copies.
+    private bool PatchValues(MutableNode element, int[] map, ulong[] keys, Arena old, ref int[]? valOff, ref int[]? valLen)
+    {
+        int s = element.Slot;
+        int i = IndexIn(map, keys, element.Key, old.Count);
+        if (i < 0 || s < 0 || old.Kind[i] != (byte)NodeKind.Element || _kind[s] != (byte)NodeKind.Element || old.AttrCount[i] != _attrCount[s])
+        {
+            return false;
+        }
+
+        valOff ??= (int[])old.AValOff.Clone();
+        valLen ??= (int[])old.AValLen.Clone();
+        for (int k = 0; k < _attrCount[s]; k++)
+        {
+            int row = _attrStart[s] + k;
+            int ai = old.AttrStart[i] + k;
+            AttrRec r = AttrRecAt(row);
+            if (old.AName[ai] != r.Name)
+            {
+                return false;
+            }
+
+            valOff[ai] = r.Off;
+            valLen[ai] = r.Len;
+        }
+
+        return true;
+    }
+
+    /// <summary>A snapshot of the working tree built whole, not cached: what <see cref="PatchSnapshot"/> must equal.</summary>
+    internal WorkingSnapshot BuildWholeSnapshot()
+    {
+        Document d = BuildArena(0, true, default, out int[]? indexOfSlot, out ulong[]? keys);
+        return new WorkingSnapshot(this, _version, d, indexOfSlot, keys, _poolEpoch);
+    }
+
+    private int[]? _identityMap;
+
+    internal int[] IdentityMap(int count)
+    {
+        int[]? m = Volatile.Read(ref _identityMap);
+        if (m is null || m.Length != count)
+        {
+            m = new int[count];
+            for (int i = 0; i < m.Length; i++)
+            {
+                m[i] = i;
+            }
+
+            Volatile.Write(ref _identityMap, m);
+        }
+
+        return m;
     }
 
     private NameTable NamesForSnapshot()
@@ -618,6 +828,8 @@ public sealed partial class MutableDocument
         }
 
         WorkingSnapshot? previous = _latest;
+        _patchBasis = previous;
+        _patchChanges = changes;
         _version++;
         IReadOnlyList<MutableNode> adopted = TakeAdoptedTxn(_version);
         if (adopted.Count > 0)

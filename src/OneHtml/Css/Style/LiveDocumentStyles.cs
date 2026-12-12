@@ -371,7 +371,7 @@ public sealed class LiveDocumentStyles
         }
 
         StyleContext old = previous.GetContext();
-        int[] oldToNew = from.MapTo(to);
+        int[] oldToNew = from.MapToShared(to);
         Node Map(Node n) => n.IsNull ? default : to.ToNode(from.ToMutable(n));
         Node focus = Map(old.Focus);
         Node hover = Map(old.Hover);

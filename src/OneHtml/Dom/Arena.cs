@@ -133,6 +133,24 @@ internal sealed class Arena
         AValLen = [];
     }
 
+    /// <summary>
+    /// A new arena that shares every column of this one. A finished arena is never written again, so an edit that changes only a few columns
+    /// (character data, attribute values) replaces those with copies and keeps the rest, which costs the size of what changed.
+    /// </summary>
+    public Arena ShareColumns()
+    {
+        var a = new Arena
+        {
+            Count = Count, Kind = Kind, Ns = Ns, Flags = Flags, Name = Name, Parent = Parent, First = First, Last = Last, Next = Next, Prev = Prev,
+            AttrStart = AttrStart, AttrCount = AttrCount, SrcStart = SrcStart, SrcEnd = SrcEnd, EndStart = EndStart, EndEnd = EndEnd,
+            DataOff = DataOff, DataLen = DataLen, Aux = Aux, AttrTotal = AttrTotal, AName = AName, AFlags = AFlags, ANameStart = ANameStart,
+            ANameEnd = ANameEnd, AValStart = AValStart, AValEnd = AValEnd, AValOff = AValOff, AValLen = AValLen, Uris = Uris, NodeUri = NodeUri,
+            NodePrefix = NodePrefix, AttrUri = AttrUri, AttrPrefix = AttrPrefix, Side = Side, SideLen = SideLen, RefTargets = RefTargets,
+            AdoptedSpecs = AdoptedSpecs,
+        };
+        return a;
+    }
+
     public Arena(int nodeCapacity, int attributeCapacity, int maxNodes, int maxAttributes)
     {
         _maxNodes = maxNodes;

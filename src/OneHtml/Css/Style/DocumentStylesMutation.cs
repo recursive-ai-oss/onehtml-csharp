@@ -63,7 +63,7 @@ public static class DocumentStylesMutation
     {
         Document doc = to.Document;
         Arena a = doc.Arena;
-        int[] oldToNew = from.MapTo(to);
+        int[] oldToNew = from.MapToShared(to);
         bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
         var elements = new List<ElementChange>();
         if (changes.IsApproximate)

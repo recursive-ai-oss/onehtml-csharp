@@ -312,7 +312,7 @@ public sealed class DocumentChanges
             }
         }
 
-        return new ChangeSet(from.Document, to.Document, added, removed, changed, [], from.MapTo(to));
+        return new ChangeSet(from.Document, to.Document, added, removed, changed, [], from.MapToShared(to));
     }
 
     /// <summary>
@@ -384,7 +384,7 @@ public sealed class DocumentCommit
     }
 
     // True when the nodes of the next snapshot are numbered as the earlier one's and no element's id changed: the table of ids stays as it was.
-    private static bool KeepsIds(DocumentChanges c)
+    internal static bool KeepsIds(DocumentChanges c)
     {
         if (c.IsApproximate || c.Inserted.Count != 0 || c.Removed.Count != 0 || c.Moved.Count != 0 || c.ChildListChanged.Count != 0 || c.FlatChildrenChanged.Count != 0
             || c.SlotsChanged.Count != 0 || c.ShadowRootsAttached.Count != 0 || c.CustomElementsChanged.Count != 0)

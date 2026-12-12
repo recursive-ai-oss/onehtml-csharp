@@ -107,6 +107,87 @@ internal sealed class DependencyIndex
         }
     }
 
+    /// <summary>
+    /// This index for a document whose nodes were renumbered: each referring element's index becomes <c>oldToNew[index]</c> and the elements that are
+    /// gone drop out. Cost follows the number of references, not the page.
+    /// </summary>
+    public DependencyIndex Remap(int[] oldToNew)
+    {
+        var merged = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (DependencyIndex? c = this; c is not null; c = c._parent)
+        {
+            foreach ((string k, List<int> v) in c._over ?? c._referrers)
+            {
+                merged.TryAdd(k, v);
+            }
+
+            if (c._parent is null && c._over is not null)
+            {
+                foreach ((string k, List<int> v) in c._referrers)
+                {
+                    merged.TryAdd(k, v);
+                }
+            }
+        }
+
+        var result = new DependencyIndex(this, [], 0, merged.Count);
+        foreach ((string k, List<int> v) in merged)
+        {
+            var mapped = new List<int>(v.Count);
+            foreach (int e in v)
+            {
+                if (e >= 0 && e < oldToNew.Length && oldToNew[e] >= 0)
+                {
+                    mapped.Add(oldToNew[e]);
+                }
+            }
+
+            if (mapped.Count > 0)
+            {
+                mapped.Sort();
+                result._referrers[k] = mapped;
+            }
+        }
+
+        return result;
+    }
+
+    // A root index of its own that takes over this one's limits.
+    private DependencyIndex(DependencyIndex like, Dictionary<string, List<int>> unused, int depth, int capacity)
+    {
+        _attributes = like._attributes;
+        _maxReferences = like._maxReferences;
+        Depth = depth;
+        _referrers = new Dictionary<string, List<int>>(capacity, StringComparer.Ordinal);
+    }
+
+    /// <summary>Applies references added and removed to an index that is nobody else's (one just made by <see cref="Remap"/>).</summary>
+    public void ApplyInPlace(List<(string Id, int Element, bool Add)> edits)
+    {
+        foreach ((string id, int el, bool add) in edits)
+        {
+            if (!_referrers.TryGetValue(id, out List<int>? list))
+            {
+                if (!add)
+                {
+                    continue;
+                }
+
+                _referrers[id] = list = [];
+            }
+
+            int at = list.BinarySearch(el);
+            if (add && at < 0)
+            {
+                list.Insert(~at, el);
+            }
+            else if (!add && at >= 0)
+            {
+                list.RemoveAt(at);
+            }
+        }
+    }
+
     /// <summary>The ID tokens of a reference attribute value, at most the limit the index was built with.</summary>
     public List<string> Tokens(string? value)
     {

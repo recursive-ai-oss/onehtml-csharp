@@ -103,6 +103,11 @@ internal sealed partial class TreeBuilder
             {
                 patchable = false;
             }
+            else if (n.IsElement && n.HasAttribute("aria-owns"))
+            {
+                // Whether an owner is in effect can change with a class or a move far from it, so a page with one is never patched.
+                patchable = false;
+            }
             else if (n.IsElement && n.Namespace == ElementNamespace.Html && n.LocalName == "label")
             {
                 hasLabels = true;

@@ -31,9 +31,9 @@ public static class RoleComputer
 
     /// <summary>
     /// The map of a document of the same shape as <paramref name="seed"/>'s with the listed elements computed again; every other element keeps the
-    /// seed's result. <paramref name="hasAccessibleName"/> decides the roles that depend on a name. Null when an element has a different number of findings than before.
+    /// seed's result. <paramref name="hasAccessibleName"/> decides the roles that depend on a name.
     /// </summary>
-    internal static RoleMap? Reprocess(RoleMap seed, Document document, Selectors.FormStateOverrides? formState, IReadOnlyList<int> elements, Func<Node, bool> hasAccessibleName, CancellationToken cancellationToken)
+    internal static RoleMap Reprocess(RoleMap seed, Document document, Selectors.FormStateOverrides? formState, IReadOnlyList<int> elements, Func<Node, bool> hasAccessibleName, CancellationToken cancellationToken)
     {
         var options = new RoleOptions { FormState = formState, HasAccessibleName = hasAccessibleName };
         return new Pass(document, options, seed, cancellationToken).Patch(elements);
@@ -146,10 +146,10 @@ public static class RoleComputer
         private readonly Chunked<byte> _flags;
         private readonly Chunked<int> _diagStart;
         private readonly Chunked<int> _diagCount;
-        // When patching: the earlier map's findings, copied, with a patched element's findings written over its own place; false once a
-        // patched element has a different number of findings than before, which would move every later element's.
+        // When patching: the earlier map's findings, kept as they are, with the findings of a patched element added at the end and the
+        // element pointed at them.
         private RoleDiagnostic[]? _patchDiagnostics;
-        private bool _diagnosticsShifted;
+        private List<RoleDiagnostic>? _patchList;
         private readonly List<RoleDiagnostic> _allDiagnostics = new();
         private readonly List<RoleDiagnostic> _scratch = new();
         private Frame[] _stack = new Frame[64];
@@ -185,7 +185,7 @@ public static class RoleComputer
             _flags = seed._flags.Share();
             _diagStart = seed._diagStart.Share();
             _diagCount = seed._diagCount.Share();
-            _patchDiagnostics = (RoleDiagnostic[])seed._diagnostics.Clone();
+            _patchDiagnostics = seed._diagnostics;
         }
 
         /// <summary>
@@ -193,7 +193,7 @@ public static class RoleComputer
         /// by running the ancestors too without storing their results. The state that depends on earlier siblings (the first <c>summary</c> of
         /// a <c>details</c>, the first <c>legend</c> of a disabled <c>fieldset</c>) is not reproduced: callers keep those elements out.
         /// </summary>
-        public RoleMap? Patch(IReadOnlyList<int> elements)
+        public RoleMap Patch(IReadOnlyList<int> elements)
         {
             var need = new SortedSet<int>(elements);
             foreach (int e in elements)
@@ -228,7 +228,7 @@ public static class RoleComputer
                 frames[idx] = child;
             }
 
-            return _diagnosticsShifted ? null : new RoleMap(_doc, _role, _explicit, _implicit, _whenNamed, _origin, _flags, _diagStart, _diagCount, _patchDiagnostics!);
+            return new RoleMap(_doc, _role, _explicit, _implicit, _whenNamed, _origin, _flags, _diagStart, _diagCount, _patchList is null ? _patchDiagnostics! : _patchList.ToArray());
         }
 
         public RoleMap Run()
@@ -577,19 +577,18 @@ public static class RoleComputer
             int keep = Math.Min(_scratch.Count, max);
             if (_patchDiagnostics is not null)
             {
-                // A patch writes the findings over the element's own place; a different number would move the places of all that follow.
-                if (keep != _diagCount[i])
+                if (keep > 0 || _diagCount[i] > 0)
                 {
-                    _diagnosticsShifted = true;
-                    return;
-                }
+                    _patchList ??= [.. _patchDiagnostics];
+                    _diagStart[i] = _patchList.Count;
+                    for (int k = 0; k < keep; k++)
+                    {
+                        _patchList.Add(_scratch.Count > max && k == max - 1
+                            ? new RoleDiagnostic(RoleDiagnosticKind.LimitExceeded, null, null, "More diagnostics were found than the limit keeps.")
+                            : _scratch[k]);
+                    }
 
-                int at = _diagStart[i];
-                for (int k = 0; k < keep; k++)
-                {
-                    _patchDiagnostics[at + k] = _scratch.Count > max && k == max - 1
-                        ? new RoleDiagnostic(RoleDiagnosticKind.LimitExceeded, null, null, "More diagnostics were found than the limit keeps.")
-                        : _scratch[k];
+                    _diagCount[i] = keep;
                 }
 
                 goto writeRole;

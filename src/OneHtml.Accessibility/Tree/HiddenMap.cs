@@ -52,6 +52,14 @@ internal sealed class HiddenMap
         return new HiddenMap(doc, _all.Share(), _own.Share(), _hardOrigin.Share(), _ariaOrigin.Share(), _inertOrigin.Share());
     }
 
+    /// <summary>This map for a document whose nodes were renumbered: each node keeps its result and its origins move with the numbering; new nodes have none until revisited.</summary>
+    public HiddenMap Remap(Document doc, int[] newToOld, int[] oldToNew)
+    {
+        int n = doc.NodeCount;
+        int Origin(int v) => v >= 0 && v < oldToNew.Length && oldToNew[v] >= 0 ? oldToNew[v] : 0;
+        return new HiddenMap(doc, _all.Remap(newToOld, n), _own.Remap(newToOld, n), _hardOrigin.Remap(newToOld, n, Origin), _ariaOrigin.Remap(newToOld, n, Origin), _inertOrigin.Remap(newToOld, n, Origin));
+    }
+
     /// <summary>
     /// Works out one node again, as <see cref="Compute"/> does, from the parent's stored result (so parents are revisited first). Returns true
     /// when the node's result, with its origins, differs from the one it had. Origins are cleared first, as a fresh map has none for a node

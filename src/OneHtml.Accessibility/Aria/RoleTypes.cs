@@ -135,6 +135,14 @@ public sealed class RoleMap
         _diagnostics = diagnostics;
     }
 
+    /// <summary>This map for a document whose nodes were renumbered: element <c>i</c> has the result of element <c>newToOld[i]</c>; new nodes have none.</summary>
+    internal RoleMap Remap(OneHtml.Document document, int[] newToOld)
+    {
+        int n = document.NodeCount;
+        return new RoleMap(document, _role.Remap(newToOld, n), _explicit.Remap(newToOld, n), _implicit.Remap(newToOld, n), _whenNamed.Remap(newToOld, n), _origin.Remap(newToOld, n),
+            _flags.Remap(newToOld, n), _diagStart.Remap(newToOld, n), _diagCount.Remap(newToOld, n), _diagnostics);
+    }
+
     /// <summary>This map's results as those of another snapshot of the document in which every element has the index it had.</summary>
     internal RoleMap WithDocument(OneHtml.Document document) => new(document, _role, _explicit, _implicit, _whenNamed, _origin, _flags, _diagStart, _diagCount, _diagnostics);
 

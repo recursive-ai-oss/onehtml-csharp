@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RecursiveAI.OneHtml.Accessibility.Tree;
 using RecursiveAI.OneHtml.Editing;
 
 namespace RecursiveAI.OneHtml.Accessibility;
@@ -85,11 +86,22 @@ public sealed class AxChanges
     public bool Incremental { get; internal set; }
 
     /// <summary>
-    /// The records of a patch: the later tree has the shape of the earlier one (the same nodes in the same places), so nothing was added, removed or
-    /// moved and no child list changed; only the nodes the patch computed again can differ, and each pair is compared.
+    /// The records of a patch: only the nodes the patch computed again, the nodes it added, the nodes it removed and the parents whose children
+    /// changed can differ, and each is compared with its counterpart. Equal to comparing two fresh trees.
     /// </summary>
-    internal static AxChanges FromPatch(AccessibilityTree before, AccessibilityTree after, List<(AxNode Before, AxNode After)> pairs)
+    internal static AxChanges FromPatch(AccessibilityTree before, AccessibilityTree after, PatchResult r)
     {
+        var seen = new HashSet<AxNode>();
+        var pairs = new List<(AxNode Before, AxNode After)>(r.Pairs.Count);
+        foreach ((AxNode b, AxNode a) in r.Pairs)
+        {
+            if (seen.Add(a))
+            {
+                pairs.Add((b, a));
+            }
+        }
+
+        pairs.Sort((x, y) => x.After.DomNode.Index.CompareTo(y.After.DomNode.Index));
         var changed = new List<AxNodeChange>();
         foreach ((AxNode b, AxNode a) in pairs)
         {
@@ -100,12 +112,77 @@ public sealed class AxChanges
             }
         }
 
-        var diff = new TreeDiff(before, after, [], [], changed)
+        var added = new List<AxNode>(r.Added);
+        added.Sort((x, y) => x.DomNode.Index.CompareTo(y.DomNode.Index));
+        var removed = new List<AxNode>(r.Removed);
+        removed.Sort((x, y) => x.DomNode.Index.CompareTo(y.DomNode.Index));
+        var addedRoots = new List<AxNode>();
+        foreach (AxNode a in added)
         {
-            PairForward = b => b.Kind == AxNodeKind.Document ? after.Root : after.FindByIndex(b.DomNode.Index),
-            PairBackward = a => a.Kind == AxNodeKind.Document ? before.Root : before.FindByIndex(a.DomNode.Index),
-        };
-        return new AxChanges(diff, [], [], [], []) { Examined = pairs.Count };
+            if (a.Parent is null || r.Backward(a.Parent) is not null)
+            {
+                addedRoots.Add(a);
+            }
+        }
+
+        var removedRoots = new List<AxNode>();
+        foreach (AxNode b in removed)
+        {
+            if (b.Parent is null || r.Forward(b.Parent) is not null)
+            {
+                removedRoots.Add(b);
+            }
+        }
+
+        var moved = new List<AxMove>();
+        var parents = new SortedDictionary<int, AxNode>();
+        void Parent(AxNode? p)
+        {
+            if (p is not null)
+            {
+                parents.TryAdd(p.DomNode.Index, p);
+            }
+        }
+
+        foreach ((AxNode b, AxNode a) in pairs)
+        {
+            AxNode? oldParentNow = b.Parent is null ? null : r.Forward(b.Parent);
+            if (!ReferenceEquals(oldParentNow, a.Parent) && (b.Parent is not null || a.Parent is not null))
+            {
+                moved.Add(new AxMove(b, a, b.Parent, a.Parent));
+                Parent(a.Parent);
+                Parent(oldParentNow);
+            }
+        }
+
+        foreach (AxNode m in r.MovedRoots)
+        {
+            // A node moved within its parent changes the order of the children.
+            Parent(m.Parent);
+            Parent(r.Backward(m) is { Parent: { } op } ? r.Forward(op) : null);
+        }
+
+        foreach (AxNode a in added)
+        {
+            Parent(a.Parent);
+        }
+
+        foreach (AxNode g in removed)
+        {
+            Parent(g.Parent is null ? null : r.Forward(g.Parent));
+        }
+
+        var lists = new List<AxChildListChange>();
+        foreach (AxNode p in parents.Values)
+        {
+            if (r.Backward(p) is { } b && ChildListChange(b, p, r.Forward, r.Backward) is { } list)
+            {
+                lists.Add(list);
+            }
+        }
+
+        var diff = new TreeDiff(before, after, added, removed, changed) { PairForward = r.Forward, PairBackward = r.Backward };
+        return new AxChanges(diff, addedRoots, removedRoots, moved, lists) { Examined = pairs.Count + added.Count + removed.Count };
     }
 
     /// <summary>The records between two trees. Equal to <see cref="TreeDiff.Compute"/> with the structure added.</summary>
@@ -152,7 +229,7 @@ public sealed class AxChanges
                 moved.Add(new AxMove(b, a, b.Parent, a.Parent));
             }
 
-            if (ChildListChange(b, a, pair) is { } list)
+            if (ChildListChange(b, a, x => pair.Forward.GetValueOrDefault(x), x => pair.Backward.GetValueOrDefault(x)) is { } list)
             {
                 lists.Add(list);
             }
@@ -161,7 +238,7 @@ public sealed class AxChanges
         return new AxChanges(diff, addedRoots, removedRoots, moved, lists) { Examined = before.Nodes.Count + after.Nodes.Count };
     }
 
-    private static AxChildListChange? ChildListChange(AxNode before, AxNode after, NodePairing pair)
+    private static AxChildListChange? ChildListChange(AxNode before, AxNode after, Func<AxNode, AxNode?> forward, Func<AxNode, AxNode?> backward)
     {
         IReadOnlyList<AxNode> oldKids = before.Children;
         IReadOnlyList<AxNode> newKids = after.Children;
@@ -177,7 +254,7 @@ public sealed class AxChanges
         var keptNew = new List<AxNode>();
         foreach (AxNode k in newKids)
         {
-            if (pair.Backward.TryGetValue(k, out AxNode? o) && ReferenceEquals(o.Parent, before))
+            if (backward(k) is { } o && ReferenceEquals(o.Parent, before))
             {
                 keptNew.Add(o);
             }
@@ -189,7 +266,7 @@ public sealed class AxChanges
 
         foreach (AxNode k in oldKids)
         {
-            if (pair.Forward.TryGetValue(k, out AxNode? n) && ReferenceEquals(n.Parent, after))
+            if (forward(k) is { } n && ReferenceEquals(n.Parent, after))
             {
                 keptOld.Add(k);
             }

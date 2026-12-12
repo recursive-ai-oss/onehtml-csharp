@@ -50,6 +50,26 @@ internal sealed class Chunked<T>
     /// <summary>A copy that shares every chunk with this one until it writes to it.</summary>
     public Chunked<T> Share() => new((T[][])_chunks.Clone(), Length);
 
+    /// <summary>
+    /// A new array of <paramref name="newLength"/> elements whose element <c>i</c> is this array's element <c>newToOld[i]</c> (through
+    /// <paramref name="map"/> when given), and the default where that is negative: the array of a document whose nodes were renumbered.
+    /// </summary>
+    public Chunked<T> Remap(int[] newToOld, int newLength, System.Func<T, T>? map = null)
+    {
+        var r = new Chunked<T>(newLength);
+        for (int i = 0; i < newLength; i++)
+        {
+            int o = newToOld[i];
+            if (o >= 0)
+            {
+                T v = this[o];
+                r._chunks[i >> Shift][i & Mask] = map is null ? v : map(v);
+            }
+        }
+
+        return r;
+    }
+
     /// <summary>A copy that shares nothing, for a version that outlives the ones it was made from.</summary>
     public Chunked<T> Copy()
     {

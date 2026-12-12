@@ -53,12 +53,13 @@ internal sealed partial class TreeBuilder
 
     /// <summary>
     /// Makes the tree of the edited document from <paramref name="old"/> by carrying every untouched node over; null, with the reason in
-    /// <paramref name="declined"/>, when the edit is not one the patch can prove local. On success <paramref name="pairs"/> lists each node that was computed
-    /// again with the node it replaces, in tree order.
+    /// <paramref name="declined"/>, when the edit is not one the patch can prove local. On success <paramref name="result"/> says what was computed again.
+    /// An edit that adds, removes or moves nodes renumbers the document, so the maps and the slots are copied into the new numbering (one pass over
+    /// integers); everything else a patch does follows the nodes the edit reached.
     /// </summary>
-    internal static AccessibilityTree? TryPatch(AccessibilityTree old, Document doc, ChangeSet cs, RestyleResult restyle, CancellationToken ct, out string? declined, out List<(AxNode Before, AxNode After)>? pairs)
+    internal static AccessibilityTree? TryPatch(AccessibilityTree old, Document doc, ChangeSet cs, RestyleResult restyle, CancellationToken ct, out string? declined, out PatchResult? result)
     {
-        pairs = null;
+        result = null;
         PatchProfile? profile = old.Profile;
         if (profile is null || !profile.Patchable)
         {
@@ -67,26 +68,59 @@ internal sealed partial class TreeBuilder
         }
 
         Document oldDoc = old.Document;
-        if (cs.Added.Count != 0 || cs.Removed.Count != 0 || oldDoc.NodeCount != doc.NodeCount)
+        int newCount = doc.NodeCount;
+        bool structural = cs.Added.Count != 0 || cs.Removed.Count != 0 || oldDoc.NodeCount != newCount;
+        foreach (NodeChange c in cs.Changed)
         {
-            declined = "the edit added or removed nodes";
-            return null;
+            if ((c.Changes & (NodeChanges.Children | NodeChanges.Parent)) != 0 || c.Node.Index != c.Old.Index)
+            {
+                structural = true;
+            }
         }
+
+        // How the nodes of the old document became those of the new one.
+        int[]? oldToNew = null;
+        int[]? newToOld = null;
+        if (structural)
+        {
+            oldToNew = new int[oldDoc.NodeCount];
+            newToOld = new int[newCount];
+            Array.Fill(newToOld, -1);
+            for (int o = 0; o < oldToNew.Length; o++)
+            {
+                Node m = cs.MapToNew(oldDoc.GetNode(o));
+                int n = m.IsNull ? -1 : m.Index;
+                oldToNew[o] = n;
+                if (n >= 0)
+                {
+                    if (newToOld[n] >= 0)
+                    {
+                        declined = "text nodes were merged";
+                        return null;
+                    }
+
+                    newToOld[n] = o;
+                }
+            }
+        }
+
+        int OldOf(int n) => newToOld is null ? n : newToOld[n];
+        int NewOf(int o) => oldToNew is null ? o : oldToNew[o];
 
         var touched = new SortedSet<int>();
         var attributeChanged = new HashSet<int>();
+        var movedRoots = new List<int>();
         foreach (NodeChange c in cs.Changed)
         {
-            if ((c.Changes & ~(NodeChanges.Attributes | NodeChanges.Data)) != 0 || c.Node.Index != c.Old.Index)
-            {
-                declined = "the edit changed the children or the parent of a node";
-                return null;
-            }
-
             touched.Add(c.Node.Index);
             if ((c.Changes & NodeChanges.Attributes) != 0)
             {
                 attributeChanged.Add(c.Node.Index);
+            }
+
+            if ((c.Changes & NodeChanges.Parent) != 0)
+            {
+                movedRoots.Add(c.Node.Index);
             }
         }
 
@@ -95,13 +129,43 @@ internal sealed partial class TreeBuilder
             touched.Add(r);
         }
 
+        // Nodes with no counterpart in the old document are new.
+        var added = new List<int>();
+        if (structural)
+        {
+            for (int n = 1; n < newCount; n++)
+            {
+                if (newToOld![n] < 0)
+                {
+                    added.Add(n);
+                    touched.Add(n);
+                }
+            }
+        }
+
         if (touched.Count > MaxPatchNodes)
         {
             declined = "the edit touched too many nodes";
             return null;
         }
 
-        // A text node takes its text transform from its parent, so the text children of a restyled element are computed again too.
+        // A moved subtree is read again whole: what it inherits comes from its new place.
+        foreach (int m in movedRoots)
+        {
+            Node root = doc.GetNode(m);
+            for (Node d = root.NextInDocumentOrder(root); !d.IsNull; d = d.NextInDocumentOrder(root))
+            {
+                touched.Add(d.Index);
+                if (touched.Count > MaxPatchNodes)
+                {
+                    declined = "the edit touched too many nodes";
+                    return null;
+                }
+            }
+        }
+
+        // The children of a restyled element are read again: what a child inherits (a text's transform, content-visibility) comes from its parent.
+        var restyledKids = new List<int>();
         foreach (int r in restyle.RestyledElements)
         {
             int kids = 0;
@@ -113,6 +177,7 @@ internal sealed partial class TreeBuilder
                     return null;
                 }
 
+                restyledKids.Add(c.Index);
                 if (c.Kind == NodeKind.Text)
                 {
                     touched.Add(c.Index);
@@ -126,7 +191,7 @@ internal sealed partial class TreeBuilder
         foreach (int d in attributeChanged)
         {
             Node n = doc.GetNode(d);
-            Node o = oldDoc.GetNode(d);
+            Node o = oldDoc.GetNode(OldOf(d));
             foreach (string attribute in oldRefs.FollowedAttributes)
             {
                 string? ov = o.GetAttribute(attribute);
@@ -162,7 +227,39 @@ internal sealed partial class TreeBuilder
             }
         }
 
-        DependencyIndex refs = oldRefs.Derive(edits);
+        foreach (int d in added)
+        {
+            Node n = doc.GetNode(d);
+            if (!n.IsElement)
+            {
+                continue;
+            }
+
+            if (n.HasAttribute("aria-owns"))
+            {
+                declined = "an added element has aria-owns";
+                return null;
+            }
+
+            foreach (string attribute in oldRefs.FollowedAttributes)
+            {
+                foreach (string t in oldRefs.Tokens(n.GetAttribute(attribute)))
+                {
+                    edits.Add((t, d, true));
+                }
+            }
+        }
+
+        DependencyIndex refs;
+        if (structural)
+        {
+            refs = oldRefs.Remap(oldToNew!);
+            refs.ApplyInPlace(edits);
+        }
+        else
+        {
+            refs = oldRefs.Derive(edits);
+        }
 
         // Everything that reads a touched node, and what reads that: the parents (a name reads contents), the elements that refer to its
         // ID before and after, a label's control and the controls in a label.
@@ -173,7 +270,7 @@ internal sealed partial class TreeBuilder
         long budget = 200_000;
         void Mark(int i)
         {
-            if (i > 0 && i < doc.NodeCount && dirty.Add(i))
+            if (i > 0 && i < newCount && dirty.Add(i))
             {
                 queue.Enqueue(i);
             }
@@ -182,18 +279,74 @@ internal sealed partial class TreeBuilder
         foreach (int t in touched)
         {
             Mark(t);
-            deps.Clear();
-            oldRefs.Dependents(oldDoc, t, deps, ref work);
-            foreach (int x in deps)
+            int o = OldOf(t);
+            if (o >= 0)
             {
-                Mark(x);
+                deps.Clear();
+                oldRefs.Dependents(oldDoc, o, deps, ref work);
+                foreach (int x in deps)
+                {
+                    Mark(NewOf(x));
+                }
+            }
+        }
+
+        if (structural)
+        {
+            // What read a node that is gone, and the parent it left.
+            for (int o = 1; o < oldToNew!.Length; o++)
+            {
+                if (oldToNew[o] < 0 && oldDoc.GetNode(o).Kind is NodeKind.Element or NodeKind.Text)
+                {
+                    deps.Clear();
+                    oldRefs.Dependents(oldDoc, o, deps, ref work);
+                    foreach (int x in deps)
+                    {
+                        Mark(NewOf(x));
+                    }
+                }
+            }
+        }
+
+        if (structural)
+        {
+            // A text node's name reads whether it has a neighbour (a trailing space is kept only before one), so the neighbours of what came,
+            // went or moved are read again.
+            void Neighbours(Node x, bool old)
+            {
+                foreach (Node s in new[] { x.FlatPreviousSibling, x.FlatNextSibling })
+                {
+                    if (!s.IsNull)
+                    {
+                        Mark(old ? NewOf(s.Index) : s.Index);
+                    }
+                }
+            }
+
+            foreach (int d in added)
+            {
+                Neighbours(doc.GetNode(d), false);
+            }
+
+            foreach (int d in movedRoots)
+            {
+                Neighbours(doc.GetNode(d), false);
+                Neighbours(oldDoc.GetNode(OldOf(d)), true);
+            }
+
+            for (int o = 1; o < oldToNew!.Length; o++)
+            {
+                if (oldToNew[o] < 0)
+                {
+                    Neighbours(oldDoc.GetNode(o), true);
+                }
             }
         }
 
         foreach (int d in attributeChanged)
         {
             Node n = doc.GetNode(d);
-            Node o = oldDoc.GetNode(d);
+            Node o = oldDoc.GetNode(OldOf(d));
             if (!string.Equals(n.Id, o.Id, StringComparison.Ordinal))
             {
                 // An ID names the first element that carries it, so the element that held it and the one that holds it now are both read differently.
@@ -210,9 +363,22 @@ internal sealed partial class TreeBuilder
                         Node before = oldDoc.GetElementById(id);
                         if (!before.IsNull)
                         {
-                            Mark(before.Index);
+                            Mark(NewOf(before.Index));
                         }
                     }
+                }
+            }
+        }
+
+        foreach (int d in added)
+        {
+            if (doc.GetNode(d) is { IsElement: true } n && n.Id is { Length: > 0 } id)
+            {
+                // A new element may take over an ID from the one that held it.
+                Node holder = doc.GetElementById(id);
+                if (!holder.IsNull)
+                {
+                    Mark(holder.Index);
                 }
             }
         }
@@ -239,9 +405,9 @@ internal sealed partial class TreeBuilder
         {
             foreach (int p in pseudo)
             {
-                if (!dirty.Contains(p))
+                if (!dirty.Contains(p) && (OldOf(p) < 0 || PseudoSignature(old.Styles, oldDoc.GetNode(OldOf(p))) != PseudoSignature(restyle.Styles, doc.GetNode(p))))
                 {
-                    declined = "a pseudo-element style may differ on an element the edit did not reach";
+                    declined = "a pseudo-element style differs on an element the edit did not reach";
                     return null;
                 }
             }
@@ -250,11 +416,12 @@ internal sealed partial class TreeBuilder
         var all = new SortedSet<int>(dirty);
         var ids = new List<int>(all.Count);
         var elements = new List<int>();
+        var fresh = new HashSet<int>(added);
         foreach (int d in all)
         {
             Node n = doc.GetNode(d);
-            Node o = oldDoc.GetNode(d);
-            if (n.Kind != o.Kind)
+            int od = OldOf(d);
+            if (od >= 0 && n.Kind != oldDoc.GetNode(od).Kind)
             {
                 declined = "a node changed its kind";
                 return null;
@@ -279,13 +446,13 @@ internal sealed partial class TreeBuilder
                     return null;
                 }
 
-                if (n.HasAttribute("autofocus") || o.HasAttribute("autofocus"))
+                if (n.HasAttribute("autofocus") || (od >= 0 && oldDoc.GetNode(od).HasAttribute("autofocus")))
                 {
                     declined = "the edit reaches an element with autofocus";
                     return null;
                 }
 
-                if (attributeChanged.Contains(d) && !OnlyAllowedAttributesDiffer(o, n))
+                if (od >= 0 && attributeChanged.Contains(d) && !OnlyAllowedAttributesDiffer(oldDoc.GetNode(od), n))
                 {
                     declined = "an attribute the patch does not follow changed on <" + n.LocalName + ">";
                     return null;
@@ -298,30 +465,48 @@ internal sealed partial class TreeBuilder
         }
 
         // The maps of the new document: those of the old one, with the nodes that were read again worked out again.
-        HiddenMap hidden = old.HiddenMap.CloneFor(doc);
+        HiddenMap hidden = structural ? old.HiddenMap.Remap(doc, newToOld!, oldToNew!) : old.HiddenMap.CloneFor(doc);
+        var movedSubtree = new HashSet<int>(movedRoots);
+        foreach (int m in movedRoots)
+        {
+            Node root = doc.GetNode(m);
+            for (Node d = root.NextInDocumentOrder(root); !d.IsNull; d = d.NextInDocumentOrder(root))
+            {
+                movedSubtree.Add(d.Index);
+            }
+        }
+
         foreach (int d in ids)
         {
-            if (hidden.Revisit(doc.GetNode(d), restyle.Styles))
+            bool changed = hidden.Revisit(doc.GetNode(d), restyle.Styles);
+            if (changed && !fresh.Contains(d) && !movedSubtree.Contains(d))
             {
                 declined = "the hidden status of a node changed";
                 return null;
             }
         }
 
+        foreach (int c in restyledKids)
+        {
+            if (!dirty.Contains(c) && hidden.Revisit(doc.GetNode(c), restyle.Styles))
+            {
+                declined = "the hidden status of a child of a restyled element changed";
+                return null;
+            }
+        }
+
         Selectors.FormStateOverrides? formState = restyle.Styles.Context.HasFormState ? restyle.Styles.Context.FormState : null;
+        RoleMap seedRoles = structural ? old.Roles.Remap(doc, newToOld!) : old.Roles.WithDocument(doc);
+        OwnsMap owns = structural ? OwnsMap.Empty(newCount) : old.OwnsMap;
+
         // The roles that depend on a name (a section, a form) ask for one: answered from the names of this document under the earlier roles,
         // as the first pass of a whole build answers from roles that do not yet depend on a name.
         NameComputer? probe = null;
-        RoleMap? roles = RoleComputer.Reprocess(old.Roles, doc, formState, elements, n =>
+        RoleMap roles = RoleComputer.Reprocess(seedRoles, doc, formState, elements, n =>
         {
-            probe ??= new NameComputer(doc, restyle.Styles, hidden, old.Roles.WithDocument(doc), old.OwnsMap, old.Options, new CounterResolver(doc, restyle.Styles, hidden), ct, c => PatchLabels(doc, refs, c));
+            probe ??= new NameComputer(doc, restyle.Styles, hidden, seedRoles, owns, old.Options, new CounterResolver(doc, restyle.Styles, hidden), ct, c => PatchLabels(doc, refs, c));
             return !probe.ComputeName(n).IsEmpty;
         }, ct);
-        if (roles is null)
-        {
-            declined = "the number of findings about an element's role changed";
-            return null;
-        }
 
         foreach (int d in elements)
         {
@@ -332,52 +517,71 @@ internal sealed partial class TreeBuilder
             }
         }
 
-        Chunked<AxNode?> slots = old.ShareSlots();
-        var tree = new AccessibilityTree(doc, restyle.Styles, old.Options, hidden, roles, old.OwnsMap, slots);
-        tree.SetPrevious(old, null);
+        Chunked<AxNode?> slots = structural ? old.RemapSlots(newToOld!, newCount) : old.ShareSlots();
+        var tree = new AccessibilityTree(doc, restyle.Styles, old.Options, hidden, roles, owns, slots);
+        tree.SetPrevious(old, oldToNew, newToOld);
+        tree.OrderStale = old.OrderStale || structural;
         var b = new TreeBuilder(doc, restyle.Styles, old.Options, null, ct)
         {
             _hidden = hidden,
-            _owns = old.OwnsMap,
+            _owns = owns,
             _roles = roles,
             _tree = tree,
             _patching = true,
         };
         b._counters = new CounterResolver(doc, restyle.Styles, hidden);
-        b._names = new NameComputer(doc, restyle.Styles, hidden, roles, old.OwnsMap, old.Options, b._counters, ct, c => PatchLabels(doc, refs, c));
+        b._names = new NameComputer(doc, restyle.Styles, hidden, roles, owns, old.Options, b._counters, ct, c => PatchLabels(doc, refs, c));
 
-        var fresh = new List<(AxNode Before, AxNode After)>(ids.Count + 1);
-        AxNode root = new(tree, 0, AxNodeKind.Document, doc.Root) { LazyChildren = true };
-        tree.Register(doc.Root, root);
-        tree.Root = root;
-        b.ComputeDocument(root);
-        fresh.Add((old.Root, root));
+        var res = new PatchResult { Old = old, New = tree, OldToNew = oldToNew, NewToOld = newToOld };
+        AxNode root0 = new(tree, 0, AxNodeKind.Document, doc.Root) { LazyChildren = true };
+        tree.Register(doc.Root, root0);
+        tree.Root = root0;
+        b.ComputeDocument(root0);
+        res.Pairs.Add((old.Root, root0));
+        res.Computed.Add(root0);
 
         // Every node that is read again gets its object first, so the nodes that name each other find the new ones.
-        var created = new List<(AxNode Old, AxNode New)>(ids.Count);
+        var created = new List<(AxNode? Old, AxNode New)>(ids.Count);
+        int createdElements = 0;
         foreach (int d in ids)
         {
             Node n = doc.GetNode(d);
-            AxNode? o = old.FindByIndex(d);
+            int od = OldOf(d);
+            AxNode? o = od >= 0 ? old.FindByIndex(od) : null;
             bool exists = !hidden.NotRendered(d) && (n.IsElement || b.KeepText(n));
-            if (exists != (o is not null))
+            if (od >= 0 && exists != (o is not null))
             {
                 declined = "a node appeared or disappeared";
                 return null;
             }
 
-            if (o is null)
+            if (!exists)
             {
                 continue;
             }
 
-            var a = new AxNode(tree, o.Id, o.Kind, n) { LazyChildren = true, LazyParent = true };
+            var a = new AxNode(tree, o?.IdRaw ?? 0, n.IsElement ? AxNodeKind.Element : AxNodeKind.Text, n) { LazyChildren = true, LazyParent = true };
+            a.OrderStale = tree.OrderStale;
             tree.Register(n, a);
             created.Add((o, a));
+            res.Computed.Add(a);
+            if (o is not null && movedSubtree.Contains(d) && movedRoots.Contains(d))
+            {
+                res.MovedRoots.Add(a);
+            }
+            if (o is null)
+            {
+                res.Added.Add(a);
+            }
+
+            if (n.IsElement)
+            {
+                createdElements++;
+            }
         }
 
         // Parents come before their children, so a node reads its parent's computed values.
-        foreach ((AxNode o, AxNode a) in created)
+        foreach ((AxNode? o, AxNode a) in created)
         {
             if (a.Kind == AxNodeKind.Element)
             {
@@ -401,23 +605,249 @@ internal sealed partial class TreeBuilder
         }
 
         // What reads the neighbours is worked out once every node that is read again is in place.
-        foreach ((AxNode _, AxNode a) in created)
+        foreach ((AxNode? _, AxNode a) in created)
         {
             b.FinishPatched(a);
         }
 
-        fresh.AddRange(created);
-        pairs = fresh;
+        foreach ((AxNode? o, AxNode a) in created)
+        {
+            if (o is not null)
+            {
+                res.Pairs.Add((o, a));
+            }
+        }
+
+        // The nodes that are gone, from the old tree.
+        int removedElements = 0;
+        if (structural)
+        {
+            for (int o = 1; o < oldToNew!.Length; o++)
+            {
+                if (oldToNew[o] < 0 && old.FindByIndex(o) is { } gone)
+                {
+                    res.Removed.Add(gone);
+                    if (gone.Kind == AxNodeKind.Element)
+                    {
+                        removedElements++;
+                    }
+                }
+            }
+
+            b.FixSets(res, old);
+        }
+
         int depth = profile.Depth + 1;
-        tree.Profile = new PatchProfile { Patchable = true, HasLabels = profile.HasLabels, ElementCount = profile.ElementCount, Depth = depth >= MaxPatchDepth ? 0 : depth, Refs = refs };
+        tree.Profile = new PatchProfile { Patchable = true, HasLabels = profile.HasLabels, ElementCount = profile.ElementCount + createdElements - removedElements, Depth = depth >= MaxPatchDepth ? 0 : depth, Refs = refs };
         if (depth >= MaxPatchDepth)
         {
             tree.Flatten();
         }
 
-        tree.UpdateInfo = new TreeUpdateInfo(true, null, profile.ElementCount, fresh.Count, Math.Max(0, profile.ElementCount - fresh.Count)) { Patched = true };
+        res.Structural = structural;
+        result = res;
+        tree.UpdateInfo = new TreeUpdateInfo(true, null, tree.Profile.ElementCount, res.Pairs.Count + res.Added.Count, Math.Max(0, tree.Profile.ElementCount - res.Pairs.Count - res.Added.Count)) { Patched = true };
         declined = null;
         return tree;
+    }
+
+    /// <summary>
+    /// After nodes were added, removed or moved: the position and size of every set (list items, options, tabs, articles of a feed) that gained or
+    /// lost a member is worked out again, as a whole build works them out, for the members of that set only. A member the patch did not read again is
+    /// given a copy of its states first, so the earlier tree is left as it was.
+    /// </summary>
+    private void FixSets(PatchResult res, AccessibilityTree old)
+    {
+        var groups = new Dictionary<(int Container, string Family), AxNode?>();
+        void Add(AxNode member, AxNode? container)
+        {
+            if (member.Kind == AxNodeKind.Element && !member.IsIgnored && SetFamily(member.Role) is { } family)
+            {
+                groups.TryAdd((container?.DomNode.Index ?? -1, family), container);
+            }
+        }
+
+        foreach (AxNode a in res.Added)
+        {
+            foreach (string family in SetFamilies)
+            {
+                Add(a, ContainerOf(a, family));
+            }
+        }
+
+        foreach ((AxNode? o, AxNode a) in res.Pairs)
+        {
+            if (o is not null && o.Parent is { } op && a.Parent is { } np && !ReferenceEquals(res.Forward(op), np))
+            {
+                // Moved: the set it joined and the set it left.
+                foreach (string family in SetFamilies)
+                {
+                    Add(a, ContainerOf(a, family));
+                    if (res.Forward(ContainerOfOld(o, family)) is { } left)
+                    {
+                        Add(a, left);
+                    }
+                }
+            }
+        }
+
+        foreach (AxNode m in res.MovedRoots)
+        {
+            // A move inside one parent still changes the order of the set, and a move between parents changes two sets.
+            foreach (string family in SetFamilies)
+            {
+                Add(m, ContainerOf(m, family));
+                if (res.Backward(m) is { } before && res.Forward(ContainerOfOld(before, family)) is { } left)
+                {
+                    Add(m, left);
+                }
+            }
+        }
+
+        foreach (AxNode g in res.Removed)
+        {
+            foreach (string family in SetFamilies)
+            {
+                if (g.Kind == AxNodeKind.Element && !g.IsIgnored && SetFamily(g.Role) == family)
+                {
+                    AxNode? oldContainer = ContainerOfOld(g, family);
+                    AxNode? now = oldContainer is null ? null : res.Forward(oldContainer);
+                    if (oldContainer is null || now is not null)
+                    {
+                        groups.TryAdd((now?.DomNode.Index ?? -1, family), now);
+                    }
+                }
+            }
+        }
+
+        res.AddedSet.UnionWith(res.Added);
+        var done = new HashSet<int>(res.Pairs.Count + res.Added.Count);
+        foreach (((int _, string family), AxNode? container) in groups)
+        {
+            var members = new List<AxNode>();
+            Members(container ?? _tree.Root, family, members);
+            int size = members.Count;
+            foreach (AxNode m in members)
+            {
+                if (GivenSize(m, res) is { } given && given >= 0)
+                {
+                    size = given;
+                    break;
+                }
+            }
+
+            int prev = 0;
+            foreach (AxNode m in members)
+            {
+                bool isNew = res.AddedSet.Contains(m);
+                int pos = GivenPos(m, isNew) ?? prev + 1;
+                prev = pos;
+                int? wantSize = GivenSize(m, res) is { } gs ? (gs == -1 ? null : gs) : size;
+                bool posComputed = GivenPos(m, isNew) is null;
+                bool sizeComputed = GivenSize(m, res) is null;
+                AxStates s = m.States;
+                if (s.PosInSet == pos && s.SetSize == wantSize && s.PosInSetComputed == posComputed && s.SetSizeComputed == sizeComputed)
+                {
+                    continue;
+                }
+
+                if (!res.Computed.Contains(m) && done.Add(m.DomNode.Index))
+                {
+                    // A node the patch carried over shares its states with the earlier tree's: change a copy.
+                    m.States = m.States.Clone();
+                    if (res.Backward(m) is { } before)
+                    {
+                        res.Pairs.Add((before, m));
+                    }
+                }
+
+                s = m.States;
+                s.PosInSet = pos;
+                s.PosInSetComputed = posComputed;
+                s.SetSize = wantSize;
+                s.SetSizeComputed = sizeComputed;
+            }
+        }
+    }
+
+    private static readonly string[] SetFamilies = ["listitem", "menuitem", "option", "radio", "tab", "treeitem", "article"];
+
+    // The values an author gave, as opposed to the ones worked out: a node the patch did not read again carries both, told apart by the flags.
+    private static int? GivenPos(AxNode m, bool isNew) => isNew || !m.States.PosInSetComputed ? m.States.PosInSet : null;
+
+    private static int? GivenSize(AxNode m, PatchResult res)
+    {
+        if (res.AddedSet.Contains(m))
+        {
+            return m.States.SetSize;
+        }
+
+        // A size given as -1 is kept as unknown (null) and not marked as worked out.
+        return m.States.SetSizeComputed ? null : m.States.SetSize ?? -1;
+    }
+
+    private static AxNode? ContainerOf(AxNode n, string family)
+    {
+        AxNode? p = n.Parent;
+        while (p is not null && (p.IsIgnored || p.Role is "generic" or "none" || (p.Role == "group" && family is "treeitem" or "menuitem")))
+        {
+            p = p.Parent;
+        }
+
+        return p;
+    }
+
+    private static AxNode? ContainerOfOld(AxNode n, string family) => ContainerOf(n, family);
+
+    /// <summary>The members of one set under a container: the nodes reached through ignored, generic and presentational nodes that carry the family's role.</summary>
+    private static void Members(AxNode container, string family, List<AxNode> into)
+    {
+        var stack = new Stack<AxNode>();
+        IReadOnlyList<AxNode> kids = container.Children;
+        for (int i = kids.Count - 1; i >= 0; i--)
+        {
+            stack.Push(kids[i]);
+        }
+
+        while (stack.Count > 0)
+        {
+            AxNode x = stack.Pop();
+            if (x.Kind != AxNodeKind.Element)
+            {
+                continue;
+            }
+
+            if (!x.IsIgnored && SetFamily(x.Role) == family)
+            {
+                if (!(family == "article" && x.Parent?.Role != "feed"))
+                {
+                    into.Add(x);
+                }
+
+                continue;
+            }
+
+            if (x.IsIgnored || x.Role is "generic" or "none" || (x.Role == "group" && family is "treeitem" or "menuitem"))
+            {
+                IReadOnlyList<AxNode> ch = x.Children;
+                for (int i = ch.Count - 1; i >= 0; i--)
+                {
+                    stack.Push(ch[i]);
+                }
+            }
+        }
+    }
+
+    /// <summary>What a name reads of an element's <c>::before</c> and <c>::after</c>: whether each is rendered and its content.</summary>
+    private static string PseudoSignature(DocumentStyles styles, Node element)
+    {
+        string One(PseudoElementKind kind)
+        {
+            ComputedStyle? ps = styles.GetPseudoStyle(element, kind);
+            return ps is null || !ps.Display.IsRendered ? string.Empty : ps.Content?.ToString() ?? string.Empty;
+        }
+
+        return One(PseudoElementKind.Before) + "\u0001" + One(PseudoElementKind.After);
     }
 
     /// <summary>
@@ -517,25 +947,32 @@ internal sealed partial class TreeBuilder
     /// ignored, whether it takes part in the focus order, what it refers to) must be what it was, and the values the whole-tree passes would
     /// have given it that depend on other nodes are carried over, since nothing they depend on changed.
     /// </summary>
-    private static bool PatchHolds(AxNode o, AxNode a, out string? declined)
+    private static bool PatchHolds(AxNode? o, AxNode a, out string? declined)
     {
         declined = null;
         if (a.Kind == AxNodeKind.Element)
         {
-            if (a.Focus.TabIndex is > 0 || o.Focus.TabIndex is > 0)
+            if (a.FocusRaw.TabIndex is > 0 || o?.FocusRaw.TabIndex is > 0)
             {
                 declined = "a node has a positive tabindex";
                 return false;
             }
 
-            bool inOrder = a.Focus.IsFocusable && a.Focus.TabIndex is null or 0;
-            if (inOrder != o.Focus.SequentialIndex >= 0)
+            bool inOrder = a.FocusRaw.IsFocusable && a.FocusRaw.TabIndex is null or 0;
+            if (o is null)
+            {
+                // A new node: its place in the order is worked out when the order is first read; until then only whether it has one is kept.
+                a.Focus = a.FocusRaw with { SequentialIndex = inOrder ? 0 : -1 };
+                return true;
+            }
+
+            if (inOrder != o.FocusRaw.SequentialIndex >= 0)
             {
                 declined = "the sequential focus order changed";
                 return false;
             }
 
-            a.Focus = a.Focus with { SequentialIndex = o.Focus.SequentialIndex };
+            a.Focus = a.FocusRaw with { SequentialIndex = o.FocusRaw.SequentialIndex };
             a.IsAutofocus = o.IsAutofocus;
             if (a.IsIgnored == false && SetFamily(a.Role) is not null)
             {
@@ -557,6 +994,11 @@ internal sealed partial class TreeBuilder
                     a.States.SetSize = null;
                 }
             }
+        }
+
+        if (o is null)
+        {
+            return true;
         }
 
         if (a.Role != o.Role || a.InternalRole != o.InternalRole || a.IsIgnored != o.IsIgnored || !ReferenceEquals(a.AriaRole, o.AriaRole) || a.RoleOrigin != o.RoleOrigin

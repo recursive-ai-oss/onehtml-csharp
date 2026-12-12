@@ -65,10 +65,16 @@ public sealed class PatchedUpdateTests
             var nextKeys = AxChangesTests.Keys(update.Tree, next);
             string want = AxChangesTests.Records(expected, AxChangesTests.Keys(freshBefore, Snap), AxChangesTests.Keys(freshAfter, next));
             string got = AxChangesTests.Records(update.Changes, Keys, nextKeys);
-            Assert.True(want == got, label + ": records " + TreeDump.FirstDifference(want, got));
+            string info = " [patched=" + update.Tree.UpdateInfo?.Patched + " " + update.Tree.UpdateInfo?.PatchDeclined + "]after: " + Doc.DocumentElement.SerializeChildrenToXml(false);
+            Assert.True(want == got, label + ": records " + TreeDump.FirstDifference(want, got) + info);
             string a = TreeDump.Of(freshAfter);
             string b = TreeDump.Of(update.Tree);
-            Assert.True(a == b, label + ": tree " + TreeDump.FirstDifference(a, b));
+            if (a != b)
+            {
+                System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "fail-" + label.Replace(' ', '_') + ".txt"), info + "\n=== fresh\n" + a + "\n=== patched\n" + b);
+            }
+
+            Assert.True(a == b, label + ": tree " + TreeDump.FirstDifference(a, b) + info);
             Tree = update.Tree;
             Styles = rr.Styles;
             Snap = next;
@@ -129,7 +135,7 @@ public sealed class PatchedUpdateTests
         r.Q("#list li:nth-child(3)").ToggleClass("hide");
         Assert.False(r.Step("hide").Tree.UpdateInfo!.Patched);
         r.Q("#list").AppendChild(r.Doc.CreateElement("li"));
-        Assert.False(r.Step("append").Tree.UpdateInfo!.Patched);
+        Assert.True(r.Step("append").Tree.UpdateInfo!.Patched);
         r.Q("#h").SetAttribute("id", "h2");
         Assert.True(r.Step("id").Tree.UpdateInfo!.Patched);
         r.Q("#b").SetAttribute("aria-hidden", "true");
@@ -171,11 +177,11 @@ public sealed class PatchedUpdateTests
         { "name from content (button)", "<button><span>Go</span> now</button><p>x</p>", "span", "text:Stop", true },
         // IDs referred to by labelledby, describedby, owns and activedescendant.
         { "labelledby target text", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "text:Other", true },
-        { "labelledby target id", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "attr:id=u", false },
+        { "labelledby target id", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "attr:id=u", true },
         { "describedby target hidden", "<div id=d>Help</div><button aria-describedby=d>x</button><p>one</p>", "#d", "attr:hidden=", false },
         { "owns target text", "<ul id=l aria-owns=o></ul><div id=o><span>item</span></div><p>one</p>", "#o span", "text:moved", false },
         { "activedescendant option", "<div role=listbox aria-activedescendant=o2 tabindex=0><div role=option id=o1>a</div><div role=option id=o2>b</div></div>", "#o2", "attr:class=on", false },
-        { "controls target removed id", "<button aria-controls=p>x</button><div id=p>panel</div>", "#p", "attr:id=q", false },
+        { "controls target removed id", "<button aria-controls=p>x</button><div id=p>panel</div>", "#p", "attr:id=q", true },
         // Labels.
         { "label text", "<label for=i>Name</label><input id=i><p>one</p>", "label", "text:Full name", true },
         { "label control placeholder", "<label for=i>Name</label><input id=i><p>one</p>", "#i", "attr:placeholder=hint", true },
@@ -241,6 +247,40 @@ public sealed class PatchedUpdateTests
         // The next edit after it, whichever way the tree was made, still gives the fresh tree.
         r.Q("#tail").FirstChild.SetData("again");
         r.Step(label + " then text");
+    }
+
+    [Fact]
+    public void Adding_removing_and_moving_rows_are_patches_that_renumber_their_set()
+    {
+        Run r = Run.Start(Page());
+        MutableNode list = r.Q("#list");
+        MutableNode row = r.Doc.CreateElement("li");
+        row.SetAttribute("class", "item");
+        MutableNode link = r.Doc.CreateElement("a");
+        link.SetAttribute("href", "/p/new");
+        link.AppendChild(r.Doc.CreateTextNode("Entry new"));
+        row.AppendChild(link);
+        list.InsertBefore(row, r.Q("#list li:nth-child(4)"));
+        AxUpdate u = r.Step("add");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+        Assert.Equal(3, u.Changes.Added.Count);
+        Assert.Contains(u.Changes.Changed, c => c.Properties.Any(p => p.Property == "setsize" && p.NewValue == "13"));
+        Assert.Contains(u.Changes.Changed, c => c.Properties.Any(p => p.Property == "posinset"));
+
+        r.Q("#list li:nth-child(2)").Remove();
+        u = r.Step("remove");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+        Assert.Equal(3, u.Changes.Removed.Count);
+
+        list.InsertBefore(r.Q("#list li:nth-child(8)"), list.FirstChild);
+        u = r.Step("move");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+        Assert.NotEmpty(u.Changes.ChildLists);
+
+        // The tree reads the same whichever way it is walked, and the next edit patches again.
+        Assert.Equal(u.Tree.Nodes.Count, u.Tree.Nodes.Select(n => n.Id).Distinct().Count());
+        r.Q("#ed").FirstChild.SetData("typed");
+        Assert.True(r.Step("type after").Tree.UpdateInfo!.Patched);
     }
 
     public static TheoryData<int> Seeds() => [.. Enumerable.Range(1, 16)];

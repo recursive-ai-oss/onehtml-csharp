@@ -146,8 +146,8 @@ public sealed class TreeDiff
         Add(l, AxChangeKind.Description, "description", b.Description.Value, a.Description.Value);
         Add(l, AxChangeKind.Ignored, "ignored", Bool(b.IsIgnored), Bool(a.IsIgnored));
         Add(l, AxChangeKind.Hidden, "hidden", b.Hidden.Reasons.ToString(), a.Hidden.Reasons.ToString());
-        Add(l, AxChangeKind.Focus, "focusable", Bool(b.Focus.IsFocusable), Bool(a.Focus.IsFocusable));
-        Add(l, AxChangeKind.Focus, "tabbable", Bool(b.Focus.IsTabbable), Bool(a.Focus.IsTabbable));
+        Add(l, AxChangeKind.Focus, "focusable", Bool(b.FocusRaw.IsFocusable), Bool(a.FocusRaw.IsFocusable));
+        Add(l, AxChangeKind.Focus, "tabbable", Bool(b.FocusRaw.IsTabbable), Bool(a.FocusRaw.IsTabbable));
         foreach (AxRelationKind k in Enum.GetValues<AxRelationKind>())
         {
             Add(l, AxChangeKind.Relation, Tree.TreeText.AsciiLower(k.ToString()), RelationText(RelationOf(b, k)), RelationText(RelationOf(a, k)));

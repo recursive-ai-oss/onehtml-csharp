@@ -497,6 +497,83 @@ public sealed class AccessibilityTree
     /// <exception cref="ArgumentException">The trees are of different documents and <paramref name="changes"/> does not relate them.</exception>
     public TreeDiff Diff(AccessibilityTree after, ChangeSet? changes = null) => TreeDiff.Compute(this, after, changes);
 
+    /// <summary>The records of what differs between this tree and a later one, for a bridge to apply one by one; see <see cref="AxChanges"/>.</summary>
+    /// <param name="after">The later tree.</param>
+    /// <param name="changes">The change set of the edit that produced the later snapshot; <see langword="null"/> when both trees are of the same document.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="after"/> is null.</exception>
+    /// <exception cref="ArgumentException">The trees are of different documents and <paramref name="changes"/> does not relate them.</exception>
+    public AxChanges ChangesTo(AccessibilityTree after, ChangeSet? changes = null) => AxChanges.Compute(this, after, changes);
+
+    /// <summary>
+    /// <see cref="Update(DocumentCommit, RestyleResult, CancellationToken)"/> with the records of what the commit changed in the tree. The records
+    /// equal the comparison of a fresh tree of the previous snapshot with a fresh tree of the new one. An empty commit returns this tree and no records.
+    /// </summary>
+    /// <param name="commit">A commit of the working document whose previous snapshot is <see cref="Document"/>.</param>
+    /// <param name="restyle">The result of restyling <see cref="Styles"/> with the same commit.</param>
+    /// <param name="cancellationToken">Observed periodically.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The commit does not lead from this tree's document, or the restyle is not of the commit's snapshot.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+    public AxUpdate UpdateWithChanges(DocumentCommit commit, RestyleResult restyle, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+        if (commit.IsEmpty)
+        {
+            return new AxUpdate(this, AxChanges.Compute(this, this));
+        }
+
+        ArgumentNullException.ThrowIfNull(restyle);
+        WorkingSnapshot? previous = commit.PreviousSnapshot;
+        if (previous is null || !ReferenceEquals(previous.Document, Document))
+        {
+            throw new ArgumentException("The commit does not lead from this tree's document.", nameof(commit));
+        }
+
+        WorkingSnapshot to = commit.GetSnapshot(cancellationToken);
+        ChangeSet set = commit.Changes.ToChangeSet(previous, to, cancellationToken);
+        AccessibilityTree next = UpdateCore(to.Document, set, restyle, null, cancellationToken);
+        return new AxUpdate(next, WithInfo(AxChanges.Compute(this, next, set), next));
+    }
+
+    /// <summary>
+    /// <see cref="Update(DocumentChanges, WorkingSnapshot, WorkingSnapshot, RestyleResult, CancellationToken)"/> with the records of what the changes did to
+    /// the tree, over one commit or several merged by <c>MutableDocument.ChangesSince</c>.
+    /// </summary>
+    /// <param name="changes">The changes from <paramref name="from"/> to <paramref name="to"/>.</param>
+    /// <param name="from">The snapshot this tree was built for.</param>
+    /// <param name="to">The snapshot to build the tree of.</param>
+    /// <param name="restyle">The restyle of the same changes.</param>
+    /// <param name="cancellationToken">Observed periodically.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">The snapshots or changes do not belong together, or the restyle is not of <paramref name="to"/>.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
+    public AxUpdate UpdateWithChanges(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, RestyleResult restyle, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(restyle);
+        if (!ReferenceEquals(from.Document, Document))
+        {
+            throw new ArgumentException("The first snapshot is not this tree's document.", nameof(from));
+        }
+
+        if (ReferenceEquals(from, to) && changes.IsEmpty)
+        {
+            return new AxUpdate(this, AxChanges.Compute(this, this));
+        }
+
+        ChangeSet set = changes.ToChangeSet(from, to, cancellationToken);
+        AccessibilityTree next = UpdateCore(to.Document, set, restyle, null, cancellationToken);
+        return new AxUpdate(next, WithInfo(AxChanges.Compute(this, next, set), next));
+    }
+
+    private static AxChanges WithInfo(AxChanges changes, AccessibilityTree next)
+    {
+        changes.Incremental = next.UpdateInfo?.Incremental == true;
+        return changes;
+    }
+
     /// <summary>The reading view of this tree; see <see cref="ReadingView"/>.</summary>
     /// <param name="cancellationToken">Observed periodically.</param>
     public ReadingView CreateReadingView(CancellationToken cancellationToken = default) => ReadingView.Create(this, cancellationToken);

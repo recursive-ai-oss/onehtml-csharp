@@ -37,7 +37,7 @@ public sealed class MutableUpdateTests
         return l;
     }
 
-    private static void Edit(MutableDocument d, Random r)
+    internal static void Edit(MutableDocument d, Random r)
     {
         List<MutableNode> all = Attached(d, false);
         List<MutableNode> els = [.. all.Where(n => n.Kind == NodeKind.Element)];
@@ -118,7 +118,7 @@ public sealed class MutableUpdateTests
         "<main><h1 id=b>Title</h1><label for=x2>Name</label><input id=x2><button aria-labelledby=\"x1 b\">go</button><div role=list><div role=listitem>i</div></div>" +
         "<p aria-describedby=b>text <b>bold</b></p><img alt=pic src=a.png></main></body></html>";
 
-    private static IEnumerable<string> Starts()
+    internal static IEnumerable<string> Starts()
     {
         yield return Page;
         foreach ((string _, string html) in RealisticPages.All.Take(4))

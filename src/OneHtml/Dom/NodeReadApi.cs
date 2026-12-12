@@ -1117,6 +1117,9 @@ public sealed partial class Document
         return i < 0 ? default : new Node(this, i);
     }
 
+    /// <summary>Lets this snapshot reuse the earlier snapshot's table of ids, when no element was added, removed or moved and no <c>id</c> changed.</summary>
+    internal void InheritIds(Document previous) => Index.InheritIds(previous.Index);
+
     internal void ResetIndex() => System.Threading.Volatile.Write(ref _index, null);
 
     /// <summary>The lazily built, thread-safe side tables of this snapshot.</summary>

@@ -18,6 +18,18 @@ internal sealed class DocumentIndex
 
     public DocumentIndex(Document doc) => _doc = doc;
 
+    /// <summary>
+    /// Takes over the table of ids of <paramref name="previous"/> if it was built: for a snapshot whose nodes are numbered as the earlier one's
+    /// and whose elements carry the same ids, so a commit that changed neither costs nothing here.
+    /// </summary>
+    public void InheritIds(DocumentIndex previous)
+    {
+        if (previous._ids is { } table)
+        {
+            Interlocked.CompareExchange(ref _ids, table, null);
+        }
+    }
+
     public int FirstWithId(string id)
     {
         if (id.Length == 0)

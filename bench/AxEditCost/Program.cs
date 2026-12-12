@@ -12,7 +12,7 @@ using RecursiveAI.OneHtml.Mutation;
 // commit, snapshot, restyle, then the accessibility tree update with and without change records.
 // Usage: AxEditCost [elements ...]   (default 1000 20000 100000)
 int[] sizes = args.Length > 0 ? args.Select(int.Parse).ToArray() : [1000, 20000, 100000];
-string[] kinds = ["type", "append", "remove", "move", "attribute", "class", "name", "labeltext", "target", "style"];
+string[] kinds = ["type", "append", "remove", "move", "attribute", "class", "name", "labeltext", "target", "style", "cell", "rowclass", "checked", "disabled", "details", "hide", "option", "ownedtext"];
 Console.WriteLine("elements kind   commit snapshot restyle axUpdate(ms, median of 15)  recomputed/reused patched");
 foreach (int elements in sizes)
 {
@@ -26,7 +26,20 @@ static void Run(int elements, string kind)
 {
     int rows = Math.Max(1, (elements - 10) / 2);
     var sb = new StringBuilder("<!DOCTYPE html><html><head><title>Bench</title><style>.item{display:block;margin:2px}.hide{display:none}.sel{font-weight:bold}</style></head><body>");
-    sb.Append("<div id=\"ed\" contenteditable=\"true\">hello</div><label id=\"lab\" for=\"inp\">Name</label><input id=\"inp\" type=\"text\"><span id=\"tg\">Target</span><button aria-labelledby=\"tg lab\">Go</button><ul id=\"list\">");
+    sb.Append("<div id=\"ed\" contenteditable=\"true\">hello</div><label id=\"lab\" for=\"inp\">Name</label><input id=\"inp\" type=\"text\"><span id=\"tg\">Target</span><button aria-labelledby=\"tg lab\">Go</button><fieldset id=\"fs\"><legend>Options</legend><input id=\"cb\" type=\"checkbox\"><label for=\"cb\">Check</label><button id=\"bt\">Go</button><select id=\"sel\"><option id=\"o1\">One</option><option id=\"o2\">Two</option></select></fieldset><details id=\"dt\"><summary>More</summary><p id=\"dp\">Body <b>text</b></p></details>");
+    if (kind == "ownedtext")
+    {
+        sb.Append("<div id=\"own\" aria-owns=\"owned\"><span>Owner</span></div><div id=\"pool\"><p id=\"owned\">Owned text</p></div>");
+    }
+
+    sb.Append("<table id=\"tb\"><tbody>");
+    int tableRows = Math.Max(1, elements / 20);
+    for (int i = 0; i < tableRows; i++)
+    {
+        sb.Append("<tr><td>r").Append(i).Append("</td><td>b</td><td>c</td></tr>");
+    }
+
+    sb.Append("</tbody></table><ul id=\"list\">");
     for (int i = 0; i < rows; i++)
     {
         sb.Append("<li class=\"item\" id=\"r").Append(i).Append("\"><a href=\"/p/").Append(i).Append("\">Entry ").Append(i).Append("</a></li>");
@@ -95,6 +108,54 @@ static void Run(int elements, string kind)
             case "class":
                 rowList[mid].ToggleClass("sel");
                 break;
+            case "cell":
+                Nth(doc.GetElementById("tb").FirstChild, tableRows / 2).FirstChild.FirstChild.SetData("c" + rep);
+                break;
+            case "rowclass":
+                Nth(doc.GetElementById("tb").FirstChild, tableRows / 2).ToggleClass("sel");
+                break;
+            case "checked":
+                if ((rep & 1) == 0)
+                {
+                    doc.GetElementById("cb").SetAttribute("checked", string.Empty);
+                }
+                else
+                {
+                    doc.GetElementById("cb").RemoveAttribute("checked");
+                }
+
+                break;
+            case "disabled":
+                if ((rep & 1) == 0)
+                {
+                    doc.GetElementById("bt").SetAttribute("disabled", string.Empty);
+                }
+                else
+                {
+                    doc.GetElementById("bt").RemoveAttribute("disabled");
+                }
+
+                break;
+            case "details":
+                if ((rep & 1) == 0)
+                {
+                    doc.GetElementById("dt").SetAttribute("open", string.Empty);
+                }
+                else
+                {
+                    doc.GetElementById("dt").RemoveAttribute("open");
+                }
+
+                break;
+            case "hide":
+                rowList[mid].ToggleClass("hide");
+                break;
+            case "option":
+                doc.GetElementById("o2").ToggleClass("sel");
+                break;
+            case "ownedtext":
+                doc.GetElementById("owned").FirstChild.SetData("owned" + rep);
+                break;
             case "style":
                 rowList[mid].SetAttribute("style", "height:" + (20 + rep) + "px");
                 break;
@@ -140,6 +201,17 @@ static void Run(int elements, string kind)
     }
 
     Console.WriteLine($"{elements,8} {kind,-9} {Med(t[0]),7:F2} {Med(t[1]),7:F2} {Med(t[2]),7:F2} {Med(t[3]),9:F2} (change set {Med(t[4]),6:F2}, rebase {Med(t[5]),6:F2})   {recomputed}/{reused} {incremental}");
+}
+
+static MutableNode Nth(MutableNode parent, int n)
+{
+    MutableNode c = parent.FirstChild;
+    for (int i = 0; i < n; i++)
+    {
+        c = c.NextSibling;
+    }
+
+    return c;
 }
 
 static double Med(double[] v)

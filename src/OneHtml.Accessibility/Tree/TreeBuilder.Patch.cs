@@ -1264,11 +1264,11 @@ internal sealed partial class TreeBuilder
             return;
         }
 
-        if (!n.Focus.IsFocusable && n.Role == "option" && n.DomNode.Namespace == ElementNamespace.Html && n.DomNode.LocalName == "option"
+        if (!n.FocusRaw.IsFocusable && n.Role == "option" && n.DomNode.Namespace == ElementNamespace.Html && n.DomNode.LocalName == "option"
             && !FormReads.Disabled(n.DomNode, _stateHelpers.Form) && !n.IsIgnored && n.Parent is { } optionParent && optionParent.Role is "combobox" or "listbox" or "group" or "MenuListPopup")
         {
             // Chromium reports the options of a select as focusable although they are not stops in the sequential order.
-            n.Focus = n.Focus with { IsFocusable = true };
+            n.Focus = n.FocusRaw with { IsFocusable = true };
         }
 
         if (n.Role == "treeitem" && n.States.Level is null)

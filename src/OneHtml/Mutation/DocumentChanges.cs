@@ -366,7 +366,44 @@ public sealed class DocumentCommit
     /// <param name="cancellationToken">Cancels the build; the commit stands and the next call retries.</param>
     /// <exception cref="InvalidOperationException">A later commit was made before the snapshot of this one was built, or edits are pending.</exception>
     /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
-    public WorkingSnapshot GetSnapshot(CancellationToken cancellationToken) => _snap ??= _source.SnapshotOf(Version, cancellationToken);
+    public WorkingSnapshot GetSnapshot(CancellationToken cancellationToken)
+    {
+        if (_snap is { } built)
+        {
+            return built;
+        }
+
+        WorkingSnapshot snap = _source.SnapshotOf(Version, cancellationToken);
+        if (_prev is { } before && KeepsIds(Changes))
+        {
+            snap.Document.InheritIds(before.Document);
+        }
+
+        return _snap ??= snap;
+    }
+
+    // True when the nodes of the next snapshot are numbered as the earlier one's and no element's id changed: the table of ids stays as it was.
+    private static bool KeepsIds(DocumentChanges c)
+    {
+        if (c.IsApproximate || c.Inserted.Count != 0 || c.Removed.Count != 0 || c.Moved.Count != 0 || c.ChildListChanged.Count != 0 || c.FlatChildrenChanged.Count != 0
+            || c.SlotsChanged.Count != 0 || c.ShadowRootsAttached.Count != 0 || c.CustomElementsChanged.Count != 0)
+        {
+            return false;
+        }
+
+        foreach (AttributeChange a in c.Attributes)
+        {
+            foreach (AttributeDelta d in a.Deltas)
+            {
+                if (string.Equals(d.LocalName, "id", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>The same information in the editor's <see cref="ChangeSet"/> shape (<c>Added</c>, <c>Removed</c>, <c>Changed</c>, <c>MapToNew</c>; <c>Ranges</c> is empty).</summary>
     /// <param name="previous">The snapshot before this commit.</param>

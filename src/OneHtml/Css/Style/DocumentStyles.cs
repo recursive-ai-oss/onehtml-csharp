@@ -1524,8 +1524,8 @@ public sealed class DocumentStyles
             return;
         }
 
-        // Form-state, :lang() and :dir() rules read attributes the selector text does not name, on the element and on the ones around it. Only an
-        // attribute that none of them reads (style, data-*, aria-*, links, sizes) lets those rules be left out; the element itself is restyled anyway.
+        // Form-state, :lang() and :dir() rules read attributes the selector text does not name, on the element and on the ones around it. An
+        // attribute that none of them reads (style, data-*, aria-*, links, sizes) leaves those rules out: the element itself is restyled anyway.
         bool stateReach = false;
         foreach (string a in attrs)
         {
@@ -1536,8 +1536,155 @@ public sealed class DocumentStyles
             }
         }
 
-        List<StyleRule> rules = _engine.Db.RulesReading(attrs, classes, ids, stateReach);
+        List<StyleRule> rules = _engine.Db.RulesReading(attrs, classes, ids, false);
+
+        // A rule whose selectors read only the element itself (a class, an attribute, a tag) can match differently only on the elements that changed,
+        // which are restyled already.
+        rules.RemoveAll(static r => r.Selectors!.ReadsOnlyTheSubject);
+
+        // A rule that reaches only downward and to later siblings (descendant, child and sibling combinators) can match differently only on the
+        // elements below a changed one and below its later siblings.
+        var down = new List<StyleRule>();
+        bool sideways = false;
+        for (int i = rules.Count - 1; i >= 0; i--)
+        {
+            if (rules[i].Selectors!.ReachesDownOnly(out bool side))
+            {
+                down.Add(rules[i]);
+                sideways |= side;
+                rules.RemoveAt(i);
+            }
+        }
+
         AddMatchDifferences(view, rules, null, newToOld, affected, pseudo, ct);
+        if (down.Count > 0)
+        {
+            AddMatchDifferences(view, down, DownReach(view, change, sideways), newToOld, affected, pseudo, ct);
+        }
+
+        if (stateReach && _engine.Db.StateRules is { Count: > 0 } stateRules)
+        {
+            // Where the state a change can reach is known, only those elements are compared instead of every element of the document.
+            List<int>? reach = StateReach(view, change, newToOld, attrs);
+            AddMatchDifferences(view, stateRules, reach, newToOld, affected, pseudo, ct);
+        }
+    }
+
+    // Attributes whose change reaches only the element, the elements below it (a disabled fieldset, a language, an editable host) and the ones above
+    // it (a form or fieldset that is valid or not), as far as the state pseudo-classes read them. Others (name, type, form, selected, multiple, size,
+    // and anything on a radio button, an option or a select) reach elements beside the one that changed (a radio group, the options of a select,
+    // the default button of a form), which are not looked for, so every element is compared.
+    private static bool ReachesNearOnly(string lowerName) =>
+        lowerName is "checked" or "disabled" or "required" or "readonly" or "value" or "min" or "max" or "step" or "pattern" or "maxlength" or "minlength"
+            or "placeholder" or "open" or "lang" or "dir" or "contenteditable" or "hidden" or "xml:lang" or "aria-disabled";
+
+    // The changed elements, what is below them and, when asked, the later siblings of each with what is below those; null when the walk cannot name them.
+    private List<int>? DownReach(DocumentStyles view, StyleChange change, bool sideways)
+    {
+        if (view._doc.Shadow.HasRoots || _doc.Shadow.HasRoots)
+        {
+            return null;
+        }
+
+        var result = new List<int>();
+        var seen = new HashSet<int>();
+        Arena arena = view._doc.Arena;
+        var stack = new Stack<int>();
+        foreach (ElementChange ch in change.Elements)
+        {
+            int idx = ch.NodeIndex;
+            if (idx < 0 || idx >= view._doc.NodeCount || arena.Kind[idx] != (byte)NodeKind.Element)
+            {
+                continue;
+            }
+
+            stack.Push(idx);
+            for (int sib = sideways ? arena.Next[idx] : -1; sib >= 0; sib = arena.Next[sib])
+            {
+                stack.Push(sib);
+            }
+
+            while (stack.Count > 0)
+            {
+                int n = stack.Pop();
+                if (arena.Kind[n] == (byte)NodeKind.Element && !seen.Add(n))
+                {
+                    continue;
+                }
+
+                if (arena.Kind[n] == (byte)NodeKind.Element)
+                {
+                    result.Add(n);
+                }
+
+                for (int c = arena.First[n]; c >= 0; c = arena.Next[c])
+                {
+                    stack.Push(c);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    // The elements the state pseudo-class rules can match differently after the attribute edits of the change, or null when they cannot be named.
+    private List<int>? StateReach(DocumentStyles view, StyleChange change, int[]? newToOld, HashSet<string> attrs)
+    {
+        foreach (string a in attrs)
+        {
+            if (!ReadByNoStatePseudoClass(a) && !ReachesNearOnly(a))
+            {
+                return null;
+            }
+        }
+
+        var result = new List<int>();
+        var seen = new HashSet<int>();
+        Arena arena = view._doc.Arena;
+        foreach (ElementChange ch in change.Elements)
+        {
+            int idx = ch.NodeIndex;
+            if (idx < 0 || idx >= view._doc.NodeCount || arena.Kind[idx] != (byte)NodeKind.Element)
+            {
+                continue;
+            }
+
+            Node e = view._doc.GetNode(idx);
+            if (e.Namespace == ElementNamespace.Html
+                && (e.LocalName is "select" or "option" or "optgroup" or "datalist" or "form"
+                    || (e.LocalName == "input" && string.Equals(e.GetAttribute("type"), "radio", StringComparison.OrdinalIgnoreCase))))
+            {
+                return null;
+            }
+
+            // The element, what is below it, and what is above it.
+            var stack = new Stack<int>();
+            stack.Push(idx);
+            while (stack.Count > 0)
+            {
+                int n = stack.Pop();
+                if (arena.Kind[n] == (byte)NodeKind.Element && seen.Add(n))
+                {
+                    result.Add(n);
+                }
+
+                for (int c = arena.First[n]; c >= 0; c = arena.Next[c])
+                {
+                    stack.Push(c);
+                }
+            }
+
+            for (int a = arena.Parent[idx]; a >= 0; a = arena.Parent[a])
+            {
+                if (arena.Kind[a] == (byte)NodeKind.Element && seen.Add(a))
+                {
+                    result.Add(a);
+                }
+            }
+        }
+
+        // Shadow trees and slotted content read their hosts and assigned nodes, which the walk above does not follow.
+        return view._doc.Shadow.HasRoots || _doc.Shadow.HasRoots ? null : result;
     }
 
     /// <summary>

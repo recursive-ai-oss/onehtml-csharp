@@ -66,7 +66,34 @@ public sealed class PatchedUpdateTests
             string want = AxChangesTests.Records(expected, AxChangesTests.Keys(freshBefore, Snap), AxChangesTests.Keys(freshAfter, next));
             string got = AxChangesTests.Records(update.Changes, Keys, nextKeys);
             string info = " [patched=" + update.Tree.UpdateInfo?.Patched + " " + update.Tree.UpdateInfo?.PatchDeclined + "]after: " + Doc.DocumentElement.SerializeChildrenToXml(false);
-            Assert.True(want == got, label + ": records " + TreeDump.FirstDifference(want, got) + info);
+            string who = string.Empty;
+            if (want != got)
+            {
+                foreach (AxNode n in expected.Added)
+                {
+                    who += " A[" + n.Kind + ":" + (n.DomNode.IsElement ? n.DomNode.LocalName + "#" + n.DomNode.Id : n.DomNode.Kind.ToString()) + " role=" + n.Role + " parent=" + n.Parent?.Role + " ignored=" + n.IsIgnored + "]";
+                }
+
+                Dictionary<AxNode, string> beforeKeys = AxChangesTests.Keys(freshBefore, Snap);
+                foreach (AxNode n in freshBefore.Nodes)
+                {
+                    if (n.Kind != AxNodeKind.Document && want.Contains(beforeKeys[n], StringComparison.Ordinal))
+                    {
+                        who += " B{" + beforeKeys[n] + "=" + n.Kind + ":" + (n.DomNode.IsElement ? n.DomNode.LocalName + "#" + n.DomNode.Id : "text") + " role=" + n.Role + " ignored=" + n.IsIgnored + " focus=" + n.Focus.IsFocusable + "}";
+                    }
+                }
+
+                Dictionary<AxNode, string> afterKeys = AxChangesTests.Keys(freshAfter, next);
+                foreach (AxNode n in freshAfter.Nodes)
+                {
+                    if (n.Kind != AxNodeKind.Document && want.Contains(afterKeys[n], StringComparison.Ordinal))
+                    {
+                        who += " {" + afterKeys[n] + "=" + n.Kind + ":" + (n.DomNode.IsElement ? n.DomNode.LocalName + "#" + n.DomNode.Id : "text") + " role=" + n.Role + " ignored=" + n.IsIgnored + "}";
+                    }
+                }
+            }
+
+            Assert.True(want == got, label + ": records " + TreeDump.FirstDifference(want, got) + who + info);
             string a = TreeDump.Of(freshAfter);
             string b = TreeDump.Of(update.Tree);
             if (a != b)
@@ -129,11 +156,17 @@ public sealed class PatchedUpdateTests
     }
 
     [Fact]
-    public void Hiding_an_element_and_edits_that_change_the_shape_are_declined()
+    public void Hiding_and_showing_an_element_are_patches_that_take_its_nodes_out_and_put_them_back()
     {
         Run r = Run.Start(Page());
         r.Q("#list li:nth-child(3)").ToggleClass("hide");
-        Assert.False(r.Step("hide").Tree.UpdateInfo!.Patched);
+        AxUpdate hidden = r.Step("hide");
+        Assert.True(hidden.Tree.UpdateInfo!.Patched);
+        Assert.NotEmpty(hidden.Changes.Removed);
+        r.Q("#list li:nth-child(3)").ToggleClass("hide");
+        AxUpdate shown = r.Step("show");
+        Assert.True(shown.Tree.UpdateInfo!.Patched);
+        Assert.NotEmpty(shown.Changes.Added);
         r.Q("#list").AppendChild(r.Doc.CreateElement("li"));
         Assert.True(r.Step("append").Tree.UpdateInfo!.Patched);
         r.Q("#h").SetAttribute("id", "h2");
@@ -178,7 +211,7 @@ public sealed class PatchedUpdateTests
         // IDs referred to by labelledby, describedby, owns and activedescendant.
         { "labelledby target text", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "text:Other", true },
         { "labelledby target id", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "attr:id=u", true },
-        { "describedby target hidden", "<div id=d>Help</div><button aria-describedby=d>x</button><p>one</p>", "#d", "attr:hidden=", false },
+        { "describedby target hidden", "<div id=d>Help</div><button aria-describedby=d>x</button><p>one</p>", "#d", "attr:hidden=", true },
         { "owns target text", "<ul id=l aria-owns=o></ul><div id=o><span>item</span></div><p>one</p>", "#o span", "text:moved", false },
         { "activedescendant option", "<div role=listbox aria-activedescendant=o2 tabindex=0><div role=option id=o1>a</div><div role=option id=o2>b</div></div>", "#o2", "attr:class=on", false },
         { "controls target removed id", "<button aria-controls=p>x</button><div id=p>panel</div>", "#p", "attr:id=q", true },
@@ -190,14 +223,14 @@ public sealed class PatchedUpdateTests
         { "posinset given", "<ul><li>a</li><li>b</li><li>c</li></ul>", "li:nth-child(2)", "attr:aria-posinset=7", false },
         { "listitem class", "<ul><li>a</li><li>b</li><li>c</li></ul>", "li:nth-child(2)", "attr:class=sel", true },
         { "nested list level", "<ul><li>a<ol><li>b</li></ol></li></ul>", "ol li", "text:deeper", true },
-        { "table cell text", "<table><tr><th>h</th><th>i</th></tr><tr><td>a</td><td>b</td></tr></table>", "td", "text:changed", false },
+        { "table cell text", "<table><tr><th>h</th><th>i</th></tr><tr><td>a</td><td>b</td></tr></table>", "td", "text:changed", true },
         { "table cell span", "<table><tr><th>h</th><th>i</th></tr><tr><td>a</td><td>b</td></tr></table>", "td", "attr:colspan=2", false },
-        { "grid role row", "<div role=grid><div role=row><div role=gridcell>a</div><div role=gridcell>b</div></div></div>", "[role=gridcell]", "text:z", false },
+        { "grid role row", "<div role=grid><div role=row><div role=gridcell>a</div><div role=gridcell>b</div></div></div>", "[role=gridcell]", "text:z", true },
         { "tab list", "<div role=tablist><div role=tab>a</div><div role=tab>b</div></div>", "[role=tab]", "text:z", false },
         // Hidden subtrees.
-        { "hidden subtree", "<div id=w><p>inside</p></div><p>after</p>", "#w", "attr:hidden=", false },
+        { "hidden subtree", "<div id=w><p>inside</p></div><p>after</p>", "#w", "attr:hidden=", true },
         { "aria-hidden subtree", "<div id=w><button>inside</button></div><p>after</p>", "#w", "attr:aria-hidden=true", false },
-        { "display none by style", "<div id=w><p>inside</p></div><p>after</p>", "#w", "attr:style=display:none", false },
+        { "display none by style", "<div id=w><p>inside</p></div><p>after</p>", "#w", "attr:style=display:none", true },
         { "visibility hidden", "<div id=w><p>inside</p></div><p>after</p>", "#w", "attr:style=visibility:hidden", false },
         // Roles that depend on a name.
         { "section name", "<section aria-label=a><p>x</p></section><p>one</p>", "section", "attr:aria-label=", false },
@@ -207,7 +240,7 @@ public sealed class PatchedUpdateTests
         { "link loses href", "<a href=#>a</a><a href=#>b</a><p>one</p>", "a", "remove:href", false },
         { "contenteditable toggled", "<div contenteditable=true>hello <b>there</b></div><p>x</p>", "div", "attr:contenteditable=false", false },
         { "input value attribute", "<input type=text value=a><p>x</p>", "input", "attr:value=b", true },
-        { "details open", "<details><summary>s</summary><p>inner</p></details><p>x</p>", "details", "attr:open=", false },
+        { "details open", "<details><summary>s</summary><p>inner</p></details><p>x</p>", "details", "attr:open=", true },
         { "disabled fieldset", "<fieldset><legend>l</legend><input></fieldset><p>x</p>", "fieldset", "attr:disabled=", false },
     };
 
@@ -285,6 +318,8 @@ public sealed class PatchedUpdateTests
 
     public static TheoryData<int> Seeds() => [.. Enumerable.Range(1, 16)];
 
+    public static TheoryData<int> MoreSeeds() => [.. Enumerable.Range(100, 120)];
+
     private const string FormPage =
         "<!DOCTYPE html><html lang=en><head><title>Form</title><style>.hide{display:none}.sel{font-weight:bold}.up{text-transform:uppercase}</style></head><body>" +
         "<h1 id=h>Sign up</h1><p id=hint>We never share it.</p>" +
@@ -301,8 +336,41 @@ public sealed class PatchedUpdateTests
         "<tbody><tr><td>apple</td><td>3</td></tr><tr><td>pear</td><td>5</td></tr><tr><td colspan=2>total</td></tr></tbody></table>" +
         "<p id=after>after</p></body></html>";
 
-    private static readonly string[] RandomAttrs = ["class", "title", "data-k", "aria-label", "href", "aria-pressed", "id", "role", "tabindex", "aria-hidden", "contenteditable", "aria-busy", "for", "aria-labelledby", "aria-describedby", "aria-controls", "hidden", "colspan", "aria-live", "value"];
-    private static readonly string[] RandomValues = ["sel", "hide", "up", "blk", "x", "true", "0", "-1", "button", "list", "h", "n", "e", "p", "pl", "hint", "err", "extra", "s1", "b1 s1", "pl h", "t", "cap", "polite"];
+    private const string ControlsPage =
+        "<!DOCTYPE html><html lang=en><head><title>C</title><style>.hide{display:none}.sel{font-weight:bold}.up{text-transform:uppercase}</style></head><body>" +
+        "<h1 id=h>Settings</h1><form id=f><fieldset id=fs><legend id=lg>Notify me</legend>" +
+        "<label><input type=checkbox id=c1 name=n1 checked> Email</label><label for=c2>SMS</label><input type=checkbox id=c2 name=n2>" +
+        "<div role=switch aria-checked=false tabindex=0 id=sw>Dark</div>" +
+        "<input type=radio id=r1 name=g value=a checked><label for=r1>A</label><input type=radio id=r2 name=g value=b><label for=r2>B</label><input type=radio id=r3 name=g value=c required>" +
+        "</fieldset><fieldset id=fs2 disabled><legend>Off</legend><input id=d1 type=text><button id=d2>x</button></fieldset>" +
+        "<select id=s1 name=s><option id=o1 value=1>One</option><option id=o2 value=2 selected>Two</option><optgroup label=Grp id=og><option id=o3>Three</option></optgroup></select>" +
+        "<textarea id=ta>hello</textarea><input id=nm type=number min=1 max=5 value=3><progress id=pr value=3 max=10></progress><meter id=mt value=2 max=5></meter>" +
+        "<button id=bt type=submit>Save</button></form>" +
+        "<details id=dt open><summary id=sm>More</summary><p id=dp>Details text</p></details><details id=dt2><summary>Closed</summary><p>Hidden text</p></details>" +
+        "<figure id=fg><img src=a.png alt=pic><figcaption id=fc>Caption</figcaption></figure><p id=after>after</p></body></html>";
+
+    private const string OwnsPage =
+        "<!DOCTYPE html><html lang=en><head><title>O</title><style>.hide{display:none}.sel{font-weight:bold}</style></head><body>" +
+        "<h1 id=h>Owners</h1><div id=own role=list aria-owns=i2><span role=listitem id=i1>one</span></div><div id=pool><span role=listitem id=i2>two</span><span id=i3 role=listitem>three</span></div>" +
+        "<div id=own2 role=group aria-owns=\"i4 i3\"><button id=bn>go</button></div><p id=i4>four</p><p id=tail>tail <b>bold</b></p></body></html>";
+
+    private static string BigTablePage()
+    {
+        var sb = new StringBuilder("<!DOCTYPE html><html><head><title>T</title><style>.sel{font-weight:bold}.hide{display:none}.b td{border:1px solid red}</style></head><body>");
+        sb.Append("<table id=t><caption id=cap>Sales</caption><colgroup><col><col></colgroup><thead><tr><th scope=col>Item</th><th scope=col>Qty</th><th>Price</th></tr></thead><tbody>");
+        for (int i = 0; i < 8; i++)
+        {
+            sb.Append("<tr><th scope=row>row ").Append(i).Append("</th><td>").Append(i).Append("</td><td class=c>").Append(i * 3).Append("</td></tr>");
+        }
+
+        sb.Append("<tr><td colspan=2>total</td><td rowspan=1>9</td></tr></tbody><tfoot><tr><td>f1</td><td>f2</td><td>f3</td></tr></tfoot></table>");
+        sb.Append("<div role=grid aria-rowcount=100 id=g><div role=row aria-rowindex=5><span role=columnheader>A</span><span role=gridcell aria-colindex=3>B</span></div><div role=row><span role=gridcell>C</span><span role=gridcell>D</span></div></div>");
+        sb.Append("<p id=after>after</p></body></html>");
+        return sb.ToString();
+    }
+
+    private static readonly string[] RandomAttrs = ["class", "title", "data-k", "aria-label", "href", "aria-pressed", "id", "role", "tabindex", "aria-hidden", "contenteditable", "aria-busy", "for", "aria-labelledby", "aria-describedby", "aria-controls", "hidden", "colspan", "aria-live", "value", "disabled", "checked", "required", "open", "selected", "name", "readonly", "multiple", "type", "min", "max", "aria-checked", "aria-expanded", "rowspan", "scope"];
+    private static readonly string[] RandomValues = ["sel", "hide", "up", "blk", "x", "true", "0", "-1", "button", "list", "h", "n", "e", "p", "pl", "hint", "err", "extra", "s1", "b1 s1", "pl h", "t", "cap", "polite", "g", "checkbox", "radio", "number", "o1 o2", "list2", "row", "false"];
 
     private static void RandomEdit(Run r, Random rnd, bool structure)
     {
@@ -422,6 +490,48 @@ public sealed class PatchedUpdateTests
     [Theory]
     [MemberData(nameof(Seeds))]
     public void Random_edits_on_a_table_page_give_the_fresh_tree(int seed) => RandomRun(TablePage, seed, false, 0);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_edits_on_a_larger_table_and_grid_give_the_fresh_tree(int seed) => RandomRun(BigTablePage(), seed, false, 20);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_structural_edits_on_a_larger_table_and_grid_give_the_fresh_tree(int seed) => RandomRun(BigTablePage(), seed, true, 0);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_edits_on_controls_give_the_fresh_tree(int seed) => RandomRun(ControlsPage, seed, false, 45);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_structural_edits_on_controls_give_the_fresh_tree(int seed) => RandomRun(ControlsPage, seed, true, 0);
+
+    [Theory]
+    [MemberData(nameof(MoreSeeds))]
+    public void Many_random_edits_on_controls_give_the_fresh_tree(int seed) => RandomRun(ControlsPage, seed, seed % 2 == 0, 0);
+
+    [Theory]
+    [MemberData(nameof(MoreSeeds))]
+    public void Many_random_edits_on_tables_give_the_fresh_tree(int seed) => RandomRun(BigTablePage(), seed, seed % 2 == 0, 0);
+
+    [Fact]
+    public void A_cell_or_row_edit_in_a_table_is_a_patch_and_keeps_the_positions()
+    {
+        Run r = Run.Start(BigTablePage());
+        r.Q("tbody tr:nth-child(3) td").FirstChild.SetData("changed");
+        Assert.True(r.Step("cell text").Tree.UpdateInfo!.Patched);
+        r.Q("tbody tr:nth-child(4) td.c").SetAttribute("title", "x");
+        Assert.True(r.Step("cell title").Tree.UpdateInfo!.Patched);
+        r.Q("#cap").FirstChild.SetData("Totals");
+        Assert.True(r.Step("caption").Tree.UpdateInfo!.Patched);
+        r.Q("tbody tr:nth-child(2)").ToggleClass("sel");
+        Assert.True(r.Step("row class").Tree.UpdateInfo!.Patched);
+        r.Q("tbody tr:nth-child(2)").AppendChild(r.Doc.CreateElement("td"));
+        AxUpdate u = r.Step("cell added");
+        Assert.False(u.Tree.UpdateInfo!.Patched);
+        Assert.Contains("table", u.Tree.UpdateInfo.PatchDeclined);
+    }
 
     [Theory]
     [MemberData(nameof(Seeds))]

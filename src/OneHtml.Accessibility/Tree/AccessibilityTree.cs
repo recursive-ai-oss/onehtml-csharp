@@ -1035,6 +1035,9 @@ public sealed class AccessibilityTree
 
     internal void Register(Node dom, AxNode node) => _byDom[dom.Index] = node;
 
+    /// <summary>Takes a document node out of the tree: it has no tree node any more.</summary>
+    internal void Unregister(int domIndex) => _byDom[domIndex] = null;
+
     internal string? LocatorOf(Node element)
     {
         lock (_locators)

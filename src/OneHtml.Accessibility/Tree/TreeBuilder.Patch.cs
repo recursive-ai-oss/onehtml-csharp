@@ -27,18 +27,16 @@ internal sealed partial class TreeBuilder
     // Elements whose behaviour reaches other elements through the document (siblings, descendants, ids, forms) in ways the patch does not follow.
     private static readonly HashSet<string> PatchForbiddenTags = new(StringComparer.Ordinal)
     {
-        "table", "caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th", "details", "summary", "fieldset", "legend",
-        "select", "option", "optgroup", "datalist", "textarea", "figure", "figcaption", "slot", "template", "iframe", "frame",
+        "datalist", "figure", "figcaption", "slot", "template", "iframe", "frame",
         "frameset", "object", "embed", "area", "map", "video", "audio", "track", "dialog", "noscript", "style", "script", "base", "link",
-        "output", "meter", "progress", "canvas",
+        "canvas",
     };
 
     // Roles that count their siblings, read their containers, or depend on a name that is computed after the roles.
     private static readonly HashSet<string> PatchForbiddenRoles = new(StringComparer.Ordinal)
     {
-        "listbox", "option", "tab", "tablist", "tabpanel", "tree", "treeitem", "treegrid", "menu", "menubar", "menuitem", "menuitemcheckbox",
-        "menuitemradio", "radiogroup", "radio", "combobox", "table", "grid", "row", "rowgroup", "cell", "gridcell", "columnheader",
-        "rowheader", "feed", "group", "toolbar", "slider", "spinbutton", "scrollbar", "searchbox", "checkbox", "switch",
+        "listbox", "tab", "tablist", "tabpanel", "tree", "treeitem", "treegrid", "menu", "menubar", "menuitem", "menuitemcheckbox",
+        "menuitemradio", "feed", "toolbar", "scrollbar",
     };
 
     // Attributes whose change touches only the element itself (and its style, which the restyle reports).
@@ -49,6 +47,7 @@ internal sealed partial class TreeBuilder
         "aria-current", "aria-busy", "aria-live", "aria-atomic", "aria-relevant", "aria-haspopup", "aria-invalid", "aria-required",
         "aria-readonly", "aria-valuenow", "aria-valuemin", "aria-valuemax", "aria-valuetext", "aria-level", "aria-roledescription",
         "aria-keyshortcuts", "aria-autocomplete", "aria-multiline", "aria-orientation", "aria-modal", "width", "height", "target", "rel",
+        "hidden", "open", "disabled", "aria-disabled", "checked", "required", "readonly", "aria-checked", "min", "max", "step", "pattern", "maxlength", "minlength",
     };
 
     /// <summary>
@@ -59,7 +58,43 @@ internal sealed partial class TreeBuilder
     /// </summary>
     internal static AccessibilityTree? TryPatch(AccessibilityTree old, Document doc, ChangeSet cs, RestyleResult restyle, CancellationToken ct, out string? declined, out PatchResult? result)
     {
+        // An edit that shows or hides a subtree makes nodes appear or go: the nodes below the one whose visibility changed are read again too,
+        // which is found out while the patch is made, so it is made again with them added.
+        HashSet<int>? zone = null;
+        for (int round = 0; round < 4; round++)
+        {
+            AccessibilityTree? tree = TryPatchCore(old, doc, cs, restyle, zone, ct, out declined, out result, out List<int>? flipped);
+            if (tree is not null || flipped is null)
+            {
+                return tree;
+            }
+
+            zone ??= [];
+            foreach (int root in flipped)
+            {
+                zone.Add(root);
+                Node r = doc.GetNode(root);
+                for (Node d = r.NextInDocumentOrder(r); !d.IsNull; d = d.NextInDocumentOrder(r))
+                {
+                    zone.Add(d.Index);
+                    if (zone.Count > MaxPatchNodes)
+                    {
+                        declined = "the edit shows or hides too many nodes";
+                        return null;
+                    }
+                }
+            }
+        }
+
+        declined = "the visibility of nodes kept changing";
         result = null;
+        return null;
+    }
+
+    private static AccessibilityTree? TryPatchCore(AccessibilityTree old, Document doc, ChangeSet cs, RestyleResult restyle, HashSet<int>? zone, CancellationToken ct, out string? declined, out PatchResult? result, out List<int>? flipped)
+    {
+        result = null;
+        flipped = null;
         PatchProfile? profile = old.Profile;
         if (profile is null || !profile.Patchable)
         {
@@ -69,12 +104,14 @@ internal sealed partial class TreeBuilder
 
         Document oldDoc = old.Document;
         int newCount = doc.NodeCount;
-        bool structural = cs.Added.Count != 0 || cs.Removed.Count != 0 || oldDoc.NodeCount != newCount;
+        bool structural = zone is not null || cs.Added.Count != 0 || cs.Removed.Count != 0 || oldDoc.NodeCount != newCount;
+        bool domStructural = cs.Added.Count != 0 || cs.Removed.Count != 0 || oldDoc.NodeCount != newCount;
         foreach (NodeChange c in cs.Changed)
         {
             if ((c.Changes & (NodeChanges.Children | NodeChanges.Parent)) != 0 || c.Node.Index != c.Old.Index)
             {
                 structural = true;
+                domStructural = true;
             }
         }
 
@@ -129,6 +166,31 @@ internal sealed partial class TreeBuilder
             touched.Add(r);
         }
 
+        if (zone is not null)
+        {
+            touched.UnionWith(zone);
+        }
+
+        // An attribute that reaches the descendants (whether they are shown, whether they are disabled) reads them again.
+        foreach (int d in attributeChanged)
+        {
+            Node n = doc.GetNode(d);
+            Node o = oldDoc.GetNode(OldOf(d));
+            if (n.IsElement && n.Namespace == ElementNamespace.Html
+                && (AttributeDiffers(o, n, "open") || AttributeDiffers(o, n, "disabled") || AttributeDiffers(o, n, "aria-disabled") || AttributeDiffers(o, n, "hidden")))
+            {
+                for (Node x = n.NextInDocumentOrder(n); !x.IsNull; x = x.NextInDocumentOrder(n))
+                {
+                    touched.Add(x.Index);
+                    if (touched.Count > MaxPatchNodes)
+                    {
+                        declined = "the edit touched too many nodes";
+                        return null;
+                    }
+                }
+            }
+        }
+
         // Nodes with no counterpart in the old document are new.
         var added = new List<int>();
         if (structural)
@@ -147,6 +209,52 @@ internal sealed partial class TreeBuilder
         {
             declined = "the edit touched too many nodes";
             return null;
+        }
+
+        if (domStructural)
+        {
+            // What a child of these elements is depends on its siblings (the first legend of a disabled fieldset, the first summary of a details, which
+            // option a select shows, which radio buttons form a group), which the patch does not follow when children come, go or move.
+            string? sensitive = null;
+            void Check(Document d, int index)
+            {
+                Node n = d.GetNode(index);
+                if (n.IsElement && n.Namespace == ElementNamespace.Html && n.LocalName == "input" && HtmlSemantics.GetInputType(n) == HtmlInputType.Radio)
+                {
+                    sensitive ??= "a radio button was added, removed or moved";
+                }
+
+                Node p = n.Parent;
+                if (p.IsElement && p.Namespace == ElementNamespace.Html && p.LocalName is "fieldset" or "details" or "select" or "optgroup" or "datalist")
+                {
+                    sensitive ??= "a child of <" + p.LocalName + "> was added, removed or moved";
+                }
+            }
+
+            foreach (int d in added)
+            {
+                Check(doc, d);
+            }
+
+            foreach (int m in movedRoots)
+            {
+                Check(doc, m);
+                Check(oldDoc, OldOf(m));
+            }
+
+            for (int o = 1; o < oldToNew!.Length && sensitive is null; o++)
+            {
+                if (oldToNew[o] < 0)
+                {
+                    Check(oldDoc, o);
+                }
+            }
+
+            if (sensitive is not null)
+            {
+                declined = sensitive;
+                return null;
+            }
         }
 
         // A moved subtree is read again whole: what it inherits comes from its new place.
@@ -440,12 +548,6 @@ internal sealed partial class TreeBuilder
                     return null;
                 }
 
-                if (n.LocalName == "input" && HtmlSemantics.GetInputType(n) is HtmlInputType.Radio or HtmlInputType.Checkbox)
-                {
-                    declined = "the edit reaches a check box or radio button";
-                    return null;
-                }
-
                 if (n.HasAttribute("autofocus") || (od >= 0 && oldDoc.GetNode(od).HasAttribute("autofocus")))
                 {
                     declined = "the edit reaches an element with autofocus";
@@ -455,6 +557,19 @@ internal sealed partial class TreeBuilder
                 if (od >= 0 && attributeChanged.Contains(d) && !OnlyAllowedAttributesDiffer(oldDoc.GetNode(od), n))
                 {
                     declined = "an attribute the patch does not follow changed on <" + n.LocalName + ">";
+                    return null;
+                }
+
+                if (od >= 0 && attributeChanged.Contains(d) && n.LocalName == "input" && HtmlSemantics.GetInputType(n) == HtmlInputType.Radio
+                    && (AttributeDiffers(oldDoc.GetNode(od), n, "checked") || AttributeDiffers(oldDoc.GetNode(od), n, "required")))
+                {
+                    declined = "a radio button's checked or required changed, which its group reads";
+                    return null;
+                }
+
+                if (od >= 0 && attributeChanged.Contains(d) && n.LocalName is "fieldset" or "optgroup" && AttributeDiffers(oldDoc.GetNode(od), n, "disabled"))
+                {
+                    declined = "a group's disabled changed, which its members read";
                     return null;
                 }
 
@@ -476,23 +591,29 @@ internal sealed partial class TreeBuilder
             }
         }
 
+        var flips = new List<int>();
         foreach (int d in ids)
         {
             bool changed = hidden.Revisit(doc.GetNode(d), restyle.Styles);
-            if (changed && !fresh.Contains(d) && !movedSubtree.Contains(d))
+            if (changed && !fresh.Contains(d) && !movedSubtree.Contains(d) && zone?.Contains(d) != true)
             {
-                declined = "the hidden status of a node changed";
-                return null;
+                flips.Add(d);
             }
         }
 
         foreach (int c in restyledKids)
         {
-            if (!dirty.Contains(c) && hidden.Revisit(doc.GetNode(c), restyle.Styles))
+            if (!dirty.Contains(c) && hidden.Revisit(doc.GetNode(c), restyle.Styles) && zone?.Contains(c) != true)
             {
-                declined = "the hidden status of a child of a restyled element changed";
-                return null;
+                flips.Add(c);
             }
+        }
+
+        if (flips.Count > 0)
+        {
+            flipped = flips;
+            declined = "the hidden status of a node changed";
+            return null;
         }
 
         Selectors.FormStateOverrides? formState = restyle.Styles.Context.HasFormState ? restyle.Styles.Context.FormState : null;
@@ -513,6 +634,12 @@ internal sealed partial class TreeBuilder
             if (roles[doc.GetNode(d)].Role is { } r && PatchForbiddenRoles.Contains(r.Name))
             {
                 declined = "the edit reaches a node with the role " + r.Name + ", which the patch leaves to a rebuild";
+                return null;
+            }
+
+            if (structural && roles[doc.GetNode(d)].Role is { } gr && GridFamily(gr.Name))
+            {
+                declined = "rows or cells were added, removed or moved in a table";
                 return null;
             }
         }
@@ -543,16 +670,31 @@ internal sealed partial class TreeBuilder
         // Every node that is read again gets its object first, so the nodes that name each other find the new ones.
         var created = new List<(AxNode? Old, AxNode New)>(ids.Count);
         int createdElements = 0;
+        int goneElements = 0;
         foreach (int d in ids)
         {
             Node n = doc.GetNode(d);
             int od = OldOf(d);
             AxNode? o = od >= 0 ? old.FindByIndex(od) : null;
-            bool exists = !hidden.NotRendered(d) && (n.IsElement || b.KeepText(n));
+            bool exists = !hidden.NotRendered(d) && !InsideLeafControl(n) && (n.IsElement || b.KeepText(n));
             if (od >= 0 && exists != (o is not null))
             {
-                declined = "a node appeared or disappeared";
-                return null;
+                if (zone?.Contains(d) != true)
+                {
+                    declined = "a node appeared or disappeared";
+                    return null;
+                }
+
+                if (!exists)
+                {
+                    // Shown no more: the node is gone from the tree, as if it had been removed.
+                    res.Removed.Add(o!);
+                    tree.Unregister(d);
+                    if (n.IsElement)
+                    {
+                        goneElements++;
+                    }
+                }
             }
 
             if (!exists)
@@ -574,14 +716,16 @@ internal sealed partial class TreeBuilder
                 res.Added.Add(a);
             }
 
-            if (n.IsElement)
+            if (o is null && n.IsElement)
             {
                 createdElements++;
             }
         }
 
+        bool orderFlipped = false;
+
         // Parents come before their children, so a node reads its parent's computed values.
-        foreach ((AxNode? o, AxNode a) in created)
+        foreach ((AxNode? _, AxNode a) in created)
         {
             if (a.Kind == AxNodeKind.Element)
             {
@@ -591,10 +735,25 @@ internal sealed partial class TreeBuilder
             {
                 b.ComputeText(a);
             }
+        }
 
-            if (!PatchHolds(o, a, out declined))
+        // A label that holds only text and labels a check box or radio button is ignored, as in a whole build; its text is among the nodes read
+        // again, because a label's contents are read again with it.
+        b.ResolveLabelForPatched(created);
+        foreach ((AxNode? o, AxNode a) in created)
+        {
+            if (!PatchHolds(o, a, ref orderFlipped, out declined))
             {
                 return null;
+            }
+        }
+
+        if (orderFlipped && !tree.OrderStale)
+        {
+            tree.OrderStale = true;
+            foreach ((AxNode? _, AxNode a) in created)
+            {
+                a.OrderStale = true;
             }
         }
 
@@ -638,7 +797,7 @@ internal sealed partial class TreeBuilder
         }
 
         int depth = profile.Depth + 1;
-        tree.Profile = new PatchProfile { Patchable = true, HasLabels = profile.HasLabels, ElementCount = profile.ElementCount + createdElements - removedElements, Depth = depth >= MaxPatchDepth ? 0 : depth, Refs = refs };
+        tree.Profile = new PatchProfile { Patchable = true, HasLabels = profile.HasLabels, ElementCount = profile.ElementCount + createdElements - removedElements - goneElements, Depth = depth >= MaxPatchDepth ? 0 : depth, Refs = refs };
         if (depth >= MaxPatchDepth)
         {
             tree.Flatten();
@@ -770,6 +929,8 @@ internal sealed partial class TreeBuilder
         }
     }
 
+    private static bool AttributeDiffers(Node a, Node b, string name) => !string.Equals(a.GetAttribute(name), b.GetAttribute(name), StringComparison.Ordinal);
+
     private static readonly string[] SetFamilies = ["listitem", "menuitem", "option", "radio", "tab", "treeitem", "article"];
 
     // The values an author gave, as opposed to the ones worked out: a node the patch did not read again carries both, told apart by the flags.
@@ -785,6 +946,22 @@ internal sealed partial class TreeBuilder
         // A size given as -1 is kept as unknown (null) and not marked as worked out.
         return m.States.SetSizeComputed ? null : m.States.SetSize ?? -1;
     }
+
+    /// <summary>True for a node below a <c>textarea</c> or <c>option</c>, whose contents get no nodes of their own.</summary>
+    private static bool InsideLeafControl(Node n)
+    {
+        for (Node a = n.FlatParent; a.IsElement; a = a.FlatParent)
+        {
+            if (IsLeafControl(a))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool GridFamily(string role) => role is "table" or "grid" or "treegrid" or "row" or "rowgroup" or "cell" or "gridcell" or "columnheader" or "rowheader";
 
     private static AxNode? ContainerOf(AxNode n, string family)
     {
@@ -947,7 +1124,7 @@ internal sealed partial class TreeBuilder
     /// ignored, whether it takes part in the focus order, what it refers to) must be what it was, and the values the whole-tree passes would
     /// have given it that depend on other nodes are carried over, since nothing they depend on changed.
     /// </summary>
-    private static bool PatchHolds(AxNode? o, AxNode a, out string? declined)
+    private static bool PatchHolds(AxNode? o, AxNode a, ref bool orderFlipped, out string? declined)
     {
         declined = null;
         if (a.Kind == AxNodeKind.Element)
@@ -968,12 +1145,28 @@ internal sealed partial class TreeBuilder
 
             if (inOrder != o.FocusRaw.SequentialIndex >= 0)
             {
-                declined = "the sequential focus order changed";
-                return false;
+                // The node joined or left the sequential focus order: the numbers of those after it are worked out when the order is first read.
+                orderFlipped = true;
+                a.Focus = a.FocusRaw with { SequentialIndex = inOrder ? 0 : -1 };
+            }
+            else
+            {
+                a.Focus = a.FocusRaw with { SequentialIndex = o.FocusRaw.SequentialIndex };
             }
 
-            a.Focus = a.FocusRaw with { SequentialIndex = o.FocusRaw.SequentialIndex };
             a.IsAutofocus = o.IsAutofocus;
+            if (GridFamily(a.Role) || GridFamily(o.Role))
+            {
+                // Positions in a table are counted over its rows and cells, which an edit that changed no structure left as they were; a given
+                // value (aria-rowindex and the like) is not among the attributes the patch follows, so these are the earlier tree's values.
+                a.States.RowIndex = o.States.RowIndex;
+                a.States.ColIndex = o.States.ColIndex;
+                a.States.RowCount = o.States.RowCount;
+                a.States.ColCount = o.States.ColCount;
+                a.States.RowSpan = o.States.RowSpan;
+                a.States.ColSpan = o.States.ColSpan;
+            }
+
             if (a.IsIgnored == false && SetFamily(a.Role) is not null)
             {
                 // The position among siblings counts the members of a set, which the edit did not change; a given value is the node's own.
@@ -1011,12 +1204,52 @@ internal sealed partial class TreeBuilder
         return true;
     }
 
+    /// <summary>The label pass of a whole build (<see cref="ResolveLabelFor"/>) for the nodes a patch computed again.</summary>
+    private void ResolveLabelForPatched(List<(AxNode? Old, AxNode New)> created)
+    {
+        foreach ((AxNode? _, AxNode n) in created)
+        {
+            if (n.Kind != AxNodeKind.Element || n.IsIgnored || n.Role is not ("checkbox" or "radio") || n.NativeLabels.Count == 0 || n.DomNode.LocalName != "input")
+            {
+                continue;
+            }
+
+            foreach (Node label in n.NativeLabels)
+            {
+                if (_tree.FindByIndex(label.Index) is not { } l || !ReferenceEquals(l.Tree, _tree) || l.IsIgnored || l.InternalRole != "LabelText" || !HoldsOnlyText(l, n))
+                {
+                    continue;
+                }
+
+                l.IsIgnored = true;
+                l.IgnoredReasons = ["labelFor"];
+                foreach (AxNode c in l.Children)
+                {
+                    if (c == n)
+                    {
+                        continue;
+                    }
+
+                    c.IsIgnored = true;
+                    c.IgnoredReasons = ["presentationalRole"];
+                }
+            }
+        }
+    }
+
     /// <summary>The passes of a whole build that read neighbours, for one node: the level in lists, and the findings about context, owned elements and names.</summary>
     private void FinishPatched(AxNode n)
     {
         if (n.Kind != AxNodeKind.Element)
         {
             return;
+        }
+
+        if (!n.Focus.IsFocusable && n.Role == "option" && n.DomNode.Namespace == ElementNamespace.Html && n.DomNode.LocalName == "option"
+            && !FormReads.Disabled(n.DomNode, _stateHelpers.Form) && !n.IsIgnored && n.Parent is { } optionParent && optionParent.Role is "combobox" or "listbox" or "group" or "MenuListPopup")
+        {
+            // Chromium reports the options of a select as focusable although they are not stops in the sequential order.
+            n.Focus = n.Focus with { IsFocusable = true };
         }
 
         if (n.Role == "treeitem" && n.States.Level is null)

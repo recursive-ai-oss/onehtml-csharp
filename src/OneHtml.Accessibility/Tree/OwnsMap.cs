@@ -19,6 +19,9 @@ internal sealed class OwnsMap
         Array.Fill(_ownerOf, -1);
     }
 
+    /// <summary>A map with no owner, for a document of <paramref name="count"/> nodes.</summary>
+    public static OwnsMap Empty(int count) => new(count);
+
     public List<AxDiagnostic> Diagnostics { get; } = [];
 
     /// <summary>True when no element owns another and nothing about <c>aria-owns</c> was found.</summary>

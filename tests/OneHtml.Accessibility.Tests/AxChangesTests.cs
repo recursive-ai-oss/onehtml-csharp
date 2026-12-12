@@ -183,6 +183,11 @@ public sealed class AxChangesTests
                 string label = "seed " + seed + " page " + run + " commit " + commit;
                 string want = Records(expected, Keys(freshBefore, snap), Keys(freshAfter, next));
                 string got = Records(update.Changes, keys, nextKeys);
+                if (want != got)
+                {
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "axfail.txt"), snap.Document.SerializeChildren(snap.Document.Root) + "\n=== after\n" + next.Document.SerializeChildren(next.Document.Root) + "\n=== want\n" + want + "\n=== got\n" + got + "\ninfo " + update.Tree.UpdateInfo?.Patched + update.Tree.UpdateInfo?.PatchDeclined);
+                }
+
                 Assert.True(want == got, label + ": " + TreeDump.FirstDifference(want, got));
                 if (!update.Changes.IsEmpty)
                 {

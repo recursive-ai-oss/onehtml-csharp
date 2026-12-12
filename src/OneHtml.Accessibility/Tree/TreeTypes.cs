@@ -233,6 +233,9 @@ public enum AxTristate : byte
 /// <summary>States and properties of a node (WAI-ARIA 1.2 sections 6.2 and 6.3), from ARIA attributes and the HTML-AAM native mappings. A null member means the node does not have it.</summary>
 public sealed class AxStates
 {
+    /// <summary>A copy with the same values, for a node that carries another's states over and changes some.</summary>
+    internal AxStates Clone() => (AxStates)MemberwiseClone();
+
     internal AxStates()
     {
     }

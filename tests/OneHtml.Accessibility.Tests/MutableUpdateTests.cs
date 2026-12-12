@@ -129,8 +129,17 @@ public sealed class MutableUpdateTests
 
     public static TheoryData<int> Seeds() => [.. Enumerable.Range(1, 10)];
 
-    private static void AssertEqual(AccessibilityTree updated, AccessibilityTree built, string label) =>
-        Assert.True(TreeDump.Of(updated) == TreeDump.Of(built), label + ": " + TreeDump.FirstDifference(TreeDump.Of(updated), TreeDump.Of(built)));
+    private static void AssertEqual(AccessibilityTree updated, AccessibilityTree built, string label)
+    {
+        string a = TreeDump.Of(updated);
+        string b = TreeDump.Of(built);
+        if (a != b)
+        {
+            System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "mfail-" + label.Replace(' ', '_') + ".txt"), updated.Document.SerializeChildren(updated.Document.Root) + "\n=== built\n" + b + "\n=== updated\n" + a + "\ninfo " + updated.UpdateInfo?.Patched + updated.UpdateInfo?.PatchDeclined);
+        }
+
+        Assert.True(a == b, label + ": " + TreeDump.FirstDifference(a, b));
+    }
 
     [Theory]
     [MemberData(nameof(Seeds))]

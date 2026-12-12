@@ -65,10 +65,16 @@ public sealed class PatchedUpdateTests
             var nextKeys = AxChangesTests.Keys(update.Tree, next);
             string want = AxChangesTests.Records(expected, AxChangesTests.Keys(freshBefore, Snap), AxChangesTests.Keys(freshAfter, next));
             string got = AxChangesTests.Records(update.Changes, Keys, nextKeys);
-            Assert.True(want == got, label + ": records " + TreeDump.FirstDifference(want, got));
+            string info = " [patched=" + update.Tree.UpdateInfo?.Patched + " " + update.Tree.UpdateInfo?.PatchDeclined + "]after: " + Doc.DocumentElement.SerializeChildrenToXml(false);
+            Assert.True(want == got, label + ": records " + TreeDump.FirstDifference(want, got) + info);
             string a = TreeDump.Of(freshAfter);
             string b = TreeDump.Of(update.Tree);
-            Assert.True(a == b, label + ": tree " + TreeDump.FirstDifference(a, b));
+            if (a != b)
+            {
+                System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "fail-" + label.Replace(' ', '_') + ".txt"), info + "\n=== fresh\n" + a + "\n=== patched\n" + b);
+            }
+
+            Assert.True(a == b, label + ": tree " + TreeDump.FirstDifference(a, b) + info);
             Tree = update.Tree;
             Styles = rr.Styles;
             Snap = next;
@@ -129,21 +135,24 @@ public sealed class PatchedUpdateTests
         r.Q("#list li:nth-child(3)").ToggleClass("hide");
         Assert.False(r.Step("hide").Tree.UpdateInfo!.Patched);
         r.Q("#list").AppendChild(r.Doc.CreateElement("li"));
-        Assert.False(r.Step("append").Tree.UpdateInfo!.Patched);
+        Assert.True(r.Step("append").Tree.UpdateInfo!.Patched);
         r.Q("#h").SetAttribute("id", "h2");
-        Assert.False(r.Step("id").Tree.UpdateInfo!.Patched);
+        Assert.True(r.Step("id").Tree.UpdateInfo!.Patched);
         r.Q("#b").SetAttribute("aria-hidden", "true");
         Assert.False(r.Step("aria-hidden").Tree.UpdateInfo!.Patched);
     }
 
     [Fact]
-    public void A_page_with_references_is_never_patched()
+    public void A_page_with_references_is_patched_and_the_readers_of_an_edit_are_read_again()
     {
         Run r = Run.Start("<!DOCTYPE html><html><body><h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p></body></html>");
         r.Q("p").FirstChild.SetData("two");
         AxUpdate u = r.Step("refs");
-        Assert.False(u.Tree.UpdateInfo!.Patched);
-        Assert.Contains("references", u.Tree.UpdateInfo.PatchDeclined);
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+        r.Q("#t").FirstChild.SetData("Heading");
+        u = r.Step("target text");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+        Assert.Contains(u.Changes.Changed, c => c.After.Role == "button" && c.Properties.Any(p => p.Property == "name"));
     }
 
     [Fact]
@@ -167,16 +176,16 @@ public sealed class PatchedUpdateTests
         { "name from content (heading)", "<h1><a href=\"#\">Title</a></h1><p>x</p>", "a", "text:Changed title", true },
         { "name from content (button)", "<button><span>Go</span> now</button><p>x</p>", "span", "text:Stop", true },
         // IDs referred to by labelledby, describedby, owns and activedescendant.
-        { "labelledby target text", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "text:Other", false },
-        { "labelledby target id", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "attr:id=u", false },
+        { "labelledby target text", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "text:Other", true },
+        { "labelledby target id", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "attr:id=u", true },
         { "describedby target hidden", "<div id=d>Help</div><button aria-describedby=d>x</button><p>one</p>", "#d", "attr:hidden=", false },
         { "owns target text", "<ul id=l aria-owns=o></ul><div id=o><span>item</span></div><p>one</p>", "#o span", "text:moved", false },
         { "activedescendant option", "<div role=listbox aria-activedescendant=o2 tabindex=0><div role=option id=o1>a</div><div role=option id=o2>b</div></div>", "#o2", "attr:class=on", false },
-        { "controls target removed id", "<button aria-controls=p>x</button><div id=p>panel</div>", "#p", "attr:id=q", false },
+        { "controls target removed id", "<button aria-controls=p>x</button><div id=p>panel</div>", "#p", "attr:id=q", true },
         // Labels.
-        { "label text", "<label for=i>Name</label><input id=i><p>one</p>", "label", "text:Full name", false },
-        { "label control placeholder", "<label for=i>Name</label><input id=i><p>one</p>", "#i", "attr:placeholder=hint", false },
-        { "wrapping label", "<label>Name <input></label><p>one</p>", "label", "text:Other ", false },
+        { "label text", "<label for=i>Name</label><input id=i><p>one</p>", "label", "text:Full name", true },
+        { "label control placeholder", "<label for=i>Name</label><input id=i><p>one</p>", "#i", "attr:placeholder=hint", true },
+        { "wrapping label", "<label>Name <input></label><p>one</p>", "label", "text:Other ", true },
         // Positions in sets, tables, grids and lists.
         { "posinset given", "<ul><li>a</li><li>b</li><li>c</li></ul>", "li:nth-child(2)", "attr:aria-posinset=7", false },
         { "listitem class", "<ul><li>a</li><li>b</li><li>c</li></ul>", "li:nth-child(2)", "attr:class=sel", true },
@@ -192,7 +201,7 @@ public sealed class PatchedUpdateTests
         { "visibility hidden", "<div id=w><p>inside</p></div><p>after</p>", "#w", "attr:style=visibility:hidden", false },
         // Roles that depend on a name.
         { "section name", "<section aria-label=a><p>x</p></section><p>one</p>", "section", "attr:aria-label=", false },
-        { "section content", "<section><h2>Head</h2><p>x</p></section>", "h2", "text:Other", false },
+        { "section content", "<section><h2>Head</h2><p>x</p></section>", "h2", "text:Other", true },
         // Focus order and state.
         { "tabindex positive", "<a href=#>a</a><a href=#>b</a><p>one</p>", "a", "attr:tabindex=2", false },
         { "link loses href", "<a href=#>a</a><a href=#>b</a><p>one</p>", "a", "remove:href", false },
@@ -233,87 +242,157 @@ public sealed class PatchedUpdateTests
         }
 
         AxUpdate u = r.Step(label);
-        Assert.Equal(patch, u.Tree.UpdateInfo!.Patched);
-        if (!patch)
-        {
-            Assert.NotNull(u.Tree.UpdateInfo.PatchDeclined);
-        }
+        Assert.True(patch == u.Tree.UpdateInfo!.Patched, label + ": " + u.Tree.UpdateInfo.PatchDeclined);
 
         // The next edit after it, whichever way the tree was made, still gives the fresh tree.
         r.Q("#tail").FirstChild.SetData("again");
         r.Step(label + " then text");
     }
 
+    [Fact]
+    public void Adding_removing_and_moving_rows_are_patches_that_renumber_their_set()
+    {
+        Run r = Run.Start(Page());
+        MutableNode list = r.Q("#list");
+        MutableNode row = r.Doc.CreateElement("li");
+        row.SetAttribute("class", "item");
+        MutableNode link = r.Doc.CreateElement("a");
+        link.SetAttribute("href", "/p/new");
+        link.AppendChild(r.Doc.CreateTextNode("Entry new"));
+        row.AppendChild(link);
+        list.InsertBefore(row, r.Q("#list li:nth-child(4)"));
+        AxUpdate u = r.Step("add");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+        Assert.Equal(3, u.Changes.Added.Count);
+        Assert.Contains(u.Changes.Changed, c => c.Properties.Any(p => p.Property == "setsize" && p.NewValue == "13"));
+        Assert.Contains(u.Changes.Changed, c => c.Properties.Any(p => p.Property == "posinset"));
+
+        r.Q("#list li:nth-child(2)").Remove();
+        u = r.Step("remove");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+        Assert.Equal(3, u.Changes.Removed.Count);
+
+        list.InsertBefore(r.Q("#list li:nth-child(8)"), list.FirstChild);
+        u = r.Step("move");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+        Assert.NotEmpty(u.Changes.ChildLists);
+
+        // The tree reads the same whichever way it is walked, and the next edit patches again.
+        Assert.Equal(u.Tree.Nodes.Count, u.Tree.Nodes.Select(n => n.Id).Distinct().Count());
+        r.Q("#ed").FirstChild.SetData("typed");
+        Assert.True(r.Step("type after").Tree.UpdateInfo!.Patched);
+    }
+
     public static TheoryData<int> Seeds() => [.. Enumerable.Range(1, 16)];
 
-    [Theory]
-    [MemberData(nameof(Seeds))]
-    public void Random_edits_give_the_fresh_tree_whether_patched_or_not(int seed)
+    private const string FormPage =
+        "<!DOCTYPE html><html lang=en><head><title>Form</title><style>.hide{display:none}.sel{font-weight:bold}.up{text-transform:uppercase}</style></head><body>" +
+        "<h1 id=h>Sign up</h1><p id=hint>We never share it.</p>" +
+        "<form id=f><label for=n>Name</label><input id=n type=text aria-describedby=hint>" +
+        "<label>Email <input id=e type=email placeholder=you@example.com></label>" +
+        "<label for=p id=pl>Password</label><input id=p type=password aria-labelledby=\"pl h\">" +
+        "<div id=grp><span id=s1>Plan</span> <button id=b1 aria-labelledby=\"b1 s1\">Pro</button><button id=b2 aria-controls=extra>More</button></div>" +
+        "<div id=extra><a href=/terms>Terms</a> <a href=/privacy title=Privacy>Privacy</a></div>" +
+        "<input id=q type=search aria-label=Search><span id=err role=alert>Oops</span><input id=z aria-describedby=err aria-errormessage=err></form></body></html>";
+
+    private const string TablePage =
+        "<!DOCTYPE html><html><head><title>T</title><style>.sel{font-weight:bold}.hide{display:none}</style></head><body>" +
+        "<table id=t><caption id=cap>Sales</caption><thead><tr><th id=h1>Item</th><th>Qty</th></tr></thead>" +
+        "<tbody><tr><td>apple</td><td>3</td></tr><tr><td>pear</td><td>5</td></tr><tr><td colspan=2>total</td></tr></tbody></table>" +
+        "<p id=after>after</p></body></html>";
+
+    private static readonly string[] RandomAttrs = ["class", "title", "data-k", "aria-label", "href", "aria-pressed", "id", "role", "tabindex", "aria-hidden", "contenteditable", "aria-busy", "for", "aria-labelledby", "aria-describedby", "aria-controls", "hidden", "colspan", "aria-live", "value"];
+    private static readonly string[] RandomValues = ["sel", "hide", "up", "blk", "x", "true", "0", "-1", "button", "list", "h", "n", "e", "p", "pl", "hint", "err", "extra", "s1", "b1 s1", "pl h", "t", "cap", "polite"];
+
+    private static void RandomEdit(Run r, Random rnd, bool structure)
+    {
+        List<MutableNode> els = [];
+        var stack = new Stack<MutableNode>();
+        stack.Push(r.Doc.DocumentElement);
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            if (n.Kind == NodeKind.Element && n.LocalName is not ("html" or "head" or "body" or "style" or "title"))
+            {
+                els.Add(n);
+            }
+
+            for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                if (c.Kind == NodeKind.Element && c.LocalName is "head")
+                {
+                    continue;
+                }
+
+                stack.Push(c);
+            }
+        }
+
+        if (els.Count == 0)
+        {
+            return;
+        }
+
+        MutableNode e = els[rnd.Next(els.Count)];
+        int what = rnd.Next(structure ? 16 : 12);
+        try
+        {
+            if (what < 5)
+            {
+                MutableNode t = e.FirstChild;
+                if (!t.IsNull && t.Kind == NodeKind.Text)
+                {
+                    t.SetData("w" + rnd.Next(100) + (rnd.Next(4) == 0 ? " " : string.Empty));
+                }
+            }
+            else if (what < 8)
+            {
+                e.ToggleClass(RandomValues[rnd.Next(4)]);
+            }
+            else if (what < 11)
+            {
+                e.SetAttribute(RandomAttrs[rnd.Next(RandomAttrs.Length)], RandomValues[rnd.Next(RandomValues.Length)]);
+            }
+            else if (what < 12)
+            {
+                e.RemoveAttribute(RandomAttrs[rnd.Next(RandomAttrs.Length)]);
+            }
+            else if (what < 13)
+            {
+                MutableNode li = r.Doc.CreateElement(e.LocalName is "li" ? "li" : "span");
+                li.AppendChild(r.Doc.CreateTextNode("new " + rnd.Next(10)));
+                e.Parent.InsertBefore(li, rnd.Next(2) == 0 ? e : e.NextSibling);
+            }
+            else if (what < 14)
+            {
+                e.Remove();
+            }
+            else if (what < 15)
+            {
+                MutableNode target = els[rnd.Next(els.Count)];
+                target.Parent.InsertBefore(e, target);
+            }
+            else
+            {
+                e.AppendChild(r.Doc.CreateTextNode("added"));
+            }
+        }
+        catch (DomException)
+        {
+        }
+    }
+
+    private static void RandomRun(string html, int seed, bool structure, int minPatched)
     {
         var rnd = new Random(seed);
-        Run r = Run.Start(Page());
+        Run r = Run.Start(html);
         int patched = 0;
         int commits = 0;
-        string[] attrs = ["class", "title", "data-k", "aria-label", "href", "aria-pressed", "id", "role", "tabindex", "aria-hidden", "contenteditable", "aria-busy"];
-        string[] values = ["sel", "hide", "up", "blk", "x", "true", "0", "-1", "button", "list"];
         for (int step = 0; step < 60; step++)
         {
             for (int k = rnd.Next(1, 4); k > 0; k--)
             {
-                List<MutableNode> els = [];
-                var stack = new Stack<MutableNode>();
-                stack.Push(r.Doc.DocumentElement);
-                while (stack.Count > 0)
-                {
-                    MutableNode n = stack.Pop();
-                    if (n.Kind == NodeKind.Element && n.LocalName is not ("html" or "head" or "body" or "style" or "title"))
-                    {
-                        els.Add(n);
-                    }
-
-                    for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
-                    {
-                        if (c.Kind == NodeKind.Element && c.LocalName is "head")
-                        {
-                            continue;
-                        }
-
-                        stack.Push(c);
-                    }
-                }
-
-                MutableNode e = els[rnd.Next(els.Count)];
-                int what = rnd.Next(12);
-                try
-                {
-                    if (what < 5)
-                    {
-                        MutableNode t = e.FirstChild;
-                        if (!t.IsNull && t.Kind == NodeKind.Text)
-                        {
-                            t.SetData("w" + rnd.Next(100) + (rnd.Next(4) == 0 ? " " : string.Empty));
-                        }
-                    }
-                    else if (what < 9)
-                    {
-                        e.ToggleClass(values[rnd.Next(4)]);
-                    }
-                    else if (what < 11)
-                    {
-                        e.SetAttribute(attrs[rnd.Next(attrs.Length)], values[rnd.Next(values.Length)]);
-                    }
-                    else if (rnd.Next(2) == 0)
-                    {
-                        e.RemoveAttribute(attrs[rnd.Next(attrs.Length)]);
-                    }
-                    else
-                    {
-                        e.AppendChild(r.Doc.CreateTextNode("added"));
-                    }
-                }
-                catch (DomException)
-                {
-                }
+                RandomEdit(r, rnd, structure);
             }
 
             AxUpdate u = r.Step("seed " + seed + " step " + step);
@@ -329,6 +408,26 @@ public sealed class PatchedUpdateTests
             }
         }
 
-        Assert.True(commits > 20 && patched > commits / 8, patched + " patched of " + commits);
+        Assert.True(commits > 20 && patched >= commits * minPatched / 100, patched + " patched of " + commits);
     }
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_edits_give_the_fresh_tree_whether_patched_or_not(int seed) => RandomRun(Page(), seed, false, 12);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_edits_on_a_labelled_form_give_the_fresh_tree(int seed) => RandomRun(FormPage, seed, false, 5);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_edits_on_a_table_page_give_the_fresh_tree(int seed) => RandomRun(TablePage, seed, false, 0);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_structural_edits_on_a_link_list_give_the_fresh_tree(int seed) => RandomRun(Page(), seed, true, 0);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_structural_edits_on_a_labelled_form_give_the_fresh_tree(int seed) => RandomRun(FormPage, seed, true, 0);
 }

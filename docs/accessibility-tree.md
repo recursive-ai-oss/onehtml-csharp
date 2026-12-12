@@ -277,20 +277,33 @@ checks that over random edits and over one case for each kind of dependant (name
 What the maps below the tree cost is carried the same way: the hidden status and the roles are kept in chunks, and a patch copies the
 table of chunks and the few chunks it writes, so the copy is one reference per 1,024 nodes.
 
+Pages with references and labels are patched too. The tree keeps an index of who refers to which ID (`aria-labelledby`, `aria-describedby`,
+`aria-controls`, `aria-details`, `aria-errormessage`, `aria-flowto`, `aria-activedescendant`, `list`, a label's `for`), derived from the earlier one
+by each patch. An edit reads again the nodes it touched and the nodes that read them: the parents, the elements that refer to the touched
+elements' IDs before and after, a label's control, the controls in a label, and what reads those in turn. A control's labels are found through the
+index and the labels around it, not by indexing every label of the page.
+
+An edit that adds, removes or moves nodes renumbers the document, so the hidden and role maps and the slots are copied into the new numbering
+(one pass over integers: the one cost that follows the size of the page) and the index of references is renumbered (cost of the references).
+What is read again is the new and moved nodes, their parents, their neighbouring text (a text's name reads whether it has a neighbour) and the
+readers of what went. The position in set and set size of every member of a set that gained, lost or reordered a member (list items, options, tabs,
+articles of a feed) are worked out again for that set, so a row added to a list of n rows costs about n for the records of the n renumbered
+rows, and nothing for the rest of the page. The positions of the nodes (`AxNode.Id`, `AccessibilityTree.Nodes`) and the focus order are worked out
+the first time they are read (`AxNode.Id`, `AxNode.Focus`, `Nodes`, `FocusOrder`); the change records do not need them.
+
 The patch is declined, and the tree is updated as described above (or built afresh), with the reason in `UpdateInfo.PatchDeclined`, when:
 
-- the page has anything that reaches across it: an ID reference of any kind (`aria-labelledby`, `aria-describedby`, `aria-controls`,
-  `aria-activedescendant`, `aria-details`, `aria-errormessage`, `aria-flowto`, `list`, a label's control), a `label` element in use,
-  `aria-owns`, a shadow tree, a positive `tabindex`, rendered facts, a reached work limit, CSS counters in a name, or a base URL;
-- the edit added, removed or moved nodes, or the restyle recomputed every style or reached more than 4,096 nodes (with their ancestors);
+- the page has `aria-owns` anywhere, a shadow tree, a positive `tabindex`, rendered facts, a reached work limit, CSS counters in a name, or a base URL;
+- the restyle recomputed every style, or the edit reaches more than 4,096 nodes with the nodes that read them, or what reads them cannot be followed in
+  bounded work;
 - the edit reaches an element the patch does not follow: tables, `details`, `fieldset`, `select` and the other form-structure elements,
-  `label`, `figure`, `slot`, frames, media, images, SVG and MathML, a check box or radio button, an element with `autofocus`, or a node
-  whose role is a widget role that counts its siblings (list boxes, tabs, trees, menus, grids, radio groups, sliders and so on) or depends
-  on a name (`section`, `form`, `region`);
-- an attribute other than a local one changed (`class`, `style`, `title`, `href`, `alt`, `src`, `value`, `placeholder`, most `aria-*`
-  states, `data-*`; not `id`, `role`, `tabindex`, `aria-hidden`, `hidden`, `contenteditable`, `aria-posinset`, `aria-setsize`);
-- after the touched nodes are computed again, the role, the ignored status, the hidden status, whether a node is in the focus order, the
-  existence of a node, or the number of findings about an element's role differs from before (what the rest of the tree reads from a node).
+  `figure`, `slot`, frames, media, SVG and MathML, a check box or radio button, an element with `autofocus`, or a node whose role is a widget role
+  that counts its siblings or contents (list boxes, tabs, trees, menus, grids, radio groups, sliders, groups, feeds and so on);
+- an attribute other than a local one changed (`class`, `style`, `title`, `href`, `alt`, `src`, `value`, `placeholder`, `id`, `for`, the ID
+  references, most other `aria-*` states, `data-*`; not `role`, `tabindex`, `aria-hidden`, `hidden`, `contenteditable`, `aria-owns`,
+  `aria-posinset`, `aria-setsize`);
+- after the nodes are read again, the role, the ignored status, the hidden status, whether a node is in the focus order, the existence of a node, or a
+  pseudo-element's content on an element that was not read again differs from before (what the rest of the tree reads from a node).
 
 A patched tree keeps pointing at the trees it was patched from until its nodes are wrapped; after 32 patches in a row it wraps them all
 (one pass over the page) so the older trees can be collected.

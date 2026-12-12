@@ -103,6 +103,11 @@ internal sealed partial class TreeBuilder
             {
                 patchable = false;
             }
+            else if (n.IsElement && n.HasAttribute("aria-owns"))
+            {
+                // Whether an owner is in effect can change with a class or a move far from it, so a page with one is never patched.
+                patchable = false;
+            }
             else if (n.IsElement && n.Namespace == ElementNamespace.Html && n.LocalName == "label")
             {
                 hasLabels = true;
@@ -118,7 +123,7 @@ internal sealed partial class TreeBuilder
             else if (n.Kind == AxNodeKind.Element)
             {
                 elements++;
-                if (n.Relations.Count > 0 || n.Name.RelatedElements.Count > 0 || n.Description.RelatedElements.Count > 0 || n.NativeLabels.Count > 0 || n.Focus.TabIndex is > 0)
+                if (n.Focus.TabIndex is > 0)
                 {
                     patchable = false;
                 }

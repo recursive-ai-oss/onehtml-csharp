@@ -40,6 +40,11 @@ public sealed class AxNode
     private IReadOnlyList<string> _ignoredReasons = [];
     private AxStates? _states;
     private bool _lazyChildren;
+    private bool _lazyParent;
+    private int _id;
+    private bool _stale;
+    private AxFocus _focus;
+    private AxNode? _parent;
 
     internal AxNode(AccessibilityTree tree, int id, AxNodeKind kind, Node dom)
     {
@@ -50,7 +55,29 @@ public sealed class AxNode
     }
 
     /// <summary>The node's position in <see cref="AccessibilityTree.Nodes"/>; ids are consecutive from 0 for the document, in tree order.</summary>
-    public int Id { get; internal set; }
+    public int Id
+    {
+        get
+        {
+            if (Volatile.Read(ref _stale))
+            {
+                _tree.EnsureOrder();
+            }
+
+            return _id;
+        }
+
+        internal set => _id = value;
+    }
+
+    /// <summary>The id as it stands, without working out the order of a patched tree first (the sign of the focus index and the identity are right, the numbers may be old).</summary>
+    internal int IdRaw => _id;
+
+    /// <summary>True for a node of a patched tree whose position and focus order are worked out the first time they are read.</summary>
+    internal bool OrderStale
+    {
+        set => Volatile.Write(ref _stale, value);
+    }
 
     /// <summary>What the node stands for.</summary>
     public AxNodeKind Kind { get; }
@@ -59,7 +86,29 @@ public sealed class AxNode
     public Node DomNode { get; }
 
     /// <summary>The parent in the tree after <c>aria-owns</c> re-parenting; null for the document.</summary>
-    public AxNode? Parent { get; internal set; }
+    public AxNode? Parent
+    {
+        get => Volatile.Read(ref _lazyParent) ? LoadParent() : _parent;
+        internal set
+        {
+            _parent = value;
+            Volatile.Write(ref _lazyParent, false);
+        }
+    }
+
+    /// <summary>True for a node of a patched tree whose parent is looked up from the document the first time it is read.</summary>
+    internal bool LazyParent
+    {
+        set => Volatile.Write(ref _lazyParent, value);
+    }
+
+    private AxNode? LoadParent()
+    {
+        AxNode? p = _tree.ParentOf(this);
+        _parent = p;
+        Volatile.Write(ref _lazyParent, false);
+        return p;
+    }
 
     /// <summary>The children in tree order: the DOM children that were not adopted by another element, then the elements this one owns, in the order of <c>aria-owns</c>.</summary>
     public IReadOnlyList<AxNode> Children
@@ -138,7 +187,23 @@ public sealed class AxNode
     public IReadOnlyList<AxRelation> Relations { get => _relations; internal set => _relations = value; }
 
     /// <summary>Keyboard focus facts.</summary>
-    public AxFocus Focus { get; internal set; }
+    public AxFocus Focus
+    {
+        get
+        {
+            if (Volatile.Read(ref _stale))
+            {
+                _tree.EnsureOrder();
+            }
+
+            return _focus;
+        }
+
+        internal set => _focus = value;
+    }
+
+    /// <summary>The focus facts as they stand: whether the node is focusable or tabbable is right, its place in the sequence may be old on a patched tree.</summary>
+    internal AxFocus FocusRaw => _focus;
 
     /// <summary>Findings about this node, in the order they were found.</summary>
     public IReadOnlyList<AxDiagnostic> Diagnostics { get => _diagnostics; internal set => _diagnostics = value; }

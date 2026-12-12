@@ -1217,6 +1217,8 @@ public sealed class LiveDocumentStyles
 
         try
         {
+            // The interaction side of the before state is the state now: an earlier hover or focus move already restyled for it.
+            _prevState.CopyFrom(_state);
             _bulk?.InvalidateInteraction();
             RuleDatabase db = _engine.Db;
             _stateVersion++;
@@ -1238,6 +1240,26 @@ public sealed class LiveDocumentStyles
                     var x = new Node(_doc, _formTouchedIndex[i]);
                     _formRoots.Add(x.Index);
                     FormDependents.Add(x, _formTouchedKind[i], _formRoots);
+                }
+
+                // A box entering or leaving the top layer moves the end of the :hover and :active chains, so the hovered and the active
+                // element are re-read when one did.
+                for (int i = 0; i < _formTouchedKind.Count; i++)
+                {
+                    if (_formTouchedKind[i] is FormStateKind.PopoverOpen or FormStateKind.Modal)
+                    {
+                        if (!_hover.IsNull)
+                        {
+                            _formRoots.Add(_hover.Index);
+                        }
+
+                        if (!_active.IsNull)
+                        {
+                            _formRoots.Add(_active.Index);
+                        }
+
+                        break;
+                    }
                 }
 
                 for (int i = 0; i < _formRoots.Count; i++)

@@ -1267,13 +1267,13 @@ internal static class SelectorMatcher
             case PseudoKind.Hover:
             {
                 InteractionState? st = c.State;
-                return st is not null && (InChain(ref c, st.Hover, el, false) || InChain(ref c, st.HoverControl, el, false));
+                return st is not null && (InChain(ref c, st.Hover, el, false, true) || InChain(ref c, st.HoverControl, el, false, true));
             }
 
             case PseudoKind.Active:
             {
                 InteractionState? st = c.State;
-                return st is not null && (InChain(ref c, st.Active, el, false) || InChain(ref c, st.ActiveControl, el, false));
+                return st is not null && (InChain(ref c, st.Active, el, false, true) || InChain(ref c, st.ActiveControl, el, false, true));
             }
 
             case PseudoKind.Focus:
@@ -1370,8 +1370,13 @@ internal static class SelectorMatcher
         _ => FormStateKind.VolumeLocked,
     };
 
-    /// <summary>True when <paramref name="target"/> is this element (<paramref name="selfOnly"/>) or this element or one of its descendants.</summary>
-    private static bool InChain(ref MatchCtx c, Node target, int el, bool selfOnly)
+    /// <summary>
+    /// True when <paramref name="target"/> is this element (<paramref name="selfOnly"/>) or this element or one of its descendants. With
+    /// <paramref name="topLayerStops"/> (<c>:hover</c> and <c>:active</c>) the chain ends at the first element in the top layer, that element
+    /// included: a top-layer box is laid out against the viewport rather than inside its DOM parent, and a browser's chain does not continue
+    /// to the parent or the page behind a dialog or popover.
+    /// </summary>
+    private static bool InChain(ref MatchCtx c, Node target, int el, bool selfOnly, bool topLayerStops = false)
     {
         if (target.IsNull || !ReferenceEquals(target.Document, c.Doc))
         {
@@ -1394,6 +1399,11 @@ internal static class SelectorMatcher
                 {
                     return true;
                 }
+
+                if (topLayerStops && IsTopLayer(ref c, i))
+                {
+                    return false;
+                }
             }
 
             return false;
@@ -1405,10 +1415,19 @@ internal static class SelectorMatcher
             {
                 return true;
             }
+
+            if (topLayerStops && IsTopLayer(ref c, i))
+            {
+                return false;
+            }
         }
 
         return false;
     }
+
+    /// <summary>Whether the element is in the top layer: a popover that is showing or a modal dialog (CSS Positioned Layout 4 section 5.2).</summary>
+    private static bool IsTopLayer(ref MatchCtx c, int index) =>
+        c.State?.FormState is { } f && c.A.Kind[index] == (byte)NodeKind.Element && (f.GetPopoverOpen(new Node(c.Doc, index)) is true || f.GetModal(new Node(c.Doc, index)) is true);
 
     /// <summary>
     /// A shadow host matches <c>:focus</c> while an element of its shadow tree, at any depth of nested shadow trees, holds focus (Selectors 4 on

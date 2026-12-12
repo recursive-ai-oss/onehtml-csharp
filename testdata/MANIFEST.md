@@ -34,3 +34,5 @@ The ACT test cases refer to media and other assets under `test-assets/` in the r
 `chrome/inherit-156.tsv` holds `getComputedStyle` values from the same Chrome build for an explicit `inherit` on properties that do not inherit (`tools/capture/inherit_cases.py` writes the cases). It is ours and carries the repository licence; it is not listed in `SHA256SUMS`.
 
 `chrome/shorthand-keyword-156.tsv` holds `getComputedStyle` values from the same Chrome build for CSS-wide keywords on shorthands (`tools/capture/shorthand_keyword_probe.html` records them). It is ours and carries the repository licence; it is not listed in `SHA256SUMS`.
+
+`chrome/top-layer-hover-155.json` holds which elements match `:hover` and `:active` while the pointer is over each box of 19 pages that put dialogs and popovers in the top layer, recorded from Chrome 155.0.8059.84 over the DevTools protocol (`tools/chrome-env/top-layer-hover.mjs` writes it). It is ours and carries the repository licence; it is not listed in `SHA256SUMS`.

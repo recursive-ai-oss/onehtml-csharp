@@ -13,6 +13,11 @@ using RecursiveAI.OneHtml.Mutation;
 // Usage: AxEditCost [elements ...]   (default 1000 20000 100000)
 int[] sizes = args.Length > 0 ? args.Select(int.Parse).ToArray() : [1000, 20000, 100000];
 string[] kinds = ["type", "append", "remove", "move", "attribute", "class", "name", "labeltext", "target", "style", "cell", "rowclass", "checked", "disabled", "details", "hide", "option", "ownedtext", "rowadd", "rowremove", "rowmove", "celladd"];
+if (Environment.GetEnvironmentVariable("KINDS") is { Length: > 0 } only)
+{
+    kinds = kinds.Where(k => only.Split(',').Contains(k)).ToArray();
+}
+
 Console.WriteLine("elements kind   commit snapshot restyle axUpdate(ms, median of 15)  recomputed/reused patched");
 foreach (int elements in sizes)
 {

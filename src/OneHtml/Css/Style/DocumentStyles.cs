@@ -1155,7 +1155,11 @@ public sealed class DocumentStyles
         var affected = new HashSet<int>();
         if (newToOld is not null)
         {
-            if (change.Seed is { } seed)
+            if (change.Seed is { Gaps: not null } precise && !roots)
+            {
+                AddPreciseShape(newDocument, newToOld, precise, engine.StructureNeeds | _engine.StructureNeeds, engine.UsesStructure || _engine.UsesStructure, engine.UsesHas || _engine.UsesHas, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected);
+            }
+            else if (change.Seed is { } seed)
             {
                 AddSeededShape(newDocument, seed, engine.UsesStructure, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected);
             }
@@ -1361,6 +1365,191 @@ public sealed class DocumentStyles
         }
 
         ExpandTouchedParents(na, [.. seed.Parents], structural, below, affected);
+    }
+
+    // What a tree edit can change among the siblings, looked up from the places it changed (ShapeSeed.Gaps) instead of by restyling every child of
+    // each touched parent: only the neighbours and the sides of the list the rules read (see StructureNeeds). Equal in effect to
+    // AddSeededShape for these rules.
+    private void AddPreciseShape(Document newDoc, int[] newToOld, ShapeSeed seed, StructureNeeds needs, bool structural, bool hasRules, bool below, HashSet<int> affected)
+    {
+        Arena na = newDoc.Arena;
+        var stack = new Stack<int>();
+        // A moved subtree has new ancestors and a new place, so everything in it is looked at, like an inserted one.
+        foreach (int r in seed.Inserted.Concat(seed.Moved))
+        {
+            stack.Push(r);
+            while (stack.Count > 0)
+            {
+                int n = stack.Pop();
+                if (na.Kind[n] == (byte)NodeKind.Element)
+                {
+                    affected.Add(n);
+                }
+
+                for (int c = na.First[n]; c >= 0; c = na.Next[c])
+                {
+                    stack.Push(c);
+                }
+            }
+        }
+
+        foreach (int p in seed.Parents)
+        {
+            if (na.Kind[p] == (byte)NodeKind.Element)
+            {
+                affected.Add(p);
+            }
+        }
+
+        if (!structural)
+        {
+            return;
+        }
+
+        // The siblings whose match can differ, and the parents that became or stopped being empty.
+        var siblings = new HashSet<int>();
+        void Add(int i)
+        {
+            if (i >= 0 && siblings.Add(i))
+            {
+                affected.Add(i);
+            }
+        }
+
+        bool neighbours = hasRules || (needs & (StructureNeeds.Edge | StructureNeeds.Next)) != 0;
+        bool later = (needs & StructureNeeds.Later) != 0, earlier = (needs & StructureNeeds.Earlier) != 0, ofType = (needs & StructureNeeds.EdgeOfType) != 0;
+        HashSet<int>? laterSeen = later ? [] : null, earlierSeen = earlier ? [] : null;
+        foreach (ShapeGap g in seed.Gaps!)
+        {
+            if (neighbours)
+            {
+                Add(g.Before);
+                Add(g.After);
+            }
+
+            if (later)
+            {
+                for (int c = g.After; c >= 0; c = na.Next[c])
+                {
+                    if (na.Kind[c] == (byte)NodeKind.Element)
+                    {
+                        if (!laterSeen!.Add(c))
+                        {
+                            break;
+                        }
+
+                        Add(c);
+                    }
+                }
+            }
+
+            if (earlier)
+            {
+                for (int c = g.Before; c >= 0; c = na.Prev[c])
+                {
+                    if (na.Kind[c] == (byte)NodeKind.Element)
+                    {
+                        if (!earlierSeen!.Add(c))
+                        {
+                            break;
+                        }
+
+                        Add(c);
+                    }
+                }
+            }
+
+            // The first or last element of a type changes hands between the elements of that type: the nearest ones on each side.
+            if (ofType && g.Type is { } type)
+            {
+                for (int c = g.Before; c >= 0; c = na.Prev[c])
+                {
+                    if (na.Kind[c] == (byte)NodeKind.Element && new Node(newDoc, c).LocalName == type)
+                    {
+                        Add(c);
+                        break;
+                    }
+                }
+
+                for (int c = g.After; c >= 0; c = na.Next[c])
+                {
+                    if (na.Kind[c] == (byte)NodeKind.Element && new Node(newDoc, c).LocalName == type)
+                    {
+                        Add(c);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // A parent that became or stopped being empty: what an :empty before a combinator reaches is every later sibling and everything below.
+        bool emptyReach = (needs & StructureNeeds.EmptyReach) != 0;
+        if (emptyReach)
+        {
+            foreach (int p in seed.Parents)
+            {
+                int o = p < newToOld.Length ? newToOld[p] : -1;
+                if (o >= 0 && na.Kind[p] == (byte)NodeKind.Element && IsEmptyElement(newDoc, p) != IsEmptyElement(_doc, o))
+                {
+                    Add(p);
+                    for (int c = na.Next[p]; c >= 0; c = na.Next[c])
+                    {
+                        if (na.Kind[c] == (byte)NodeKind.Element)
+                        {
+                            Add(c);
+                        }
+                    }
+                }
+            }
+        }
+
+        // A selector such as "li:last-child a" matches the descendants of a sibling by that sibling's position.
+        if (!below && !emptyReach)
+        {
+            return;
+        }
+
+        var seen = new HashSet<int>();
+        foreach (int s in siblings)
+        {
+            if (!seen.Add(s))
+            {
+                continue;
+            }
+
+            stack.Push(s);
+            while (stack.Count > 0)
+            {
+                int q = stack.Pop();
+                for (int c = na.First[q]; c >= 0; c = na.Next[c])
+                {
+                    if (na.Kind[c] == (byte)NodeKind.Element)
+                    {
+                        affected.Add(c);
+                        if (seen.Add(c))
+                        {
+                            stack.Push(c);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Selectors 4 :empty: no element children and no text with data (comments and processing instructions do not count).
+    private static bool IsEmptyElement(Document doc, int el)
+    {
+        Arena a = doc.Arena;
+        for (int c = a.First[el]; c >= 0; c = a.Next[c])
+        {
+            byte k = a.Kind[c];
+            if (k == (byte)NodeKind.Element || (k == (byte)NodeKind.Text && new Node(doc, c).Data.Length > 0))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static void ExpandTouchedParents(Arena na, HashSet<int> parentsTouched, bool structural, bool below, HashSet<int> affected)

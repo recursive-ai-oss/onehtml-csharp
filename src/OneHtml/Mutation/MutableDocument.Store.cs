@@ -142,6 +142,9 @@ public sealed partial class MutableDocument
     private int _attrLive;
     private char[] _pool = new char[256];
     private int _poolLen;
+
+    // Counts the compactions: after one, the offsets a snapshot holds are not the working tree's.
+    private int _poolEpoch;
     private long _liveChars;
     private long _deadChars;
 
@@ -581,6 +584,7 @@ public sealed partial class MutableDocument
         }
 
         _pool = fresh;
+        _poolEpoch++;
         _poolLen = len;
         _liveChars = len;
         _deadChars = 0;

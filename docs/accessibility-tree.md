@@ -304,11 +304,12 @@ An edit that adds, removes or moves nodes renumbers the document, so the hidden 
 (one pass over integers: the one cost that follows the size of the page) and the index of references is renumbered (cost of the references).
 What is read again is the new and moved nodes, their parents, their neighbouring text (a text's name reads whether it has a neighbour) and the
 readers of what went. The position in set and set size of every member of a set that gained, lost or reordered a member (list items, options, tabs,
-articles of a feed) are worked out again for that set, so a row added to a list of n rows costs about n for the records of the n renumbered
-rows, and nothing for the rest of the page. Rows and cells added, removed or moved in a table or grid are patched the same way: the positions
-(`RowIndex`, `ColIndex`, counts and spans) of the rows and cells of that table are worked out again, as a whole build works them out, so the cost
-follows the size of the table touched, not of the page. A hidden or shown member of a set changes the position of every later member and the size of
-all of them, and the records report each, so that cost follows the set size by construction.
+articles of a feed), and the row and column positions (`RowIndex`, `ColIndex`, counts and spans) of the rows and cells of a table or grid that did,
+are **not** worked out by the patch and **not** reported: a node's `AxStates` read them live. The first read of any of them on a node of the updated tree
+works out that set or table once, as a whole build works it out (cost: the size of the set or table, about 10 to 50 ms for 50,000 list items,
+nothing for the rest of the page), and every later read in that tree is a lookup. So a row added to a list of n rows costs what the row costs,
+not n. A node the edit itself changed (new, or its content, role or other state changed) is reported with everything that differs, positions included.
+A hidden or shown member of a set still changes every later member's position; that is a hidden-status flip, which a patch declines.
 The position of a node (`AxNode.Id`) and its place in the focus order (`AxNode.Focus`) are worked out the first time they are read, from one pass
 over the node slots (a count of the nodes before it), so reading a few nodes after an edit costs a pass over integers and does not wrap or visit the
 rest of the page. `Nodes` and `FocusOrder` are the whole lists and cost the page the first time; the change records need none of them.
@@ -343,10 +344,14 @@ the records one by one instead of reading the whole tree again:
 | `ChildLists` | a node in both trees whose children differ: the children it gained, the ones it lost, and whether the ones it kept are in another order |
 | `Changed` | role, name, description, hidden, ignored, focusability, relations and every state, as in a `TreeDiff` (text of a text node is its name, a text field's value is the `value` state) |
 
-The records are the comparison of two fresh trees of the two snapshots (`TreeDiff` over `Build`), with the structure spelled out; the
-tree is the full tree, with ignored nodes, and a consumer that exposes the pruned tree lifts the children of ignored nodes itself.
+The records are the comparison of two fresh trees of the two snapshots (`TreeDiff` over `Build`), with the structure spelled out, except that a change
+of position only (`posinset`, `setsize`, `rowindex`, `rowcount`, `colindex`, `colcount`, `rowspan`, `colspan` of a node that only moved because a sibling
+came or went) is left out; a bridge reads those live from `node.States` (the first read works out the node's set or table; see "Updating after an
+edit"). A node that is itself in the records carries all its differing properties, positions included. The tree is the full tree, with ignored nodes, and a consumer that
+exposes the pruned tree lifts the children of ignored nodes itself.
 `AxChangesTests` runs random edit sequences over several pages and checks, after every commit, that the records equal those of two fresh
-builds and that a model kept up to date from the records alone equals the fresh tree. `AxChanges.Examined` is the number of tree nodes the
+builds without position-only changes, that a model kept up to date from the records alone equals the fresh tree in everything but positions, and
+that every node's positions read from the updated tree equal the fresh tree's. `AxChanges.Examined` is the number of tree nodes the
 records were made from and `Incremental` says whether the tree was updated or built afresh (see "Updating after an edit").
 
 ## Chrome-shaped export

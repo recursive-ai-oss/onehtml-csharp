@@ -30,6 +30,23 @@ internal sealed class DocumentIndex
         }
     }
 
+    /// <summary>
+    /// Takes over the sibling position tables of <paramref name="previous"/> if they were built: for a snapshot that shares the earlier one's node
+    /// links (the tables depend on the links and the element names, and nothing else).
+    /// </summary>
+    public void InheritStructure(DocumentIndex previous)
+    {
+        if (previous._siblings is { } siblings)
+        {
+            Interlocked.CompareExchange(ref _siblings, siblings, null);
+        }
+
+        if (previous._types is { } types)
+        {
+            Interlocked.CompareExchange(ref _types, types, null);
+        }
+    }
+
     public int FirstWithId(string id)
     {
         if (id.Length == 0)

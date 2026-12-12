@@ -165,7 +165,9 @@ public sealed class PatchedUpdateTests
         body.InsertBefore(row, body.FirstChild);
         AxUpdate u = r.Step("row added first");
         Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
-        Assert.Contains(u.Changes.Changed, c => c.Properties.Any(p => p.Property == "rowindex"));
+        // The rows after the new one are renumbered without a record; their positions are read live and equal a fresh build's (Step checked every node).
+        Assert.DoesNotContain(u.Changes.Changed, c => c.Properties.Any(p => p.Property == "rowindex"));
+        Assert.Equal(2, u.Tree.Nodes.First(n => n.Role == "row" && n.States.RowIndex == 2).States.RowIndex);
 
         MutableNode cell = r.Doc.CreateElement("td");
         cell.AppendChild(r.Doc.CreateTextNode("extra"));
@@ -382,8 +384,9 @@ public sealed class PatchedUpdateTests
         AxUpdate u = r.Step("add");
         Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
         Assert.Equal(3, u.Changes.Added.Count);
-        Assert.Contains(u.Changes.Changed, c => c.Properties.Any(p => p.Property == "setsize" && p.NewValue == "13"));
-        Assert.Contains(u.Changes.Changed, c => c.Properties.Any(p => p.Property == "posinset"));
+        // Members after the new one are renumbered without a record; their positions are read live.
+        Assert.DoesNotContain(u.Changes.Changed, c => c.Properties.Any(p => p.Property is "setsize" or "posinset"));
+        Assert.All(u.Tree.Nodes.Where(n => n.Role == "listitem" && n.DomNode.Parent.GetAttribute("id") == "list"), n => Assert.Equal(13, n.States.SetSize));
 
         r.Q("#list li:nth-child(2)").Remove();
         u = r.Step("remove");

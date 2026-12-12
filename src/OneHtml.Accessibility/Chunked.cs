@@ -57,14 +57,40 @@ internal sealed class Chunked<T>
     public Chunked<T> Remap(int[] newToOld, int newLength, System.Func<T, T>? map = null)
     {
         var r = new Chunked<T>(newLength);
-        for (int i = 0; i < newLength; i++)
+        for (int i = 0; i < newLength;)
         {
             int o = newToOld[i];
-            if (o >= 0)
+            if (o < 0)
             {
-                T v = this[o];
-                r._chunks[i >> Shift][i & Mask] = map is null ? v : map(v);
+                i++;
+                continue;
             }
+
+            if (map is null)
+            {
+                // Edits move whole runs of nodes by the same distance, so most of the array is copied a piece of a chunk at a time.
+                int run = 1;
+                while (i + run < newLength && newToOld[i + run] == o + run && o + run < Length)
+                {
+                    run++;
+                }
+
+                int done = 0;
+                while (done < run)
+                {
+                    int di = i + done;
+                    int si = o + done;
+                    int n = System.Math.Min(run - done, System.Math.Min(Size - (di & Mask), Size - (si & Mask)));
+                    System.Array.Copy(_chunks[si >> Shift], si & Mask, r._chunks[di >> Shift], di & Mask, n);
+                    done += n;
+                }
+
+                i += run;
+                continue;
+            }
+
+            r._chunks[i >> Shift][i & Mask] = map(this[o]);
+            i++;
         }
 
         return r;

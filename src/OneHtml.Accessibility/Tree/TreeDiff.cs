@@ -98,7 +98,9 @@ public sealed class TreeDiff
     /// <param name="changes">The change set of the edit that produced the later snapshot from the earlier one; <see langword="null"/> when both trees are of the same document (for instance under two style contexts).</param>
     /// <exception cref="ArgumentNullException">A tree is null.</exception>
     /// <exception cref="ArgumentException">The trees are of different documents and <paramref name="changes"/> does not relate them, or the same document and <paramref name="changes"/> is given.</exception>
-    public static TreeDiff Compute(AccessibilityTree before, AccessibilityTree after, ChangeSet? changes = null)
+    public static TreeDiff Compute(AccessibilityTree before, AccessibilityTree after, ChangeSet? changes = null) => Compute(before, after, changes, true);
+
+    internal static TreeDiff Compute(AccessibilityTree before, AccessibilityTree after, ChangeSet? changes, bool positions)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
@@ -108,7 +110,7 @@ public sealed class TreeDiff
         {
             if (pairing.Backward.TryGetValue(a, out AxNode? b))
             {
-                List<AxPropertyChange> props = Compare(b, a);
+                List<AxPropertyChange> props = Compare(b, a, positions);
                 if (props.Count > 0)
                 {
                     changed.Add(new AxNodeChange(b, a, props));
@@ -137,7 +139,7 @@ public sealed class TreeDiff
         return new TreeDiff(before, after, added, removed, changed) { Pairing = pairing };
     }
 
-    internal static List<AxPropertyChange> Compare(AxNode b, AxNode a)
+    internal static List<AxPropertyChange> Compare(AxNode b, AxNode a, bool positions = true)
     {
         var l = new List<AxPropertyChange>();
         // The internal role (SvgRoot, sectionheader, LayoutTable...) is what the export shows, so it counts as the role.
@@ -154,19 +156,24 @@ public sealed class TreeDiff
         }
 
         var x = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach ((string k, string v) in StateEntries(b.States))
+        foreach ((string k, string v) in StateEntries(b.States, positions))
         {
             x[k] = v;
         }
 
         var y = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach ((string k, string v) in StateEntries(a.States))
+        foreach ((string k, string v) in StateEntries(a.States, positions))
         {
             y[k] = v;
         }
 
         foreach ((string k, string _) in StateNames)
         {
+            if (!positions && Array.IndexOf(PositionNames, k) >= 0)
+            {
+                continue;
+            }
+
             x.TryGetValue(k, out string? ov);
             y.TryGetValue(k, out string? nv);
             Add(l, AxChangeKind.State, k, ov, nv);
@@ -235,9 +242,12 @@ public sealed class TreeDiff
     }
 
     /// <summary>The states that are set, as (name, value) pairs; unset ones are left out.</summary>
-    internal static IEnumerable<(string Name, string Value)> StateEntries(AxStates s) => AllEntries(s, false);
+    internal static IEnumerable<(string Name, string Value)> StateEntries(AxStates s, bool positions = true) => AllEntries(s, false, positions);
 
-    private static IEnumerable<(string, string)> AllEntries(AxStates s, bool names)
+    /// <summary>The states that hold a position among siblings or in a table: left out of the records of changes, which are about what the edit did to a node, not about a neighbour that came or went.</summary>
+    internal static readonly string[] PositionNames = ["posinset", "setsize", "rowindex", "rowcount", "colindex", "colcount", "rowspan", "colspan"];
+
+    private static IEnumerable<(string, string)> AllEntries(AxStates s, bool names, bool positions = true)
     {
         static string N(double d) => d.ToString("R", CultureInfo.InvariantCulture);
         static string I(int i) => i.ToString(CultureInfo.InvariantCulture);
@@ -286,17 +296,17 @@ public sealed class TreeDiff
             yield return ("level", s.Level is { } lv ? I(lv) : "");
         }
 
-        if (names || s.PosInSet is not null)
+        if (positions && (names || s.PosInSet is not null))
         {
             yield return ("posinset", s.PosInSet is { } p ? I(p) : "");
         }
 
-        if (names || s.SetSize is not null)
+        if (positions && (names || s.SetSize is not null))
         {
             yield return ("setsize", s.SetSize is { } z ? I(z) : "");
         }
 
-        foreach ((string name, int? value) in new (string, int?)[] { ("rowindex", s.RowIndex), ("rowcount", s.RowCount), ("colindex", s.ColIndex), ("colcount", s.ColCount), ("rowspan", s.RowSpan), ("colspan", s.ColSpan) })
+        foreach ((string name, int? value) in !positions ? [] : new (string, int?)[] { ("rowindex", s.RowIndex), ("rowcount", s.RowCount), ("colindex", s.ColIndex), ("colcount", s.ColCount), ("rowspan", s.RowSpan), ("colspan", s.ColSpan) })
         {
             if (names || value is not null)
             {

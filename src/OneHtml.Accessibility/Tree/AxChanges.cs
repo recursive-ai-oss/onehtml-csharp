@@ -76,13 +76,37 @@ public sealed class AxChanges
     public AxNode? Counterpart(AxNode before) => _diff.Counterpart(before);
 
     /// <summary>The node of the earlier tree that a later node was, or <see langword="null"/> when it is new.</summary>
-    public AxNode? Origin(AxNode after) => _diff.Pairing.Backward.GetValueOrDefault(after);
+    public AxNode? Origin(AxNode after) => _diff.PairBackward is not null ? _diff.PairBackward(after) : _diff.Pairing.Backward.GetValueOrDefault(after);
 
     /// <summary>How many nodes were looked at to produce the records (both trees' nodes, once each): what a consumer pays for them.</summary>
     public int Examined { get; internal set; }
 
     /// <summary>How the later tree was got: <see langword="true"/> when it was updated incrementally from the earlier one, <see langword="false"/> when it was built afresh.</summary>
     public bool Incremental { get; internal set; }
+
+    /// <summary>
+    /// The records of a patch: the later tree has the shape of the earlier one (the same nodes in the same places), so nothing was added, removed or
+    /// moved and no child list changed; only the nodes the patch computed again can differ, and each pair is compared.
+    /// </summary>
+    internal static AxChanges FromPatch(AccessibilityTree before, AccessibilityTree after, List<(AxNode Before, AxNode After)> pairs)
+    {
+        var changed = new List<AxNodeChange>();
+        foreach ((AxNode b, AxNode a) in pairs)
+        {
+            List<AxPropertyChange> props = TreeDiff.Compare(b, a);
+            if (props.Count > 0)
+            {
+                changed.Add(new AxNodeChange(b, a, props));
+            }
+        }
+
+        var diff = new TreeDiff(before, after, [], [], changed)
+        {
+            PairForward = b => b.Kind == AxNodeKind.Document ? after.Root : after.FindByIndex(b.DomNode.Index),
+            PairBackward = a => a.Kind == AxNodeKind.Document ? before.Root : before.FindByIndex(a.DomNode.Index),
+        };
+        return new AxChanges(diff, [], [], [], []) { Examined = pairs.Count };
+    }
 
     /// <summary>The records between two trees. Equal to <see cref="TreeDiff.Compute"/> with the structure added.</summary>
     /// <param name="before">The earlier tree.</param>

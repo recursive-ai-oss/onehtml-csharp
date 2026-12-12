@@ -21,6 +21,9 @@ internal sealed class OwnsMap
 
     public List<AxDiagnostic> Diagnostics { get; } = [];
 
+    /// <summary>True when no element owns another and nothing about <c>aria-owns</c> was found.</summary>
+    public bool IsEmpty => _owned.Count == 0 && Diagnostics.Count == 0;
+
     /// <summary>The element that adopted <paramref name="index"/>, or -1.</summary>
     public int OwnerOf(int index) => _ownerOf[index];
 

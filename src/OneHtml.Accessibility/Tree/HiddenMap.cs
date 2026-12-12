@@ -16,22 +16,60 @@ internal sealed class HiddenMap
     internal const HiddenReasons NotRenderedMask = HiddenReasons.DisplayNone | HiddenReasons.HiddenAttribute | HiddenReasons.Template | HiddenReasons.ClosedDetails | HiddenReasons.ContentVisibilityHidden;
 
     private readonly Document _doc;
-    private readonly HiddenReasons[] _all;
-    private readonly HiddenReasons[] _own;
-    private readonly int[] _hardOrigin;
-    private readonly int[] _ariaOrigin;
-    private readonly int[] _inertOrigin;
+    private readonly Chunked<HiddenReasons> _all;
+    private readonly Chunked<HiddenReasons> _own;
+    private readonly Chunked<int> _hardOrigin;
+    private readonly Chunked<int> _ariaOrigin;
+    private readonly Chunked<int> _inertOrigin;
     private Rendered.RenderedFacts? _facts;
+
+    private HiddenMap(Document doc, Chunked<HiddenReasons> all, Chunked<HiddenReasons> own, Chunked<int> hard, Chunked<int> aria, Chunked<int> inert)
+    {
+        _doc = doc;
+        _all = all;
+        _own = own;
+        _hardOrigin = hard;
+        _ariaOrigin = aria;
+        _inertOrigin = inert;
+    }
 
     private HiddenMap(Document doc)
     {
         _doc = doc;
         int n = doc.NodeCount;
-        _all = new HiddenReasons[n];
-        _own = new HiddenReasons[n];
-        _hardOrigin = new int[n];
-        _ariaOrigin = new int[n];
-        _inertOrigin = new int[n];
+        _all = new Chunked<HiddenReasons>(n);
+        _own = new Chunked<HiddenReasons>(n);
+        _hardOrigin = new Chunked<int>(n);
+        _ariaOrigin = new Chunked<int>(n);
+        _inertOrigin = new Chunked<int>(n);
+    }
+
+    /// <summary>
+    /// A copy of this map for a document of the same shape (same node count, same positions), to be patched with <see cref="Revisit"/>; it shares what it does not change.
+    /// </summary>
+    public HiddenMap CloneFor(Document doc)
+    {
+        return new HiddenMap(doc, _all.Share(), _own.Share(), _hardOrigin.Share(), _ariaOrigin.Share(), _inertOrigin.Share());
+    }
+
+    /// <summary>
+    /// Works out one node again, as <see cref="Compute"/> does, from the parent's stored result (so parents are revisited first). Returns true
+    /// when the node's result, with its origins, differs from the one it had. Origins are cleared first, as a fresh map has none for a node
+    /// that is not hidden.
+    /// </summary>
+    public bool Revisit(Node n, DocumentStyles styles)
+    {
+        int i = n.Index;
+        HiddenReasons all = _all[i];
+        HiddenReasons own = _own[i];
+        int hard = _hardOrigin[i];
+        int aria = _ariaOrigin[i];
+        int inert = _inertOrigin[i];
+        _hardOrigin[i] = 0;
+        _ariaOrigin[i] = 0;
+        _inertOrigin[i] = 0;
+        Visit(n, styles, false);
+        return all != _all[i] || own != _own[i] || hard != _hardOrigin[i] || aria != _ariaOrigin[i] || inert != _inertOrigin[i];
     }
 
     public static HiddenMap Compute(Document doc, DocumentStyles styles, System.Threading.CancellationToken ct, Rendered.RenderedFacts? facts = null)

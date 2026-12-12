@@ -8,7 +8,7 @@ using RecursiveAI.OneHtml.Css;
 namespace RecursiveAI.OneHtml.Accessibility.Tree;
 
 /// <summary>Builds an <see cref="AccessibilityTree"/>; every walk uses an explicit stack or a cursor.</summary>
-internal sealed class TreeBuilder
+internal sealed partial class TreeBuilder
 {
     private readonly Document _doc;
     private readonly DocumentStyles _styles;
@@ -26,6 +26,8 @@ internal sealed class TreeBuilder
     private NameComputer _names = null!;
     private AccessibilityTree _tree = null!;
     private AxNode?[] _byDom = null!;
+
+    private AxNode? Slot(int domIndex) => _patching ? _tree.FindByIndex(domIndex) : _byDom[domIndex];
     private readonly List<AxNode> _domOrder = [];
     private readonly List<AxDiagnostic> _diags = [];
     private readonly Dictionary<AxNode, List<AxDiagnostic>> _nodeDiags = [];
@@ -80,7 +82,50 @@ internal sealed class TreeBuilder
         GridPositions.Compute(_tree.Nodes);
         CheckContextAndOwned();
         Collect();
+        _tree.Profile = ComputeProfile();
         return _tree;
+    }
+
+    /// <summary>
+    /// Notes what a later edit needs to know to patch this tree instead of rebuilding it: whether anything in the document reaches across the
+    /// tree (references between elements, owners, shadow trees, a positive tab index, generated nodes), which makes a patch unsafe, and whether the
+    /// document has labels.
+    /// </summary>
+    private PatchProfile ComputeProfile()
+    {
+        bool patchable = _opt.Facts is null && !_tree.LimitReached && !_tree.UsedCounters && _owns.IsEmpty && _opt.BaseUrl is not { Length: > 0 };
+        bool hasLabels = false;
+        int elements = 0;
+        for (int i = 1; i < _doc.NodeCount; i++)
+        {
+            Node n = _doc.GetNode(i);
+            if (n.IsShadowRoot)
+            {
+                patchable = false;
+            }
+            else if (n.IsElement && n.Namespace == ElementNamespace.Html && n.LocalName == "label")
+            {
+                hasLabels = true;
+            }
+        }
+
+        foreach (AxNode n in _tree.Nodes)
+        {
+            if (n.Kind == AxNodeKind.Generated)
+            {
+                patchable = false;
+            }
+            else if (n.Kind == AxNodeKind.Element)
+            {
+                elements++;
+                if (n.Relations.Count > 0 || n.Name.RelatedElements.Count > 0 || n.Description.RelatedElements.Count > 0 || n.NativeLabels.Count > 0 || n.Focus.TabIndex is > 0)
+                {
+                    patchable = false;
+                }
+            }
+        }
+
+        return new PatchProfile { Patchable = patchable, HasLabels = hasLabels, ElementCount = elements };
     }
 
     /// <summary>
@@ -1434,7 +1479,7 @@ internal sealed class TreeBuilder
             foreach (int i in owned)
             {
                 elements.Add(_doc.GetNode(i));
-                if (_byDom[i] is { } t)
+                if (Slot(i) is { } t)
                 {
                     targets.Add(t);
                 }
@@ -1453,7 +1498,7 @@ internal sealed class TreeBuilder
         AddRelation(ref list, n, "aria-describedby", AxRelationKind.DescribedBy, false);
         AddRelation(ref list, n, "aria-details", AxRelationKind.Details, true);
         if (list?.Exists(r => r.Kind == AxRelationKind.Details) != true && Aria.HtmlImplicitProperties.PopoverInvoked(el) is { IsNull: false } invoked
-            && (_styles.Context.HasFormState ? _styles.Context.FormState : null)?.GetPopoverOpen(invoked) is true && _byDom[invoked.Index] is { } popoverNode)
+            && (_styles.Context.HasFormState ? _styles.Context.FormState : null)?.GetPopoverOpen(invoked) is true && Slot(invoked.Index) is { } popoverNode)
         {
             // A button whose popover is showing points at it as its details (Chromium); a closed popover is no relation.
             (list ??= []).Add(new AxRelation(AxRelationKind.Details, "popovertarget", [invoked], [popoverNode], []));
@@ -1497,7 +1542,7 @@ internal sealed class TreeBuilder
             }
 
             elements.Add(t);
-            if (_byDom[t.Index] is { } ax)
+            if (Slot(t.Index) is { } ax)
             {
                 targets.Add(ax);
             }

@@ -188,8 +188,14 @@ internal sealed class NameComputer
     private readonly HashSet<int> _visiting = [];
     private readonly HashSet<int> _referenced = [];
 
-    public NameComputer(Document doc, DocumentStyles styles, HiddenMap hidden, RoleMap roles, OwnsMap owns, AccessibilityOptions options, CounterResolver counters, System.Threading.CancellationToken ct)
+    // noLabels: the document has no label element at all, so no control has a label and the label index need not be built.
+    public NameComputer(Document doc, DocumentStyles styles, HiddenMap hidden, RoleMap roles, OwnsMap owns, AccessibilityOptions options, CounterResolver counters, System.Threading.CancellationToken ct, bool noLabels = false)
     {
+        if (noLabels)
+        {
+            _labels = new LabelIndex();
+        }
+
         _doc = doc;
         _styles = styles;
         _hidden = hidden;

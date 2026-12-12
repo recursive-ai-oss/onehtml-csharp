@@ -17,7 +17,7 @@ public sealed class AxChangesTests
     public static TheoryData<int> Seeds() => [.. Enumerable.Range(1, 12)];
 
     // A node's identity across snapshots: the stable handle of its DOM node, and for generated nodes the host's with the position among the host's.
-    private static Dictionary<AxNode, string> Keys(AccessibilityTree tree, WorkingSnapshot snap)
+    internal static Dictionary<AxNode, string> Keys(AccessibilityTree tree, WorkingSnapshot snap)
     {
         var keys = new Dictionary<AxNode, string>();
         var generated = new Dictionary<string, int>();
@@ -65,7 +65,7 @@ public sealed class AxChangesTests
         return sb.ToString();
     }
 
-    private static string Records(AxChanges c, Dictionary<AxNode, string> before, Dictionary<AxNode, string> after)
+    internal static string Records(AxChanges c, Dictionary<AxNode, string> before, Dictionary<AxNode, string> after)
     {
         var sb = new StringBuilder();
         sb.Append("added ").AppendJoin(',', c.Added.Select(n => after[n])).AppendLine();

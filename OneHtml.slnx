@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/bench/">
     <Project Path="bench/OneHtml.Benchmarks/OneHtml.Benchmarks.csproj" />
+    <Project Path="bench/AxEditCost/AxEditCost.csproj" />
     <Project Path="bench/ReadPath/ReadPath.csproj" />
     <Project Path="bench/StyleMemory/StyleMemory.csproj" />
   </Folder>

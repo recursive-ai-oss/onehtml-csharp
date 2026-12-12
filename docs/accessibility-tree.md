@@ -262,6 +262,26 @@ value in the other. The order of properties is fixed.
 
 `ReadingView.Diff` is the same for reading steps; see `reading-view.md`.
 
+## Change records
+
+`tree.UpdateWithChanges(commit, restyle)` (and the overload over `ChangesSince`) returns the updated tree with an `AxChanges`, and
+`tree.ChangesTo(laterTree, changeSet?)` makes one for any two trees. A bridge to an operating system's accessibility service applies
+the records one by one instead of reading the whole tree again:
+
+| Record | Meaning |
+|---|---|
+| `Added`, `AddedRoots` | nodes the later tree has and the earlier one has not; the roots of those subtrees (their parent existed before) |
+| `Removed`, `RemovedRoots` | the same for the earlier tree's nodes that are gone |
+| `Moved` | a node that kept its identity under another parent (a move in the DOM, or another `aria-owns` owner): `Before`, `After`, `OldParent`, `NewParent` |
+| `ChildLists` | a node in both trees whose children differ: the children it gained, the ones it lost, and whether the ones it kept are in another order |
+| `Changed` | role, name, description, hidden, ignored, focusability, relations and every state, as in a `TreeDiff` (text of a text node is its name, a text field's value is the `value` state) |
+
+The records are the comparison of two fresh trees of the two snapshots (`TreeDiff` over `Build`), with the structure spelled out; the
+tree is the full tree, with ignored nodes, and a consumer that exposes the pruned tree lifts the children of ignored nodes itself.
+`AxChangesTests` runs random edit sequences over several pages and checks, after every commit, that the records equal those of two fresh
+builds and that a model kept up to date from the records alone equals the fresh tree. `AxChanges.Examined` is the number of tree nodes the
+records were made from and `Incremental` says whether the tree was updated or built afresh (see "Updating after an edit").
+
 ## Chrome-shaped export
 
 `AccessibilityTree.ToChromeJson()` writes `{"schema":"onehtml-ax/1","nodes":[…]}`. `nodes` is the array

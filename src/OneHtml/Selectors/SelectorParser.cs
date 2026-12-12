@@ -1024,6 +1024,9 @@ internal static class SelectorParser
 
     // ---- pseudo-classes and pseudo-elements ----
 
+    /// <summary>The names of the argument-less pseudo-classes the parser accepts; the DOM selector APIs are tested against this table so the two cannot drift.</summary>
+    internal static IEnumerable<string> SimplePseudoClassNames => s_simplePseudo.Keys;
+
     private static readonly Dictionary<string, PseudoKind> s_simplePseudo = new(StringComparer.Ordinal)
     {
         ["root"] = PseudoKind.Root,

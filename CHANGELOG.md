@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Tests
+
+- **Every selector the style engine accepts is checked through the DOM selector APIs.** `SelectorApiInventoryTests` takes the argument-less pseudo-classes from the parser's own table (so a new one is covered at once) and runs each through `QuerySelector`, `QuerySelectorAll`, `Matches` and `Closest` on the live tree, on its own, inside a compound, in a list, and inside `:is()`, `:where()`, `:has()` and `:not()`, and through the read-only tree. The functional forms (`:nth-*`, `:lang()`, `:dir()`, `:state()`, `:heading()`, `:has()`, `:host()`, `:has-slotted()`) are listed beside them, `:focus`, `:focus-visible`, `:focus-within`, `:hover`, `:active` and the form-state classes are checked against the live state, and bad selectors throw `SyntaxError`. The suite found nothing to fix: a page script's `querySelectorAll(':focus-visible')` is answered from the live focus state.
+
 ### Changed
 
 - **`:hover` and `:active` stop at the top layer.** The chain from the hovered or active element ends at the first element in the top layer (a modal dialog or a popover that is showing), that element included, as in Chrome: its DOM ancestors, and the page behind a dialog, no longer match, `html` and `body` among them. Elements that are not in the top layer, a non-modal dialog for one, keep their whole chain. Matched against a recorded Chrome run over 19 page shapes (`testdata/chrome/top-layer-hover-155.json`, made by `tools/chrome-env/top-layer-hover.mjs`).

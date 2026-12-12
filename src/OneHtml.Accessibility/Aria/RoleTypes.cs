@@ -135,6 +135,9 @@ public sealed class RoleMap
         _diagnostics = diagnostics;
     }
 
+    /// <summary>This map's results as those of another snapshot of the document in which every element has the index it had.</summary>
+    internal RoleMap WithDocument(OneHtml.Document document) => new(document, _role, _explicit, _implicit, _whenNamed, _origin, _flags, _diagStart, _diagCount, _diagnostics);
+
     /// <summary>The document the map describes.</summary>
     public OneHtml.Document Document { get; }
 

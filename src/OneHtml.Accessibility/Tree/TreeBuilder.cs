@@ -118,7 +118,7 @@ internal sealed partial class TreeBuilder
             else if (n.Kind == AxNodeKind.Element)
             {
                 elements++;
-                if (n.Relations.Count > 0 || n.Name.RelatedElements.Count > 0 || n.Description.RelatedElements.Count > 0 || n.NativeLabels.Count > 0 || n.Focus.TabIndex is > 0)
+                if (n.Focus.TabIndex is > 0)
                 {
                     patchable = false;
                 }

@@ -31,24 +31,12 @@ public static class RoleComputer
 
     /// <summary>
     /// The map of a document of the same shape as <paramref name="seed"/>'s with the listed elements computed again; every other element keeps the
-    /// seed's result. <paramref name="needsNameProbe"/> is set when one of the elements it ran (or an ancestor) has a role that depends on its
-    /// accessible name, which this cannot decide: the result is then not to be used. Null when an element has a different number of findings than before.
+    /// seed's result. <paramref name="hasAccessibleName"/> decides the roles that depend on a name. Null when an element has a different number of findings than before.
     /// </summary>
-    internal static RoleMap? Reprocess(RoleMap seed, Document document, Selectors.FormStateOverrides? formState, IReadOnlyList<int> elements, CancellationToken cancellationToken, out bool needsNameProbe)
+    internal static RoleMap? Reprocess(RoleMap seed, Document document, Selectors.FormStateOverrides? formState, IReadOnlyList<int> elements, Func<Node, bool> hasAccessibleName, CancellationToken cancellationToken)
     {
-        bool probed = false;
-        var options = new RoleOptions
-        {
-            FormState = formState,
-            HasAccessibleName = _ =>
-            {
-                probed = true;
-                return false;
-            },
-        };
-        RoleMap? map = new Pass(document, options, seed, cancellationToken).Patch(elements);
-        needsNameProbe = probed;
-        return map;
+        var options = new RoleOptions { FormState = formState, HasAccessibleName = hasAccessibleName };
+        return new Pass(document, options, seed, cancellationToken).Patch(elements);
     }
 
     /// <summary>The role name as Core-AAM's computed role gives it; see <see cref="NodeRole.ComputedRole"/>.</summary>
@@ -421,7 +409,12 @@ public static class RoleComputer
             AriaRole? whenNamed = null;
             if (implicitRole.RoleWhenNamed is not null)
             {
-                if (_options.HasAccessibleName is { } probe)
+                if (!write && _patchDiagnostics is not null)
+                {
+                    // An ancestor the patch only passes through: its role stands, and so does the answer the earlier map gave for its name.
+                    implicitResolved = _implicit[i];
+                }
+                else if (_options.HasAccessibleName is { } probe)
                 {
                     if (probe(n))
                     {

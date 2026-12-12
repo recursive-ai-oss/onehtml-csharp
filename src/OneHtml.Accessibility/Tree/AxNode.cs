@@ -40,6 +40,8 @@ public sealed class AxNode
     private IReadOnlyList<string> _ignoredReasons = [];
     private AxStates? _states;
     private bool _lazyChildren;
+    private bool _lazyParent;
+    private AxNode? _parent;
 
     internal AxNode(AccessibilityTree tree, int id, AxNodeKind kind, Node dom)
     {
@@ -59,7 +61,29 @@ public sealed class AxNode
     public Node DomNode { get; }
 
     /// <summary>The parent in the tree after <c>aria-owns</c> re-parenting; null for the document.</summary>
-    public AxNode? Parent { get; internal set; }
+    public AxNode? Parent
+    {
+        get => Volatile.Read(ref _lazyParent) ? LoadParent() : _parent;
+        internal set
+        {
+            _parent = value;
+            Volatile.Write(ref _lazyParent, false);
+        }
+    }
+
+    /// <summary>True for a node of a patched tree whose parent is looked up from the document the first time it is read.</summary>
+    internal bool LazyParent
+    {
+        set => Volatile.Write(ref _lazyParent, value);
+    }
+
+    private AxNode? LoadParent()
+    {
+        AxNode? p = _tree.ParentOf(this);
+        _parent = p;
+        Volatile.Write(ref _lazyParent, false);
+        return p;
+    }
 
     /// <summary>The children in tree order: the DOM children that were not adopted by another element, then the elements this one owns, in the order of <c>aria-owns</c>.</summary>
     public IReadOnlyList<AxNode> Children

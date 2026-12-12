@@ -28,9 +28,9 @@ internal sealed partial class TreeBuilder
     private static readonly HashSet<string> PatchForbiddenTags = new(StringComparer.Ordinal)
     {
         "table", "caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th", "details", "summary", "fieldset", "legend",
-        "select", "option", "optgroup", "datalist", "textarea", "label", "figure", "figcaption", "slot", "template", "iframe", "frame",
+        "select", "option", "optgroup", "datalist", "textarea", "figure", "figcaption", "slot", "template", "iframe", "frame",
         "frameset", "object", "embed", "area", "map", "video", "audio", "track", "dialog", "noscript", "style", "script", "base", "link",
-        "output", "meter", "progress", "form", "canvas", "img",
+        "output", "meter", "progress", "canvas",
     };
 
     // Roles that count their siblings, read their containers, or depend on a name that is computed after the roles.
@@ -38,12 +38,13 @@ internal sealed partial class TreeBuilder
     {
         "listbox", "option", "tab", "tablist", "tabpanel", "tree", "treeitem", "treegrid", "menu", "menubar", "menuitem", "menuitemcheckbox",
         "menuitemradio", "radiogroup", "radio", "combobox", "table", "grid", "row", "rowgroup", "cell", "gridcell", "columnheader",
-        "rowheader", "feed", "region", "form", "group", "toolbar", "slider", "spinbutton", "scrollbar", "searchbox", "checkbox", "switch",
+        "rowheader", "feed", "group", "toolbar", "slider", "spinbutton", "scrollbar", "searchbox", "checkbox", "switch",
     };
 
     // Attributes whose change touches only the element itself (and its style, which the restyle reports).
     private static readonly HashSet<string> PatchAllowedAttributes = new(StringComparer.Ordinal)
     {
+        "id", "for", "aria-labelledby", "aria-describedby", "aria-controls", "aria-details", "aria-errormessage", "aria-flowto", "aria-activedescendant", "list",
         "class", "style", "title", "href", "alt", "src", "placeholder", "value", "aria-label", "aria-description", "aria-expanded", "aria-pressed",
         "aria-current", "aria-busy", "aria-live", "aria-atomic", "aria-relevant", "aria-haspopup", "aria-invalid", "aria-required",
         "aria-readonly", "aria-valuenow", "aria-valuemin", "aria-valuemax", "aria-valuetext", "aria-level", "aria-roledescription",
@@ -61,7 +62,7 @@ internal sealed partial class TreeBuilder
         PatchProfile? profile = old.Profile;
         if (profile is null || !profile.Patchable)
         {
-            declined = "the page has references between elements, labels in play, aria-owns, shadow trees, a positive tabindex or a base URL";
+            declined = "the page has aria-owns, a shadow tree, a positive tabindex, a base URL or a name that used counters";
             return null;
         }
 
@@ -119,38 +120,134 @@ internal sealed partial class TreeBuilder
             }
         }
 
-        // The ancestors: an accessible name reads the contents, and a node's role and states read what its ancestors hand down.
-        var all = new SortedSet<int>(touched);
-        foreach (int d in touched)
+        // Who refers to what: the earlier index, and this edit's changes to the references an element makes.
+        DependencyIndex oldRefs = old.PatchRefs(ct);
+        var edits = new List<(string Id, int Element, bool Add)>();
+        foreach (int d in attributeChanged)
         {
-            for (Node a = doc.GetNode(d).FlatParent; !a.IsNull && a.Index != 0; a = a.FlatParent)
+            Node n = doc.GetNode(d);
+            Node o = oldDoc.GetNode(d);
+            foreach (string attribute in oldRefs.FollowedAttributes)
             {
-                if (!all.Add(a.Index))
+                string? ov = o.GetAttribute(attribute);
+                string? nv = n.GetAttribute(attribute);
+                if (string.Equals(ov, nv, StringComparison.Ordinal))
                 {
-                    break;
+                    continue;
                 }
-            }
 
-            if (all.Count > MaxPatchNodes)
-            {
-                declined = "the edit touched too many nodes";
-                return null;
+                if (attribute == "aria-owns")
+                {
+                    declined = "aria-owns changed";
+                    return null;
+                }
+
+                List<string> ot = oldRefs.Tokens(ov);
+                List<string> nt = oldRefs.Tokens(nv);
+                foreach (string t in ot)
+                {
+                    if (!nt.Contains(t))
+                    {
+                        edits.Add((t, d, false));
+                    }
+                }
+
+                foreach (string t in nt)
+                {
+                    if (!ot.Contains(t))
+                    {
+                        edits.Add((t, d, true));
+                    }
+                }
             }
         }
 
-        // A pseudo-element's generated text can be part of a name; one that may differ on an element the edit did not touch is not followed.
+        DependencyIndex refs = oldRefs.Derive(edits);
+
+        // Everything that reads a touched node, and what reads that: the parents (a name reads contents), the elements that refer to its
+        // ID before and after, a label's control and the controls in a label.
+        var dirty = new HashSet<int>();
+        var queue = new Queue<int>();
+        var deps = new List<int>();
+        long work = 0;
+        long budget = 200_000;
+        void Mark(int i)
+        {
+            if (i > 0 && i < doc.NodeCount && dirty.Add(i))
+            {
+                queue.Enqueue(i);
+            }
+        }
+
+        foreach (int t in touched)
+        {
+            Mark(t);
+            deps.Clear();
+            oldRefs.Dependents(oldDoc, t, deps, ref work);
+            foreach (int x in deps)
+            {
+                Mark(x);
+            }
+        }
+
+        foreach (int d in attributeChanged)
+        {
+            Node n = doc.GetNode(d);
+            Node o = oldDoc.GetNode(d);
+            if (!string.Equals(n.Id, o.Id, StringComparison.Ordinal))
+            {
+                // An ID names the first element that carries it, so the element that held it and the one that holds it now are both read differently.
+                foreach (string id in new[] { n.Id ?? string.Empty, o.Id ?? string.Empty })
+                {
+                    if (id.Length > 0)
+                    {
+                        Node holder = doc.GetElementById(id);
+                        if (!holder.IsNull)
+                        {
+                            Mark(holder.Index);
+                        }
+
+                        Node before = oldDoc.GetElementById(id);
+                        if (!before.IsNull)
+                        {
+                            Mark(before.Index);
+                        }
+                    }
+                }
+            }
+        }
+
+        while (queue.Count > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (work > budget || dirty.Count > MaxPatchNodes)
+            {
+                declined = "the nodes that read the edit are too many to follow";
+                return null;
+            }
+
+            deps.Clear();
+            refs.Dependents(doc, queue.Dequeue(), deps, ref work);
+            foreach (int x in deps)
+            {
+                Mark(x);
+            }
+        }
+
+        // A pseudo-element's generated text can be part of a name; one that may differ on an element that was not read again is not followed.
         if (restyle.PseudoElementsMayDiffer is { } pseudo)
         {
             foreach (int p in pseudo)
             {
-                if (!all.Contains(p))
+                if (!dirty.Contains(p))
                 {
-                    declined = "a pseudo-element style may differ on an element the edit did not touch";
+                    declined = "a pseudo-element style may differ on an element the edit did not reach";
                     return null;
                 }
             }
         }
 
+        var all = new SortedSet<int>(dirty);
         var ids = new List<int>(all.Count);
         var elements = new List<int>();
         foreach (int d in all)
@@ -200,7 +297,7 @@ internal sealed partial class TreeBuilder
             ids.Add(d);
         }
 
-        // The maps of the new document: those of the old one, with the touched nodes worked out again.
+        // The maps of the new document: those of the old one, with the nodes that were read again worked out again.
         HiddenMap hidden = old.HiddenMap.CloneFor(doc);
         foreach (int d in ids)
         {
@@ -212,13 +309,14 @@ internal sealed partial class TreeBuilder
         }
 
         Selectors.FormStateOverrides? formState = restyle.Styles.Context.HasFormState ? restyle.Styles.Context.FormState : null;
-        RoleMap? roles = RoleComputer.Reprocess(old.Roles, doc, formState, elements, ct, out bool needsProbe);
-        if (needsProbe)
+        // The roles that depend on a name (a section, a form) ask for one: answered from the names of this document under the earlier roles,
+        // as the first pass of a whole build answers from roles that do not yet depend on a name.
+        NameComputer? probe = null;
+        RoleMap? roles = RoleComputer.Reprocess(old.Roles, doc, formState, elements, n =>
         {
-            declined = "a role depends on an accessible name";
-            return null;
-        }
-
+            probe ??= new NameComputer(doc, restyle.Styles, hidden, old.Roles.WithDocument(doc), old.OwnsMap, old.Options, new CounterResolver(doc, restyle.Styles, hidden), ct, c => PatchLabels(doc, refs, c));
+            return !probe.ComputeName(n).IsEmpty;
+        }, ct);
         if (roles is null)
         {
             declined = "the number of findings about an element's role changed";
@@ -236,6 +334,7 @@ internal sealed partial class TreeBuilder
 
         Chunked<AxNode?> slots = old.ShareSlots();
         var tree = new AccessibilityTree(doc, restyle.Styles, old.Options, hidden, roles, old.OwnsMap, slots);
+        tree.SetPrevious(old, null);
         var b = new TreeBuilder(doc, restyle.Styles, old.Options, null, ct)
         {
             _hidden = hidden,
@@ -245,7 +344,7 @@ internal sealed partial class TreeBuilder
             _patching = true,
         };
         b._counters = new CounterResolver(doc, restyle.Styles, hidden);
-        b._names = new NameComputer(doc, restyle.Styles, hidden, roles, old.OwnsMap, old.Options, b._counters, ct, noLabels: !profile.HasLabels);
+        b._names = new NameComputer(doc, restyle.Styles, hidden, roles, old.OwnsMap, old.Options, b._counters, ct, c => PatchLabels(doc, refs, c));
 
         var fresh = new List<(AxNode Before, AxNode After)>(ids.Count + 1);
         AxNode root = new(tree, 0, AxNodeKind.Document, doc.Root) { LazyChildren = true };
@@ -254,7 +353,7 @@ internal sealed partial class TreeBuilder
         b.ComputeDocument(root);
         fresh.Add((old.Root, root));
 
-        // Parents come before their children, so a node reads its parent's computed values.
+        // Every node that is read again gets its object first, so the nodes that name each other find the new ones.
         var created = new List<(AxNode Old, AxNode New)>(ids.Count);
         foreach (int d in ids)
         {
@@ -272,11 +371,15 @@ internal sealed partial class TreeBuilder
                 continue;
             }
 
-            Node parent = n.FlatParent;
-            var a = new AxNode(tree, o.Id, o.Kind, n) { LazyChildren = true };
-            a.Parent = parent.IsNull ? null : tree.FindByIndex(parent.Index);
+            var a = new AxNode(tree, o.Id, o.Kind, n) { LazyChildren = true, LazyParent = true };
             tree.Register(n, a);
-            if (n.IsElement)
+            created.Add((o, a));
+        }
+
+        // Parents come before their children, so a node reads its parent's computed values.
+        foreach ((AxNode o, AxNode a) in created)
+        {
+            if (a.Kind == AxNodeKind.Element)
             {
                 b.ComputeElement(a);
             }
@@ -289,8 +392,6 @@ internal sealed partial class TreeBuilder
             {
                 return null;
             }
-
-            created.Add((o, a));
         }
 
         if (b._counters.Walked || b._names.LimitReached)
@@ -299,20 +400,16 @@ internal sealed partial class TreeBuilder
             return null;
         }
 
-        // What reads the neighbours is worked out once every touched node is in place.
+        // What reads the neighbours is worked out once every node that is read again is in place.
         foreach ((AxNode _, AxNode a) in created)
         {
             b.FinishPatched(a);
         }
 
-        foreach ((AxNode o, AxNode a) in created)
-        {
-            fresh.Add((o, a));
-        }
-
+        fresh.AddRange(created);
         pairs = fresh;
         int depth = profile.Depth + 1;
-        tree.Profile = new PatchProfile { Patchable = true, HasLabels = profile.HasLabels, ElementCount = profile.ElementCount, Depth = depth >= MaxPatchDepth ? 0 : depth };
+        tree.Profile = new PatchProfile { Patchable = true, HasLabels = profile.HasLabels, ElementCount = profile.ElementCount, Depth = depth >= MaxPatchDepth ? 0 : depth, Refs = refs };
         if (depth >= MaxPatchDepth)
         {
             tree.Flatten();
@@ -321,6 +418,56 @@ internal sealed partial class TreeBuilder
         tree.UpdateInfo = new TreeUpdateInfo(true, null, profile.ElementCount, fresh.Count, Math.Max(0, profile.ElementCount - fresh.Count)) { Patched = true };
         declined = null;
         return tree;
+    }
+
+    /// <summary>
+    /// The labels of a control, found through the index of references instead of an index of every label: the labels whose <c>for</c> names the
+    /// control, and the labels around it that name nothing and whose first labelable descendant it is (HTML section 4.10.4), in tree order.
+    /// </summary>
+    private static List<Node> PatchLabels(Document doc, DependencyIndex refs, Node control)
+    {
+        var found = new List<Node>();
+        if (!LabelIndex.IsLabelable(control))
+        {
+            return found;
+        }
+
+        if (control.Id is { Length: > 0 } id)
+        {
+            foreach (int li in refs.Referrers(id))
+            {
+                Node l = doc.GetNode(li);
+                if (l.IsElement && l.Namespace == ElementNamespace.Html && l.LocalName == "label" && l.GetAttribute("for") is { Length: > 0 } f && l.GetReferencedElement(f) == control)
+                {
+                    found.Add(l);
+                }
+            }
+        }
+
+        for (Node a = control.FlatParent; a.IsElement; a = a.FlatParent)
+        {
+            if (a.Namespace != ElementNamespace.Html || a.LocalName != "label" || a.HasAttribute("for"))
+            {
+                continue;
+            }
+
+            int budget = 100_000;
+            for (Node d = a.NextInDocumentOrder(a); !d.IsNull && budget-- > 0; d = d.NextInDocumentOrder(a))
+            {
+                if (d.IsElement && LabelIndex.IsLabelable(d))
+                {
+                    if (d == control)
+                    {
+                        found.Add(a);
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        found.Sort((x, y) => x.Index.CompareTo(y.Index));
+        return found;
     }
 
     /// <summary>True when every attribute that differs between the two versions of an element is one the patch follows.</summary>
@@ -375,12 +522,6 @@ internal sealed partial class TreeBuilder
         declined = null;
         if (a.Kind == AxNodeKind.Element)
         {
-            if (a.Relations.Count > 0 || a.Name.RelatedElements.Count > 0 || a.Description.RelatedElements.Count > 0 || a.NativeLabels.Count > 0)
-            {
-                declined = "a node refers to other elements";
-                return false;
-            }
-
             if (a.Focus.TabIndex is > 0 || o.Focus.TabIndex is > 0)
             {
                 declined = "a node has a positive tabindex";

@@ -14,10 +14,131 @@ namespace RecursiveAI.OneHtml.Accessibility.Tree;
 internal sealed class DependencyIndex
 {
     private static readonly string[] Attributes = ["aria-labelledby", "aria-describedby", "aria-owns"];
-    private readonly Dictionary<string, List<int>> _referrers = new(StringComparer.Ordinal);
 
-    public DependencyIndex(Document doc, int maxReferences, CancellationToken ct)
+    /// <summary>The attributes a patch follows: every one that names another element by ID, and a label's <c>for</c>.</summary>
+    internal static readonly string[] ReferenceAttributes =
+    [
+        "aria-labelledby", "aria-describedby", "aria-owns", "aria-controls", "aria-details", "aria-errormessage", "aria-flowto", "aria-activedescendant", "list", "for",
+    ];
+
+    private readonly Dictionary<string, List<int>> _referrers = new(StringComparer.Ordinal);
+    private readonly string[] _attributes = Attributes;
+    private readonly DependencyIndex? _parent;
+    private readonly Dictionary<string, List<int>>? _over;
+    private readonly int _maxReferences;
+
+    /// <summary>How many overlays this index stands on; a long chain is flattened.</summary>
+    public int Depth { get; }
+
+    private DependencyIndex(DependencyIndex parent, Dictionary<string, List<int>> over, int depth)
     {
+        _parent = parent;
+        _over = over;
+        _maxReferences = parent._maxReferences;
+        _attributes = parent._attributes;
+        Depth = depth;
+    }
+
+    /// <summary>The index of every reference attribute (<see cref="ReferenceAttributes"/>) of a document.</summary>
+    public static DependencyIndex ForPatching(Document doc, int maxReferences, CancellationToken ct) => new(doc, maxReferences, ReferenceAttributes, ct);
+
+    /// <summary>
+    /// This index with some references added and removed: a view that shares what it does not change. Each edit names an ID, the referring
+    /// element's index and whether the reference is added or removed.
+    /// </summary>
+    public DependencyIndex Derive(List<(string Id, int Element, bool Add)> edits)
+    {
+        if (edits.Count == 0)
+        {
+            return this;
+        }
+
+        var over = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        foreach ((string id, int el, bool add) in edits)
+        {
+            if (!over.TryGetValue(id, out List<int>? list))
+            {
+                over[id] = list = [.. Referrers(id)];
+            }
+
+            int at = list.BinarySearch(el);
+            if (add && at < 0)
+            {
+                list.Insert(~at, el);
+            }
+            else if (!add && at >= 0)
+            {
+                list.RemoveAt(at);
+            }
+        }
+
+        if (Depth + 1 < 16)
+        {
+            return new DependencyIndex(this, over, Depth + 1);
+        }
+
+        // Flatten: the merged table, so lookups stay one step.
+        var flat = new DependencyIndex(this, over, 0);
+        var merged = new DependencyIndex(flat);
+        return merged;
+    }
+
+    private DependencyIndex(DependencyIndex chain)
+    {
+        _maxReferences = chain._maxReferences;
+        _attributes = chain._attributes;
+        for (DependencyIndex? c = chain; c is not null; c = c._parent)
+        {
+            if (c._over is not null)
+            {
+                foreach ((string k, List<int> v) in c._over)
+                {
+                    _referrers.TryAdd(k, v);
+                }
+            }
+
+            if (c._parent is null)
+            {
+                foreach ((string k, List<int> v) in c._referrers)
+                {
+                    _referrers.TryAdd(k, v);
+                }
+            }
+        }
+    }
+
+    /// <summary>The ID tokens of a reference attribute value, at most the limit the index was built with.</summary>
+    public List<string> Tokens(string? value)
+    {
+        var list = new List<string>();
+        if (value is null)
+        {
+            return list;
+        }
+
+        int pos = 0;
+        while (OwnsMap.NextToken(value, ref pos, out string id) && list.Count < _maxReferences)
+        {
+            if (!list.Contains(id))
+            {
+                list.Add(id);
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>The attributes this index follows.</summary>
+    public string[] FollowedAttributes => _attributes;
+
+    public DependencyIndex(Document doc, int maxReferences, CancellationToken ct) : this(doc, maxReferences, Attributes, ct)
+    {
+    }
+
+    private DependencyIndex(Document doc, int maxReferences, string[] attributes, CancellationToken ct)
+    {
+        _attributes = attributes;
+        _maxReferences = maxReferences;
         int visited = 0;
         foreach (Node e in FlatTree.ShadowIncludingElements(doc))
         {
@@ -26,7 +147,7 @@ internal sealed class DependencyIndex
                 ct.ThrowIfCancellationRequested();
             }
 
-            foreach (string attribute in Attributes)
+            foreach (string attribute in attributes)
             {
                 string? value = e.GetAttribute(attribute);
                 if (value is null)
@@ -53,7 +174,23 @@ internal sealed class DependencyIndex
     }
 
     /// <summary>The elements that name <paramref name="id"/> in one of the attributes, in document order.</summary>
-    public IReadOnlyList<int> Referrers(string id) => _referrers.TryGetValue(id, out List<int>? l) ? l : [];
+    public IReadOnlyList<int> Referrers(string id)
+    {
+        for (DependencyIndex? c = this; c is not null; c = c._parent)
+        {
+            if (c._over is not null && c._over.TryGetValue(id, out List<int>? o))
+            {
+                return o;
+            }
+
+            if (c._parent is null)
+            {
+                return c._referrers.TryGetValue(id, out List<int>? l) ? l : [];
+            }
+        }
+
+        return [];
+    }
 
     /// <summary>
     /// The elements whose name, description or content reads element <paramref name="index"/>: its parent (name from content,

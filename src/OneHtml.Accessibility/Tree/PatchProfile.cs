@@ -18,4 +18,7 @@ internal sealed class PatchProfile
 
     /// <summary>How many patches the tree stands on since a tree built or updated in full; a long chain is flattened.</summary>
     public int Depth { get; init; }
+
+    /// <summary>Who refers to which ID, once it has been needed.</summary>
+    public DependencyIndex? Refs { get; set; }
 }

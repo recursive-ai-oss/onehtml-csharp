@@ -70,6 +70,26 @@ public sealed class AccessibilityTree
     /// <summary>What a later update needs to know about this tree to patch it instead of rebuilding; set by the builder.</summary>
     internal PatchProfile? Profile { get; set; }
 
+    /// <summary>The index of the elements that refer to an ID, for patching: built the first time it is needed and derived from there by each patch.</summary>
+    internal DependencyIndex PatchRefs(CancellationToken ct)
+    {
+        if (Profile?.Refs is { } known)
+        {
+            return known;
+        }
+
+        lock (_lazyLock)
+        {
+            DependencyIndex built = DependencyIndex.ForPatching(Document, Options.MaxIdReferences, ct);
+            if (Profile is { } p)
+            {
+                p.Refs = built;
+            }
+
+            return built;
+        }
+    }
+
     /// <summary>The document the tree describes.</summary>
     public Document Document { get; }
 
@@ -177,6 +197,56 @@ public sealed class AccessibilityTree
     /// <summary>The slots of the DOM nodes' tree nodes, shared, for a patch to start from.</summary>
     internal Chunked<AxNode?> ShareSlots() => _byDom.Share();
 
+    // The tree this one was patched from and how its node indices became this one's (null: the same), so a node carried over from further
+    // back can be mapped: the nodes the slots hold may belong to any earlier tree of the chain.
+    private AccessibilityTree? _prev;
+    private int[]? _prevMap;
+    private readonly Dictionary<int, AxNode> _pending = [];
+    private readonly List<(int Index, AxNode Node)> _done = [];
+    private int _wrapDepth;
+
+    /// <summary>Records the tree this one is a patch of and the map from its node indices to this tree's (null when they are the same).</summary>
+    internal void SetPrevious(AccessibilityTree previous, int[]? oldToNew)
+    {
+        _prev = previous;
+        _prevMap = oldToNew;
+    }
+
+    /// <summary>The index in this tree's document of the node that had index <paramref name="index"/> in the document of <paramref name="source"/>, or -1 when it is gone.</summary>
+    internal int MapFrom(AccessibilityTree source, int index)
+    {
+        if (ReferenceEquals(source, this))
+        {
+            return index;
+        }
+
+        var path = new Stack<AccessibilityTree>();
+        for (AccessibilityTree? t = this; !ReferenceEquals(t, source); t = t._prev)
+        {
+            if (t is null || t._prev is null)
+            {
+                return index;
+            }
+
+            path.Push(t);
+        }
+
+        while (path.Count > 0)
+        {
+            AccessibilityTree t = path.Pop();
+            if (t._prevMap is { } m)
+            {
+                index = index >= 0 && index < m.Length ? m[index] : -1;
+                if (index < 0)
+                {
+                    return -1;
+                }
+            }
+        }
+
+        return index;
+    }
+
     /// <summary>The tree node of a DOM node of this document, wrapping an earlier tree's node into this tree the first time.</summary>
     internal AxNode? Get(int domIndex)
     {
@@ -186,35 +256,128 @@ public sealed class AccessibilityTree
             return x;
         }
 
-        System.Collections.Concurrent.ConcurrentDictionary<int, AxNode> wrapped = _wrapped!;
-        return wrapped.TryGetValue(domIndex, out AxNode? w) ? w : wrapped.GetOrAdd(domIndex, Wrap(domIndex, x));
+        if (_wrapped!.TryGetValue(domIndex, out AxNode? w))
+        {
+            return w;
+        }
+
+        lock (_lazyLock)
+        {
+            if (_wrapped.TryGetValue(domIndex, out w) || _pending.TryGetValue(domIndex, out w))
+            {
+                return w;
+            }
+
+            _wrapDepth++;
+            try
+            {
+                w = Wrap(domIndex, x);
+                _done.Add((domIndex, w));
+            }
+            finally
+            {
+                // Nodes are published once the outermost wrap is complete, so another thread never sees one whose relations are not yet set
+                // (a labelled element and its label point at each other).
+                if (--_wrapDepth == 0)
+                {
+                    foreach ((int i, AxNode d) in _done)
+                    {
+                        _wrapped[i] = d;
+                    }
+
+                    _done.Clear();
+                    _pending.Clear();
+                }
+            }
+
+            return w;
+        }
     }
+
+    /// <summary>The parent of a node of this tree: the node of the flat parent.</summary>
+    internal AxNode? ParentOf(AxNode node)
+    {
+        if (node.Kind == AxNodeKind.Document)
+        {
+            return null;
+        }
+
+        Node parent = node.DomNode.FlatParent;
+        return parent.IsNull ? null : Get(parent.Index);
+    }
+
+    private List<Node> MapNodes(AccessibilityTree source, IReadOnlyList<Node> nodes)
+    {
+        var list = new List<Node>(nodes.Count);
+        foreach (Node r in nodes)
+        {
+            int i = MapFrom(source, r.Index);
+            if (i >= 0)
+            {
+                list.Add(Document.GetNode(i));
+            }
+        }
+
+        return list;
+    }
+
+    private AxText MapText(AccessibilityTree source, AxText t) =>
+        t.RelatedElements.Count == 0 ? t : t with { RelatedElements = MapNodes(source, t.RelatedElements) };
 
     /// <summary>
     /// A node of this tree for an earlier tree's node of the same DOM node, whose computed values still hold: the roles, names, states and
-    /// the rest are the earlier node's, the hidden status is read from this tree's map, and the parent and the children come from the document.
+    /// the rest are the earlier node's, with the nodes they name mapped into this tree and the hidden status read from this tree's map.
+    /// The parent and the children come from the document when first read.
     /// </summary>
     private AxNode Wrap(int domIndex, AxNode f)
     {
         Node dom = Document.GetNode(domIndex);
+        AccessibilityTree source = f.Tree;
         var n = new AxNode(this, f.Id, f.Kind, dom)
         {
             Role = f.Role,
             AriaRole = f.AriaRole,
             RoleOrigin = f.RoleOrigin,
             InternalRole = f.InternalRole,
-            Name = f.Name,
-            Description = f.Description,
+            Name = MapText(source, f.Name),
+            Description = MapText(source, f.Description),
             IsIgnored = f.IsIgnored,
             IgnoredReasons = f.IgnoredReasons,
             Hidden = _hidden.Get(dom),
             States = f.States,
-            Relations = f.Relations,
             Focus = f.Focus,
             AriaDisabledChain = f.AriaDisabledChain,
             IsAutofocus = f.IsAutofocus,
-            NativeLabels = f.NativeLabels,
         };
+        _pending[domIndex] = n;
+        n.LazyChildren = true;
+        n.LazyParent = true;
+        if (f.NativeLabels.Count > 0)
+        {
+            n.NativeLabels = MapNodes(source, f.NativeLabels);
+        }
+
+        if (f.Relations.Count > 0)
+        {
+            var rels = new List<AxRelation>(f.Relations.Count);
+            foreach (AxRelation r in f.Relations)
+            {
+                var targets = new List<AxNode>(r.Targets.Count);
+                foreach (AxNode t in r.Targets)
+                {
+                    int i = MapFrom(source, t.DomNode.Index);
+                    if (i >= 0 && Get(i) is { } mapped)
+                    {
+                        targets.Add(mapped);
+                    }
+                }
+
+                rels.Add(new AxRelation(r.Kind, r.Attribute, MapNodes(source, r.Elements), targets, r.BrokenIds));
+            }
+
+            n.Relations = rels;
+        }
+
         if (f.Diagnostics.Count > 0)
         {
             // The findings of a node name the node itself, which is a node of the other document in the copy.
@@ -227,13 +390,6 @@ public sealed class AccessibilityTree
             n.Diagnostics = list;
         }
 
-        if (f.Kind != AxNodeKind.Document)
-        {
-            Node parent = dom.FlatParent;
-            n.Parent = parent.IsNull ? null : Get(parent.Index);
-        }
-
-        n.LazyChildren = true;
         return n;
     }
 
@@ -263,6 +419,8 @@ public sealed class AccessibilityTree
 
         _byDom = own;
         _wrapped = new();
+        _prev = null;
+        _prevMap = null;
     }
 
     private IReadOnlyList<AxNode> LoadNodes()

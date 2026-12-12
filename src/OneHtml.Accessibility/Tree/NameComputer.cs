@@ -180,6 +180,7 @@ internal sealed class NameComputer
     private readonly CounterResolver _counters;
     private readonly System.Threading.CancellationToken _ct;
     private LabelIndex? _labels;
+    private readonly Func<Node, IReadOnlyList<Node>>? _labelsOf;
     private long _work;
     private int _topIndex = -1;
 
@@ -188,13 +189,10 @@ internal sealed class NameComputer
     private readonly HashSet<int> _visiting = [];
     private readonly HashSet<int> _referenced = [];
 
-    // noLabels: the document has no label element at all, so no control has a label and the label index need not be built.
-    public NameComputer(Document doc, DocumentStyles styles, HiddenMap hidden, RoleMap roles, OwnsMap owns, AccessibilityOptions options, CounterResolver counters, System.Threading.CancellationToken ct, bool noLabels = false)
+    // labelsOf: finds the labels of one control without indexing every label of the document (used by a patch).
+    public NameComputer(Document doc, DocumentStyles styles, HiddenMap hidden, RoleMap roles, OwnsMap owns, AccessibilityOptions options, CounterResolver counters, System.Threading.CancellationToken ct, Func<Node, IReadOnlyList<Node>>? labelsOf = null)
     {
-        if (noLabels)
-        {
-            _labels = new LabelIndex();
-        }
+        _labelsOf = labelsOf;
 
         _doc = doc;
         _styles = styles;
@@ -210,7 +208,7 @@ internal sealed class NameComputer
     public bool LimitReached { get; private set; }
 
     /// <summary>The label elements of a control; built on first use.</summary>
-    public IReadOnlyList<Node> LabelsOf(Node control) => (_labels ??= LabelIndex.Build(_doc, _ct)).For(control);
+    public IReadOnlyList<Node> LabelsOf(Node control) => _labelsOf is not null ? _labelsOf(control) : (_labels ??= LabelIndex.Build(_doc, _ct)).For(control);
 
     /// <summary>The accessible name of an element (AccName 1.2 section 4.3.2 with the element as the root of the computation).</summary>
     public AxText ComputeName(Node element) =>

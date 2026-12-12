@@ -22,7 +22,7 @@ internal static class TreeDump
             AxStates s = n.States;
             sb.Append(" st=").Append(s.Expanded).Append(s.Checked).Append(s.Selected).Append(s.Pressed).Append(s.Disabled).Append(s.Required).Append(s.Invalid)
                 .Append(s.ReadOnly).Append(s.Level).Append('/').Append(s.PosInSet).Append('/').Append(s.SetSize).Append('/').Append(s.Value).Append('/').Append(s.ValueText)
-                .Append(s.Live).Append(s.Modal).Append(s.Current).Append(s.HasPopup).Append(s.Url).Append(s.Editable).Append(s.RoleDescription);
+                .Append(s.RowIndex).Append('/').Append(s.ColIndex).Append('/').Append(s.RowCount).Append('/').Append(s.ColCount).Append('/').Append(s.RowSpan).Append('/').Append(s.ColSpan).Append(s.Live).Append(s.Modal).Append(s.Current).Append(s.HasPopup).Append(s.Url).Append(s.Editable).Append(s.RoleDescription);
             foreach (AxRelation r in n.Relations)
             {
                 sb.Append(" rel:").Append(r.Kind).Append('=');

@@ -655,12 +655,6 @@ internal sealed partial class TreeBuilder
                 declined = "the edit reaches a node with the role " + r.Name + ", which the patch leaves to a rebuild";
                 return null;
             }
-
-            if (structural && roles[doc.GetNode(d)].Role is { } gr && GridFamily(gr.Name))
-            {
-                declined = "rows or cells were added, removed or moved in a table";
-                return null;
-            }
         }
 
         Chunked<AxNode?> slots = structural ? old.RemapSlots(newToOld!, newCount) : old.ShareSlots();
@@ -813,6 +807,7 @@ internal sealed partial class TreeBuilder
             }
 
             b.FixSets(res, old);
+            FixGrids(res);
         }
 
         int depth = profile.Depth + 1;
@@ -944,6 +939,157 @@ internal sealed partial class TreeBuilder
                 s.PosInSetComputed = posComputed;
                 s.SetSize = wantSize;
                 s.SetSizeComputed = sizeComputed;
+            }
+        }
+    }
+
+    /// <summary>
+    /// After nodes were added, removed or moved: the positions of the rows and cells of every table they were in, or are in now, are worked out
+    /// again as a whole build works them out, over that table only. A row or cell the patch did not read again is given a copy of its states
+    /// first, so the earlier tree is left as it was, and keeps the copy only when a value changed.
+    /// </summary>
+    private static void FixGrids(PatchResult res)
+    {
+        var tables = new HashSet<AxNode>();
+        void AddTable(AxNode? from)
+        {
+            for (AxNode? p = from; p is not null; p = p.Parent)
+            {
+                if (p.Kind == AxNodeKind.Element && !p.IsIgnored && p.Role is "table" or "grid" or "treegrid")
+                {
+                    tables.Add(p);
+                    return;
+                }
+            }
+        }
+
+        static bool Counts(AxNode n) => n.Kind == AxNodeKind.Element && (GridFamily(n.Role) || n.IsIgnored || n.Role is "generic" or "none");
+
+        foreach (AxNode a in res.Computed)
+        {
+            if (Counts(a))
+            {
+                AddTable(a);
+            }
+        }
+
+        foreach (AxNode g in res.Removed)
+        {
+            if (Counts(g))
+            {
+                for (AxNode? p = g.Parent; p is not null; p = p.Parent)
+                {
+                    if (p.Kind == AxNodeKind.Element && !p.IsIgnored && p.Role is "table" or "grid" or "treegrid")
+                    {
+                        AddTable(res.Forward(p));
+                        break;
+                    }
+                }
+            }
+        }
+
+        foreach (AxNode m in res.MovedRoots)
+        {
+            if (res.Backward(m) is { } before)
+            {
+                for (AxNode? p = before.Parent; p is not null; p = p.Parent)
+                {
+                    if (p.Kind == AxNodeKind.Element && !p.IsIgnored && p.Role is "table" or "grid" or "treegrid")
+                    {
+                        AddTable(res.Forward(p));
+                        break;
+                    }
+                }
+            }
+        }
+
+        var done = new HashSet<int>();
+        var covered = new HashSet<AxNode>();
+        foreach (AxNode table in tables)
+        {
+            var members = new List<AxNode> { table };
+            CollectGrid(table, members);
+            covered.UnionWith(members);
+            var originals = new List<AxStates>(members.Count);
+            foreach (AxNode m in members)
+            {
+                originals.Add(m.States);
+                AxStates c = m.States.Clone();
+                int g = c.GridComputed;
+                if ((g & 1) != 0) c.RowIndex = null;
+                if ((g & 2) != 0) c.ColIndex = null;
+                if ((g & 4) != 0) c.RowCount = null;
+                if ((g & 8) != 0) c.ColCount = null;
+                if ((g & 16) != 0) c.RowSpan = null;
+                if ((g & 32) != 0) c.ColSpan = null;
+                c.GridComputed = 0;
+                m.States = c;
+            }
+
+            GridPositions.One(table);
+            for (int i = 0; i < members.Count; i++)
+            {
+                AxNode m = members[i];
+                AxStates was = originals[i];
+                AxStates now = m.States;
+                bool same = was.RowIndex == now.RowIndex && was.ColIndex == now.ColIndex && was.RowCount == now.RowCount && was.ColCount == now.ColCount
+                    && was.RowSpan == now.RowSpan && was.ColSpan == now.ColSpan;
+                if (same)
+                {
+                    m.States = was;
+                }
+                else if (!res.Computed.Contains(m) && done.Add(m.DomNode.Index) && res.Backward(m) is { } before)
+                {
+                    res.Pairs.Add((before, m));
+                }
+            }
+        }
+
+        // A row or cell that left its table (or was never in one) has no positions, as in a whole build; one that was read again took its
+        // earlier values over, which are not valid any more.
+        foreach (AxNode a in res.Computed)
+        {
+            if (a.Kind == AxNodeKind.Element && GridFamily(a.Role) && a.States.GridComputed != 0 && !covered.Contains(a))
+            {
+                AxStates s = a.States;
+                int g = s.GridComputed;
+                if ((g & 1) != 0) s.RowIndex = null;
+                if ((g & 2) != 0) s.ColIndex = null;
+                if ((g & 4) != 0) s.RowCount = null;
+                if ((g & 8) != 0) s.ColCount = null;
+                if ((g & 16) != 0) s.RowSpan = null;
+                if ((g & 32) != 0) s.ColSpan = null;
+                s.GridComputed = 0;
+            }
+        }
+    }
+
+    // The rows and cells of a table, as GridPositions reaches them, and the nodes between: everything whose positions the table works out.
+    private static void CollectGrid(AxNode parent, List<AxNode> into)
+    {
+        var stack = new Stack<AxNode>();
+        for (int i = parent.Children.Count - 1; i >= 0; i--)
+        {
+            stack.Push(parent.Children[i]);
+        }
+
+        while (stack.Count > 0)
+        {
+            AxNode n = stack.Pop();
+            if (n.Kind != AxNodeKind.Element || (n.Role is "table" or "grid" or "treegrid" && !n.IsIgnored))
+            {
+                continue;
+            }
+
+            if (!n.IsIgnored && GridFamily(n.Role))
+            {
+                into.Add(n);
+            }
+
+            IReadOnlyList<AxNode> kids = n.Children;
+            for (int i = kids.Count - 1; i >= 0; i--)
+            {
+                stack.Push(kids[i]);
             }
         }
     }
@@ -1184,6 +1330,7 @@ internal sealed partial class TreeBuilder
                 a.States.ColCount = o.States.ColCount;
                 a.States.RowSpan = o.States.RowSpan;
                 a.States.ColSpan = o.States.ColSpan;
+                a.States.GridComputed = o.States.GridComputed;
             }
 
             if (a.IsIgnored == false && SetFamily(a.Role) is not null)

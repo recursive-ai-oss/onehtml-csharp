@@ -64,6 +64,13 @@ public sealed class PatchedUpdateTests
             AccessibilityTree freshBefore = AccessibilityTree.Build(Snap.Document, DocumentStyles.Create(Snap.Document));
             AccessibilityTree freshAfter = AccessibilityTree.Build(next.Document, DocumentStyles.Create(next.Document));
             AxChanges expected = AxChanges.Compute(freshBefore, freshAfter, c.Changes.ToChangeSet(Snap, next));
+            // The first reads of a position and of a place in the focus order, before anything asks for the whole list.
+            foreach (AxNode f in freshAfter.Nodes)
+            {
+                AxNode? p = update.Tree.FindByIndex(f.DomNode.Index);
+                Assert.True(p is not null && p.Id == f.Id && p.Focus.SequentialIndex == f.Focus.SequentialIndex, label + ": first read of " + f.DomNode.Index + " gave " + p?.Id + "/" + p?.Focus.SequentialIndex + ", fresh " + f.Id + "/" + f.Focus.SequentialIndex);
+            }
+
             var nextKeys = AxChangesTests.Keys(update.Tree, next);
             string want = AxChangesTests.Records(expected, AxChangesTests.Keys(freshBefore, Snap), AxChangesTests.Keys(freshAfter, next));
             string got = AxChangesTests.Records(update.Changes, Keys, nextKeys);
@@ -73,7 +80,7 @@ public sealed class PatchedUpdateTests
                 got = Normalize(got);
             }
 
-            string info = " [patched=" + update.Tree.UpdateInfo?.Patched + " " + update.Tree.UpdateInfo?.PatchDeclined + "]after: " + Doc.DocumentElement.SerializeChildrenToXml(false);
+            string info = " [patched=" + update.Tree.UpdateInfo?.Patched + " " + update.Tree.UpdateInfo?.PatchDeclined + "]before: " + Snap.Document.SerializeChildren(Snap.Document.Root) + " after: " + Doc.DocumentElement.SerializeChildrenToXml(false);
             string who = string.Empty;
             if (want != got)
             {
@@ -140,6 +147,54 @@ public sealed class PatchedUpdateTests
         }
 
         public MutableNode Q(string selector) => Doc.DocumentElement.QuerySelector(selector);
+    }
+
+    [Fact]
+    public void Rows_and_cells_added_removed_and_moved_in_a_table_are_patches()
+    {
+        Run r = Run.Start(TablePage);
+        MutableNode body = r.Q("tbody");
+        MutableNode row = r.Doc.CreateElement("tr");
+        foreach (string text in new[] { "fig", "9" })
+        {
+            MutableNode td = r.Doc.CreateElement("td");
+            td.AppendChild(r.Doc.CreateTextNode(text));
+            row.AppendChild(td);
+        }
+
+        body.InsertBefore(row, body.FirstChild);
+        AxUpdate u = r.Step("row added first");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+        Assert.Contains(u.Changes.Changed, c => c.Properties.Any(p => p.Property == "rowindex"));
+
+        MutableNode cell = r.Doc.CreateElement("td");
+        cell.AppendChild(r.Doc.CreateTextNode("extra"));
+        r.Q("tbody tr:nth-child(3)").AppendChild(cell);
+        u = r.Step("cell appended");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+
+        r.Q("tbody tr:nth-child(2)").Remove();
+        u = r.Step("row removed");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+
+        body.AppendChild(r.Q("tbody tr:nth-child(1)"));
+        u = r.Step("row moved last");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+
+        r.Q("tbody tr:nth-child(1) td").Remove();
+        u = r.Step("cell removed");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
+    }
+
+    [Fact]
+    public void Positions_read_after_a_structural_patch_without_the_node_list_are_those_of_a_fresh_tree()
+    {
+        Run r = Run.Start(Page());
+        MutableNode li = r.Doc.CreateElement("li");
+        li.AppendChild(r.Doc.CreateTextNode("new"));
+        r.Q("#list").InsertBefore(li, r.Q("#list").FirstChild);
+        AxUpdate u = r.Step("insert");
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
     }
 
     [Fact]
@@ -567,8 +622,7 @@ public sealed class PatchedUpdateTests
         Assert.True(r.Step("row class").Tree.UpdateInfo!.Patched);
         r.Q("tbody tr:nth-child(2)").AppendChild(r.Doc.CreateElement("td"));
         AxUpdate u = r.Step("cell added");
-        Assert.False(u.Tree.UpdateInfo!.Patched);
-        Assert.Contains("table", u.Tree.UpdateInfo.PatchDeclined);
+        Assert.True(u.Tree.UpdateInfo!.Patched, u.Tree.UpdateInfo.PatchDeclined);
     }
 
     [Theory]

@@ -338,8 +338,8 @@ The entries below belong to the accessibility tree (`docs/accessibility-tree.md`
 ## `internal-roles`
 
 - **Topic:** Roles that are not WAI-ARIA roles
-- **Choice:** Elements WAI-ARIA has no role for, and that Chrome exposes, have AxNode.InternalRole and are not ignored: label (LabelText), legend (Legend), br (LineBreak), iframe (Iframe), the first summary of a details (DisclosureTriangle), input type=date (Date) and type=color (ColorWell), which also state their value. The MathML elements math, mi, mo and mn (MathMLMath, MathMLIdentifier, MathMLOperator, MathMLNumber) keep their WAI-ARIA role and are exported under these names; svg is covered by svg-root-role. Other date and time input types, other MathML elements and the SVG graphics elements are not covered.
-- **Matches:** Chrome 156 output on the forms, implied and iframe fixture pages (label, iframe, summary, date, colour, svg, math, mi, mo, mn); legend and br are inferred from the same naming.
+- **Choice:** Elements WAI-ARIA has no role for, and that Chrome exposes, have AxNode.InternalRole and are not ignored: label (LabelText), legend (Legend), br (LineBreak), iframe (Iframe), the first summary of a details (DisclosureTriangle), input type=date (Date), type=time (InputTime), type=month, type=week and type=datetime-local (DateTime) and type=color (ColorWell), which also state their value (the date and time types a valid date or time string, normalized, else nothing; no minimum, maximum or step is exposed on them). The MathML elements math, mi, mo and mn (MathMLMath, MathMLIdentifier, MathMLOperator, MathMLNumber) keep their WAI-ARIA role and are exported under these names; svg is covered by svg-root-role. Other MathML elements and the SVG graphics elements are not covered.
+- **Matches:** Chrome 156 output on the forms, implied and iframe fixture pages (label, iframe, summary, date, colour, svg, math, mi, mo, mn) and, for time, month, week and datetime-local, Chrome 155 output on testdata/chrome/ax-input-types.html; legend and br are inferred from the same naming.
 - **Evidence:** **observed in Chrome output**
 
 ## `svg-root-role`

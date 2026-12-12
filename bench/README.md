@@ -19,6 +19,10 @@ One invocation parses the whole sample once. Extra columns: `MB/s` (sample bytes
 
 Locally: `ONEHTML_BENCH_CORPUS=<dir> dotnet run -c Release --project bench/OneHtml.Benchmarks -- --inProcess --job dry --filter '*'` (a dry run proves the setup; its numbers mean nothing).
 
+## Accessibility tree: the first look at a large page
+
+`bench/AxBuildCost` builds the accessibility tree of a table of 1,000, 20,000 and 100,000 rows (and a page of about 400,000 nodes), then reads the root and the first 20 rows, then walks every node, and reports each (median of 3). It then edits a cell after a first look and reports the update that follows the first look and the one after it. `AXEAGER=1` builds every tree all at once, for comparison. Usage: `dotnet run -c Release --project bench/AxBuildCost -- [rows ...]`.
+
 ## On the worker
 
 ```

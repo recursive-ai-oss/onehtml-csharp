@@ -14,7 +14,7 @@ internal sealed partial class TreeBuilder
     private readonly DocumentStyles _styles;
     private readonly StateHelpers _stateHelpers;
     private readonly AccessibilityOptions _opt;
-    private readonly CancellationToken _ct;
+    private CancellationToken _ct;
     private readonly UpdatePlan? _plan;
     private CounterResolver _counters = null!;
     private readonly LayoutRules? _layout;
@@ -68,6 +68,11 @@ internal sealed partial class TreeBuilder
         LinkChildren();
         AddGeneratedNodes();
         AssignIds();
+        if (UseLazyBuild())
+        {
+            return FinishLazy();
+        }
+
         _plan?.Prepare(_hidden, _roles, _owns, _opt.MaxIdReferences, _ct);
         ComputeNodes();
         ClearDisabledEditors();
@@ -93,7 +98,7 @@ internal sealed partial class TreeBuilder
     /// </summary>
     private PatchProfile ComputeProfile()
     {
-        bool patchable = _opt.Facts is null && !_tree.LimitReached && !_tree.UsedCounters && _owns.Diagnostics.Count == 0 && _opt.BaseUrl is not { Length: > 0 };
+        bool patchable = _opt.Facts is null && !_tree.LimitReached && (_lazy || !_tree.UsedCounters) && _owns.Diagnostics.Count == 0 && _opt.BaseUrl is not { Length: > 0 };
         bool hasOwns = !_owns.IsEmpty;
         bool hasLabels = false;
         int elements = 0;
@@ -125,7 +130,7 @@ internal sealed partial class TreeBuilder
             else if (n.Kind == AxNodeKind.Element)
             {
                 elements++;
-                if (n.Focus.TabIndex is > 0)
+                if (n.FocusSkeleton.TabIndex is > 0)
                 {
                     patchable = false;
                 }
@@ -416,7 +421,7 @@ internal sealed partial class TreeBuilder
 
     private void LinkChildren()
     {
-        var lists = new Dictionary<AxNode, List<AxNode>>();
+        var lists = new List<AxNode>?[_doc.NodeCount];
         AxNode root = _domOrder[0];
         foreach (AxNode n in _domOrder)
         {
@@ -464,9 +469,12 @@ internal sealed partial class TreeBuilder
             }
         }
 
-        foreach ((AxNode p, List<AxNode> l) in lists)
+        foreach (AxNode p in _domOrder)
         {
-            p.Children = l;
+            if (lists[p.DomNode.Index] is { } l)
+            {
+                p.Children = l;
+            }
         }
 
         _tree.Root = root;
@@ -734,13 +742,10 @@ internal sealed partial class TreeBuilder
         States = new AxStates(),
     };
 
-    private static void Add(Dictionary<AxNode, List<AxNode>> lists, AxNode parent, AxNode child)
+    private static void Add(List<AxNode>?[] lists, AxNode parent, AxNode child)
     {
-        if (!lists.TryGetValue(parent, out List<AxNode>? l))
-        {
-            lists[parent] = l = [];
-        }
-
+        int at = parent.DomNode.Index;
+        List<AxNode> l = lists[at] ??= [];
         l.Add(child);
         child.Parent = parent;
     }
@@ -949,6 +954,13 @@ internal sealed partial class TreeBuilder
 
     private void ComputeText(AxNode n)
     {
+        ComputeTextShape(n);
+        ComputeTextProps(n);
+    }
+
+    /// <summary>A text node's role, text and ignored state: what its own data and its hidden status decide.</summary>
+    private void ComputeTextShape(AxNode n)
+    {
         n.Role = "StaticText";
         n.Hidden = _hidden.Get(n.DomNode);
         // The static text is the rendered text, so text-transform applies (profile entry text-transform-static-text).
@@ -989,6 +1001,11 @@ internal sealed partial class TreeBuilder
 
         n.IsIgnored = reasons.Count > 0;
         n.IgnoredReasons = reasons.Count == 0 ? [] : reasons.ToArray();
+    }
+
+    /// <summary>A text node's states, which come from its parent's.</summary>
+    private static void ComputeTextProps(AxNode n)
+    {
         n.AriaDisabledChain = n.Parent is { } p && (p.AriaDisabledChain || p.States.Disabled);
         n.States = new AxStates { Editable = n.Parent is { Kind: AxNodeKind.Element } pe ? pe.States.Editable : null };
     }
@@ -1105,16 +1122,37 @@ internal sealed partial class TreeBuilder
 
     private void ComputeElement(AxNode n)
     {
+        ElementRoleFields(n);
+        InitFocus(n);
+        ElementText(n);
+        ElementProps(n);
+        ElementShapeFinish(n);
+    }
+
+    /// <summary>The role of an element, how it was derived, and its hidden status.</summary>
+    private void ElementRoleFields(AxNode n)
+    {
         Node el = n.DomNode;
         NodeRole nr = _roles[el];
-        AriaRole? role = ResolveRole(el, nr, out RoleOrigin origin, out bool presentationalTableRow);
+        AriaRole? role = ResolveRole(el, nr, out RoleOrigin origin, out _);
         n.AriaRole = role;
         n.RoleOrigin = origin;
         n.Role = role is null ? string.Empty : RoleComputer.ComputedRoleName(role);
         n.Hidden = _hidden.Get(el);
-        // A disabled fieldset or optgroup passes nothing on: only the controls and options it holds are disabled (profile entry disabled-inheritance).
-        n.AriaDisabledChain = n.Parent is { Kind: AxNodeKind.Element } p && (p.AriaDisabledChain || (p.States.Disabled && !(p.DomNode.Namespace == ElementNamespace.Html && p.DomNode.LocalName is "fieldset" or "optgroup")));
+    }
 
+    /// <summary>Whether the element can take focus now, and its tabindex; the place in the sequential order is set when the order is made.</summary>
+    private void InitFocus(AxNode n)
+    {
+        Node el = n.DomNode;
+        n.Focus = new AxFocus(IsFocusableNow(n, _roles[el]), TabIndexOf(el), -1);
+    }
+
+    /// <summary>The accessible name and description of an element.</summary>
+    private void ElementText(AxNode n)
+    {
+        Node el = n.DomNode;
+        AriaRole? role = n.AriaRoleRaw;
         // Name and description. A role that prohibits author naming is still named from aria-label, aria-labelledby and the
         // title attribute, as the html-aam name pages expect of generic elements.
         if (_plan is null || !_plan.TryReuse(el.Index, out AxText reusedName, out AxText reusedDescription))
@@ -1143,14 +1181,22 @@ internal sealed partial class TreeBuilder
             // A title that repeats a name made of text alone is not also the description (profile entry description-repeats-name).
             n.Description = AxText.Empty;
         }
+    }
 
+    /// <summary>The states, relations and labels of an element, and the findings of its role.</summary>
+    private void ElementProps(AxNode n)
+    {
+        Node el = n.DomNode;
+        NodeRole nr = _roles[el];
+        AriaRole? role = n.AriaRoleRaw;
+        // A disabled fieldset or optgroup passes nothing on: only the controls and options it holds are disabled (profile entry disabled-inheritance).
+        n.AriaDisabledChain = n.Parent is { Kind: AxNodeKind.Element } p && (p.AriaDisabledChain || (p.States.Disabled && !(p.DomNode.Namespace == ElementNamespace.Html && p.DomNode.LocalName is "fieldset" or "optgroup")));
         n.States = StateBuilder.Build(el, role, nr.IsDisabled, n.AriaDisabledChain, nr.IsFocusable, _selectValue, _optionSelected, _stateHelpers);
         n.Relations = BuildRelations(n);
         if (n.States.Url is { } rawUrl)
         {
             n.States.Url = ResolveUrl(rawUrl);
         }
-        n.Focus = new AxFocus(IsFocusableNow(n, nr), TabIndexOf(el), -1);
 
         // Role diagnostics of the role layer.
         foreach (RoleDiagnostic d in nr.Diagnostics)
@@ -1158,11 +1204,22 @@ internal sealed partial class TreeBuilder
             AddDiagnostic(n, new AxDiagnostic(AxDiagnosticKind.Role, el, d.Attribute, d.Value, d.Message, d.Kind));
         }
 
-        n.InternalRole = InternalRoleOf(el, role, origin, IsFirstSummary(el)) ?? LayoutTableRole(el, role, origin) ?? ProfileRole(n, el, role, origin);
         if (el.Namespace == ElementNamespace.Html && LabelIndex.IsLabelable(el))
         {
             n.NativeLabels = _names.LabelsOf(el);
         }
+    }
+
+    /// <summary>The role Chromium exposes for the element and whether the node is ignored, with the reasons.</summary>
+    private void ElementShapeFinish(AxNode n)
+    {
+        Node el = n.DomNode;
+        NodeRole nr = _roles[el];
+        AriaRole? role = n.AriaRoleRaw;
+        RoleOrigin origin = n.RoleOrigin;
+        // Inside a table whose role is none, the rows and row groups are left out as uninteresting (see ResolveRole).
+        bool presentationalTableRow = nr.Origin == RoleOrigin.InheritedPresentational && el.Namespace == ElementNamespace.Html && el.LocalName is "tr" or "tbody" or "thead" or "tfoot";
+        n.InternalRole = InternalRoleOf(el, role, origin, IsFirstSummary(el)) ?? LayoutTableRole(el, role, origin) ?? ProfileRole(n, el, role, origin);
         ComputeIgnored(n, nr);
         if (presentationalTableRow && n.IgnoredReasons.Count == 1 && n.IgnoredReasons[0] == "presentationalRole")
         {
@@ -1414,7 +1471,8 @@ internal sealed partial class TreeBuilder
 
     private void ComputeIgnored(AxNode n, NodeRole nr)
     {
-        var reasons = new List<string>();
+        List<string> reasons = _ignoredScratch;
+        reasons.Clear();
         AddHiddenReasons(n, reasons);
         AriaRole? role = n.AriaRole;
         if (role is { Name: "none" or "presentation" })
@@ -1451,8 +1509,11 @@ internal sealed partial class TreeBuilder
         }
 
         n.IsIgnored = reasons.Count > 0;
-        n.IgnoredReasons = reasons;
+        n.IgnoredReasons = reasons.Count == 0 ? [] : reasons.ToArray();
     }
+
+    // Reasons are collected here and copied out only when there are some; most nodes are not ignored.
+    private readonly List<string> _ignoredScratch = [];
 
     /// <summary>True when the flat tree path from <paramref name="node"/> up to <paramref name="origin"/> passes a shadow boundary: a step whose flat parent is not its DOM parent.</summary>
     private static bool CrossesShadowBoundary(Node node, Node origin)
@@ -1567,6 +1628,12 @@ internal sealed partial class TreeBuilder
 
     private void AddDiagnostic(AxNode n, AxDiagnostic d)
     {
+        if (_lazy)
+        {
+            n.AddDiagnostic(d);
+            return;
+        }
+
         if (!_nodeDiags.TryGetValue(n, out List<AxDiagnostic>? l))
         {
             _nodeDiags[n] = l = [];
@@ -1586,13 +1653,13 @@ internal sealed partial class TreeBuilder
         int order = 0;
         foreach (AxNode n in _domOrder)
         {
-            if (n.Kind != AxNodeKind.Element || !n.Focus.IsFocusable)
+            if (n.Kind != AxNodeKind.Element || !n.FocusSkeleton.IsFocusable)
             {
                 continue;
             }
 
             order++;
-            int? tab = n.Focus.TabIndex;
+            int? tab = n.FocusSkeleton.TabIndex;
             if (tab is > 0)
             {
                 positive.Add((tab.Value, order, n));
@@ -1613,7 +1680,7 @@ internal sealed partial class TreeBuilder
         all.AddRange(rest);
         for (int i = 0; i < all.Count; i++)
         {
-            all[i].Focus = all[i].Focus with { SequentialIndex = i };
+            all[i].Focus = all[i].FocusSkeleton with { SequentialIndex = i };
         }
 
         _tree.FocusOrder = all;

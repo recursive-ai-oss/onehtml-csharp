@@ -16,7 +16,7 @@ internal static class GridPositions
 {
     private const int MaxCells = 1_000_000;
 
-    private static bool IsTable(string r) => r is "table" or "grid" or "treegrid";
+    internal static bool IsTable(string r) => r is "table" or "grid" or "treegrid";
 
     private static bool IsCell(string r) => r is "cell" or "gridcell" or "columnheader" or "rowheader";
 
@@ -34,7 +34,54 @@ internal static class GridPositions
     private static bool IsNative(AxNode n, string a, string b) =>
         n.DomNode is { Namespace: ElementNamespace.Html } d && (d.LocalName == a || d.LocalName == b);
 
-    internal static void One(AxNode table)
+    /// <summary>The values an author gave a row or a cell.</summary>
+    internal readonly record struct Given(int? RowIndex, int? ColIndex, int? RowSpan, int? ColSpan);
+
+    /// <summary>Where the pass reads what the author gave and writes what it works out.</summary>
+    internal interface IModel
+    {
+        Given GivenOf(AxNode n);
+
+        void RowIndex(AxNode n, int v);
+
+        void ColIndex(AxNode n, int v);
+
+        void RowSpan(AxNode n, int v);
+
+        void ColSpan(AxNode n, int v);
+
+        void RowCount(AxNode table, int v);
+
+        void ColCount(AxNode table, int v);
+    }
+
+    /// <summary>The states of the nodes themselves: the model of a tree built all at once.</summary>
+    private sealed class StatesModel : IModel
+    {
+        public static readonly StatesModel Instance = new();
+
+        public Given GivenOf(AxNode n)
+        {
+            AxStates s = n.States;
+            return new Given(s.RowIndex, s.ColIndex, s.RowSpan, s.ColSpan);
+        }
+
+        public void RowIndex(AxNode n, int v) => n.States.FillRowIndex(v);
+
+        public void ColIndex(AxNode n, int v) => n.States.FillColIndex(v);
+
+        public void RowSpan(AxNode n, int v) => n.States.FillRowSpan(v);
+
+        public void ColSpan(AxNode n, int v) => n.States.FillColSpan(v);
+
+        public void RowCount(AxNode table, int v) => table.States.FillRowCount(v);
+
+        public void ColCount(AxNode table, int v) => table.States.FillColCount(v);
+    }
+
+    internal static void One(AxNode table) => One(table, StatesModel.Instance);
+
+    internal static void One(AxNode table, IModel model)
     {
         var rows = new List<(AxNode Row, AxNode? Group, bool Foot)>();
         Collect(table, null, rows);
@@ -57,6 +104,13 @@ internal static class GridPositions
             }
         }
 
+        // How far the run of rows in one row group reaches from each row: a rowspan of 0 and the end of the spans are counted to it.
+        var runEnd = new int[ordered.Count];
+        for (int r = ordered.Count - 1; r >= 0; r--)
+        {
+            runEnd[r] = r + 1 < ordered.Count && ReferenceEquals(ordered[r + 1].Group, ordered[r].Group) ? runEnd[r + 1] : r + 1;
+        }
+
         var carry = new List<int>();
         AxNode? group = null;
         int prevRow = 0;
@@ -72,15 +126,11 @@ internal static class GridPositions
             }
 
             group = g;
-            int rowIndex = row.States.RowIndex ?? prevRow + 1;
-            row.States.FillRowIndex(rowIndex);
+            int rowIndex = model.GivenOf(row).RowIndex ?? prevRow + 1;
+            model.RowIndex(row, rowIndex);
             prevRow = rowIndex;
 
-            int remaining = 0;
-            for (int k = r; k < ordered.Count && ReferenceEquals(ordered[k].Group, g); k++)
-            {
-                remaining++;
-            }
+            int remaining = runEnd[r] - r;
 
             int col = 0;
             foreach (AxNode cell in CellsOf(row))
@@ -90,7 +140,7 @@ internal static class GridPositions
                     return;
                 }
 
-                AxStates s = cell.States;
+                Given s = model.GivenOf(cell);
                 bool native = IsNative(cell, "td", "th");
                 int cs = s.ColSpan ?? (native ? Attr(cell, "colspan", 1, 1000, 1) : 1);
                 int rawRs = s.RowSpan ?? (native ? Attr(cell, "rowspan", 0, 65534, 1) : 1);
@@ -112,12 +162,12 @@ internal static class GridPositions
                     }
                 }
 
-                s.FillColIndex(col + 1);
-                s.FillRowIndex(rowIndex);
+                model.ColIndex(cell, col + 1);
+                model.RowIndex(cell, rowIndex);
                 if (native)
                 {
-                    s.FillColSpan(cs);
-                    s.FillRowSpan(rawRs);
+                    model.ColSpan(cell, cs);
+                    model.RowSpan(cell, rawRs);
                 }
 
                 if (col + cs > 100_000)
@@ -148,8 +198,8 @@ internal static class GridPositions
             }
         }
 
-        table.States.FillRowCount(ordered.Count);
-        table.States.FillColCount(columns);
+        model.RowCount(table, ordered.Count);
+        model.ColCount(table, columns);
     }
 
     // Rows of this table: through groups, generic wrappers and ignored nodes, not into a nested table.

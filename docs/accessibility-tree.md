@@ -288,17 +288,21 @@ An edit that adds, removes or moves nodes renumbers the document, so the hidden 
 What is read again is the new and moved nodes, their parents, their neighbouring text (a text's name reads whether it has a neighbour) and the
 readers of what went. The position in set and set size of every member of a set that gained, lost or reordered a member (list items, options, tabs,
 articles of a feed) are worked out again for that set, so a row added to a list of n rows costs about n for the records of the n renumbered
-rows, and nothing for the rest of the page. The positions of the nodes (`AxNode.Id`, `AccessibilityTree.Nodes`) and the focus order are worked out
-the first time they are read (`AxNode.Id`, `AxNode.Focus`, `Nodes`, `FocusOrder`); the change records do not need them.
+rows, and nothing for the rest of the page. Rows and cells added, removed or moved in a table or grid are patched the same way: the positions
+(`RowIndex`, `ColIndex`, counts and spans) of the rows and cells of that table are worked out again, as a whole build works them out, so the cost
+follows the size of the table touched, not of the page. A hidden or shown member of a set changes the position of every later member and the size of
+all of them, and the records report each, so that cost follows the set size by construction.
+The position of a node (`AxNode.Id`) and its place in the focus order (`AxNode.Focus`) are worked out the first time they are read, from one pass
+over the node slots (a count of the nodes before it), so reading a few nodes after an edit costs a pass over integers and does not wrap or visit the
+rest of the page. `Nodes` and `FocusOrder` are the whole lists and cost the page the first time; the change records need none of them.
 
 The patch is declined, and the tree is updated as described above (or built afresh), with the reason in `UpdateInfo.PatchDeclined`, when:
 
 - the page has `aria-owns` anywhere, a shadow tree, a positive `tabindex`, rendered facts, a reached work limit, CSS counters in a name, or a base URL;
 - the restyle recomputed every style, or the edit reaches more than 4,096 nodes with the nodes that read them, or what reads them cannot be followed in
   bounded work;
-- the edit reaches an element the patch does not follow: tables, `details`, `fieldset`, `select` and the other form-structure elements,
-  `figure`, `slot`, frames, media, SVG and MathML, a check box or radio button, an element with `autofocus`, or a node whose role is a widget role
-  that counts its siblings or contents (list boxes, tabs, trees, menus, grids, radio groups, sliders, groups, feeds and so on);
+- the edit reaches an element the patch does not follow: `figure`, `slot`, frames, media, SVG and MathML, an element with `autofocus`, or a node
+  whose role is a widget role that counts its siblings or contents (list boxes, tabs, trees, menus, tree grids, toolbars and so on);
 - an attribute other than a local one changed (`class`, `style`, `title`, `href`, `alt`, `src`, `value`, `placeholder`, `id`, `for`, the ID
   references, most other `aria-*` states, `data-*`; not `role`, `tabindex`, `aria-hidden`, `hidden`, `contenteditable`, `aria-owns`,
   `aria-posinset`, `aria-setsize`);

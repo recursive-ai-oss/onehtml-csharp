@@ -614,11 +614,7 @@ internal sealed class RuleDatabase
     /// </summary>
     public List<StyleRule> RulesReading(HashSet<string> attributes, HashSet<string> classes, HashSet<string> ids, bool anyChange)
     {
-        RefIndex r;
-        lock (this)
-        {
-            r = _ref ??= new RefIndex(this);
-        }
+        RefIndex r = Refs();
 
         var result = new HashSet<StyleRule>();
         Gather(r.ByAttribute, attributes, result);
@@ -645,6 +641,17 @@ internal sealed class RuleDatabase
             }
         }
     }
+
+    private RefIndex Refs()
+    {
+        lock (this)
+        {
+            return _ref ??= new RefIndex(this);
+        }
+    }
+
+    /// <summary>The rules that read form state, <c>:lang()</c>, <c>:dir()</c> or a custom state, which attributes the selector text does not name can change.</summary>
+    public List<StyleRule> StateRules => Refs().Stateful;
 
     private sealed class RefIndex
     {

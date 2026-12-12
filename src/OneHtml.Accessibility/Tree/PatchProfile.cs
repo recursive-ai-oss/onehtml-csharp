@@ -15,6 +15,9 @@ internal sealed class PatchProfile
     /// <summary>True when the document has a <c>label</c> element, so the label index of the names is needed.</summary>
     public bool HasLabels { get; init; }
 
+    /// <summary>True when an element has <c>aria-owns</c>: an edit that changes what is shown, an ID or the structure may change who owns what, and is rebuilt.</summary>
+    public bool HasOwns { get; init; }
+
     /// <summary>The number of element nodes in the tree.</summary>
     public int ElementCount { get; init; }
 

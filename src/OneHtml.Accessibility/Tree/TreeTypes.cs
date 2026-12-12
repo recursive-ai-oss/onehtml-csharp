@@ -282,6 +282,63 @@ public sealed class AxStates
     /// <summary>Size of the set, given or computed.</summary>
     public int? SetSize { get; internal set; }
 
+    /// <summary>Which of the table positions (<see cref="RowIndex"/>, <see cref="ColIndex"/>, <see cref="RowCount"/>, <see cref="ColCount"/>, <see cref="RowSpan"/>, <see cref="ColSpan"/>) were worked out from the table rather than given, as bits 1, 2, 4, 8, 16 and 32.</summary>
+    internal int GridComputed { get; set; }
+
+    internal void FillRowIndex(int v)
+    {
+        if (RowIndex is null)
+        {
+            RowIndex = v;
+            GridComputed |= 1;
+        }
+    }
+
+    internal void FillColIndex(int v)
+    {
+        if (ColIndex is null)
+        {
+            ColIndex = v;
+            GridComputed |= 2;
+        }
+    }
+
+    internal void FillRowCount(int v)
+    {
+        if (RowCount is null)
+        {
+            RowCount = v;
+            GridComputed |= 4;
+        }
+    }
+
+    internal void FillColCount(int v)
+    {
+        if (ColCount is null)
+        {
+            ColCount = v;
+            GridComputed |= 8;
+        }
+    }
+
+    internal void FillRowSpan(int v)
+    {
+        if (RowSpan is null)
+        {
+            RowSpan = v;
+            GridComputed |= 16;
+        }
+    }
+
+    internal void FillColSpan(int v)
+    {
+        if (ColSpan is null)
+        {
+            ColSpan = v;
+            GridComputed |= 32;
+        }
+    }
+
     /// <summary>Row position in a table or grid, counting from 1: <c>aria-rowindex</c> when given, otherwise worked out from the rows (HTML-AAM table rules). Set on rows and cells.</summary>
     public int? RowIndex { get; internal set; }
 

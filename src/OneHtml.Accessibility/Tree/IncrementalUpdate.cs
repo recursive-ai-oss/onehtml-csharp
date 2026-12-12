@@ -340,9 +340,14 @@ internal sealed class DependencyIndex
                 }
             }
 
-            foreach (Node d in n.DescendantElements)
+            // The controls inside it, and its text (a label that holds only text is ignored along with it).
+            for (Node d = n.NextInDocumentOrder(n); !d.IsNull; d = d.NextInDocumentOrder(n))
             {
-                into.Add(d.Index);
+                if (d.IsElement || d.Kind == NodeKind.Text)
+                {
+                    into.Add(d.Index);
+                }
+
                 work++;
             }
         }

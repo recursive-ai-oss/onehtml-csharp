@@ -61,7 +61,7 @@ public sealed class AxNode
         {
             if (Volatile.Read(ref _stale))
             {
-                _tree.EnsureOrder();
+                _tree.Place(this);
             }
 
             return _id;
@@ -78,6 +78,8 @@ public sealed class AxNode
     {
         set => Volatile.Write(ref _stale, value);
     }
+
+    internal bool IsOrderStale => Volatile.Read(ref _stale);
 
     /// <summary>What the node stands for.</summary>
     public AxNodeKind Kind { get; }
@@ -193,7 +195,7 @@ public sealed class AxNode
         {
             if (Volatile.Read(ref _stale))
             {
-                _tree.EnsureOrder();
+                _tree.Place(this);
             }
 
             return _focus;

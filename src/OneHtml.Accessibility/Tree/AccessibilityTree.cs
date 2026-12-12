@@ -283,6 +283,11 @@ public sealed class AccessibilityTree
             return null;
         }
 
+        if (node.Kind == AxNodeKind.Element && _owns.OwnerOf(node.DomNode.Index) is >= 0 and int owner)
+        {
+            return Get(owner);
+        }
+
         Node parent = node.DomNode.FlatParent;
         return parent.IsNull ? null : Get(parent.Index);
     }
@@ -380,9 +385,21 @@ public sealed class AccessibilityTree
         var list = new List<AxNode>();
         for (Node c = parent.DomNode.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
         {
-            if (Get(c.Index) is { } a)
+            // An element another one owns is that one's child, after its own DOM children.
+            if ((!c.IsElement || _owns.OwnerOf(c.Index) < 0) && Get(c.Index) is { } a)
             {
                 list.Add(a);
+            }
+        }
+
+        if (parent.Kind == AxNodeKind.Element && _owns.OwnedBy(parent.DomNode.Index) is { } owned)
+        {
+            foreach (int idx in owned)
+            {
+                if (Get(idx) is { } a)
+                {
+                    list.Add(a);
+                }
             }
         }
 
@@ -414,8 +431,65 @@ public sealed class AccessibilityTree
         set => _orderStale = value;
     }
 
-    /// <summary>Works out every node's position and place in the focus order, once, for a tree a patch changed the shape of.</summary>
-    internal void EnsureOrder() => _ = Nodes;
+    private int[]? _idRank;
+    private int[]? _focusRank;
+
+    /// <summary>
+    /// Works out the position and the place in the focus order of one node of a tree a patch changed the shape of, without walking the tree: the
+    /// nodes stand in the order of their DOM nodes (a patched tree has no <c>aria-owns</c>, shadow tree or positive <c>tabindex</c>), so a node's
+    /// position is the number of nodes whose DOM node comes before its own. The counts are one pass over the slots, made the first time a position is
+    /// read, and then every read is a lookup, so reading a few nodes after an edit does not wrap or visit the rest of the page.
+    /// </summary>
+    internal void Place(AxNode n)
+    {
+        if (!n.IsOrderStale)
+        {
+            return;
+        }
+
+        lock (_lazyLock)
+        {
+            if (!n.IsOrderStale)
+            {
+                return;
+            }
+
+            if (_nodes is not null)
+            {
+                // The full list was made: it has numbered every node already.
+                n.OrderStale = false;
+                return;
+            }
+
+            int[] idRank = _idRank ??= CountSlots(false);
+            int at = n.DomNode.Index;
+            n.Id = idRank[at];
+            if (n.Kind == AxNodeKind.Element && n.FocusRaw.SequentialIndex >= 0)
+            {
+                int[] focusRank = _focusRank ??= CountSlots(true);
+                n.Focus = n.FocusRaw with { SequentialIndex = focusRank[at] };
+            }
+
+            n.OrderStale = false;
+        }
+    }
+
+    // For each DOM index, how many earlier slots hold a node (or, for the focus order, a node that takes part in it).
+    private int[] CountSlots(bool focus)
+    {
+        var rank = new int[_byDom.Length];
+        int count = 0;
+        for (int i = 0; i < rank.Length; i++)
+        {
+            rank[i] = count;
+            if (_byDom[i] is { } x && (!focus || (x.Kind == AxNodeKind.Element && x.FocusRaw.SequentialIndex >= 0)))
+            {
+                count++;
+            }
+        }
+
+        return rank;
+    }
 
     private IReadOnlyList<AxNode> LoadNodes()
     {
@@ -1034,6 +1108,9 @@ public sealed class AccessibilityTree
         new(Document, Styles, _hidden, _roles, _owns, Options, new CounterResolver(Document, Styles, _hidden), default);
 
     internal void Register(Node dom, AxNode node) => _byDom[dom.Index] = node;
+
+    /// <summary>Takes a document node out of the tree: it has no tree node any more.</summary>
+    internal void Unregister(int domIndex) => _byDom[domIndex] = null;
 
     internal string? LocatorOf(Node element)
     {

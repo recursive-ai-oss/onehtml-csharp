@@ -34,7 +34,7 @@ internal static class GridPositions
     private static bool IsNative(AxNode n, string a, string b) =>
         n.DomNode is { Namespace: ElementNamespace.Html } d && (d.LocalName == a || d.LocalName == b);
 
-    private static void One(AxNode table)
+    internal static void One(AxNode table)
     {
         var rows = new List<(AxNode Row, AxNode? Group, bool Foot)>();
         Collect(table, null, rows);
@@ -73,7 +73,7 @@ internal static class GridPositions
 
             group = g;
             int rowIndex = row.States.RowIndex ?? prevRow + 1;
-            row.States.RowIndex ??= rowIndex;
+            row.States.FillRowIndex(rowIndex);
             prevRow = rowIndex;
 
             int remaining = 0;
@@ -112,12 +112,12 @@ internal static class GridPositions
                     }
                 }
 
-                s.ColIndex ??= col + 1;
-                s.RowIndex ??= rowIndex;
+                s.FillColIndex(col + 1);
+                s.FillRowIndex(rowIndex);
                 if (native)
                 {
-                    s.ColSpan ??= cs;
-                    s.RowSpan ??= rawRs;
+                    s.FillColSpan(cs);
+                    s.FillRowSpan(rawRs);
                 }
 
                 if (col + cs > 100_000)
@@ -148,8 +148,8 @@ internal static class GridPositions
             }
         }
 
-        table.States.RowCount ??= ordered.Count;
-        table.States.ColCount ??= columns;
+        table.States.FillRowCount(ordered.Count);
+        table.States.FillColCount(columns);
     }
 
     // Rows of this table: through groups, generic wrappers and ignored nodes, not into a nested table.

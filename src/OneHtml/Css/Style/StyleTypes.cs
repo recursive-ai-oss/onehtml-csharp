@@ -486,7 +486,13 @@ internal sealed class ShapeSeed
     public required int[] Moved { get; init; }
 
     public required int[] Parents { get; init; }
+
+    /// <summary>The places in the child lists where element siblings were added, removed or moved, or null when they are not known (the whole child list of each touched parent is then restyled).</summary>
+    public ShapeGap[]? Gaps { get; init; }
 }
+
+/// <summary>A place in a child list an edit changed: the element siblings now on each side of it (indexes in the new document, -1 at the end of the list), and the local name of the element that came or went.</summary>
+internal readonly record struct ShapeGap(int Before, int After, string? Type);
 
 /// <summary>How a property's computed value was specified (see <see cref="ComputedStyle.GetSpecified(string)"/>).</summary>
 public enum SpecifiedKind : byte

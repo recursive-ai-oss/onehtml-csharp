@@ -192,8 +192,170 @@ public static class DocumentStylesMutation
             OldToNew = oldToNew,
             SheetsChanged = sheets || changes.AdoptedStyleSheetsChanged.Count > 0,
             FlatSeeds = flat.Count > 0 ? flat : null,
-            Seed = new ShapeSeed { Inserted = [.. inserted], Moved = [.. moved], Parents = [.. parents] },
+            Seed = new ShapeSeed { Inserted = [.. inserted], Moved = [.. moved], Parents = [.. parents], Gaps = BuildGaps(changes, from, to) },
         };
+    }
+
+    // Where in the child lists the elements came, went or moved, with the element siblings now on each side (see ShapeGap). Null when a
+    // neighbour cannot be placed in the new document, which makes the restyle look at every child of the touched parents instead.
+    private static ShapeGap[]? BuildGaps(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to)
+    {
+        Arena na = to.Document.Arena;
+        Arena oa = from.Document.Arena;
+        var gaps = new List<ShapeGap>();
+
+        // Siblings at the start of the batch that are gone from their place by its end: an edit's old neighbour may itself have been removed or moved.
+        var chain = new Dictionary<ulong, (MutableNode Prev, MutableNode Next)>();
+        foreach (RemovedNode n in changes.Removed)
+        {
+            chain[n.Node.Key] = (n.OldPreviousSibling, n.OldNextSibling);
+        }
+
+        foreach (MovedNode n in changes.Moved)
+        {
+            chain[n.Node.Key] = (n.OldPreviousSibling, n.OldNextSibling);
+        }
+
+        int ElemBefore(int i)
+        {
+            for (; i >= 0; i = na.Prev[i])
+            {
+                if (na.Kind[i] == (byte)NodeKind.Element)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        int ElemAfter(int i)
+        {
+            for (; i >= 0; i = na.Next[i])
+            {
+                if (na.Kind[i] == (byte)NodeKind.Element)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        bool Placed(MutableNode n, out int i)
+        {
+            i = n.IsNull ? -1 : to.IndexOf(n.Key);
+            return i >= 0;
+        }
+
+        // The gap left where a node stood: right after its nearest old previous sibling still in place, and right before its nearest old next sibling.
+        bool Left(MutableNode oldParent, MutableNode oldPrev, MutableNode oldNext, string? type)
+        {
+            if (!Placed(oldParent, out int parent))
+            {
+                return true;
+            }
+
+            MutableNode before = oldPrev, after = oldNext;
+            for (int guard = 0; !before.IsNull && chain.TryGetValue(before.Key, out var rec); guard++)
+            {
+                before = rec.Prev;
+                if (guard > chain.Count)
+                {
+                    return false;
+                }
+            }
+
+            for (int guard = 0; !after.IsNull && chain.TryGetValue(after.Key, out var rec); guard++)
+            {
+                after = rec.Next;
+                if (guard > chain.Count)
+                {
+                    return false;
+                }
+            }
+
+            if (before.IsNull)
+            {
+                gaps.Add(new ShapeGap(-1, ElemAfter(na.First[parent]), type));
+            }
+            else if (Placed(before, out int bi))
+            {
+                gaps.Add(new ShapeGap(ElemBefore(bi), ElemAfter(na.Next[bi]), type));
+            }
+            else
+            {
+                return false;
+            }
+
+            if (after.IsNull)
+            {
+                gaps.Add(new ShapeGap(ElemBefore(na.Last[parent]), -1, type));
+            }
+            else if (Placed(after, out int ai))
+            {
+                gaps.Add(new ShapeGap(ElemBefore(na.Prev[ai]), ElemAfter(ai), type));
+            }
+            else
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        // The gap of a node now in place.
+        void Arrived(int i)
+        {
+            gaps.Add(new ShapeGap(ElemBefore(na.Prev[i]), ElemAfter(na.Next[i]), new Node(to.Document, i).LocalName));
+        }
+
+        // Text and comments take no part in positions among elements; only :empty reads them, and the parents are seeded for that.
+        foreach (InsertedNode n in changes.Inserted)
+        {
+            if (!Placed(n.Node, out int i))
+            {
+                return null;
+            }
+
+            if (na.Kind[i] == (byte)NodeKind.Element)
+            {
+                Arrived(i);
+            }
+        }
+
+        foreach (MovedNode n in changes.Moved)
+        {
+            if (!Placed(n.Node, out int i))
+            {
+                return null;
+            }
+
+            if (na.Kind[i] == (byte)NodeKind.Element)
+            {
+                Arrived(i);
+                if (!Left(n.OldParent, n.OldPreviousSibling, n.OldNextSibling, new Node(to.Document, i).LocalName))
+                {
+                    return null;
+                }
+            }
+        }
+
+        foreach (RemovedNode n in changes.Removed)
+        {
+            int oi = from.IndexOf(n.Node.Key);
+            if (oi < 0)
+            {
+                return null;
+            }
+
+            if (oa.Kind[oi] == (byte)NodeKind.Element && !Left(n.OldParent, n.OldPreviousSibling, n.OldNextSibling, new Node(from.Document, oi).LocalName))
+            {
+                return null;
+            }
+        }
+
+        return [.. gaps];
     }
 }
 

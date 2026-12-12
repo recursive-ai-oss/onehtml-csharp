@@ -237,6 +237,7 @@ internal sealed class StyleEngine
         UsesHas = sum.UsesHas;
         UsesStructure = sum.UsesStructure;
         UsesStructureBelow = sum.UsesStructureBelow;
+        StructureNeeds = sum.Needs;
         HasSideways = sum.HasSideways;
         HasBoundedRules = sum.Bounded;
         HasUnboundedRules = sum.Unbounded;
@@ -249,6 +250,7 @@ internal sealed class StyleEngine
         public bool UsesHas;
         public bool UsesStructure;
         public bool UsesStructureBelow;
+        public StructureNeeds Needs;
         public bool HasSideways;
         public List<StyleRule> Bounded = [];
         public List<StyleRule> Unbounded = [];
@@ -259,6 +261,7 @@ internal sealed class StyleEngine
             UsesHas = UsesHas,
             UsesStructure = UsesStructure,
             UsesStructureBelow = UsesStructureBelow,
+            Needs = Needs,
             HasSideways = HasSideways,
             Bounded = [.. Bounded],
             Unbounded = [.. Unbounded],
@@ -277,6 +280,14 @@ internal sealed class StyleEngine
             if ((deps & SelectorDependencies.Has) != 0)
             {
                 ClassifyHasRule(r, sum);
+            }
+
+            if ((deps & PositionDeps) != 0)
+            {
+                foreach (ComplexSelector cs in r.Selectors.Items)
+                {
+                    sum.Needs |= NeedsOf(cs);
+                }
             }
 
             if (!sum.UsesStructureBelow)
@@ -388,6 +399,64 @@ internal sealed class StyleEngine
     // A selector like "li:last-child a" or "li + li > a" reads the position of an element it then reaches below; inserting or
     // removing a sibling changes what the descendants of the siblings match, not just what the siblings match. A position
     // test on the subject alone ("li:last-child") has no such reach. Nested selector arguments count (":is(li + li a)").
+    // Which neighbours an element added, removed or moved among its siblings can change the match of (Selectors 4 sections 14 and 16): the
+    // first/last/only pseudo-classes read only the end of the list, "+" the next element, and "~" and the nth-* family every element on one side.
+    // Arguments of :is(), :not(), :has() and "of S" count, since they are matched on the same siblings.
+    internal static StructureNeeds NeedsOf(ComplexSelector cs, bool outer = false)
+    {
+        StructureNeeds needs = StructureNeeds.None;
+        foreach (Combinator comb in cs.Combs)
+        {
+            if (comb == Combinator.NextSibling)
+            {
+                needs |= StructureNeeds.Next;
+            }
+            else if (comb == Combinator.SubsequentSibling)
+            {
+                needs |= StructureNeeds.Later;
+            }
+        }
+
+        for (int j = 0; j < cs.Compounds.Length; j++)
+        {
+            // An :empty that is not on the subject changes what the siblings after it and the elements below it match.
+            bool nonSubject = outer || j < cs.Compounds.Length - 1;
+            foreach (Simple part in cs.Compounds[j].Parts)
+            {
+                if (part.Kind == SimpleKind.PseudoClass)
+                {
+                    needs |= part.Pseudo switch
+                    {
+                        PseudoKind.FirstChild or PseudoKind.LastChild or PseudoKind.OnlyChild => StructureNeeds.Edge,
+                        PseudoKind.FirstOfType or PseudoKind.LastOfType or PseudoKind.OnlyOfType => StructureNeeds.EdgeOfType,
+                        PseudoKind.Empty => nonSubject ? StructureNeeds.Empty | StructureNeeds.EmptyReach : StructureNeeds.Empty,
+                        _ => StructureNeeds.None,
+                    };
+                }
+                else if (part.Kind == SimpleKind.Nth)
+                {
+                    needs |= part.Nth is NthKind.Child or NthKind.OfType ? StructureNeeds.Later : StructureNeeds.Earlier;
+                }
+
+                if (part.Sub is { } sub)
+                {
+                    foreach (ComplexSelector item in sub.Items)
+                    {
+                        needs |= NeedsOf(item, nonSubject);
+                    }
+                }
+            }
+        }
+
+        // A position dependency this walk does not know by name is treated as reading everything.
+        if (needs == StructureNeeds.None && (cs.Deps & PositionDeps) != 0)
+        {
+            needs = StructureNeeds.All;
+        }
+
+        return needs;
+    }
+
     private static bool StructureReachesBelow(ComplexSelector cs)
     {
         if ((cs.Deps & PositionDeps) == 0)
@@ -492,6 +561,9 @@ internal sealed class StyleEngine
 
     /// <summary>True when some selector reads positions or siblings and then reaches below the element, so a change of the tree shape can change what the descendants of neighbours match.</summary>
     public bool UsesStructureBelow { get; }
+
+    /// <summary>What the rules read of an element's place among its siblings.</summary>
+    internal StructureNeeds StructureNeeds { get; }
 
     public int StyleCount => _cache.Count;
 
@@ -2656,4 +2728,34 @@ internal sealed class StyleEngine
 
         return BaseLength with { FontSize = px, RootFontSize = parent is null ? px : rootPx };
     }
+}
+
+/// <summary>What a rule set reads of an element's place among its siblings (see <see cref="StyleEngine.NeedsOf"/>).</summary>
+[Flags]
+internal enum StructureNeeds : byte
+{
+    None = 0,
+
+    /// <summary><c>:first-child</c>, <c>:last-child</c>, <c>:only-child</c>.</summary>
+    Edge = 1,
+
+    /// <summary><c>:first-of-type</c>, <c>:last-of-type</c>, <c>:only-of-type</c>.</summary>
+    EdgeOfType = 2,
+
+    /// <summary>The <c>+</c> combinator.</summary>
+    Next = 4,
+
+    /// <summary>The <c>~</c> combinator, <c>:nth-child()</c> and <c>:nth-of-type()</c>: every later sibling.</summary>
+    Later = 8,
+
+    /// <summary><c>:nth-last-child()</c> and <c>:nth-last-of-type()</c>: every earlier sibling.</summary>
+    Earlier = 16,
+
+    /// <summary><c>:empty</c>.</summary>
+    Empty = 32,
+
+    /// <summary><c>:empty</c> on something other than the subject.</summary>
+    EmptyReach = 64,
+
+    All = Edge | EdgeOfType | Next | Later | Earlier | Empty | EmptyReach,
 }

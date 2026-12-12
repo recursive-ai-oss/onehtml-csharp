@@ -29,6 +29,28 @@ public static class RoleComputer
         return new Pass(document, options ?? new RoleOptions(), cancellationToken).Run();
     }
 
+    /// <summary>
+    /// The map of a document of the same shape as <paramref name="seed"/>'s with the listed elements computed again; every other element keeps the
+    /// seed's result. <paramref name="needsNameProbe"/> is set when one of the elements it ran (or an ancestor) has a role that depends on its
+    /// accessible name, which this cannot decide: the result is then not to be used. Null when an element has a different number of findings than before.
+    /// </summary>
+    internal static RoleMap? Reprocess(RoleMap seed, Document document, Selectors.FormStateOverrides? formState, IReadOnlyList<int> elements, CancellationToken cancellationToken, out bool needsNameProbe)
+    {
+        bool probed = false;
+        var options = new RoleOptions
+        {
+            FormState = formState,
+            HasAccessibleName = _ =>
+            {
+                probed = true;
+                return false;
+            },
+        };
+        RoleMap? map = new Pass(document, options, seed, cancellationToken).Patch(elements);
+        needsNameProbe = probed;
+        return map;
+    }
+
     /// <summary>The role name as Core-AAM's computed role gives it; see <see cref="NodeRole.ComputedRole"/>.</summary>
     /// <param name="role">A role.</param>
     public static string ComputedRoleName(AriaRole role)
@@ -128,14 +150,18 @@ public static class RoleComputer
         private readonly RoleOptions _options;
         private readonly CancellationToken _ct;
         private readonly int _n;
-        private readonly AriaRole?[] _role;
-        private readonly AriaRole?[] _explicit;
-        private readonly AriaRole?[] _implicit;
-        private readonly AriaRole?[] _whenNamed;
-        private readonly byte[] _origin;
-        private readonly byte[] _flags;
-        private readonly int[] _diagStart;
-        private readonly int[] _diagCount;
+        private readonly Chunked<AriaRole?> _role;
+        private readonly Chunked<AriaRole?> _explicit;
+        private readonly Chunked<AriaRole?> _implicit;
+        private readonly Chunked<AriaRole?> _whenNamed;
+        private readonly Chunked<byte> _origin;
+        private readonly Chunked<byte> _flags;
+        private readonly Chunked<int> _diagStart;
+        private readonly Chunked<int> _diagCount;
+        // When patching: the earlier map's findings, copied, with a patched element's findings written over its own place; false once a
+        // patched element has a different number of findings than before, which would move every later element's.
+        private RoleDiagnostic[]? _patchDiagnostics;
+        private bool _diagnosticsShifted;
         private readonly List<RoleDiagnostic> _allDiagnostics = new();
         private readonly List<RoleDiagnostic> _scratch = new();
         private Frame[] _stack = new Frame[64];
@@ -146,14 +172,75 @@ public static class RoleComputer
             _options = options;
             _ct = ct;
             _n = doc.NodeCount;
-            _role = new AriaRole?[_n];
-            _explicit = new AriaRole?[_n];
-            _implicit = new AriaRole?[_n];
-            _whenNamed = new AriaRole?[_n];
-            _origin = new byte[_n];
-            _flags = new byte[_n];
-            _diagStart = new int[_n];
-            _diagCount = new int[_n];
+            _role = new Chunked<AriaRole?>(_n);
+            _explicit = new Chunked<AriaRole?>(_n);
+            _implicit = new Chunked<AriaRole?>(_n);
+            _whenNamed = new Chunked<AriaRole?>(_n);
+            _origin = new Chunked<byte>(_n);
+            _flags = new Chunked<byte>(_n);
+            _diagStart = new Chunked<int>(_n);
+            _diagCount = new Chunked<int>(_n);
+        }
+
+        /// <summary>A pass that starts from the arrays of an earlier map of a document of the same shape, to recompute some elements of it.</summary>
+        public Pass(Document doc, RoleOptions options, RoleMap seed, CancellationToken ct)
+        {
+            _doc = doc;
+            _options = options;
+            _ct = ct;
+            _n = doc.NodeCount;
+            _role = seed._role.Share();
+            _explicit = seed._explicit.Share();
+            _implicit = seed._implicit.Share();
+            _whenNamed = seed._whenNamed.Share();
+            _origin = seed._origin.Share();
+            _flags = seed._flags.Share();
+            _diagStart = seed._diagStart.Share();
+            _diagCount = seed._diagCount.Share();
+            _patchDiagnostics = (RoleDiagnostic[])seed._diagnostics.Clone();
+        }
+
+        /// <summary>
+        /// Recomputes the listed elements (ascending, parents before children) with the state their ancestors hand down, which is worked out
+        /// by running the ancestors too without storing their results. The state that depends on earlier siblings (the first <c>summary</c> of
+        /// a <c>details</c>, the first <c>legend</c> of a disabled <c>fieldset</c>) is not reproduced: callers keep those elements out.
+        /// </summary>
+        public RoleMap? Patch(IReadOnlyList<int> elements)
+        {
+            var need = new SortedSet<int>(elements);
+            foreach (int e in elements)
+            {
+                for (Node a = _doc.GetNode(e).FlatParent; !a.IsNull && a.Index != 0; a = a.FlatParent)
+                {
+                    if (!need.Add(a.Index))
+                    {
+                        break;
+                    }
+                }
+            }
+
+            var write = new HashSet<int>(elements);
+            var frames = new Dictionary<int, Frame>();
+            foreach (int idx in need)
+            {
+                Node n = _doc.GetNode(idx);
+                if (!n.IsElement)
+                {
+                    continue;
+                }
+
+                Frame parent = default;
+                Node p = n.FlatParent;
+                if (p.IsElement)
+                {
+                    frames.TryGetValue(p.Index, out parent);
+                }
+
+                ProcessElement(n, ref parent, out Frame child, write.Contains(idx));
+                frames[idx] = child;
+            }
+
+            return _diagnosticsShifted ? null : new RoleMap(_doc, _role, _explicit, _implicit, _whenNamed, _origin, _flags, _diagStart, _diagCount, _patchDiagnostics!);
         }
 
         public RoleMap Run()
@@ -225,7 +312,7 @@ public static class RoleComputer
             }
         }
 
-        private void ProcessElement(Node n, ref Frame parent, out Frame child)
+        private void ProcessElement(Node n, ref Frame parent, out Frame child, bool write = true)
         {
             int i = n.Index;
             bool html = n.Namespace == ElementNamespace.Html;
@@ -488,8 +575,33 @@ public static class RoleComputer
 
             CheckAttributes(n, attrs, ownRole, origin == RoleOrigin.Explicit && !explicitPresentational ? explicitRole : null, implicitResolved, focusable);
 
+            if (!write)
+            {
+                return;
+            }
+
             int max = Math.Max(1, _options.MaxDiagnosticsPerElement);
             int keep = Math.Min(_scratch.Count, max);
+            if (_patchDiagnostics is not null)
+            {
+                // A patch writes the findings over the element's own place; a different number would move the places of all that follow.
+                if (keep != _diagCount[i])
+                {
+                    _diagnosticsShifted = true;
+                    return;
+                }
+
+                int at = _diagStart[i];
+                for (int k = 0; k < keep; k++)
+                {
+                    _patchDiagnostics[at + k] = _scratch.Count > max && k == max - 1
+                        ? new RoleDiagnostic(RoleDiagnosticKind.LimitExceeded, null, null, "More diagnostics were found than the limit keeps.")
+                        : _scratch[k];
+                }
+
+                goto writeRole;
+            }
+
             _diagStart[i] = _allDiagnostics.Count;
             if (_scratch.Count > max)
             {
@@ -503,6 +615,8 @@ public static class RoleComputer
             }
 
             _diagCount[i] = keep;
+
+        writeRole:
 
             _role[i] = role;
             _explicit[i] = explicitRole;

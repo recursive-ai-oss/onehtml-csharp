@@ -19,7 +19,13 @@ namespace RecursiveAI.OneHtml.Accessibility;
 /// </summary>
 public sealed class AccessibilityTree
 {
-    private readonly AxNode?[] _byDom;
+    private Chunked<AxNode?> _byDom;
+    private readonly bool _patched;
+    private System.Collections.Concurrent.ConcurrentDictionary<int, AxNode>? _wrapped;
+    private readonly object _lazyLock = new();
+    private IReadOnlyList<AxNode>? _nodes;
+    private IReadOnlyList<AxNode>? _focusOrder;
+    private IReadOnlyList<AxDiagnostic>? _diagnostics;
     private readonly HiddenMap _hidden;
     private readonly RoleMap _roles;
     private readonly OwnsMap _owns;
@@ -34,9 +40,35 @@ public sealed class AccessibilityTree
         Options = options;
         _hidden = hidden;
         _roles = roles;
-        _byDom = new AxNode?[document.NodeCount];
+        _byDom = new Chunked<AxNode?>(document.NodeCount);
         _locators = new Lazy<LocatorGenerator>(() => new LocatorGenerator(document), LazyThreadSafetyMode.ExecutionAndPublication);
     }
+
+    /// <summary>
+    /// A tree made by patching an earlier one: its node slots start as the earlier tree's nodes, which are wrapped into nodes of this tree
+    /// when they are first asked for, and the lists of all nodes, the focus order and the findings are worked out when first read.
+    /// </summary>
+    internal AccessibilityTree(Document document, DocumentStyles styles, AccessibilityOptions options, HiddenMap hidden, RoleMap roles, OwnsMap owns, Chunked<AxNode?> byDom)
+        : this(document, styles, options, hidden, roles, owns, byDom, true)
+    {
+    }
+
+    private AccessibilityTree(Document document, DocumentStyles styles, AccessibilityOptions options, HiddenMap hidden, RoleMap roles, OwnsMap owns, Chunked<AxNode?> byDom, bool patched)
+    {
+        _owns = owns;
+        Document = document;
+        Styles = styles;
+        Options = options;
+        _hidden = hidden;
+        _roles = roles;
+        _byDom = byDom;
+        _patched = patched;
+        _wrapped = patched ? new() : null;
+        _locators = new Lazy<LocatorGenerator>(() => new LocatorGenerator(document), LazyThreadSafetyMode.ExecutionAndPublication);
+    }
+
+    /// <summary>What a later update needs to know about this tree to patch it instead of rebuilding; set by the builder.</summary>
+    internal PatchProfile? Profile { get; set; }
 
     /// <summary>The document the tree describes.</summary>
     public Document Document { get; }
@@ -54,13 +86,25 @@ public sealed class AccessibilityTree
     public AxNode Root { get; internal set; } = null!;
 
     /// <summary>Every node in tree order (depth first, children in order), the root first. <see cref="AxNode.Id"/> is the index.</summary>
-    public IReadOnlyList<AxNode> Nodes { get; internal set; } = [];
+    public IReadOnlyList<AxNode> Nodes
+    {
+        get => _nodes ?? LoadNodes();
+        internal set => _nodes = value;
+    }
 
     /// <summary>The nodes sequential keyboard navigation visits, in order (positive <c>tabindex</c> first, then document order).</summary>
-    public IReadOnlyList<AxNode> FocusOrder { get; internal set; } = [];
+    public IReadOnlyList<AxNode> FocusOrder
+    {
+        get => _focusOrder ?? LoadFocusOrder();
+        internal set => _focusOrder = value;
+    }
 
     /// <summary>Every finding, in tree order, those of the tree as a whole last.</summary>
-    public IReadOnlyList<AxDiagnostic> Diagnostics { get; internal set; } = [];
+    public IReadOnlyList<AxDiagnostic> Diagnostics
+    {
+        get => _diagnostics ?? LoadDiagnostics();
+        internal set => _diagnostics = value;
+    }
 
     /// <summary>True when a limit stopped some computation, so some names are incomplete; see the <see cref="AxDiagnosticKind.LimitExceeded"/> diagnostics.</summary>
     public bool LimitReached { get; internal set; }
@@ -128,7 +172,182 @@ public sealed class AccessibilityTree
 
     internal OwnsMap OwnsMap => _owns;
 
-    internal AxNode? FindByIndex(int domIndex) => domIndex >= 0 && domIndex < _byDom.Length ? _byDom[domIndex] : null;
+    internal AxNode? FindByIndex(int domIndex) => domIndex >= 0 && domIndex < _byDom.Length ? Get(domIndex) : null;
+
+    /// <summary>The slots of the DOM nodes' tree nodes, shared, for a patch to start from.</summary>
+    internal Chunked<AxNode?> ShareSlots() => _byDom.Share();
+
+    /// <summary>The tree node of a DOM node of this document, wrapping an earlier tree's node into this tree the first time.</summary>
+    internal AxNode? Get(int domIndex)
+    {
+        AxNode? x = _byDom[domIndex];
+        if (x is null || ReferenceEquals(x.Tree, this))
+        {
+            return x;
+        }
+
+        System.Collections.Concurrent.ConcurrentDictionary<int, AxNode> wrapped = _wrapped!;
+        return wrapped.TryGetValue(domIndex, out AxNode? w) ? w : wrapped.GetOrAdd(domIndex, Wrap(domIndex, x));
+    }
+
+    /// <summary>
+    /// A node of this tree for an earlier tree's node of the same DOM node, whose computed values still hold: the roles, names, states and
+    /// the rest are the earlier node's, the hidden status is read from this tree's map, and the parent and the children come from the document.
+    /// </summary>
+    private AxNode Wrap(int domIndex, AxNode f)
+    {
+        Node dom = Document.GetNode(domIndex);
+        var n = new AxNode(this, f.Id, f.Kind, dom)
+        {
+            Role = f.Role,
+            AriaRole = f.AriaRole,
+            RoleOrigin = f.RoleOrigin,
+            InternalRole = f.InternalRole,
+            Name = f.Name,
+            Description = f.Description,
+            IsIgnored = f.IsIgnored,
+            IgnoredReasons = f.IgnoredReasons,
+            Hidden = _hidden.Get(dom),
+            States = f.States,
+            Relations = f.Relations,
+            Focus = f.Focus,
+            AriaDisabledChain = f.AriaDisabledChain,
+            IsAutofocus = f.IsAutofocus,
+            NativeLabels = f.NativeLabels,
+        };
+        if (f.Diagnostics.Count > 0)
+        {
+            // The findings of a node name the node itself, which is a node of the other document in the copy.
+            var list = new List<AxDiagnostic>(f.Diagnostics.Count);
+            foreach (AxDiagnostic d in f.Diagnostics)
+            {
+                list.Add(d with { Node = dom });
+            }
+
+            n.Diagnostics = list;
+        }
+
+        if (f.Kind != AxNodeKind.Document)
+        {
+            Node parent = dom.FlatParent;
+            n.Parent = parent.IsNull ? null : Get(parent.Index);
+        }
+
+        n.LazyChildren = true;
+        return n;
+    }
+
+    /// <summary>The children of a node of a patched tree: the nodes of the DOM children that have one, in document order.</summary>
+    internal IReadOnlyList<AxNode> ChildrenOf(AxNode parent)
+    {
+        var list = new List<AxNode>();
+        for (Node c = parent.DomNode.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
+        {
+            if (Get(c.Index) is { } a)
+            {
+                list.Add(a);
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>Gives every node its own object in this tree and its own slots, so the earlier trees the slots pointed into can go.</summary>
+    internal void Flatten()
+    {
+        var own = new Chunked<AxNode?>(_byDom.Length);
+        for (int i = 0; i < _byDom.Length; i++)
+        {
+            own[i] = Get(i);
+        }
+
+        _byDom = own;
+        _wrapped = new();
+    }
+
+    private IReadOnlyList<AxNode> LoadNodes()
+    {
+        if (!_patched)
+        {
+            return [];
+        }
+
+        lock (_lazyLock)
+        {
+            if (_nodes is null)
+            {
+                var order = new List<AxNode>();
+                var stack = new Stack<AxNode>();
+                stack.Push(Root);
+                while (stack.Count > 0)
+                {
+                    AxNode n = stack.Pop();
+                    order.Add(n);
+                    IReadOnlyList<AxNode> ch = n.Children;
+                    for (int i = ch.Count - 1; i >= 0; i--)
+                    {
+                        stack.Push(ch[i]);
+                    }
+                }
+
+                _nodes = order;
+            }
+
+            return _nodes;
+        }
+    }
+
+    private IReadOnlyList<AxNode> LoadFocusOrder()
+    {
+        if (!_patched)
+        {
+            return [];
+        }
+
+        lock (_lazyLock)
+        {
+            if (_focusOrder is null)
+            {
+                var list = new List<AxNode>();
+                foreach (AxNode n in Nodes)
+                {
+                    if (n.Kind == AxNodeKind.Element && n.Focus.SequentialIndex >= 0)
+                    {
+                        list.Add(n);
+                    }
+                }
+
+                list.Sort((a, b) => a.Focus.SequentialIndex.CompareTo(b.Focus.SequentialIndex));
+                _focusOrder = list;
+            }
+
+            return _focusOrder;
+        }
+    }
+
+    private IReadOnlyList<AxDiagnostic> LoadDiagnostics()
+    {
+        if (!_patched)
+        {
+            return [];
+        }
+
+        lock (_lazyLock)
+        {
+            if (_diagnostics is null)
+            {
+                var all = new List<AxDiagnostic>();
+                foreach (AxNode n in Nodes)
+                {
+                    all.AddRange(n.Diagnostics);
+                }
+
+                _diagnostics = all;
+            }
+
+            return _diagnostics;
+        }
+    }
 
     internal DependencyIndex Dependencies(int maxReferences, CancellationToken ct)
     {
@@ -374,8 +593,12 @@ public sealed class AccessibilityTree
         return Context.FormState.Equals(formState) ? this : WithContext(Context.WithFormState(formState), cancellationToken);
     }
 
-    private AccessibilityTree UpdateCore(Document newDocument, ChangeSet? changes, RestyleResult restyle, RenderedFacts? facts, CancellationToken ct)
+    private AccessibilityTree UpdateCore(Document newDocument, ChangeSet? changes, RestyleResult restyle, RenderedFacts? facts, CancellationToken ct) =>
+        UpdateCore(newDocument, changes, restyle, facts, ct, out _);
+
+    private AccessibilityTree UpdateCore(Document newDocument, ChangeSet? changes, RestyleResult restyle, RenderedFacts? facts, CancellationToken ct, out List<(AxNode Before, AxNode After)>? patched)
     {
+        patched = null;
         ArgumentNullException.ThrowIfNull(restyle);
         if (!ReferenceEquals(restyle.Styles.Document, newDocument))
         {
@@ -388,13 +611,29 @@ public sealed class AccessibilityTree
         }
 
         string? reason = restyle.FullRecompute ? "the restyle recomputed every style" : null;
+        string? declined = null;
+        if (reason is null && changes is not null && facts is null && Options.Facts is null)
+        {
+            AccessibilityTree? p = TreeBuilder.TryPatch(this, newDocument, changes, restyle, ct, out declined, out patched);
+            if (p is not null)
+            {
+                return p;
+            }
+        }
+
         var seeds = new List<int>(restyle.RestyledElements);
         if (restyle.PseudoElementsMayDiffer is { } pseudo)
         {
             seeds.AddRange(pseudo);
         }
 
-        return Next(newDocument, changes, restyle.Styles, seeds, reason, facts, ct);
+        AccessibilityTree next = Next(newDocument, changes, restyle.Styles, seeds, reason, facts, ct);
+        if (declined is not null && next.UpdateInfo is { } info)
+        {
+            next.UpdateInfo = info with { PatchDeclined = declined };
+        }
+
+        return next;
     }
 
     internal static bool UsesReferenceTargets(Document doc)
@@ -471,7 +710,7 @@ public sealed class AccessibilityTree
             throw new ArgumentException("The node is not from this tree's document.", nameof(node));
         }
 
-        return _byDom[node.Index];
+        return Get(node.Index);
     }
 
     /// <summary>Hidden status of any element or text node of the document, including nodes that have no tree node because they are not rendered.</summary>
@@ -531,8 +770,8 @@ public sealed class AccessibilityTree
 
         WorkingSnapshot to = commit.GetSnapshot(cancellationToken);
         ChangeSet set = commit.Changes.ToChangeSet(previous, to, cancellationToken);
-        AccessibilityTree next = UpdateCore(to.Document, set, restyle, null, cancellationToken);
-        return new AxUpdate(next, WithInfo(AxChanges.Compute(this, next, set), next));
+        AccessibilityTree next = UpdateCore(to.Document, set, restyle, null, cancellationToken, out List<(AxNode Before, AxNode After)>? pairs);
+        return new AxUpdate(next, WithInfo(pairs is not null ? AxChanges.FromPatch(this, next, pairs) : AxChanges.Compute(this, next, set), next));
     }
 
     /// <summary>
@@ -564,8 +803,8 @@ public sealed class AccessibilityTree
         }
 
         ChangeSet set = changes.ToChangeSet(from, to, cancellationToken);
-        AccessibilityTree next = UpdateCore(to.Document, set, restyle, null, cancellationToken);
-        return new AxUpdate(next, WithInfo(AxChanges.Compute(this, next, set), next));
+        AccessibilityTree next = UpdateCore(to.Document, set, restyle, null, cancellationToken, out List<(AxNode Before, AxNode After)>? pairs);
+        return new AxUpdate(next, WithInfo(pairs is not null ? AxChanges.FromPatch(this, next, pairs) : AxChanges.Compute(this, next, set), next));
     }
 
     private static AxChanges WithInfo(AxChanges changes, AccessibilityTree next)

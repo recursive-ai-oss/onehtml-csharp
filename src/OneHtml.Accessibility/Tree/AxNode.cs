@@ -39,6 +39,7 @@ public sealed class AxNode
     private IReadOnlyList<AxDiagnostic> _diagnostics = [];
     private IReadOnlyList<string> _ignoredReasons = [];
     private AxStates? _states;
+    private bool _lazyChildren;
 
     internal AxNode(AccessibilityTree tree, int id, AxNodeKind kind, Node dom)
     {
@@ -61,7 +62,32 @@ public sealed class AxNode
     public AxNode? Parent { get; internal set; }
 
     /// <summary>The children in tree order: the DOM children that were not adopted by another element, then the elements this one owns, in the order of <c>aria-owns</c>.</summary>
-    public IReadOnlyList<AxNode> Children { get => _children; internal set => _children = value; }
+    public IReadOnlyList<AxNode> Children
+    {
+        get => Volatile.Read(ref _lazyChildren) ? LoadChildren() : _children;
+        internal set
+        {
+            _children = value;
+            Volatile.Write(ref _lazyChildren, false);
+        }
+    }
+
+    /// <summary>True for a node of an updated tree whose children are worked out from the document the first time they are read.</summary>
+    internal bool LazyChildren
+    {
+        set => Volatile.Write(ref _lazyChildren, value);
+    }
+
+    /// <summary>The tree the node belongs to.</summary>
+    internal AccessibilityTree Tree => _tree;
+
+    private IReadOnlyList<AxNode> LoadChildren()
+    {
+        IReadOnlyList<AxNode> list = _tree.ChildrenOf(this);
+        _children = list;
+        Volatile.Write(ref _lazyChildren, false);
+        return list;
+    }
 
     /// <summary>
     /// The role as Core-AAM's computed role names it (<c>image</c>, <c>none</c>, <c>generic</c>, <c>button</c>, …); static text

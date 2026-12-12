@@ -82,9 +82,15 @@ public sealed class TreeDiff
     public bool IsEmpty => Added.Count == 0 && Removed.Count == 0 && Changed.Count == 0;
 
     /// <summary>The node of the later tree that an earlier node became, or <see langword="null"/> when it was removed.</summary>
-    public AxNode? Counterpart(AxNode before) => Pairing.Forward.GetValueOrDefault(before);
+    public AxNode? Counterpart(AxNode before) => PairForward is not null ? PairForward(before) : Pairing.Forward.GetValueOrDefault(before);
 
     internal NodePairing Pairing { get; init; } = null!;
+
+    /// <summary>The pairing as functions, for trees of one document shape (a patch), which have no table of pairs.</summary>
+    internal Func<AxNode, AxNode?>? PairForward { get; init; }
+
+    /// <summary>The earlier node of a later one, as <see cref="PairForward"/> gives it.</summary>
+    internal Func<AxNode, AxNode?>? PairBackward { get; init; }
 
     /// <summary>Compares two trees.</summary>
     /// <param name="before">The earlier tree.</param>
@@ -131,7 +137,7 @@ public sealed class TreeDiff
         return new TreeDiff(before, after, added, removed, changed) { Pairing = pairing };
     }
 
-    private static List<AxPropertyChange> Compare(AxNode b, AxNode a)
+    internal static List<AxPropertyChange> Compare(AxNode b, AxNode a)
     {
         var l = new List<AxPropertyChange>();
         // The internal role (SvgRoot, sectionheader, LayoutTable...) is what the export shows, so it counts as the role.

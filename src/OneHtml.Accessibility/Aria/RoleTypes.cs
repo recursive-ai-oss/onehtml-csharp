@@ -104,15 +104,15 @@ public sealed class RoleMap
 {
     private static readonly RoleDiagnostic[] s_noDiagnostics = [];
 
-    private readonly AriaRole?[] _role;
-    private readonly AriaRole?[] _explicit;
-    private readonly AriaRole?[] _implicit;
-    private readonly AriaRole?[] _whenNamed;
-    private readonly byte[] _origin;
-    private readonly byte[] _flags;
-    private readonly int[] _diagStart;
-    private readonly int[] _diagCount;
-    private readonly RoleDiagnostic[] _diagnostics;
+    internal readonly Chunked<AriaRole?> _role;
+    internal readonly Chunked<AriaRole?> _explicit;
+    internal readonly Chunked<AriaRole?> _implicit;
+    internal readonly Chunked<AriaRole?> _whenNamed;
+    internal readonly Chunked<byte> _origin;
+    internal readonly Chunked<byte> _flags;
+    internal readonly Chunked<int> _diagStart;
+    internal readonly Chunked<int> _diagCount;
+    internal readonly RoleDiagnostic[] _diagnostics;
 
     internal const byte FlagFocusable = 1;
     internal const byte FlagComputed = 2;
@@ -120,8 +120,8 @@ public sealed class RoleMap
     internal const byte FlagInert = 8;
 
     internal RoleMap(
-        OneHtml.Document document, AriaRole?[] role, AriaRole?[] explicitRole, AriaRole?[] implicitRole, AriaRole?[] whenNamed,
-        byte[] origin, byte[] flags, int[] diagStart, int[] diagCount, RoleDiagnostic[] diagnostics)
+        OneHtml.Document document, Chunked<AriaRole?> role, Chunked<AriaRole?> explicitRole, Chunked<AriaRole?> implicitRole, Chunked<AriaRole?> whenNamed,
+        Chunked<byte> origin, Chunked<byte> flags, Chunked<int> diagStart, Chunked<int> diagCount, RoleDiagnostic[] diagnostics)
     {
         Document = document;
         _role = role;

@@ -262,6 +262,39 @@ value in the other. The order of properties is fixed.
 
 `ReadingView.Diff` is the same for reading steps; see `reading-view.md`.
 
+## Patching after an edit
+
+An edit that only changes attributes and text costs, in `Update` and `UpdateWithChanges`, what the edit touched, not the size of the page.
+The new tree is made from the old one by carrying every node the edit did not reach over unchanged; only the touched nodes and their
+ancestors (a name reads its contents, and a node reads what its ancestors hand down) are computed again, with the same code a whole build
+uses. The lists of all nodes, the focus order and the findings of a patched tree are made the first time they are read, and a node of the
+earlier tree is wrapped into a node of the new one the first time it is asked for, so reading a few nodes stays cheap too.
+`UpdateInfo.Patched` is true and `NamesRecomputed` counts the nodes computed again. The records of `UpdateWithChanges` come from the
+recomputed nodes alone (`AxChanges.Examined`). Patched and rebuilt trees are equal to `Build` on the new snapshot; `PatchedUpdateTests`
+checks that over random edits and over one case for each kind of dependant (names from contents, `aria-labelledby`, `aria-describedby`,
+`aria-owns`, `aria-activedescendant`, `aria-controls`, labels, positions in sets, tables and grids, hidden subtrees, focus order).
+
+What the maps below the tree cost is carried the same way: the hidden status and the roles are kept in chunks, and a patch copies the
+table of chunks and the few chunks it writes, so the copy is one reference per 1,024 nodes.
+
+The patch is declined, and the tree is updated as described above (or built afresh), with the reason in `UpdateInfo.PatchDeclined`, when:
+
+- the page has anything that reaches across it: an ID reference of any kind (`aria-labelledby`, `aria-describedby`, `aria-controls`,
+  `aria-activedescendant`, `aria-details`, `aria-errormessage`, `aria-flowto`, `list`, a label's control), a `label` element in use,
+  `aria-owns`, a shadow tree, a positive `tabindex`, rendered facts, a reached work limit, CSS counters in a name, or a base URL;
+- the edit added, removed or moved nodes, or the restyle recomputed every style or reached more than 4,096 nodes (with their ancestors);
+- the edit reaches an element the patch does not follow: tables, `details`, `fieldset`, `select` and the other form-structure elements,
+  `label`, `figure`, `slot`, frames, media, images, SVG and MathML, a check box or radio button, an element with `autofocus`, or a node
+  whose role is a widget role that counts its siblings (list boxes, tabs, trees, menus, grids, radio groups, sliders and so on) or depends
+  on a name (`section`, `form`, `region`);
+- an attribute other than a local one changed (`class`, `style`, `title`, `href`, `alt`, `src`, `value`, `placeholder`, most `aria-*`
+  states, `data-*`; not `id`, `role`, `tabindex`, `aria-hidden`, `hidden`, `contenteditable`, `aria-posinset`, `aria-setsize`);
+- after the touched nodes are computed again, the role, the ignored status, the hidden status, whether a node is in the focus order, the
+  existence of a node, or the number of findings about an element's role differs from before (what the rest of the tree reads from a node).
+
+A patched tree keeps pointing at the trees it was patched from until its nodes are wrapped; after 32 patches in a row it wraps them all
+(one pass over the page) so the older trees can be collected.
+
 ## Change records
 
 `tree.UpdateWithChanges(commit, restyle)` (and the overload over `ChangesSince`) returns the updated tree with an `AxChanges`, and

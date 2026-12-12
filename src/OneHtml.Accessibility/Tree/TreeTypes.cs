@@ -423,4 +423,13 @@ public sealed record TreeUpdateInfo(bool Incremental, string? FullRebuildReason,
 {
     /// <summary>The share of element nodes whose name and description were computed again, 0 to 1.</summary>
     public double RecomputedShare => ElementNodes == 0 ? 0 : (double)NamesRecomputed / ElementNodes;
+
+    /// <summary>
+    /// True when the tree was patched: only the nodes the edit reached were computed again, and every other node of the earlier tree was carried
+    /// over unchanged, so the cost followed the edit and not the size of the page. <see cref="NamesRecomputed"/> counts the nodes computed again.
+    /// </summary>
+    public bool Patched { get; init; }
+
+    /// <summary>Why the update was not made as a patch (the edit changed the shape of the tree, touched an element the patch leaves to a rebuild, and so on); <see langword="null"/> when it was, or when no patch was tried.</summary>
+    public string? PatchDeclined { get; init; }
 }

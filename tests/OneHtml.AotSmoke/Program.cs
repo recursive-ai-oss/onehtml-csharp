@@ -229,6 +229,14 @@ bool treeOk = tree.Find(tdoc.GetElementById("h"))!.Name.Value == "Title here" &&
     && tree.FocusOrder[0].DomNode.LocalName == "a" && json.Contains("\"nodes\"", StringComparison.Ordinal);
 Console.WriteLine($"tree={treeOk} nodes={tree.Nodes.Count} json={json.Length}");
 
+// A tree built lazily says what an eager one does: roles, names, set and table positions, found out when read.
+RecursiveAI.OneHtml.Document ldoc = RecursiveAI.OneHtml.Document.Parse("<ul><li>a<li>b</ul><table><tr><td>1<td colspan=2>2<tr><td>3</table><label>L <input type=checkbox></label>");
+DocumentStyles lstyles = DocumentStyles.Create(ldoc);
+RecursiveAI.OneHtml.Accessibility.AccessibilityTree lazyTree = RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(ldoc, lstyles, null, new RecursiveAI.OneHtml.Accessibility.AccessibilityOptions { LazyBuildThreshold = 0 });
+RecursiveAI.OneHtml.Accessibility.AccessibilityTree eagerTree = RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(ldoc, lstyles, null, new RecursiveAI.OneHtml.Accessibility.AccessibilityOptions { LazyBuildThreshold = int.MaxValue });
+bool lazyOk = lazyTree.ToChromeJson() == eagerTree.ToChromeJson() && lazyTree.Find(ldoc.Root.QuerySelectorAll("li")[1])!.States.PosInSet == 2 && lazyTree.Find(ldoc.Root.QuerySelector("table"))!.States.ColCount == 3;
+Console.WriteLine($"lazyTree={lazyOk}");
+
 // Rendered facts: a small DOMSnapshot.captureSnapshot result mapped onto the document it describes, then refused for another.
 const string snapshotJson = """
 {"documents":[{"documentURL":9,"nodes":{"nodeType":[9,1,1,1,1,3],"parentIndex":[-1,0,1,1,3,4],"nodeName":[0,1,2,3,4,5],"nodeValue":[-1,-1,-1,-1,-1,6],

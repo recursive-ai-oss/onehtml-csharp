@@ -77,6 +77,23 @@ An `area` inside a `map` is not hidden although the rendering rules give it `dis
   ignored node are still its children; a consumer that wants the pruned tree skips ignored nodes and lifts their children.
 - **Locator** is generated on demand (`AxNode.Locator`), **source range** is `AxNode.SourceBytes`.
 
+## Building a large page lazily
+
+A tree of a document with at least `AccessibilityOptions.LazyBuildThreshold` nodes (default 8192) is built lazily, so a first look at a page of
+hundreds of thousands of nodes costs what is read, not the size of the page. A build makes the structure at once: the nodes, `Parent`,
+`Children`, `Id` and `Nodes`, `Hidden`, the focus order and which nodes may take focus. Everything else is worked out the first time it is read,
+in four groups: the shape (`Role`, `AriaRole`, `RoleOrigin`, `InternalRole`, `IsIgnored`, `IgnoredReasons`), the properties (`States`,
+`Relations`, the labels of a control), the text (`Name`, `Description`) and the findings (`Diagnostics`; `AccessibilityTree.Diagnostics` reads every
+node's). What a node's value needs from others is worked out with it: a parent's disabled state, the list ancestors that give a level, the other
+members of a set for `PosInSet` and `SetSize`, the rows and cells of a table for the row and column positions and counts, the content of an `svg`
+and the text of a label for the roles that depend on them. Every read gives what an eager build gives (`LazyBuildTests` compares them over fixtures,
+random pages, reads in any order and from several threads, and after edits that patch the tree), and a lazy tree is patched by `Update` like any other.
+Reads are safe from any thread; a first read of a node takes the tree's lock, later reads take none.
+
+A build is eager when the document is smaller than the threshold, when `Facts` are given (generated nodes make the order of the tree depend on layout),
+and when the names could spend `MaxNameWork` (so that the limit falls on the same nodes). A lazy tree decides whether a CSS counter may have taken
+part in a name when it is first patched, and then rebuilds if one may have.
+
 ## Shadow roots
 
 The tree is built over the **flat tree** (CSS Scoping 2.2; `docs/shadow-dom.md` sections 1 and 3), as a browser builds its tree from the boxes it renders. The choices are in `docs/accessibility-chromium-profile.md` (`flat-tree-structure`, `slot-transparent`, `unslotted-not-rendered`, `id-reference-scope`, `delegates-focus-host`, `shadow-id-uninteresting`, `inert-across-shadow`, `reference-target`).

@@ -462,8 +462,18 @@ public sealed class AccessibilityOptions
     /// </summary>
     public RenderedFacts? Facts { get; init; }
 
+    /// <summary>
+    /// The size of document, in nodes, from which <see cref="AccessibilityTree.Build"/> works a node's role, name, states and findings out the first time
+    /// they are read instead of all at once, so the first look at a huge page costs what is read and not the size of the page. Every read gives the
+    /// same value as an eager build; the tree's structure, <see cref="AxNode.Id"/> numbers and focus order are always complete. Smaller documents,
+    /// and builds with <see cref="Facts"/>, are built eagerly. 0 builds every document lazily and <see cref="int.MaxValue"/> none. Default 8192.
+    /// A document whose names could reach <see cref="MaxNameWork"/> is built eagerly, so that the limit falls on the same nodes.
+    /// </summary>
+    public int LazyBuildThreshold { get; init; } = 8192;
+
     internal AccessibilityOptions WithFacts(RenderedFacts? facts) => new()
     {
+        LazyBuildThreshold = LazyBuildThreshold,
         BaseUrl = BaseUrl,
         MaxNameWork = MaxNameWork,
         MaxNameLength = MaxNameLength,

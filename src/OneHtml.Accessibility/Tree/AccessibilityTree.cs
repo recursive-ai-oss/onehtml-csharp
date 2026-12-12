@@ -68,7 +68,57 @@ public sealed class AccessibilityTree
     }
 
     /// <summary>What a later update needs to know about this tree to patch it instead of rebuilding; set by the builder.</summary>
-    internal PatchProfile? Profile { get; set; }
+    private PatchProfile? _profile;
+    private bool _profilePending;
+    private bool _usedCounters;
+    private TreeBuilder? _lazy;
+
+    /// <summary>The builder of a tree whose nodes are worked out on first read, kept for as long as the tree lives; null for every other tree.</summary>
+    internal TreeBuilder? Lazy => _lazy;
+
+    /// <summary>The lock every lazy computation of this tree runs under.</summary>
+    internal object LazyLock => _lazyLock;
+
+    /// <summary>Marks the tree as built lazily by <paramref name="builder"/>; whether CSS counters took part in a name is found out when the profile is first read.</summary>
+    internal void MarkLazy(TreeBuilder builder)
+    {
+        _lazy = builder;
+        _profilePending = true;
+    }
+
+    internal void ResolveLazy(AxNode node, int bit) => _lazy!.Resolve(node, bit);
+
+    internal PatchProfile? Profile
+    {
+        get
+        {
+            if (Volatile.Read(ref _profilePending))
+            {
+                lock (_lazyLock)
+                {
+                    if (_profilePending)
+                    {
+                        // Whether a name used CSS counters is what a patch cannot follow. Names of a lazy tree are not all computed, so the profile
+                        // says so when any element could have: a tree that is patched only where this is certain is always patched correctly.
+                        if (_profile is { Patchable: true } p && UsedCounters)
+                        {
+                            _profile = new PatchProfile { Patchable = false, HasLabels = p.HasLabels, HasOwns = p.HasOwns, ElementCount = p.ElementCount };
+                        }
+
+                        Volatile.Write(ref _profilePending, false);
+                    }
+                }
+            }
+
+            return _profile;
+        }
+
+        set
+        {
+            _profile = value;
+            Volatile.Write(ref _profilePending, false);
+        }
+    }
 
     /// <summary>The index of the elements that refer to an ID, for patching: built the first time it is needed and derived from there by each patch.</summary>
     internal DependencyIndex PatchRefs(CancellationToken ct)
@@ -131,7 +181,8 @@ public sealed class AccessibilityTree
 
     /// <summary>
     /// Builds the tree. Roles, hidden status, <c>aria-owns</c> re-parenting, names, states, relations and focus are all
-    /// computed here, in time linear in the document (name computations are bounded by <see cref="AccessibilityOptions.MaxNameWork"/>).
+    /// computed here, in time linear in the document (name computations are bounded by <see cref="AccessibilityOptions.MaxNameWork"/>), or, for
+    /// a document of <see cref="AccessibilityOptions.LazyBuildThreshold"/> nodes or more, when first read; the values are the same.
     /// No step recurses on the depth of the input.
     /// </summary>
     /// <param name="document">A parsed document.</param>
@@ -186,7 +237,29 @@ public sealed class AccessibilityTree
     /// <summary>What <see cref="Update(EditResult, RestyleResult, CancellationToken)"/> or <see cref="WithContext(StyleContext, CancellationToken)"/> did to make this tree; null for a tree made by <see cref="Build"/>.</summary>
     public TreeUpdateInfo? UpdateInfo { get; internal set; }
 
-    internal bool UsedCounters { get; set; }
+    internal bool UsedCounters
+    {
+        get
+        {
+            if (_lazy is { } builder && !_usedCountersKnown)
+            {
+                lock (_lazyLock)
+                {
+                    if (!_usedCountersKnown)
+                    {
+                        _usedCounters = builder.CountersMayBeUsed();
+                        _usedCountersKnown = true;
+                    }
+                }
+            }
+
+            return _usedCounters;
+        }
+
+        set => _usedCounters = value;
+    }
+
+    private bool _usedCountersKnown;
 
     internal HiddenMap HiddenMap => _hidden;
 
@@ -577,7 +650,7 @@ public sealed class AccessibilityTree
 
     private IReadOnlyList<AxDiagnostic> LoadDiagnostics()
     {
-        if (!_patched)
+        if (!_patched && _lazy is null)
         {
             return [];
         }
@@ -590,6 +663,11 @@ public sealed class AccessibilityTree
                 foreach (AxNode n in Nodes)
                 {
                     all.AddRange(n.Diagnostics);
+                }
+
+                if (_lazy is { } builder)
+                {
+                    all.AddRange(builder.TreeDiagnostics());
                 }
 
                 _diagnostics = all;

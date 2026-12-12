@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using RecursiveAI.OneHtml.Accessibility.Aria;
 using RecursiveAI.OneHtml.Accessibility.Tree;
@@ -39,6 +40,60 @@ public sealed class AxNode
     private IReadOnlyList<AxDiagnostic> _diagnostics = [];
     private IReadOnlyList<string> _ignoredReasons = [];
     private AxStates? _states;
+    private string _role = string.Empty;
+    private AriaRole? _ariaRole;
+    private RoleOrigin _roleOrigin;
+    private string? _internalRole;
+    private AxText _name = AxText.Empty;
+    private AxText _description = AxText.Empty;
+    private bool _isIgnored;
+    private bool _ariaDisabledChain;
+    private bool _isAutofocus;
+    private IReadOnlyList<Node> _nativeLabels = [];
+
+    // A tree built lazily leaves each node's values to be worked out the first time one is read. _need holds the groups of values not final yet
+    // (readers check it without a lock); _done is touched only under the tree's lock and holds the groups started, so a computation that
+    // reads the node it is computing sees the values so far instead of starting again. Both are zero in every other tree.
+    internal const int NeedShape = 1;
+    internal const int NeedProps = 2;
+    internal const int NeedText = 4;
+    internal const int NeedDiagnostics = 8;
+    internal const int NeedFocus = 16;
+    internal const int NeedAutofocus = 32;
+    private int _need;
+    internal int Started;
+
+    /// <summary>The groups of values (<c>Need…</c> bits) this node of a lazily built tree has not published yet.</summary>
+    internal int Pending
+    {
+        get => Volatile.Read(ref _need);
+        set => Volatile.Write(ref _need, value);
+    }
+
+    internal void Publish(int bits) => Interlocked.And(ref _need, ~bits);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Need(int bit)
+    {
+        if ((Volatile.Read(ref _need) & bit) != 0)
+        {
+            _tree.ResolveLazy(this, bit);
+        }
+    }
+
+    private bool _hasBaseIgnored;
+    private bool _baseIgnored;
+
+    /// <summary>Whether the node was ignored before the rule for the label of a checkbox or radio button took effect, as the value stands.</summary>
+    internal bool BaseIgnoredRaw => _hasBaseIgnored ? _baseIgnored : _isIgnored;
+
+    internal void SetIgnoredByLabel(IReadOnlyList<string> reasons)
+    {
+        _hasBaseIgnored = true;
+        _baseIgnored = _isIgnored;
+        _isIgnored = true;
+        _ignoredReasons = reasons;
+    }
     private bool _lazyChildren;
     private bool _lazyParent;
     private int _id;
@@ -144,13 +199,13 @@ public sealed class AxNode
     /// The role as Core-AAM's computed role names it (<c>image</c>, <c>none</c>, <c>generic</c>, <c>button</c>, …); static text
     /// is <c>StaticText</c> and the document <c>RootWebArea</c>. Empty for an element with no role.
     /// </summary>
-    public string Role { get; internal set; } = string.Empty;
+    public string Role { get { Need(NeedShape); return _role; } internal set => _role = value; }
 
     /// <summary>The ARIA role record, or null for text, the document and elements with no role.</summary>
-    public AriaRole? AriaRole { get; internal set; }
+    public AriaRole? AriaRole { get { Need(NeedShape); return _ariaRole; } internal set => _ariaRole = value; }
 
     /// <summary>How the role was derived: explicit, implicit, presentational-conflict and so on.</summary>
-    public RoleOrigin RoleOrigin { get; internal set; }
+    public RoleOrigin RoleOrigin { get { Need(NeedShape); return _roleOrigin; } internal set => _roleOrigin = value; }
 
     /// <summary>
     /// The name of the role Chromium gives the node when it is not a WAI-ARIA role (<c>LabelText</c>, <c>Legend</c>, <c>LineBreak</c>,
@@ -160,19 +215,19 @@ public sealed class AxNode
     /// node keeps its Core-AAM <see cref="Role"/> (empty for elements with no role); an element with an internal role is not
     /// ignored as uninteresting. See profile entry <c>internal-roles</c>.
     /// </summary>
-    public string? InternalRole { get; internal set; }
+    public string? InternalRole { get { Need(NeedShape); return _internalRole; } internal set => _internalRole = value; }
 
     /// <summary>The accessible name and the step that produced it.</summary>
-    public AxText Name { get; internal set; } = AxText.Empty;
+    public AxText Name { get { Need(NeedText); return _name; } internal set => _name = value; }
 
     /// <summary>The accessible description and its source.</summary>
-    public AxText Description { get; internal set; } = AxText.Empty;
+    public AxText Description { get { Need(NeedText); return _description; } internal set => _description = value; }
 
     /// <summary>True when the node is left out of what assistive technology walks: hidden, presentational or uninteresting.</summary>
-    public bool IsIgnored { get; internal set; }
+    public bool IsIgnored { get { Need(NeedShape); return _isIgnored; } internal set => _isIgnored = value; }
 
     /// <summary>Why the node is ignored; empty when it is not. The values follow the spelling of Chrome's <c>ignoredReasons</c> names, such as <c>ariaHiddenElement</c>, <c>notVisible</c>, <c>presentationalRole</c>, <c>uninteresting</c>.</summary>
-    public IReadOnlyList<string> IgnoredReasons { get => _ignoredReasons; internal set => _ignoredReasons = value; }
+    public IReadOnlyList<string> IgnoredReasons { get { Need(NeedShape); return _ignoredReasons; } internal set => _ignoredReasons = value; }
 
     /// <summary>Hidden status with its reasons and origin. Layout-dependent hiding is not known (see <see cref="HiddenInfo.LayoutDependent"/>).</summary>
     public HiddenInfo Hidden { get; internal set; }
@@ -181,18 +236,24 @@ public sealed class AxNode
     public AxStates States
     {
         // Most nodes are given their states while the tree is built; creating one here for the rest, once, avoids a throw-away object per node.
-        get => Volatile.Read(ref _states) ?? Interlocked.CompareExchange(ref _states, new AxStates(), null) ?? _states!;
+        get
+        {
+            Need(NeedProps);
+            return Volatile.Read(ref _states) ?? Interlocked.CompareExchange(ref _states, new AxStates(), null) ?? _states!;
+        }
+
         internal set => _states = value;
     }
 
     /// <summary>The ID-reference relations of the node that it has, resolved.</summary>
-    public IReadOnlyList<AxRelation> Relations { get => _relations; internal set => _relations = value; }
+    public IReadOnlyList<AxRelation> Relations { get { Need(NeedProps); return _relations; } internal set => _relations = value; }
 
     /// <summary>Keyboard focus facts.</summary>
     public AxFocus Focus
     {
         get
         {
+            Need(NeedFocus);
             if (Volatile.Read(ref _stale))
             {
                 _tree.Place(this);
@@ -205,10 +266,37 @@ public sealed class AxNode
     }
 
     /// <summary>The focus facts as they stand: whether the node is focusable or tabbable is right, its place in the sequence may be old on a patched tree.</summary>
-    internal AxFocus FocusRaw => _focus;
+    internal AxFocus FocusRaw
+    {
+        get
+        {
+            Need(NeedFocus);
+            return _focus;
+        }
+    }
+
+    /// <summary>The focus facts as the first pass left them, before the options of a select were counted as focusable and without waiting for either.</summary>
+    internal AxFocus FocusSkeleton => _focus;
+
+    // The values as they stand, for the code that works them out: it must not wait for itself.
+    internal bool IgnoredRaw => _isIgnored;
+    internal string RoleRaw => _role;
+    internal string? InternalRoleRaw => _internalRole;
+    internal AriaRole? AriaRoleRaw => _ariaRole;
 
     /// <summary>Findings about this node, in the order they were found.</summary>
-    public IReadOnlyList<AxDiagnostic> Diagnostics { get => _diagnostics; internal set => _diagnostics = value; }
+    public IReadOnlyList<AxDiagnostic> Diagnostics { get { Need(NeedDiagnostics); return _diagnostics; } internal set => _diagnostics = value; }
+
+    /// <summary>Adds a finding while a lazily built node is being worked out.</summary>
+    internal void AddDiagnostic(AxDiagnostic d)
+    {
+        if (_diagnostics is not List<AxDiagnostic> list)
+        {
+            _diagnostics = list = [];
+        }
+
+        list.Add(d);
+    }
 
     /// <summary>The byte range of the node in the original input, or none for the document and parser-made nodes without a source.</summary>
     public SourceRange SourceBytes
@@ -272,7 +360,7 @@ public sealed class AxNode
     /// <param name="kind">Which relation.</param>
     public AxRelation? GetRelation(AxRelationKind kind)
     {
-        foreach (AxRelation r in _relations)
+        foreach (AxRelation r in Relations)
         {
             if (r.Kind == kind)
             {
@@ -283,13 +371,13 @@ public sealed class AxNode
         return null;
     }
 
-    internal bool AriaDisabledChain { get; set; }
+    internal bool AriaDisabledChain { get { Need(NeedProps); return _ariaDisabledChain; } set => _ariaDisabledChain = value; }
 
     /// <summary>True for the element that has focus when the page has loaded: the first focusable, exposed element with an <c>autofocus</c> attribute (HTML section 6.6.4).</summary>
-    internal bool IsAutofocus { get; set; }
+    internal bool IsAutofocus { get { Need(NeedAutofocus); return _isAutofocus; } set => _isAutofocus = value; }
 
     /// <summary>The label elements of a labelable control (HTML section 4.10.4), in tree order; empty for other nodes. The Chrome-shaped export reports them as <c>labelledby</c>.</summary>
-    internal IReadOnlyList<Node> NativeLabels { get; set; } = [];
+    internal IReadOnlyList<Node> NativeLabels { get { Need(NeedProps); return _nativeLabels; } set => _nativeLabels = value; }
 
     /// <inheritdoc />
     public override string ToString() => Kind == AxNodeKind.Text ? "StaticText \"" + Name.Value + "\"" : Role + (Name.IsEmpty ? string.Empty : " \"" + Name.Value + "\"");

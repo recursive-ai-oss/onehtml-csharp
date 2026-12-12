@@ -12,6 +12,7 @@ namespace RecursiveAI.OneHtml.Accessibility.Tree;
 internal sealed class LabelIndex
 {
     private readonly Dictionary<int, List<Node>> _labels = new();
+    private readonly Dictionary<int, int> _targets = new();
 
     public static bool IsLabelable(Node n)
     {
@@ -36,6 +37,9 @@ internal sealed class LabelIndex
                 return n.Document!.IsFormAssociatedCustomElement(n);
         }
     }
+
+    /// <summary>The control a label labels, or the null node when it labels none.</summary>
+    public Node TargetOf(Node label) => _targets.TryGetValue(label.Index, out int t) ? label.Document!.GetNode(t) : default;
 
     public IReadOnlyList<Node> For(Node control) => _labels.TryGetValue(control.Index, out List<Node>? l) ? l : [];
 
@@ -100,6 +104,7 @@ internal sealed class LabelIndex
                 }
 
                 list.Add(e);
+                index._targets[e.Index] = target.Index;
             }
         }
 
@@ -206,6 +211,9 @@ internal sealed class NameComputer
 
     /// <summary>True once the work limit stopped a computation.</summary>
     public bool LimitReached { get; private set; }
+
+    /// <summary>The control a <c>label</c> element labels (HTML section 4.10.4), or the null node; the label index is built on first use.</summary>
+    public Node LabelTargetOf(Node label) => (_labels ??= LabelIndex.Build(_doc, _ct)).TargetOf(label);
 
     /// <summary>The label elements of a control; built on first use.</summary>
     public IReadOnlyList<Node> LabelsOf(Node control) => _labelsOf is not null ? _labelsOf(control) : (_labels ??= LabelIndex.Build(_doc, _ct)).For(control);

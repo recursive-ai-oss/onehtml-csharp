@@ -435,6 +435,24 @@ internal static class StateBuilder
     private static string NormalizedTemporal(HtmlInputType type, string value) =>
         type == HtmlInputType.DateTimeLocal ? value.Replace(' ', 'T') : value;
 
+    /// <summary>The position and size in a set that the author gave (<c>aria-posinset</c>, <c>aria-setsize</c>), as <see cref="Build"/> reads them.</summary>
+    internal static void GivenSet(Node el, AriaRole? role, out int? posInSet, out int? setSize)
+    {
+        bool hasAria = HasAriaAttribute(el);
+        posInSet = Aria(hasAria, el, role, "aria-posinset") is { } pi && TryInt(pi, out int p) && p >= 1 ? p : null;
+        setSize = Aria(hasAria, el, role, "aria-setsize") is { } ss && TryInt(ss, out int z) && (z >= 0 || z == -1) ? z : null;
+    }
+
+    /// <summary>The row and column positions and spans that the author gave a row or cell, as <see cref="Build"/> reads them.</summary>
+    internal static void GivenGrid(Node el, AriaRole? role, out int? rowIndex, out int? colIndex, out int? rowSpan, out int? colSpan)
+    {
+        bool hasAria = HasAriaAttribute(el);
+        rowIndex = GivenInt(hasAria, el, role, "aria-rowindex", 1);
+        colIndex = GivenInt(hasAria, el, role, "aria-colindex", 1);
+        rowSpan = GivenInt(hasAria, el, role, "aria-rowspan", 0);
+        colSpan = GivenInt(hasAria, el, role, "aria-colspan", 1);
+    }
+
     /// <summary>An integer attribute at least <paramref name="min"/> (WAI-ARIA 1.2 lower bounds); anything else counts as absent.</summary>
     private static int? GivenInt(bool hasAria, Node el, AriaRole? role, string name, int min) =>
         Aria(hasAria, el, role, name) is { } v && TryInt(v, out int x) && x >= min ? x : null;

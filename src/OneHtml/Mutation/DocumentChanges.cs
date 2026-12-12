@@ -374,7 +374,8 @@ public sealed class DocumentCommit
         }
 
         WorkingSnapshot snap = _source.SnapshotOf(Version, cancellationToken);
-        if (_prev is { } before && KeepsIds(Changes))
+        // Version 0 is the parsed document, whose numbering need not be the order the working document writes its snapshots in.
+        if (_prev is { Version: > 0 } before && KeepsIds(Changes))
         {
             snap.Document.InheritIds(before.Document);
         }

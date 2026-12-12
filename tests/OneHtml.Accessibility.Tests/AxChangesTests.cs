@@ -57,13 +57,18 @@ public sealed class AxChangesTests
         }
 
         sb.Append('|');
-        foreach ((string k, string v) in TreeDiff.StateEntries(n.States))
+        // The records leave out changes of position only, so a consumer that follows them keeps the other states; positions are read live.
+        foreach ((string k, string v) in TreeDiff.StateEntries(n.States, false))
         {
             sb.Append(k).Append('=').Append(v).Append(';');
         }
 
         return sb.ToString();
     }
+
+    // The positions of every node as a read gives them, which must equal a fresh build's.
+    private static string Positions(AccessibilityTree tree, Dictionary<AxNode, string> keys) =>
+        string.Join('\n', tree.Nodes.Where(n => n.Kind == AxNodeKind.Element).Select(n => keys[n] + " " + string.Join(';', TreeDiff.StateEntries(n.States).Where(e => Array.IndexOf(TreeDiff.PositionNames, e.Name) >= 0).Select(e => e.Name + "=" + e.Value))).OrderBy(x => x, StringComparer.Ordinal));
 
     internal static string Records(AxChanges c, Dictionary<AxNode, string> before, Dictionary<AxNode, string> after)
     {
@@ -198,6 +203,9 @@ public sealed class AxChangesTests
                 string fresh = Model.Of(freshAfter, Keys(freshAfter, next)).Dump();
                 string patched = model.Dump();
                 Assert.True(fresh == patched, label + ": model " + TreeDump.FirstDifference(fresh, patched));
+                string wantPositions = Positions(freshAfter, Keys(freshAfter, next));
+                string gotPositions = Positions(update.Tree, nextKeys);
+                Assert.True(wantPositions == gotPositions, label + ": positions " + TreeDump.FirstDifference(wantPositions, gotPositions));
 
                 tree = update.Tree;
                 styles = rr.Styles;

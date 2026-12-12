@@ -17,7 +17,7 @@ namespace RecursiveAI.OneHtml.Accessibility;
 /// roles, accessible names and descriptions, states, relations, focus and hidden status. Built eagerly; immutable and safe to
 /// read from any number of threads afterwards.
 /// </summary>
-public sealed class AccessibilityTree
+public sealed partial class AccessibilityTree
 {
     private Chunked<AxNode?> _byDom;
     private readonly bool _patched;
@@ -402,11 +402,11 @@ public sealed class AccessibilityTree
             IsIgnored = f.IsIgnored,
             IgnoredReasons = f.IgnoredReasons,
             Hidden = _hidden.Get(dom),
-            States = f.States,
             Focus = f.FocusRaw,
             AriaDisabledChain = f.AriaDisabledChain,
             IsAutofocus = f.IsAutofocus,
         };
+        n.States = WrapStates(n, f);
         _pending[domIndex] = n;
         n.OrderStale = _orderStale;
         n.LazyChildren = true;

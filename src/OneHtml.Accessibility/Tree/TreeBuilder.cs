@@ -1688,6 +1688,8 @@ internal sealed partial class TreeBuilder
 
     // ---- position in set (Core-AAM section 5.4) ----
 
+    internal static string? SetFamilyOf(string role) => SetFamily(role);
+
     private static string? SetFamily(string role) => role switch
     {
         "listitem" => "listitem",

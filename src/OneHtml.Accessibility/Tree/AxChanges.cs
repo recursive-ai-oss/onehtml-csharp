@@ -26,8 +26,12 @@ public sealed record AxChildListChange(AxNode Before, AxNode After, IReadOnlyLis
 /// <summary>
 /// What changed in an accessibility tree between two snapshots of a document, as records an assistive-technology bridge can apply one
 /// by one: nodes added and removed, nodes that moved to another parent, parents whose children changed, and nodes whose role, name,
-/// description, state, value or text changed. The records are exactly what comparing two fresh trees of the two snapshots finds: the same
-/// as <see cref="TreeDiff"/>, with the structure spelled out. The tree is the full tree, ignored nodes included; a consumer that exposes
+/// description, state, value or text changed. The records are what comparing two fresh trees of the two snapshots finds, as <see cref="TreeDiff"/> reports it
+/// with the structure spelled out, except that a change of position only is left out: when a row or item comes or goes, the <see cref="AxStates.PosInSet"/>,
+/// <see cref="AxStates.SetSize"/>, <see cref="AxStates.RowIndex"/>, <see cref="AxStates.RowCount"/>, <see cref="AxStates.ColIndex"/>, <see cref="AxStates.ColCount"/>,
+/// <see cref="AxStates.RowSpan"/> and <see cref="AxStates.ColSpan"/> of the nodes after it change without a record, and are read live: a node's states give the number
+/// for the tree it belongs to, worked out for its set or table the first time any of them is read. A node whose own content, role or other state changed is
+/// reported with all that differs, positions included. The tree is the full tree, ignored nodes included; a consumer that exposes
 /// only the pruned tree lifts the children of ignored nodes itself.
 /// </summary>
 public sealed class AxChanges
@@ -105,7 +109,7 @@ public sealed class AxChanges
         var changed = new List<AxNodeChange>();
         foreach ((AxNode b, AxNode a) in pairs)
         {
-            List<AxPropertyChange> props = TreeDiff.Compare(b, a);
+            List<AxPropertyChange> props = TreeDiff.Compare(b, a, false);
             if (props.Count > 0)
             {
                 changed.Add(new AxNodeChange(b, a, props));
@@ -172,10 +176,63 @@ public sealed class AxChanges
             Parent(g.Parent is null ? null : r.Forward(g.Parent));
         }
 
+        // When nothing changed parent or order, a parent's children changed by exactly the nodes added under it and removed from it, so a parent with
+        // fifty thousand children costs what changed, not a pass over its children.
+        bool plain = moved.Count == 0 && r.MovedRoots.Count == 0;
+        Dictionary<AxNode, List<AxNode>>? addedBy = null;
+        Dictionary<AxNode, List<AxNode>>? removedBy = null;
+        if (plain)
+        {
+            addedBy = [];
+            foreach (AxNode a in added)
+            {
+                if (a.Parent is { } ap)
+                {
+                    if (!addedBy.TryGetValue(ap, out List<AxNode>? l))
+                    {
+                        addedBy[ap] = l = [];
+                    }
+
+                    l.Add(a);
+                }
+            }
+
+            removedBy = [];
+            foreach (AxNode g in removed)
+            {
+                if (g.Parent is { } gp && r.Forward(gp) is { } now)
+                {
+                    if (!removedBy.TryGetValue(now, out List<AxNode>? l))
+                    {
+                        removedBy[now] = l = [];
+                    }
+
+                    l.Add(g);
+                }
+            }
+        }
+
         var lists = new List<AxChildListChange>();
         foreach (AxNode p in parents.Values)
         {
-            if (r.Backward(p) is { } b && ChildListChange(b, p, r.Forward, r.Backward) is { } list)
+            if (r.Backward(p) is not { } b)
+            {
+                continue;
+            }
+
+            if (plain)
+            {
+                List<AxNode>? ad = addedBy!.GetValueOrDefault(p);
+                List<AxNode>? rm = removedBy!.GetValueOrDefault(p);
+                if (ad is not null || rm is not null)
+                {
+                    lists.Add(new AxChildListChange(b, p, ad ?? [], rm ?? [], false));
+                }
+
+                continue;
+            }
+
+            if (ChildListChange(b, p, r.Forward, r.Backward) is { } list)
             {
                 lists.Add(list);
             }
@@ -185,15 +242,15 @@ public sealed class AxChanges
         return new AxChanges(diff, addedRoots, removedRoots, moved, lists) { Examined = pairs.Count + added.Count + removed.Count };
     }
 
-    /// <summary>The records between two trees. Equal to <see cref="TreeDiff.Compute"/> with the structure added.</summary>
+    /// <summary>The records between two trees. Equal to <see cref="TreeDiff"/> of the two trees with the structure added, without the changes of position only (see the class remarks).</summary>
     /// <param name="before">The earlier tree.</param>
     /// <param name="after">The later tree.</param>
     /// <param name="changes">The change set from the earlier tree's snapshot to the later one's; <see langword="null"/> when both are of the same document (two style contexts).</param>
     /// <exception cref="ArgumentNullException">A tree is null.</exception>
-    /// <exception cref="ArgumentException">The trees and the change set do not belong together, as for <see cref="TreeDiff.Compute"/>.</exception>
+    /// <exception cref="ArgumentException">The trees and the change set do not belong together, as for <see cref="TreeDiff"/>.</exception>
     public static AxChanges Compute(AccessibilityTree before, AccessibilityTree after, ChangeSet? changes = null)
     {
-        TreeDiff diff = TreeDiff.Compute(before, after, changes);
+        TreeDiff diff = TreeDiff.Compute(before, after, changes, false);
         NodePairing pair = diff.Pairing;
 
         var addedRoots = new List<AxNode>();

@@ -16,7 +16,7 @@ public class PatchedSnapshotTests
     [Fact]
     public void Random_edits_give_snapshots_equal_to_whole_builds_and_value_edits_are_patched()
     {
-        int patched = 0, whole = 0;
+        int patched = 0, spliced = 0, whole = 0;
         for (int seed = 0; seed < 40; seed++)
         {
             var r = new Random(seed);
@@ -30,6 +30,7 @@ public class PatchedSnapshotTests
             WorkingSnapshot prev = doc.Snapshot();
             _ = prev.Document.GetElementById("l");
             _ = prev.Document.Index.Siblings;
+            int p0 = 0, s0 = 0, b0 = 0;
             for (int step = 0; step < 60; step++)
             {
                 MutableNode ul = doc.GetElementById("l");
@@ -39,7 +40,30 @@ public class PatchedSnapshotTests
                     rows.Add(c);
                 }
 
-                int edits = 1 + r.Next(3);
+                // One row added or removed alone, the way a list changes most often, takes the splice; the mixed batches take the whole build.
+                if (r.Next(5) < 2 && rows.Count > 4)
+                {
+                    MutableNode at = rows[r.Next(rows.Count)];
+                    switch (r.Next(4))
+                    {
+                        case 0:
+                            at.Remove();
+                            break;
+                        case 1:
+                            ul.AppendChild(NewRow(doc, step));
+                            break;
+                        case 2:
+                            ul.InsertBefore(NewRow(doc, step), ul.FirstChild);
+                            break;
+                        default:
+                            at.Parent.InsertBefore(NewRow(doc, step), at);
+                            break;
+                    }
+
+                    rows.Clear();
+                }
+
+                int edits = rows.Count == 0 ? 0 : 1 + r.Next(3);
                 for (int e = 0; e < edits && rows.Count > 2; e++)
                 {
                     MutableNode row = rows[r.Next(rows.Count)];
@@ -104,22 +128,33 @@ public class PatchedSnapshotTests
                 WorkingSnapshot got = commit.Snapshot;
                 WorkingSnapshot want = doc.BuildWholeSnapshot();
                 AssertEqual(want, got);
-                if (ReferenceEquals(got.Document.Arena.First, prev.Document.Arena.First))
-                {
-                    patched++;
-                }
-                else
-                {
-                    whole++;
-                }
 
+                patched += doc.SnapshotsPatched - p0;
+                spliced += doc.SnapshotsSpliced - s0;
+                whole += doc.SnapshotsBuilt - b0;
+                p0 = doc.SnapshotsPatched;
+                s0 = doc.SnapshotsSpliced;
+                b0 = doc.SnapshotsBuilt;
                 prev = got;
                 _ = prev.Document.Index.Siblings;
             }
         }
 
-        Assert.True(patched > 200, "patched " + patched + ", whole " + whole);
-        Assert.True(whole > 50, "patched " + patched + ", whole " + whole);
+        Assert.True(patched > 200, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
+        Assert.True(spliced > 30, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
+        Assert.True(whole > 20, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
+    }
+
+    private static MutableNode NewRow(MutableDocument doc, int step)
+    {
+        MutableNode n = doc.CreateElement("li");
+        n.SetAttribute("class", "item");
+        MutableNode a = doc.CreateElement("a");
+        a.SetAttribute("href", "/n/" + step);
+        a.AppendChild(doc.CreateTextNode("new" + step));
+        n.AppendChild(a);
+        n.AppendChild(doc.CreateComment("c"));
+        return n;
     }
 
     private static void AssertEqual(WorkingSnapshot want, WorkingSnapshot got)

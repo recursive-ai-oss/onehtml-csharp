@@ -810,6 +810,7 @@ internal sealed partial class TreeBuilder
             FixGrids(res);
         }
 
+        tree.AttachPositions(res.Computed);
         int depth = profile.Depth + 1;
         tree.Profile = new PatchProfile { Patchable = true, HasLabels = profile.HasLabels, HasOwns = profile.HasOwns, ElementCount = profile.ElementCount + createdElements - removedElements - goneElements, Depth = depth >= MaxPatchDepth ? 0 : depth, Refs = refs };
         if (depth >= MaxPatchDepth)
@@ -825,9 +826,9 @@ internal sealed partial class TreeBuilder
     }
 
     /// <summary>
-    /// After nodes were added, removed or moved: the position and size of every set (list items, options, tabs, articles of a feed) that gained or
-    /// lost a member is worked out again, as a whole build works them out, for the members of that set only. A member the patch did not read again is
-    /// given a copy of its states first, so the earlier tree is left as it was.
+    /// After nodes were added, removed or moved: notes every set (list items, options, tabs, articles of a feed) that gained or lost a member. Its
+    /// members' positions and sizes are worked out when first read, as a whole build works them out, and an edit that only renumbers them reports
+    /// no change for them.
     /// </summary>
     private void FixSets(PatchResult res, AccessibilityTree old)
     {
@@ -893,60 +894,14 @@ internal sealed partial class TreeBuilder
             }
         }
 
-        res.AddedSet.UnionWith(res.Added);
-        var done = new HashSet<int>(res.Pairs.Count + res.Added.Count);
-        foreach (((int _, string family), AxNode? container) in groups)
-        {
-            var members = new List<AxNode>();
-            Members(container ?? _tree.Root, family, members);
-            int size = members.Count;
-            foreach (AxNode m in members)
-            {
-                if (GivenSize(m, res) is { } given && given >= 0)
-                {
-                    size = given;
-                    break;
-                }
-            }
-
-            int prev = 0;
-            foreach (AxNode m in members)
-            {
-                bool isNew = res.AddedSet.Contains(m);
-                int pos = GivenPos(m, isNew) ?? prev + 1;
-                prev = pos;
-                int? wantSize = GivenSize(m, res) is { } gs ? (gs == -1 ? null : gs) : size;
-                bool posComputed = GivenPos(m, isNew) is null;
-                bool sizeComputed = GivenSize(m, res) is null;
-                AxStates s = m.States;
-                if (s.PosInSet == pos && s.SetSize == wantSize && s.PosInSetComputed == posComputed && s.SetSizeComputed == sizeComputed)
-                {
-                    continue;
-                }
-
-                if (!res.Computed.Contains(m) && done.Add(m.DomNode.Index))
-                {
-                    // A node the patch carried over shares its states with the earlier tree's: change a copy.
-                    m.States = m.States.Clone();
-                    if (res.Backward(m) is { } before)
-                    {
-                        res.Pairs.Add((before, m));
-                    }
-                }
-
-                s = m.States;
-                s.PosInSet = pos;
-                s.PosInSetComputed = posComputed;
-                s.SetSize = wantSize;
-                s.SetSizeComputed = sizeComputed;
-            }
-        }
+        // Which sets changed members is all that is worked out here: each member's position and size are worked out the first time one is read
+        // (AccessibilityTree.SettlePositions), so renumbering a long list costs nothing until someone asks for a number.
+        _tree.TouchedSets = [.. groups.Keys];
     }
 
     /// <summary>
-    /// After nodes were added, removed or moved: the positions of the rows and cells of every table they were in, or are in now, are worked out
-    /// again as a whole build works them out, over that table only. A row or cell the patch did not read again is given a copy of its states
-    /// first, so the earlier tree is left as it was, and keeps the copy only when a value changed.
+    /// After nodes were added, removed or moved: notes every table the edit reached, as it was or as it is. The positions of its rows and cells are
+    /// worked out over that table only, when first read (<see cref="AccessibilityTree.SettlePositions"/>).
     /// </summary>
     private static void FixGrids(PatchResult res)
     {
@@ -1003,114 +958,18 @@ internal sealed partial class TreeBuilder
             }
         }
 
-        var done = new HashSet<int>();
-        var covered = new HashSet<AxNode>();
+        var touched = new HashSet<int>();
         foreach (AxNode table in tables)
         {
-            var members = new List<AxNode> { table };
-            CollectGrid(table, members);
-            covered.UnionWith(members);
-            var originals = new List<AxStates>(members.Count);
-            foreach (AxNode m in members)
-            {
-                originals.Add(m.States);
-                AxStates c = m.States.Clone();
-                int g = c.GridComputed;
-                if ((g & 1) != 0) c.RowIndex = null;
-                if ((g & 2) != 0) c.ColIndex = null;
-                if ((g & 4) != 0) c.RowCount = null;
-                if ((g & 8) != 0) c.ColCount = null;
-                if ((g & 16) != 0) c.RowSpan = null;
-                if ((g & 32) != 0) c.ColSpan = null;
-                c.GridComputed = 0;
-                m.States = c;
-            }
-
-            GridPositions.One(table);
-            for (int i = 0; i < members.Count; i++)
-            {
-                AxNode m = members[i];
-                AxStates was = originals[i];
-                AxStates now = m.States;
-                bool same = was.RowIndex == now.RowIndex && was.ColIndex == now.ColIndex && was.RowCount == now.RowCount && was.ColCount == now.ColCount
-                    && was.RowSpan == now.RowSpan && was.ColSpan == now.ColSpan;
-                if (same)
-                {
-                    m.States = was;
-                }
-                else if (!res.Computed.Contains(m) && done.Add(m.DomNode.Index) && res.Backward(m) is { } before)
-                {
-                    res.Pairs.Add((before, m));
-                }
-            }
+            touched.Add(table.DomNode.Index);
         }
 
-        // A row or cell that left its table (or was never in one) has no positions, as in a whole build; one that was read again took its
-        // earlier values over, which are not valid any more.
-        foreach (AxNode a in res.Computed)
-        {
-            if (a.Kind == AxNodeKind.Element && GridFamily(a.Role) && a.States.GridComputed != 0 && !covered.Contains(a))
-            {
-                AxStates s = a.States;
-                int g = s.GridComputed;
-                if ((g & 1) != 0) s.RowIndex = null;
-                if ((g & 2) != 0) s.ColIndex = null;
-                if ((g & 4) != 0) s.RowCount = null;
-                if ((g & 8) != 0) s.ColCount = null;
-                if ((g & 16) != 0) s.RowSpan = null;
-                if ((g & 32) != 0) s.ColSpan = null;
-                s.GridComputed = 0;
-            }
-        }
-    }
-
-    // The rows and cells of a table, as GridPositions reaches them, and the nodes between: everything whose positions the table works out.
-    private static void CollectGrid(AxNode parent, List<AxNode> into)
-    {
-        var stack = new Stack<AxNode>();
-        for (int i = parent.Children.Count - 1; i >= 0; i--)
-        {
-            stack.Push(parent.Children[i]);
-        }
-
-        while (stack.Count > 0)
-        {
-            AxNode n = stack.Pop();
-            if (n.Kind != AxNodeKind.Element || (n.Role is "table" or "grid" or "treegrid" && !n.IsIgnored))
-            {
-                continue;
-            }
-
-            if (!n.IsIgnored && GridFamily(n.Role))
-            {
-                into.Add(n);
-            }
-
-            IReadOnlyList<AxNode> kids = n.Children;
-            for (int i = kids.Count - 1; i >= 0; i--)
-            {
-                stack.Push(kids[i]);
-            }
-        }
+        res.New.TouchedTables = touched;
     }
 
     private static bool AttributeDiffers(Node a, Node b, string name) => !string.Equals(a.GetAttribute(name), b.GetAttribute(name), StringComparison.Ordinal);
 
     private static readonly string[] SetFamilies = ["listitem", "menuitem", "option", "radio", "tab", "treeitem", "article"];
-
-    // The values an author gave, as opposed to the ones worked out: a node the patch did not read again carries both, told apart by the flags.
-    private static int? GivenPos(AxNode m, bool isNew) => isNew || !m.States.PosInSetComputed ? m.States.PosInSet : null;
-
-    private static int? GivenSize(AxNode m, PatchResult res)
-    {
-        if (res.AddedSet.Contains(m))
-        {
-            return m.States.SetSize;
-        }
-
-        // A size given as -1 is kept as unknown (null) and not marked as worked out.
-        return m.States.SetSizeComputed ? null : m.States.SetSize ?? -1;
-    }
 
     /// <summary>True for a node below a <c>textarea</c> or <c>option</c>, whose contents get no nodes of their own.</summary>
     private static bool InsideLeafControl(Node n)
@@ -1126,9 +985,9 @@ internal sealed partial class TreeBuilder
         return false;
     }
 
-    private static bool GridFamily(string role) => role is "table" or "grid" or "treegrid" or "row" or "rowgroup" or "cell" or "gridcell" or "columnheader" or "rowheader";
+    internal static bool GridFamily(string role) => role is "table" or "grid" or "treegrid" or "row" or "rowgroup" or "cell" or "gridcell" or "columnheader" or "rowheader";
 
-    private static AxNode? ContainerOf(AxNode n, string family)
+    internal static AxNode? ContainerOf(AxNode n, string family)
     {
         AxNode? p = n.Parent;
         while (p is not null && (p.IsIgnored || p.Role is "generic" or "none" || (p.Role == "group" && family is "treeitem" or "menuitem")))
@@ -1142,7 +1001,7 @@ internal sealed partial class TreeBuilder
     private static AxNode? ContainerOfOld(AxNode n, string family) => ContainerOf(n, family);
 
     /// <summary>The members of one set under a container: the nodes reached through ignored, generic and presentational nodes that carry the family's role.</summary>
-    private static void Members(AxNode container, string family, List<AxNode> into)
+    internal static void Members(AxNode container, string family, List<AxNode> into)
     {
         var stack = new Stack<AxNode>();
         IReadOnlyList<AxNode> kids = container.Children;
@@ -1320,38 +1179,11 @@ internal sealed partial class TreeBuilder
             }
 
             a.IsAutofocus = o.IsAutofocus;
-            if (GridFamily(a.Role) || GridFamily(o.Role))
+            if (GridFamily(a.Role) || GridFamily(o.Role) || (a.IsIgnored == false && SetFamily(a.Role) is not null))
             {
-                // Positions in a table are counted over its rows and cells, which an edit that changed no structure left as they were; a given
-                // value (aria-rowindex and the like) is not among the attributes the patch follows, so these are the earlier tree's values.
-                a.States.RowIndex = o.States.RowIndex;
-                a.States.ColIndex = o.States.ColIndex;
-                a.States.RowCount = o.States.RowCount;
-                a.States.ColCount = o.States.ColCount;
-                a.States.RowSpan = o.States.RowSpan;
-                a.States.ColSpan = o.States.ColSpan;
-                a.States.GridComputed = o.States.GridComputed;
-            }
-
-            if (a.IsIgnored == false && SetFamily(a.Role) is not null)
-            {
-                // The position among siblings counts the members of a set, which the edit did not change; a given value is the node's own.
-                if (o.States.PosInSetComputed)
-                {
-                    a.States.PosInSet = o.States.PosInSet;
-                    a.States.PosInSetComputed = true;
-                }
-
-                if (o.States.SetSizeComputed)
-                {
-                    a.States.SetSize = o.States.SetSize;
-                    a.States.SetSizeComputed = true;
-                }
-
-                if (a.States.SetSize == -1)
-                {
-                    a.States.SetSize = null;
-                }
+                // Positions are counted over the rows, cells and members of a set or table, which an edit that changed no structure left as they
+                // were; a value an author gave is the node's own and was read again. Carried as they stand, with the earlier node's pending state.
+                a.States.CarryPositions(o.States);
             }
         }
 

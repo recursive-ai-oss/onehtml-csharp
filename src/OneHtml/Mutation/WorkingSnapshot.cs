@@ -404,12 +404,14 @@ public sealed partial class MutableDocument
         }
 
         // A commit that changed only character data and attribute values makes its snapshot from the one before it, at the cost of what changed.
-        if (_patchBasis is { } basis && _patchChanges is { } changes && PatchSnapshot(basis, changes) is { } patched)
+        if (_patchBasis is { } basis && _patchChanges is { } changes && (PatchSnapshot(basis, changes) ?? SpliceSnapshot(basis, changes)) is { } patched)
         {
             _patchBasis = null;
             _patchChanges = null;
             return patched;
         }
+
+        SnapshotsBuilt++;
 
         Document d = BuildArena(0, true, ct, out int[]? indexOfSlot, out ulong[]? keys);
         _latest = new WorkingSnapshot(this, _version, d, indexOfSlot, keys, _poolEpoch);
@@ -417,6 +419,9 @@ public sealed partial class MutableDocument
         _patchChanges = null;
         return _latest;
     }
+
+    // How snapshots were made, for the tests that check the cheap ways are taken.
+    internal int SnapshotsPatched, SnapshotsSpliced, SnapshotsBuilt;
 
     // The snapshot before the latest commit (when it had been built) and what the commit changed: what PatchSnapshot starts from.
     private WorkingSnapshot? _patchBasis;
@@ -521,6 +526,7 @@ public sealed partial class MutableDocument
         }
 
         _latest = new WorkingSnapshot(this, _version, doc, map, keys, _poolEpoch);
+        SnapshotsPatched++;
         return _latest;
     }
 

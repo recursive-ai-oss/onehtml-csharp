@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using RecursiveAI.OneHtml.Accessibility.Rendered;
+using RecursiveAI.OneHtml.Accessibility.Tree;
 
 namespace RecursiveAI.OneHtml.Accessibility;
 
@@ -236,6 +238,71 @@ public sealed class AxStates
     /// <summary>A copy with the same values, for a node that carries another's states over and changes some.</summary>
     internal AxStates Clone() => (AxStates)MemberwiseClone();
 
+    // The position in a set and the table positions of a node in a patched tree are worked out the first time one is read (they depend on
+    // the other members of the set or table, which an edit elsewhere in it changes), so an edit that adds or removes a row does not renumber
+    // the rows after it. The raw fields hold what the node had; _pending says they may be out of date.
+    private int? _posInSet, _setSize, _rowIndex, _rowCount, _colIndex, _colCount, _rowSpan, _colSpan;
+    private PositionSource? _pending;
+
+    internal PositionSource? PendingPositions
+    {
+        get => Volatile.Read(ref _pending);
+        set => Volatile.Write(ref _pending, value);
+    }
+
+    private void Settle()
+    {
+        if (Volatile.Read(ref _pending) is { Tree: not null } source)
+        {
+            source.Tree.SettlePositions(source, this);
+        }
+    }
+
+    /// <summary>Takes the position values of <paramref name="other"/> as they stand, without working them out, and its pending state.</summary>
+    internal void CarryPositions(AxStates other)
+    {
+        _posInSet = other._posInSet;
+        _setSize = other._setSize;
+        PosInSetComputed = other.PosInSetComputed;
+        SetSizeComputed = other.SetSizeComputed;
+        _rowIndex = other._rowIndex;
+        _colIndex = other._colIndex;
+        _rowCount = other._rowCount;
+        _colCount = other._colCount;
+        _rowSpan = other._rowSpan;
+        _colSpan = other._colSpan;
+        GridComputed = other.GridComputed;
+        if (other.PendingPositions is not null)
+        {
+            PendingPositions = PositionSource.Inherited;
+        }
+    }
+
+    /// <summary>Forgets what was worked out for this node, keeping what the author gave.</summary>
+    internal void ForgetComputedPositions()
+    {
+        if (PosInSetComputed)
+        {
+            _posInSet = null;
+            PosInSetComputed = false;
+        }
+
+        if (SetSizeComputed)
+        {
+            _setSize = null;
+            SetSizeComputed = false;
+        }
+
+        int g = GridComputed;
+        if ((g & 1) != 0) _rowIndex = null;
+        if ((g & 2) != 0) _colIndex = null;
+        if ((g & 4) != 0) _rowCount = null;
+        if ((g & 8) != 0) _colCount = null;
+        if ((g & 16) != 0) _rowSpan = null;
+        if ((g & 32) != 0) _colSpan = null;
+        GridComputed = 0;
+    }
+
     internal AxStates()
     {
     }
@@ -271,7 +338,7 @@ public sealed class AxStates
     public int? Level { get; internal set; }
 
     /// <summary>Position in the set, given or computed (Core-AAM section 5.4).</summary>
-    public int? PosInSet { get; internal set; }
+    public int? PosInSet { get { Settle(); return _posInSet; } internal set => _posInSet = value; }
 
     /// <summary>True when <see cref="PosInSet"/> was worked out from the siblings rather than given by <c>aria-posinset</c>.</summary>
     internal bool PosInSetComputed { get; set; }
@@ -280,82 +347,82 @@ public sealed class AxStates
     internal bool SetSizeComputed { get; set; }
 
     /// <summary>Size of the set, given or computed.</summary>
-    public int? SetSize { get; internal set; }
+    public int? SetSize { get { Settle(); return _setSize; } internal set => _setSize = value; }
 
     /// <summary>Which of the table positions (<see cref="RowIndex"/>, <see cref="ColIndex"/>, <see cref="RowCount"/>, <see cref="ColCount"/>, <see cref="RowSpan"/>, <see cref="ColSpan"/>) were worked out from the table rather than given, as bits 1, 2, 4, 8, 16 and 32.</summary>
     internal int GridComputed { get; set; }
 
     internal void FillRowIndex(int v)
     {
-        if (RowIndex is null)
+        if (_rowIndex is null)
         {
-            RowIndex = v;
+            _rowIndex = v;
             GridComputed |= 1;
         }
     }
 
     internal void FillColIndex(int v)
     {
-        if (ColIndex is null)
+        if (_colIndex is null)
         {
-            ColIndex = v;
+            _colIndex = v;
             GridComputed |= 2;
         }
     }
 
     internal void FillRowCount(int v)
     {
-        if (RowCount is null)
+        if (_rowCount is null)
         {
-            RowCount = v;
+            _rowCount = v;
             GridComputed |= 4;
         }
     }
 
     internal void FillColCount(int v)
     {
-        if (ColCount is null)
+        if (_colCount is null)
         {
-            ColCount = v;
+            _colCount = v;
             GridComputed |= 8;
         }
     }
 
     internal void FillRowSpan(int v)
     {
-        if (RowSpan is null)
+        if (_rowSpan is null)
         {
-            RowSpan = v;
+            _rowSpan = v;
             GridComputed |= 16;
         }
     }
 
     internal void FillColSpan(int v)
     {
-        if (ColSpan is null)
+        if (_colSpan is null)
         {
-            ColSpan = v;
+            _colSpan = v;
             GridComputed |= 32;
         }
     }
 
     /// <summary>Row position in a table or grid, counting from 1: <c>aria-rowindex</c> when given, otherwise worked out from the rows (HTML-AAM table rules). Set on rows and cells.</summary>
-    public int? RowIndex { get; internal set; }
+    public int? RowIndex { get { Settle(); return _rowIndex; } internal set => _rowIndex = value; }
 
     /// <summary>Number of rows in a table or grid: <c>aria-rowcount</c> when given (-1 means unknown), otherwise the rows counted.</summary>
-    public int? RowCount { get; internal set; }
+    public int? RowCount { get { Settle(); return _rowCount; } internal set => _rowCount = value; }
 
     /// <summary>Column position of a cell, counting from 1: <c>aria-colindex</c> when given, otherwise where the cell sits after the spans of the cells before it.</summary>
-    public int? ColIndex { get; internal set; }
+    public int? ColIndex { get { Settle(); return _colIndex; } internal set => _colIndex = value; }
 
     /// <summary>Number of columns in a table or grid: <c>aria-colcount</c> when given (-1 means unknown), otherwise the widest row.</summary>
-    public int? ColCount { get; internal set; }
+    public int? ColCount { get { Settle(); return _colCount; } internal set => _colCount = value; }
 
     /// <summary>Rows a cell spans: <c>aria-rowspan</c> or, on a <c>td</c> or <c>th</c>, its <c>rowspan</c> (0 reaches the end of the row group).</summary>
-    public int? RowSpan { get; internal set; }
+    public int? RowSpan { get { Settle(); return _rowSpan; } internal set => _rowSpan = value; }
 
     /// <summary>Columns a cell spans: <c>aria-colspan</c> or, on a <c>td</c> or <c>th</c>, its <c>colspan</c>.</summary>
-    public int? ColSpan { get; internal set; }
+    public int? ColSpan { get { Settle(); return _colSpan; } internal set => _colSpan = value; }
 
     /// <summary>The current value of a range or the text value (<c>aria-valuenow</c> or native).</summary>
     public double? ValueNow { get; internal set; }

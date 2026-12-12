@@ -67,8 +67,8 @@ static void Run(int elements, string kind)
     }
 
     int mid = rows / 2;
-    var t = new double[7][];
-    for (int i = 0; i < 7; i++)
+    var t = new double[8][];
+    for (int i = 0; i < 8; i++)
     {
         t[i] = new double[15];
     }
@@ -230,7 +230,19 @@ static void Run(int elements, string kind)
         AxNode probe = u.Changes.Added.Count > 0 ? u.Changes.Added[^1] : u.Changes.Changed.Count > 0 ? u.Changes.Changed[^1].After : u.Tree.Root;
         _ = probe.Id;
         _ = probe.Focus;
+        _ = probe.States.PosInSet;
+        _ = probe.States.RowIndex;
         double fr = sw.Elapsed.TotalMilliseconds;
+        // The first read of a position after the edit: the row after the change, in its list or table.
+        sw.Restart();
+        MutableNode watched = kind.StartsWith("row", StringComparison.Ordinal) && kind != "rowtext" ? Nth(doc.GetElementById("tb").FirstChild, tableRows / 2 + 1) : rowList[mid - 10];
+        if (u.Tree.Find(commit.Snapshot.ToNode(watched)) is { } wn)
+        {
+            _ = wn.States.PosInSet;
+            _ = wn.States.RowIndex;
+        }
+
+        double posRead = sw.Elapsed.TotalMilliseconds;
         styles = rr.Styles;
         tree = u.Tree;
         snap = commit.Snapshot;
@@ -243,13 +255,14 @@ static void Run(int elements, string kind)
             t[4][rep] = cs;
             t[5][rep] = rbMs;
             t[6][rep] = fr;
+            t[7][rep] = posRead;
             recomputed = tree.UpdateInfo?.NamesRecomputed ?? -1;
             reused = tree.UpdateInfo?.NamesReused ?? -1;
             incremental = tree.UpdateInfo?.Patched ?? false;
         }
     }
 
-    Console.WriteLine($"{elements,8} {kind,-9} {Med(t[0]),7:F2} {Med(t[1]),7:F2} {Med(t[2]),7:F2} {Med(t[3]),9:F2} (change set {Med(t[4]),6:F2}, rebase {Med(t[5]),6:F2}, first read {Med(t[6]),6:F2})   {recomputed}/{reused} {incremental}");
+    Console.WriteLine($"{elements,8} {kind,-9} {Med(t[0]),7:F2} {Med(t[1]),7:F2} {Med(t[2]),7:F2} {Med(t[3]),9:F2} (change set {Med(t[4]),6:F2}, rebase {Med(t[5]),6:F2}, first read {Med(t[6]),6:F2}, position read {Med(t[7]),6:F2})   {recomputed}/{reused} {incremental}");
 }
 
 static MutableNode Nth(MutableNode parent, int n)

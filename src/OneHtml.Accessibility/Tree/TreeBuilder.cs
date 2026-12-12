@@ -93,7 +93,8 @@ internal sealed partial class TreeBuilder
     /// </summary>
     private PatchProfile ComputeProfile()
     {
-        bool patchable = _opt.Facts is null && !_tree.LimitReached && !_tree.UsedCounters && _owns.IsEmpty && _opt.BaseUrl is not { Length: > 0 };
+        bool patchable = _opt.Facts is null && !_tree.LimitReached && !_tree.UsedCounters && _owns.Diagnostics.Count == 0 && _opt.BaseUrl is not { Length: > 0 };
+        bool hasOwns = !_owns.IsEmpty;
         bool hasLabels = false;
         int elements = 0;
         for (int i = 1; i < _doc.NodeCount; i++)
@@ -105,8 +106,9 @@ internal sealed partial class TreeBuilder
             }
             else if (n.IsElement && n.HasAttribute("aria-owns"))
             {
-                // Whether an owner is in effect can change with a class or a move far from it, so a page with one is never patched.
-                patchable = false;
+                // Whether an owner is in effect can change with a class or a move far from it, so a page with one is patched only by edits that
+                // change neither what is shown, nor an ID, nor the structure.
+                hasOwns = true;
             }
             else if (n.IsElement && n.Namespace == ElementNamespace.Html && n.LocalName == "label")
             {
@@ -130,7 +132,7 @@ internal sealed partial class TreeBuilder
             }
         }
 
-        return new PatchProfile { Patchable = patchable, HasLabels = hasLabels, ElementCount = elements };
+        return new PatchProfile { Patchable = patchable, HasLabels = hasLabels, HasOwns = hasOwns, ElementCount = elements };
     }
 
     /// <summary>

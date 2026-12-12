@@ -283,6 +283,11 @@ public sealed class AccessibilityTree
             return null;
         }
 
+        if (node.Kind == AxNodeKind.Element && _owns.OwnerOf(node.DomNode.Index) is >= 0 and int owner)
+        {
+            return Get(owner);
+        }
+
         Node parent = node.DomNode.FlatParent;
         return parent.IsNull ? null : Get(parent.Index);
     }
@@ -380,9 +385,21 @@ public sealed class AccessibilityTree
         var list = new List<AxNode>();
         for (Node c = parent.DomNode.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
         {
-            if (Get(c.Index) is { } a)
+            // An element another one owns is that one's child, after its own DOM children.
+            if ((!c.IsElement || _owns.OwnerOf(c.Index) < 0) && Get(c.Index) is { } a)
             {
                 list.Add(a);
+            }
+        }
+
+        if (parent.Kind == AxNodeKind.Element && _owns.OwnedBy(parent.DomNode.Index) is { } owned)
+        {
+            foreach (int idx in owned)
+            {
+                if (Get(idx) is { } a)
+                {
+                    list.Add(a);
+                }
             }
         }
 

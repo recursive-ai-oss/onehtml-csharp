@@ -104,6 +104,7 @@ internal sealed partial class TreeBuilder
 
         Document oldDoc = old.Document;
         int newCount = doc.NodeCount;
+
         bool structural = zone is not null || cs.Added.Count != 0 || cs.Removed.Count != 0 || oldDoc.NodeCount != newCount;
         bool domStructural = cs.Added.Count != 0 || cs.Removed.Count != 0 || oldDoc.NodeCount != newCount;
         foreach (NodeChange c in cs.Changed)
@@ -113,6 +114,12 @@ internal sealed partial class TreeBuilder
                 structural = true;
                 domStructural = true;
             }
+        }
+
+        if (profile.HasOwns && domStructural)
+        {
+            declined = "the page has aria-owns and the edit changes its structure";
+            return null;
         }
 
         // How the nodes of the old document became those of the new one.
@@ -457,6 +464,12 @@ internal sealed partial class TreeBuilder
             Node o = oldDoc.GetNode(OldOf(d));
             if (!string.Equals(n.Id, o.Id, StringComparison.Ordinal))
             {
+                if (profile.HasOwns)
+                {
+                    declined = "the page has aria-owns and an ID changed";
+                    return null;
+                }
+
                 // An ID names the first element that carries it, so the element that held it and the one that holds it now are both read differently.
                 foreach (string id in new[] { n.Id ?? string.Empty, o.Id ?? string.Empty })
                 {
@@ -607,6 +620,12 @@ internal sealed partial class TreeBuilder
             {
                 flips.Add(c);
             }
+        }
+
+        if (flips.Count > 0 && profile.HasOwns)
+        {
+            declined = "the page has aria-owns and the edit shows or hides nodes";
+            return null;
         }
 
         if (flips.Count > 0)
@@ -797,7 +816,7 @@ internal sealed partial class TreeBuilder
         }
 
         int depth = profile.Depth + 1;
-        tree.Profile = new PatchProfile { Patchable = true, HasLabels = profile.HasLabels, ElementCount = profile.ElementCount + createdElements - removedElements - goneElements, Depth = depth >= MaxPatchDepth ? 0 : depth, Refs = refs };
+        tree.Profile = new PatchProfile { Patchable = true, HasLabels = profile.HasLabels, HasOwns = profile.HasOwns, ElementCount = profile.ElementCount + createdElements - removedElements - goneElements, Depth = depth >= MaxPatchDepth ? 0 : depth, Refs = refs };
         if (depth >= MaxPatchDepth)
         {
             tree.Flatten();
@@ -1337,20 +1356,11 @@ internal sealed partial class TreeBuilder
     /// </summary>
     private bool HasDescendantWithRole(AxNode node, HashSet<string> roles)
     {
-        var path = new Stack<Node>();
-        Node cur = node.DomNode.FlatFirstChild;
-        while (true)
+        var stack = new Stack<Node>();
+        PushChildrenOf(stack, node.DomNode);
+        while (stack.Count > 0)
         {
-            while (cur.IsNull)
-            {
-                if (path.Count == 0)
-                {
-                    return false;
-                }
-
-                cur = path.Pop().FlatNextSibling;
-            }
-
+            Node cur = stack.Pop();
             if (_tree.FindByIndex(cur.Index) is { } a)
             {
                 if (a.AriaRole is { } r && roles.Contains(r.Name))
@@ -1358,15 +1368,30 @@ internal sealed partial class TreeBuilder
                     return true;
                 }
 
-                if (!cur.FlatFirstChild.IsNull)
-                {
-                    path.Push(cur);
-                    cur = cur.FlatFirstChild;
-                    continue;
-                }
+                PushChildrenOf(stack, cur);
             }
+        }
 
-            cur = cur.FlatNextSibling;
+        return false;
+    }
+
+    // The children of a node as the tree has them: the DOM children that no other element owns, and the elements it owns.
+    private void PushChildrenOf(Stack<Node> stack, Node parent)
+    {
+        for (Node c = parent.FlatLastChild; !c.IsNull; c = c.FlatPreviousSibling)
+        {
+            if (!c.IsElement || _owns.OwnerOf(c.Index) < 0)
+            {
+                stack.Push(c);
+            }
+        }
+
+        if (parent.IsElement && _owns.OwnedBy(parent.Index) is { } owned)
+        {
+            foreach (int i in owned)
+            {
+                stack.Push(_doc.GetNode(i));
+            }
         }
     }
 

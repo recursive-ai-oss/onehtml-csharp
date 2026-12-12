@@ -36,10 +36,12 @@ public sealed class PatchedUpdateTests
         public DocumentStyles Styles = null!;
         public AccessibilityTree Tree = null!;
         public Dictionary<AxNode, string> Keys = null!;
+        public bool Unordered;
 
         public static Run Start(string html)
         {
-            var r = new Run { Doc = MutableDocument.Parse(html) };
+            // With aria-owns the tree's order is not the document's, and a patch lists what it computed in the document's order.
+            var r = new Run { Doc = MutableDocument.Parse(html), Unordered = html.Contains("aria-owns", StringComparison.Ordinal) };
             r.Snap = r.Doc.Snapshot();
             r.Styles = DocumentStyles.Create(r.Snap.Document);
             r.Tree = AccessibilityTree.Build(r.Snap.Document, r.Styles);
@@ -65,6 +67,12 @@ public sealed class PatchedUpdateTests
             var nextKeys = AxChangesTests.Keys(update.Tree, next);
             string want = AxChangesTests.Records(expected, AxChangesTests.Keys(freshBefore, Snap), AxChangesTests.Keys(freshAfter, next));
             string got = AxChangesTests.Records(update.Changes, Keys, nextKeys);
+            if (Unordered)
+            {
+                want = Normalize(want);
+                got = Normalize(got);
+            }
+
             string info = " [patched=" + update.Tree.UpdateInfo?.Patched + " " + update.Tree.UpdateInfo?.PatchDeclined + "]after: " + Doc.DocumentElement.SerializeChildrenToXml(false);
             string who = string.Empty;
             if (want != got)
@@ -107,6 +115,28 @@ public sealed class PatchedUpdateTests
             Snap = next;
             Keys = nextKeys;
             return update;
+        }
+
+        private static string Normalize(string records)
+        {
+            var lines = new List<string>();
+            foreach (string line in records.Split('\n'))
+            {
+                int space = line.IndexOf(' ', StringComparison.Ordinal);
+                if (space > 0 && line[..space] is "added" or "addedRoots" or "removed" or "removedRoots")
+                {
+                    string[] items = line[(space + 1)..].TrimEnd('\r').Split(',');
+                    Array.Sort(items, StringComparer.Ordinal);
+                    lines.Add(line[..space] + " " + string.Join(',', items));
+                }
+                else
+                {
+                    lines.Add(line);
+                }
+            }
+
+            lines.Sort(StringComparer.Ordinal);
+            return string.Join('\n', lines);
         }
 
         public MutableNode Q(string selector) => Doc.DocumentElement.QuerySelector(selector);
@@ -212,7 +242,7 @@ public sealed class PatchedUpdateTests
         { "labelledby target text", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "text:Other", true },
         { "labelledby target id", "<h1 id=t>T</h1><button aria-labelledby=t>x</button><p>one</p>", "#t", "attr:id=u", true },
         { "describedby target hidden", "<div id=d>Help</div><button aria-describedby=d>x</button><p>one</p>", "#d", "attr:hidden=", true },
-        { "owns target text", "<ul id=l aria-owns=o></ul><div id=o><span>item</span></div><p>one</p>", "#o span", "text:moved", false },
+        { "owns target text", "<ul id=l aria-owns=o></ul><div id=o><span>item</span></div><p>one</p>", "#o span", "text:moved", true },
         { "activedescendant option", "<div role=listbox aria-activedescendant=o2 tabindex=0><div role=option id=o1>a</div><div role=option id=o2>b</div></div>", "#o2", "attr:class=on", false },
         { "controls target removed id", "<button aria-controls=p>x</button><div id=p>panel</div>", "#p", "attr:id=q", true },
         // Labels.
@@ -514,6 +544,14 @@ public sealed class PatchedUpdateTests
     [Theory]
     [MemberData(nameof(MoreSeeds))]
     public void Many_random_edits_on_tables_give_the_fresh_tree(int seed) => RandomRun(BigTablePage(), seed, seed % 2 == 0, 0);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_edits_on_a_page_with_aria_owns_give_the_fresh_tree(int seed) => RandomRun(OwnsPage, seed, false, 4);
+
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Random_structural_edits_on_a_page_with_aria_owns_give_the_fresh_tree(int seed) => RandomRun(OwnsPage, seed, true, 0);
 
     [Fact]
     public void A_cell_or_row_edit_in_a_table_is_a_patch_and_keeps_the_positions()

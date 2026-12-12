@@ -1524,7 +1524,19 @@ public sealed class DocumentStyles
             return;
         }
 
-        List<StyleRule> rules = _engine.Db.RulesReading(attrs, classes, ids, attrs.Count > 0 || classes.Count > 0 || ids.Count > 0);
+        // Form-state, :lang() and :dir() rules read attributes the selector text does not name, on the element and on the ones around it. Only an
+        // attribute that none of them reads (style, data-*, aria-*, links, sizes) lets those rules be left out; the element itself is restyled anyway.
+        bool stateReach = false;
+        foreach (string a in attrs)
+        {
+            if (!ReadByNoStatePseudoClass(a))
+            {
+                stateReach = true;
+                break;
+            }
+        }
+
+        List<StyleRule> rules = _engine.Db.RulesReading(attrs, classes, ids, stateReach);
         AddMatchDifferences(view, rules, null, newToOld, affected, pseudo, ct);
     }
 
@@ -1657,6 +1669,11 @@ public sealed class DocumentStyles
             }
         }
     }
+
+    // Attributes that no form-state pseudo-class (HTML 4.16.3), :lang() or :dir() reads from an element, so changing one cannot change what another element matches.
+    private static bool ReadByNoStatePseudoClass(string lowerName) =>
+        lowerName is "style" or "title" or "role" or "href" or "src" or "alt" or "width" or "height" or "target" or "rel" or "tabindex"
+        || lowerName.StartsWith("data-", StringComparison.Ordinal) || lowerName.StartsWith("aria-", StringComparison.Ordinal);
 
     private static IEnumerable<string> AllAttributeNames(Node a, Node b)
     {

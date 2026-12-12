@@ -12,7 +12,7 @@ using RecursiveAI.OneHtml.Mutation;
 // commit, snapshot, restyle, then the accessibility tree update with and without change records.
 // Usage: AxEditCost [elements ...]   (default 1000 20000 100000)
 int[] sizes = args.Length > 0 ? args.Select(int.Parse).ToArray() : [1000, 20000, 100000];
-string[] kinds = ["type", "append", "remove", "move", "attribute", "class", "name", "labeltext", "target"];
+string[] kinds = ["type", "append", "remove", "move", "attribute", "class", "name", "labeltext", "target", "style"];
 Console.WriteLine("elements kind   commit snapshot restyle axUpdate(ms, median of 15)  recomputed/reused patched");
 foreach (int elements in sizes)
 {
@@ -36,6 +36,7 @@ static void Run(int elements, string kind)
     MutableDocument doc = MutableDocument.Parse(sb.ToString());
     WorkingSnapshot snap = doc.Snapshot();
     DocumentStyles styles = DocumentStyles.Create(snap.Document);
+    LiveDocumentStyles live = LiveDocumentStyles.Create(styles);
     AccessibilityTree tree = AccessibilityTree.Build(snap.Document, styles);
     MutableNode list = doc.DocumentElement.LastChild.LastChild;
     MutableNode ed = doc.DocumentElement.LastChild.FirstChild;
@@ -48,8 +49,8 @@ static void Run(int elements, string kind)
     }
 
     int mid = rows / 2;
-    var t = new double[5][];
-    for (int i = 0; i < 5; i++)
+    var t = new double[6][];
+    for (int i = 0; i < 6; i++)
     {
         t[i] = new double[15];
     }
@@ -94,6 +95,9 @@ static void Run(int elements, string kind)
             case "class":
                 rowList[mid].ToggleClass("sel");
                 break;
+            case "style":
+                rowList[mid].SetAttribute("style", "height:" + (20 + rep) + "px");
+                break;
             default:
                 rowList[mid].FirstChild.SetAttribute("aria-label", "n" + rep);
                 break;
@@ -108,6 +112,10 @@ static void Run(int elements, string kind)
         sw.Restart();
         RestyleResult rr = styles.Restyle(commit);
         double r = sw.Elapsed.TotalMilliseconds;
+        sw.Restart();
+        RebaseResult rb = LiveDocumentStyles.Rebase(live, rr, snap, commit.Snapshot);
+        double rbMs = sw.Elapsed.TotalMilliseconds;
+        live = rb.Styles;
         sw.Restart();
         _ = commit.Changes.ToChangeSet(snap, commit.Snapshot);
         double cs = sw.Elapsed.TotalMilliseconds;
@@ -124,13 +132,14 @@ static void Run(int elements, string kind)
             t[2][rep] = r;
             t[3][rep] = a2;
             t[4][rep] = cs;
+            t[5][rep] = rbMs;
             recomputed = tree.UpdateInfo?.NamesRecomputed ?? -1;
             reused = tree.UpdateInfo?.NamesReused ?? -1;
             incremental = tree.UpdateInfo?.Patched ?? false;
         }
     }
 
-    Console.WriteLine($"{elements,8} {kind,-9} {Med(t[0]),7:F2} {Med(t[1]),7:F2} {Med(t[2]),7:F2} {Med(t[3]),9:F2} (change set {Med(t[4]),6:F2})   {recomputed}/{reused} {incremental}");
+    Console.WriteLine($"{elements,8} {kind,-9} {Med(t[0]),7:F2} {Med(t[1]),7:F2} {Med(t[2]),7:F2} {Med(t[3]),9:F2} (change set {Med(t[4]),6:F2}, rebase {Med(t[5]),6:F2})   {recomputed}/{reused} {incremental}");
 }
 
 static double Med(double[] v)

@@ -154,12 +154,13 @@ internal static class StateBuilder
                 s.Value = textValue;
             }
         }
-        else if (roleName is null && html && el.LocalName == "input" && HtmlSemantics.GetInputType(el) is HtmlInputType.Date or HtmlInputType.Color)
+        else if (roleName is null && html && el.LocalName == "input" && HtmlSemantics.GetInputType(el) is HtmlInputType.Color or HtmlInputType.Date or HtmlInputType.Time or HtmlInputType.Month or HtmlInputType.Week or HtmlInputType.DateTimeLocal)
         {
-            // The date and colour pickers have no WAI-ARIA role but state their value (profile entry internal-roles).
-            // A value that is not a valid date string is sanitized to nothing (HTML 4.10.5.1.7).
-            s.Value = HtmlSemantics.GetInputType(el) == HtmlInputType.Color ? TreeText.AsciiLower(FormReads.InputValue(el, helpers?.Form) ?? "#000000")
-                : FormReads.InputValue(el, helpers?.Form) is { } dv && ConstraintValidity.IsValidTemporal(HtmlInputType.Date, dv) ? dv : string.Empty;
+            // The colour and date and time pickers have no WAI-ARIA role but state their value (profile entry internal-roles).
+            // A value that is not a valid date or time string is sanitized to nothing (HTML 4.10.5.1.7 to 4.10.5.1.11).
+            HtmlInputType type = HtmlSemantics.GetInputType(el);
+            s.Value = type == HtmlInputType.Color ? TreeText.AsciiLower(FormReads.InputValue(el, helpers?.Form) ?? "#000000")
+                : FormReads.InputValue(el, helpers?.Form) is { } dv && ConstraintValidity.IsValidTemporal(type, dv) ? NormalizedTemporal(type, dv) : string.Empty;
         }
         else if (s.ValueNow is { } vn && (roleName is "slider" or "spinbutton" or "scrollbar" or "meter" or "progressbar" || roleName == "separator" && markupFocusable))
         {
@@ -426,6 +427,13 @@ internal static class StateBuilder
         v = TreeText.AsciiLower(TreeText.Trim(v));
         return v.Length == 0 || v == "undefined" ? null : v;
     }
+
+    /// <summary>
+    /// The value a date and time field holds after sanitization: a local date and time uses the letter T between the date and the time
+    /// (HTML 4.10.5.1.10, normalized local date and time string); the other types keep the string as given.
+    /// </summary>
+    private static string NormalizedTemporal(HtmlInputType type, string value) =>
+        type == HtmlInputType.DateTimeLocal ? value.Replace(' ', 'T') : value;
 
     /// <summary>An integer attribute at least <paramref name="min"/> (WAI-ARIA 1.2 lower bounds); anything else counts as absent.</summary>
     private static int? GivenInt(bool hasAria, Node el, AriaRole? role, string name, int min) =>

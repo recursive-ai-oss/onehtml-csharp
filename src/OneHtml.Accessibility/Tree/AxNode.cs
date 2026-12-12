@@ -77,7 +77,7 @@ public sealed class AxNode
 
     /// <summary>
     /// The name of the role Chromium gives the node when it is not a WAI-ARIA role (<c>LabelText</c>, <c>Legend</c>, <c>LineBreak</c>,
-    /// <c>Iframe</c>, <c>DisclosureTriangle</c>, <c>Date</c>, <c>ColorWell</c>, <c>SvgRoot</c>, <c>DescriptionList</c>, <c>Figcaption</c>,
+    /// <c>Iframe</c>, <c>DisclosureTriangle</c>, <c>Date</c>, <c>InputTime</c>, <c>DateTime</c>, <c>ColorWell</c>, <c>SvgRoot</c>, <c>DescriptionList</c>, <c>Figcaption</c>,
     /// <c>MathMLMath</c> and so on) or a WAI-ARIA role it gives in place of the computed one (<c>listitem</c> for a <c>li</c> outside a list,
     /// <c>generic</c> for a nested unnamed <c>aside</c>), or null. The
     /// node keeps its Core-AAM <see cref="Role"/> (empty for elements with no role); an element with an internal role is not

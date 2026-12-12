@@ -1286,6 +1286,8 @@ internal sealed class TreeBuilder
                 return HtmlSemantics.GetInputType(el) switch
                 {
                     HtmlInputType.Date => "Date",
+                    HtmlInputType.Time => "InputTime",
+                    HtmlInputType.Month or HtmlInputType.Week or HtmlInputType.DateTimeLocal => "DateTime",
                     HtmlInputType.Color => "ColorWell",
                     _ => null,
                 };

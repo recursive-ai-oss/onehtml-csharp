@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-13
+
 ### Tests
 
 - **Every selector the style engine accepts is checked through the DOM selector APIs.** `SelectorApiInventoryTests` takes the argument-less pseudo-classes from the parser's own table (so a new one is covered at once) and runs each through `QuerySelector`, `QuerySelectorAll`, `Matches` and `Closest` on the live tree, on its own, inside a compound, in a list, and inside `:is()`, `:where()`, `:has()` and `:not()`, and through the read-only tree. The functional forms (`:nth-*`, `:lang()`, `:dir()`, `:state()`, `:heading()`, `:has()`, `:host()`, `:has-slotted()`) are listed beside them, `:focus`, `:focus-visible`, `:focus-within`, `:hover`, `:active` and the form-state classes are checked against the live state, and bad selectors throw `SyntaxError`. The suite found nothing to fix: a page script's `querySelectorAll(':focus-visible')` is answered from the live focus state.

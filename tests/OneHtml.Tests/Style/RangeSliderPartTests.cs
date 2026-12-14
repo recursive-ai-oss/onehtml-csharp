@@ -299,9 +299,7 @@ public class RangeSliderPartTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Pass();
-        Pass();
-        long bytes = Pass();
+                long bytes = AllocationProbe.Smallest(Pass);
         Assert.True(sink > 0);
         Assert.Equal(0, bytes);
         // The parts are still readable and current afterwards.

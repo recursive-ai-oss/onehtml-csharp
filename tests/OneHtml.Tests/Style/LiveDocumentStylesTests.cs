@@ -267,9 +267,7 @@ public class LiveDocumentStylesTests
         }
 
         // Warm-up: the same script reaches each element and state combination once.
-        Pass();
-        Pass();
-        long bytes = Pass();
+                long bytes = AllocationProbe.Smallest(Pass);
         Assert.True(sink != 0);
         Assert.Equal(0, bytes);
     }

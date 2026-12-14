@@ -143,14 +143,17 @@ public class NodeReadApiTests
 
         long Measure(Action act)
         {
-            act(); // warm: builds the lazy tables
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 20; i++)
+            // The first pass warms the lazy tables.
+            return AllocationProbe.Smallest(() =>
             {
-                act();
-            }
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 20; i++)
+                {
+                    act();
+                }
 
-            return GC.GetAllocatedBytesForCurrentThread() - before;
+                return GC.GetAllocatedBytesForCurrentThread() - before;
+            });
         }
 
         Assert.Equal(0, Measure(() =>

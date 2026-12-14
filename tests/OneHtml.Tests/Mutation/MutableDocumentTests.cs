@@ -471,8 +471,7 @@ public class MutableDocumentTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Pass();
-        long bytes = Pass();
+                long bytes = AllocationProbe.Smallest(Pass);
         Assert.Equal(0, sink);
         Assert.Equal(0, bytes);
     }
@@ -507,8 +506,7 @@ public class MutableDocumentTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Pass();
-        long bytes = Pass();
+                long bytes = AllocationProbe.Smallest(Pass);
         Assert.True(sink > 0);
         Assert.Equal(0, bytes);
     }

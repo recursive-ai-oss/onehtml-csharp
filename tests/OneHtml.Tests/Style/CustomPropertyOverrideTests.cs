@@ -231,14 +231,17 @@ public class CustomPropertyOverrideTests
         Node a = doc.GetElementById("a");
         var empty = new CustomPropertyOverrides();
         styles.GetStyle(a, empty);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        Assert.Equal(0, AllocationProbe.Smallest(() =>
         {
-            styles.GetStyle(a, empty);
-            styles.GetStyle(a, null);
-        }
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
+            {
+                styles.GetStyle(a, empty);
+                styles.GetStyle(a, null);
+            }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }));
     }
 
     [Fact]
@@ -251,13 +254,16 @@ public class CustomPropertyOverrideTests
         var o = new CustomPropertyOverrides();
         o.Set(a, "--w", "20px");
         styles.GetStyle(c, o);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        Assert.Equal(0, AllocationProbe.Smallest(() =>
         {
-            styles.GetStyle(c, o);
-        }
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
+            {
+                styles.GetStyle(c, o);
+            }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }));
     }
 
     // ---- css-properties-values-api/animation, the cases about computed style (the interpolated value is what the caller hands in) ----

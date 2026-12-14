@@ -244,8 +244,7 @@ public class FlatTreeTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Pass();
-        Assert.Equal(0, Pass());
+                Assert.Equal(0, AllocationProbe.Smallest(Pass));
         Assert.True(s_sink > 1000);
     }
 

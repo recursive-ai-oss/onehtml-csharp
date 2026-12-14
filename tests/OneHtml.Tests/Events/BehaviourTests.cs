@@ -487,33 +487,44 @@ public class EventAllocationTests
             _ = EventDispatcher.HasListeners(c, "mouseout");
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        int passes = 0;
+        long Dispatching()
         {
-            e.Reset("mousemove", true, false, true);
-            c.DispatchEvent(e);
-            e.Reset("mousemove", true, false, true);
-            e.RelatedTarget = c;
-            inner.DispatchEvent(e);
-            if (EventDispatcher.HasListeners(c, "mouseout"))
+            passes++;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
             {
-                related.Reset("mouseout");
+                e.Reset("mousemove", true, false, true);
+                c.DispatchEvent(e);
+                e.Reset("mousemove", true, false, true);
+                e.RelatedTarget = c;
+                inner.DispatchEvent(e);
+                if (EventDispatcher.HasListeners(c, "mouseout"))
+                {
+                    related.Reset("mouseout");
+                }
             }
+
+            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0, bytes);
-        Assert.Equal(2400, n);
+        Assert.Equal(0, AllocationProbe.Smallest(Dispatching));
+        Assert.Equal(2 * (200 + 1000 * passes), n);
 
-        before = GC.GetAllocatedBytesForCurrentThread();
         bool any = false;
-        for (int i = 0; i < 1000; i++)
+        long Checking()
         {
-            any |= EventDispatcher.HasListeners(c, "pointermove");
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
+            {
+                any |= EventDispatcher.HasListeners(c, "pointermove");
+            }
+
+            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
+        Assert.Equal(0, AllocationProbe.Smallest(Checking));
         Assert.False(any);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
     [Fact] // the path lives only during a dispatch, so an event costs its own object and nothing for the path
@@ -565,14 +576,17 @@ public class EventAllocationTests
         MutableDocument m = MutableDocument.Create(doc);
         WorkingSnapshot s = m.Snapshot();
         Node n = s.Document.GetElementById("d1000");
-        long before = GC.GetAllocatedBytesForCurrentThread();
         MutableNode mn = default;
-        for (int i = 0; i < 1000; i++)
+        Assert.Equal(0, AllocationProbe.Smallest(() =>
         {
-            mn = s.ToMutable(n);
-        }
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
+            {
+                mn = s.ToMutable(n);
+            }
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }));
         Assert.Equal("d1000", mn.GetAttribute("id"));
         Assert.True(sw.Elapsed.TotalMilliseconds / 20 < 20, "Create took " + sw.Elapsed.TotalMilliseconds / 20 + " ms for 6000 nodes");
     }

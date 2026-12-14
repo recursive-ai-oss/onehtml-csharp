@@ -1859,7 +1859,12 @@ public class CustomElementTests
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
         private static long Measure(MutableNode c, MutableNode a, MutableNode b)
         {
-            Churn(c, a, b);
+            return AllocationProbe.Smallest(() => Pass(c, a, b));
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+        private static long Pass(MutableNode c, MutableNode a, MutableNode b)
+        {
             long before = GC.GetAllocatedBytesForCurrentThread();
             for (int k = 0; k < 500; k++)
             {

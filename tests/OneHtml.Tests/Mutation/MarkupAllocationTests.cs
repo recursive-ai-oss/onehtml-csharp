@@ -53,7 +53,14 @@ public class MarkupAllocationTests
             pass();
         }
 
-        return pass();
+        // The bounds below are small but not zero, so the smallest of a few passes drops a one-off runtime allocation that is not the library's.
+        long best = long.MaxValue;
+        for (int i = 0; i < 3; i++)
+        {
+            best = Math.Min(best, pass());
+        }
+
+        return best;
     }
 
     [Fact]

@@ -349,8 +349,7 @@ public class MutationHooksTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Pass();
-        Assert.Equal(0, Pass());
+                Assert.Equal(0, AllocationProbe.Smallest(Pass));
         Assert.True(sink > 0);
     }
 

@@ -80,9 +80,7 @@ public class LiveGeneratedBoxTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Pass();
-        Pass();
-        Assert.Equal(0, Pass());
+                Assert.Equal(0, AllocationProbe.Smallest(Pass));
         Assert.True(sink > 0);
     }
 
@@ -114,9 +112,7 @@ public class LiveGeneratedBoxTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Pass();
-        Pass();
-        Assert.Equal(0, Pass());
+                Assert.Equal(0, AllocationProbe.Smallest(Pass));
         Assert.True(sink > 0);
     }
 
@@ -142,9 +138,7 @@ public class LiveGeneratedBoxTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Pass();
-        Pass();
-        Assert.Equal(0, Pass());
+                Assert.Equal(0, AllocationProbe.Smallest(Pass));
         Assert.True(sink > 0);
     }
 

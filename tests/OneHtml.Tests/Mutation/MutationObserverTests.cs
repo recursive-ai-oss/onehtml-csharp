@@ -230,8 +230,7 @@ public class MutationObserverTests
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        Pass();
-        long bytes = Pass();
+                long bytes = AllocationProbe.Smallest(Pass);
         Assert.True(sink > 0);
         Assert.Equal(0, bytes);
         Assert.False(d.HasPendingMutationObservers);

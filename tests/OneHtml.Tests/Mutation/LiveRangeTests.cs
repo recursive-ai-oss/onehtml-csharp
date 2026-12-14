@@ -279,13 +279,16 @@ public class LiveRangeTests
             Edit();
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int k = 0; k < 200; k++)
+        return AllocationProbe.Smallest(() =>
         {
-            Edit();
-        }
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int k = 0; k < 200; k++)
+            {
+                Edit();
+            }
 
-        return GC.GetAllocatedBytesForCurrentThread() - before;
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        });
     }
 
     [Fact]

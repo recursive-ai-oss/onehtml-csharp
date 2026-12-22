@@ -50,6 +50,9 @@ public enum ColorSpace : byte
 
     /// <summary>Oklch: lightness, chroma, hue in degrees.</summary>
     Oklch,
+
+    /// <summary>Display P3 with linear light (<c>display-p3-linear</c>).</summary>
+    DisplayP3Linear,
 }
 
 /// <summary>What a parsed <c>&lt;color&gt;</c> stands for.</summary>
@@ -62,7 +65,7 @@ public enum ColorKind : byte
     CurrentColor,
 
     /// <summary>
-    /// A color function that depends on <c>currentcolor</c>: a <c>color-mix()</c> or a relative color with it as an argument, at any depth
+    /// A color function that depends on <c>currentcolor</c>: a <c>color-mix()</c>, relative color or <c>contrast-color()</c> with it as an argument, at any depth
     /// (CSS Color 5 sections 10.1 and 10.2). The computed value is the function; resolve it per element with <see cref="CssColor.Resolve"/>.
     /// </summary>
     CurrentColorFunction,
@@ -71,7 +74,7 @@ public enum ColorKind : byte
 /// <summary>
 /// A CSS color (CSS Color 4): components in a <see cref="ColorSpace"/>, alpha, and the per-component "missing"
 /// (<c>none</c>) flags. Colors written as hex, a named color, <c>rgb()</c>, <c>hsl()</c> or <c>hwb()</c> are stored as
-/// sRGB and serialize in the legacy <c>rgb()</c> form (§15.2). A <c>color-mix()</c> or relative color that uses <c>currentcolor</c> stays a function
+/// sRGB and serialize in the legacy <c>rgb()</c> form (§15.2). A <c>color-mix()</c>, relative color or <c>contrast-color()</c> that uses <c>currentcolor</c> stays a function
 /// (<see cref="DependsOnCurrentColor"/>) unless <see cref="ColorParseOptions.CurrentColor"/> names the color to use.
 /// </summary>
 public readonly struct CssColor : IEquatable<CssColor>
@@ -211,7 +214,7 @@ public readonly struct CssColor : IEquatable<CssColor>
 
     internal double Comp(int i) => (MissingMask & (1 << i)) != 0 ? 0 : i switch { 0 => C1, 1 => C2, _ => C3 };
 
-    /// <summary>Parses a single <c>&lt;color&gt;</c> value (named, hex, <c>rgb()</c>, <c>hsl()</c>, <c>hwb()</c>, <c>lab()</c>, <c>lch()</c>, <c>oklab()</c>, <c>oklch()</c>, <c>color()</c>, <c>color-mix()</c>, <c>light-dark()</c>, relative colors, system colors, <c>currentcolor</c>).</summary>
+    /// <summary>Parses a single <c>&lt;color&gt;</c> value (named, hex, <c>rgb()</c>, <c>hsl()</c>, <c>hwb()</c>, <c>lab()</c>, <c>lch()</c>, <c>oklab()</c>, <c>oklch()</c>, <c>color()</c>, <c>color-mix()</c>, <c>contrast-color()</c>, <c>light-dark()</c>, relative colors, system colors, <c>currentcolor</c>).</summary>
     /// <param name="value">One component value, optionally surrounded by whitespace.</param>
     /// <param name="color">The color.</param>
     /// <param name="options">Parse options; null for defaults.</param>

@@ -4,7 +4,7 @@ using System.Text;
 namespace RecursiveAI.OneHtml.Css;
 
 /// <summary>
-/// A <c>color-mix()</c> or relative color that depends on an unknown <c>currentcolor</c> (CSS Color 5 sections 10.1 and 10.2): where it is
+/// A <c>color-mix()</c>, relative color or <c>contrast-color()</c> that depends on an unknown <c>currentcolor</c> (CSS Color 5 sections 10.1 and 10.2): where it is
 /// written, to parse again with the element's color, and its computed serialization (sections 11.1 and 11.3).
 /// </summary>
 internal sealed class DeferredColor(TokenRange source, int index, bool darkScheme, string css)
@@ -20,6 +20,8 @@ internal sealed class DeferredColor(TokenRange source, int index, bool darkSchem
 
     // A color argument as it appears in a computed value: absolute, the keyword, or a function that still depends on it.
     private static string Argument(CssColor c) => c.DependsOnCurrentColor ? c.ToCss() : ComputedStyle.Concrete(c).ToCss();
+
+    public static string Contrast(CssColor argument) => "contrast-color(" + Argument(argument) + ")";
 
     public static string Mix(ColorSpace space, int hueMethod, CssColor c1, double? p1, CssColor c2, double? p2)
     {

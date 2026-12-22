@@ -261,6 +261,21 @@ internal static class CssColorParser
 
             case "light-dark":
                 return TryLightDark(inner, opt, depth, out color);
+            case "contrast-color":
+            {
+                if (!TryContrast(inner, opt, depth, out color, out CssColor? argument))
+                {
+                    return false;
+                }
+
+                if (argument is { } unknown)
+                {
+                    color = new CssColor(color, new DeferredColor(r, fi, opt.DarkScheme, DeferredColor.Contrast(unknown)));
+                }
+
+                return true;
+            }
+
             default:
                 return false;
         }
@@ -286,6 +301,40 @@ internal static class CssColorParser
         }
 
         color = opt.DarkScheme ? dark : light;
+        return true;
+    }
+
+    // CSS Color 5 section 8: black or white, whichever contrasts more with the argument used as a background; white when they tie. The
+    // specification leaves the measure to the user agent; this uses the relative luminance ratio of WCAG 2 on the color without its alpha.
+    // `dependentArgument` is the argument when it depends on an unknown currentcolor, else null.
+    private static bool TryContrast(TokenRange inner, ColorParseOptions opt, int depth, out CssColor color, out CssColor? dependentArgument)
+    {
+        color = default;
+        dependentArgument = null;
+        var items = new List<int>();
+        if (!Split(inner, items) || items.Count != 1 || items[0] < 0 || !TryParseAt(inner, items[0], opt, depth + 1, out CssColor argument, out _))
+        {
+            return false;
+        }
+
+        if (argument.DependsOnCurrentColor)
+        {
+            if (Current(opt) is { } current)
+            {
+                argument = argument.Resolve(current);
+            }
+            else
+            {
+                dependentArgument = argument;
+                argument = argument.IsCurrentColor ? CssColor.Transparent : argument;
+            }
+        }
+
+        // The Y of CIE XYZ is the relative luminance; a color outside what a display shows is held to the displayable range.
+        double y = ColorMath.ToXyz65(argument)[1];
+        y = y > 0 ? Math.Min(y, 1) : 0;
+        int channel = 1.05 / (y + 0.05) >= (y + 0.05) / 0.05 ? 255 : 0;
+        color = CssColor.FromRgb(channel, channel, channel);
         return true;
     }
 
@@ -542,6 +591,15 @@ internal static class CssColorParser
             // keep as parsed
         }
 
+        if (isColorFn)
+        {
+            // CSS Values 4 section 10.9: NaN from a calculation is censored to 0.
+            for (int k = 0; k < 3; k++)
+            {
+                v[k] = double.IsNaN(v[k]) ? 0 : v[k];
+            }
+        }
+
         if (space is ColorSpace.Hsl or ColorSpace.Hwb && (double.IsNaN(v[0]) || double.IsInfinity(v[0])))
         {
             v[0] = 0;
@@ -655,6 +713,7 @@ internal static class CssColorParser
             case "srgb": space = ColorSpace.Srgb; return true;
             case "srgb-linear": space = ColorSpace.SrgbLinear; return true;
             case "display-p3": space = ColorSpace.DisplayP3; return true;
+            case "display-p3-linear": space = ColorSpace.DisplayP3Linear; return true;
             case "a98-rgb": space = ColorSpace.A98Rgb; return true;
             case "prophoto-rgb": space = ColorSpace.ProphotoRgb; return true;
             case "rec2020": space = ColorSpace.Rec2020; return true;

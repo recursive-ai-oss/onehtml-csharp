@@ -7,7 +7,7 @@ namespace RecursiveAI.OneHtml.Css;
 
 public sealed partial class ComputedStyle
 {
-    private static readonly string[] ColorFunctions = ["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark"];
+    private static readonly string[] ColorFunctions = ["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark", "contrast-color"];
 
     // Properties whose value holds colors among other things; each color inside is written as the computed color it is (CSS Color 4 section 4.4).
     private static bool HoldsColors(string name) =>

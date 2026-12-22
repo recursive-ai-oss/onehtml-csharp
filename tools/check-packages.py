@@ -19,6 +19,8 @@ PACKAGES = {
     f"{PREFIX}.OneHtml.Accessibility.Validation": {f"{PREFIX}.OneHtml.Accessibility"},
 }
 REPO = "https://github.com/recursive-ai-oss/onehtml-csharp"
+# The package page links the library's site; the repository URL stays the GitHub repository.
+PROJECT_URL = "https://recursiveai.org/onehtml/"
 
 
 def tag(nuspec: str, name: str) -> str | None:
@@ -65,7 +67,7 @@ def main() -> int:
             "authors": "Recursive AI, LLC" in (tag(nuspec, "authors") or ""),
             "description": len(tag(nuspec, "description") or "") > 40,
             "tags": len((tag(nuspec, "tags") or "").split()) >= 3,
-            "project url": tag(nuspec, "projectUrl") == REPO,
+            "project url": tag(nuspec, "projectUrl") == PROJECT_URL,
             "repository url": re.search(rf'<repository [^>]*url="{re.escape(REPO)}"', nuspec) is not None,
             "repository type git": re.search(r'<repository [^>]*type="git"', nuspec) is not None,
             "repository commit": re.search(r'<repository [^>]*commit="[0-9a-f]{40}"', nuspec) is not None

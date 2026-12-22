@@ -70,7 +70,7 @@ public sealed partial class ComputedStyle
 
             string candidate = text[start..end];
             ComponentValueList tokens = CssTree.ParseComponentValueList(candidate).Values;
-            if (CssColor.TryParse(tokens, out _, ColorOptionsFor(tokens, Color)))
+            if (CssColor.TryParse(tokens, out _, ColorOptions))
             {
                 string normalized = ColorText(tokens, candidate, true);
                 if (normalized != candidate)
@@ -174,7 +174,7 @@ public sealed partial class ComputedStyle
                 {
                     lengths.Add(CssUnits.FormatNumber(q.Resolve(LengthContextFor(FontSizePx))) + "px");
                 }
-                else if (CssColor.TryParse(list, out _, ColorOptionsFor(list, Color)))
+                else if (CssColor.TryParse(list, out _, ColorOptions))
                 {
                     color = ColorText(list, word, true);
                 }

@@ -230,9 +230,35 @@ internal static class CssColorParser
             case "oklab":
             case "oklch":
             case "color":
-                return TryComponents(r, inner, name, opt, depth, out color);
+            {
+                if (!TryComponents(r, inner, name, opt, depth, out color, out CssColor? origin))
+                {
+                    return false;
+                }
+
+                if (origin is { } from)
+                {
+                    color = new CssColor(color, new DeferredColor(r, fi, opt.DarkScheme, DeferredColor.Relative(inner, name, from)));
+                }
+
+                return true;
+            }
+
             case "color-mix":
-                return TryMix(inner, opt, depth, out color);
+            {
+                if (!TryMix(inner, opt, depth, out color, out string? css))
+                {
+                    return false;
+                }
+
+                if (css is not null)
+                {
+                    color = new CssColor(color, new DeferredColor(r, fi, opt.DarkScheme, css));
+                }
+
+                return true;
+            }
+
             case "light-dark":
                 return TryLightDark(inner, opt, depth, out color);
             default:
@@ -265,9 +291,14 @@ internal static class CssColorParser
 
     private readonly record struct ChannelSpec(double PercentRef, bool IsHue);
 
-    private static bool TryComponents(TokenRange r, TokenRange inner, string fn, ColorParseOptions opt, int depth, out CssColor color)
+    // The color currentcolor stands for while parsing, when one is known.
+    private static CssColor? Current(ColorParseOptions opt) => opt.CurrentColor is { DependsOnCurrentColor: false } c ? c : null;
+
+    // `dependentOrigin` is the origin of a relative color that depends on an unknown currentcolor, else null.
+    private static bool TryComponents(TokenRange r, TokenRange inner, string fn, ColorParseOptions opt, int depth, out CssColor color, out CssColor? dependentOrigin)
     {
         color = default;
+        dependentOrigin = null;
         var items = new List<int>();
         if (!Split(inner, items) || items.Count == 0)
         {
@@ -360,6 +391,18 @@ internal static class CssColorParser
         Dictionary<string, double>? symbols = null;
         if (relative)
         {
+            if (origin.DependsOnCurrentColor)
+            {
+                if (Current(opt) is { } current)
+                {
+                    origin = origin.Resolve(current);
+                }
+                else
+                {
+                    dependentOrigin = origin;
+                }
+            }
+
             CssColor o = origin.IsCurrentColor ? CssColor.Transparent : origin;
             CssColor conv = o.ConvertTo(space);
             double scale = space == ColorSpace.Srgb && !isColorFn ? 255 : 1;
@@ -705,16 +748,18 @@ internal static class CssColorParser
         return true;
     }
 
-    private static bool TryMix(TokenRange inner, ColorParseOptions opt, int depth, out CssColor color)
+    // `deferred` is the computed serialization of a mix that depends on an unknown currentcolor, else null.
+    private static bool TryMix(TokenRange inner, ColorParseOptions opt, int depth, out CssColor color, out string? deferred)
     {
         color = default;
+        deferred = null;
         var items = new List<int>();
         if (!Split(inner, items))
         {
             return false;
         }
 
-        // Three comma-separated groups: "in <space> [<hue> hue]?", then two "<color> <percentage>?" groups.
+        // Comma-separated groups: an optional "in <space> [<hue> hue]?" (oklab when left out), then two "<color> <percentage>?" groups.
         var groups = new List<List<int>> { new() };
         foreach (int it in items)
         {
@@ -732,35 +777,42 @@ internal static class CssColorParser
             }
         }
 
-        if (groups.Count != 3 || groups[0].Count is not (2 or 4) || !inner.IsIdent(groups[0][0], "in") || inner.Kind(groups[0][1]) != CssTokenKind.Ident)
-        {
-            return false;
-        }
-
-        if (!TryColorSpace(inner.IdentString(groups[0][1]), out ColorSpace space) || space is ColorSpace.Hsl && false)
-        {
-            return false;
-        }
-
+        ColorSpace space = ColorSpace.Oklab;
         int hueMethod = 0;
-        if (groups[0].Count == 4)
+        if (groups.Count == 3 && groups[0].Count > 0 && inner.IsIdent(groups[0][0], "in"))
         {
-            if (space is not (ColorSpace.Hsl or ColorSpace.Hwb or ColorSpace.Lch or ColorSpace.Oklch) || !inner.IsIdent(groups[0][3], "hue") || inner.Kind(groups[0][2]) != CssTokenKind.Ident)
+            List<int> method = groups[0];
+            if (method.Count is not (2 or 4) || inner.Kind(method[1]) != CssTokenKind.Ident || !TryColorSpace(inner.IdentString(method[1]), out space))
             {
                 return false;
             }
 
-            switch (inner.IdentString(groups[0][2]).AsciiLower())
+            if (method.Count == 4)
             {
-                case "shorter": hueMethod = 0; break;
-                case "longer": hueMethod = 1; break;
-                case "increasing": hueMethod = 2; break;
-                case "decreasing": hueMethod = 3; break;
-                default: return false;
+                if (space is not (ColorSpace.Hsl or ColorSpace.Hwb or ColorSpace.Lch or ColorSpace.Oklch) || !inner.IsIdent(method[3], "hue") || inner.Kind(method[2]) != CssTokenKind.Ident)
+                {
+                    return false;
+                }
+
+                switch (inner.IdentString(method[2]).AsciiLower())
+                {
+                    case "shorter": hueMethod = 0; break;
+                    case "longer": hueMethod = 1; break;
+                    case "increasing": hueMethod = 2; break;
+                    case "decreasing": hueMethod = 3; break;
+                    default: return false;
+                }
             }
+
+            groups.RemoveAt(0);
         }
 
-        if (!TryMixOperand(inner, groups[1], opt, depth, out CssColor c1, out double? p1) || !TryMixOperand(inner, groups[2], opt, depth, out CssColor c2, out double? p2))
+        if (groups.Count != 2)
+        {
+            return false;
+        }
+
+        if (!TryMixOperand(inner, groups[0], opt, depth, out CssColor c1, out double? p1) || !TryMixOperand(inner, groups[1], opt, depth, out CssColor c2, out double? p2))
         {
             return false;
         }
@@ -794,8 +846,22 @@ internal static class CssColorParser
 
         double alphaMult = sum < 100 ? sum / 100 : 1;
         double t = a2 / sum;
-        CssColor x = c1.IsCurrentColor ? opt.CurrentColor ?? CssColor.Transparent : c1;
-        CssColor y = c2.IsCurrentColor ? opt.CurrentColor ?? CssColor.Transparent : c2;
+        CssColor x = c1, y = c2;
+        if (x.DependsOnCurrentColor || y.DependsOnCurrentColor)
+        {
+            if (Current(opt) is { } current)
+            {
+                x = x.Resolve(current);
+                y = y.Resolve(current);
+            }
+            else
+            {
+                deferred = DeferredColor.Mix(space, hueMethod, c1, p1, c2, p2);
+                x = x.IsCurrentColor ? CssColor.Transparent : x;
+                y = y.IsCurrentColor ? CssColor.Transparent : y;
+            }
+        }
+
         CssColor m = ColorMath.Mix(x, y, t, space, hueMethod);
         if (m.Space is ColorSpace.Hsl or ColorSpace.Hwb)
         {

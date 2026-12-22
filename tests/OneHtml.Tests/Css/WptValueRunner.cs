@@ -52,6 +52,8 @@ internal sealed class WptValueRunner
     private LengthContext _length = LengthContext.Default;
     private double _containerWidth = 100;
     private string?[]? _row;
+    // The `color` a wrapper set on the target before reading another property, which currentcolor then stands for.
+    private string? _current;
     private readonly bool _generic;
 
     private WptValueRunner(string directory, string file, bool generic)
@@ -318,12 +320,19 @@ internal sealed class WptValueRunner
                 inner[p.Split('=')[0].Trim()] = value;
             }
 
+            string? outer = _current;
+            if (inner.TryGetValue("current", out object? given))
+            {
+                _current = given as string ?? inner.GetValueOrDefault("expected") as string;
+            }
+
             string script = _currentScript!;
             foreach (JsCall c in JsScript.FindCalls(script, fn.BodyStart, fn.BodyEnd, n => PrimitiveSet.Contains(n) || wrappers.ContainsKey(n)))
             {
                 Execute(c, inner, wrappers, depth + 1);
             }
 
+            _current = outer;
             return;
         }
 
@@ -776,7 +785,13 @@ internal sealed class WptValueRunner
                 return "does not parse";
             }
 
-            return Compare(c.Resolve(CssColor.FromRgb(0, 0, 0)).ToCss(), expected, fuzzy, eps);
+            CssColor current = CssColor.FromRgb(0, 0, 0);
+            if (_current is not null && !CssColor.TryParse(_current, out current))
+            {
+                return "current color does not parse";
+            }
+
+            return Compare(c.Resolve(current).ToCss(), expected, fuzzy, eps);
         }
 
         if (prop == "opacity")

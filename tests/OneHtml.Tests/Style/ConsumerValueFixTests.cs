@@ -41,9 +41,10 @@ public class ConsumerValueFixTests
         Assert.True(CssColor.TryParse(Text, out CssColor mixed, withCurrent));
         Assert.Equal("color(srgb 0.5 0 0.5)", mixed.ToCss());
 
-        // Without one nothing is known about the element, so the operand is transparent black, as before.
+        // Without one the mix stays a function until it is resolved with an element's color.
         Assert.True(CssColor.TryParse(Text, out CssColor noCurrent));
-        Assert.Equal("color(srgb 1 0 0 / 0.5)", noCurrent.ToCss());
+        Assert.Equal("color-mix(in srgb, currentcolor, rgb(255, 0, 0))", noCurrent.ToCss());
+        Assert.Equal(mixed, noCurrent.Resolve(CssColor.FromRgb(0, 0, 255)));
 
         // A bare currentcolor is still the keyword.
         Assert.True(CssColor.TryParse("currentcolor", out CssColor keyword, withCurrent));

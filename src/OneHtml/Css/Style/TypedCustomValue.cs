@@ -132,7 +132,8 @@ public readonly struct TypedCustomValue : IEquatable<TypedCustomValue>
 
     private static bool SameColor(CssColor a, CssColor b) =>
         a.Space == b.Space && a.C1.Equals(b.C1) && a.C2.Equals(b.C2) && a.C3.Equals(b.C3) && a.Alpha.Equals(b.Alpha) && a.MissingMask == b.MissingMask
-        && a.IsLegacy == b.IsLegacy && a.Kind == b.Kind && string.Equals(a.SystemName, b.SystemName, StringComparison.Ordinal);
+        && a.IsLegacy == b.IsLegacy && a.Kind == b.Kind && string.Equals(a.SystemName, b.SystemName, StringComparison.Ordinal)
+        && (a.Kind != ColorKind.CurrentColorFunction || a.ToCss() == b.ToCss());
 
     // Whether the value, written as text and read back, is the same value. A number written with an exponent, a colour with a long alpha or
     // a colour that is not plain legacy sRGB may read back as another value, so the allocation-free path leaves those to the text path.

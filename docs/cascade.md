@@ -749,7 +749,7 @@ rendered `div` in an 800x600 viewport, or on a `display:none` one where a box wo
 - **Numbers.** Every decimal number in a computed value has six significant digits and no trailing zeros, and takes an exponent below `1e-4` or from `1e6`
   (`1.23457e+06px`, `1.2345e-06px`, `0.666667`). A number written as a plain integer keeps all its digits, and `-0` is `0`. Strings, `url()`, identifiers and hex colors are untouched.
   Colors are written the same way (CSS Color 4 section 15.1): an `rgb()` with a fractional alpha keeps `rgba()` (`.999` is `rgba(1, 2, 3, 1)`), `lab(50% 20 -30)` is
-  `lab(50 20 -30)`, every color in a gradient, shadow or `filter` is a computed color, and `color-mix()` and relative colors give the color of their space.
+  `lab(50 20 -30)`, every color in a gradient, shadow or `filter` is a computed color, and `color-mix()` and relative colors give the color of their space (those that use `currentcolor` compute to the function and are reported resolved; see `css-values.md`, Colors).
 - **Shorthands** are built from the computed longhands, in the shortest form, and are empty when the longhands cannot be written as one value:
   `margin`, `padding`, `inset`, `scroll-margin`, `scroll-padding` and their `-block` and `-inline` forms (CSS Box Model 4, CSS Logical 1: one to four values, and
   the pair forms write one value when both are equal), `gap`, `overscroll-behavior`, `contain-intrinsic-size`, `flex` (`1 1 0%`, always three parts), `flex-flow`,

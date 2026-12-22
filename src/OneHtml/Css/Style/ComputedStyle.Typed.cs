@@ -49,28 +49,6 @@ public sealed partial class ComputedStyle
 
     private ColorParseOptions ColorOptions => UsedDarkScheme ? Engine.DarkColors : Engine.LightColors;
 
-    // color-mix() computes against the element's color when an operand is currentcolor (CSS Color 5 section 3), so those values are parsed with it.
-    // Values without a color-mix() reuse the shared options and allocate nothing.
-    private ColorParseOptions ColorOptionsFor(ComponentValueList tokens, CssColor current)
-    {
-        TokenRange r = TokenRange.Of(tokens);
-        bool mix = false;
-        bool cur = false;
-        for (int i = r.From; i < r.To; i++)
-        {
-            if (r.Kind(i) == CssTokenKind.Function && r.IsFunction(i, "color-mix"))
-            {
-                mix = true;
-            }
-            else if (r.Kind(i) == CssTokenKind.Ident && r.IsIdent(i, "currentcolor"))
-            {
-                cur = true;
-            }
-        }
-
-        return mix && cur ? new ColorParseOptions { DarkScheme = UsedDarkScheme, CurrentColor = current } : ColorOptions;
-    }
-
     /// <summary>Whether the element's used color scheme is dark, which <c>light-dark()</c> and the system colors follow (CSS Color Adjust 1 section 2.1, CSS Color 5 section 4).</summary>
     internal bool UsedDarkScheme => Engine.UsedDark(Get(StyleEngine.ColorSchemeId).Text);
 
@@ -418,8 +396,7 @@ public sealed partial class ComputedStyle
                 }
                 else
                 {
-                    CssColor parsed = CssColor.TryParse(v.Tokens, out CssColor pc, st.ColorOptionsFor(v.Tokens, parentColor)) ? pc : parentColor;
-                    result = parsed.IsCurrentColor ? parentColor : parsed;
+                    result = CssColor.TryParse(v.Tokens, out CssColor parsed, st.ColorOptions) ? parsed.Resolve(parentColor) : parentColor;
                 }
 
                 Volatile.Write(ref st._color, result);
@@ -448,10 +425,10 @@ public sealed partial class ComputedStyle
         }
 
         ComponentValueList toks = Get(propertyId).Tokens;
-        CssColor c = CssColor.TryParse(toks, out CssColor pc, ColorOptionsFor(toks, Color)) ? pc : fallback;
-        if (c.IsCurrentColor)
+        CssColor c = CssColor.TryParse(toks, out CssColor pc, ColorOptions) ? pc : fallback;
+        if (c.DependsOnCurrentColor)
         {
-            c = Color;
+            c = c.Resolve(Color);
         }
 
         cache[key] = c;
@@ -724,7 +701,7 @@ public sealed partial class ComputedStyle
 
     private string ColorText(ComponentValueList tokens, string text, bool concreteColors)
     {
-        if (!CssColor.TryParse(tokens, out CssColor c, ColorOptionsFor(tokens, Color)))
+        if (!CssColor.TryParse(tokens, out CssColor c, ColorOptions))
         {
             return text;
         }
@@ -733,6 +710,12 @@ public sealed partial class ComputedStyle
         {
             // Chrome resolves it only for an element that has a box: on a `display: none` element the value stays as written.
             return concreteColors && Display.IsRendered ? Concrete(Color).ToCss() : text;
+        }
+
+        if (c.DependsOnCurrentColor && concreteColors)
+        {
+            // The computed value is the function (CSS Color 5 section 10); getComputedStyle reports the color it resolves to here.
+            c = c.Resolve(Color);
         }
 
         // Every color computes to the form of its color space (CSS Color 4 section 4.4): `red` is rgb(255, 0, 0), `lab(50% 20 -30)` is lab(50 20 -30), a

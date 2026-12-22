@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **`color-mix()` and relative colors that use `currentcolor` stay functions (CSS Color 5 sections 10.1 and 10.2).** `CssColor.TryParse` returns them with `Kind` `ColorKind.CurrentColorFunction` and the new `DependsOnCurrentColor`; `ToCss()` writes the computed function, and `CssColor.Resolve(currentColor)` computes it per element, so an inherited value mixes each element's own `color`. Before, the operand was mixed at parse time as transparent black unless `ColorParseOptions.CurrentColor` was given (which still resolves while parsing, now for relative colors too). `ComputedStyle` colors stay resolved against the element's `color`.
+- **`color-mix()` accepts a left-out interpolation method** (`in oklab`).
+
 ## [1.10.0] - 2026-12-13
 
 ### Tests

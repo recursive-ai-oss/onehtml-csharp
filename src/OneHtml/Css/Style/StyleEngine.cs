@@ -247,7 +247,8 @@ internal sealed class StyleEngine
     private readonly ConcurrentDictionary<string, StyleRule?> _inlineRules = new(StringComparer.Ordinal);
     private readonly CssParseOptions _parse;
     private readonly DeclarationValidator? _validator;
-    private int _styleCounter;
+    // Shared with the engines this one follows or is followed by, so ids stay unique among styles kept across a change of rules.
+    private readonly StrongBox<int> _styleCounter;
 
     // The presentational-hint rule and the style-attribute rule of each element. A document never changes, so each is found once
     // per element; the engine is shared between a document and the edited documents restyled from it, hence one table per document.
@@ -260,20 +261,22 @@ internal sealed class StyleEngine
 
         /// <summary>Bit 1: the hints of the element are done; bit 2: its style attribute is.</summary>
         public readonly int[] State = new int[count];
+
+        /// <summary>Where the rule database's shadow trees are in this document; null when their keys are its root indices. Set before the document is styled.</summary>
+        public TreeFrame? Frame;
     }
 
-    public StyleEngine(Document doc, StyleContext context, RuleDatabase db, StyleSourceOptions options)
+    /// <summary>An engine for one document and rule database; <paramref name="earlier"/> is the engine whose styles the new one's are mixed with, if any.</summary>
+    public StyleEngine(Document doc, StyleContext context, RuleDatabase db, StyleSourceOptions options, StyleEngine? earlier = null)
     {
+        _styleCounter = earlier?._styleCounter ?? new StrongBox<int>();
         Doc = doc;
         Context = context;
         Db = db;
         _parse = options.ParseOptions ?? CssParseOptions.Default;
         _validator = options.DeclarationValidator;
-        BaseLength = context.CreateLengthContext();
-        Registry = PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, BaseLength);
-        MediaDark = context.Media.ColorScheme == PrefersColorScheme.Dark;
-        LightColors = new ColorParseOptions { DarkScheme = false };
-        DarkColors = new ColorParseOptions { DarkScheme = true };
+        LengthContext baseLength = context.CreateLengthContext();
+        Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength), context);
         RuleSummary sum = db.Shared is { } shared ? shared.Summary! : new RuleSummary();
         sum = sum.Clone();
         Summarize(db.Rules, db.Shared?.Rules.Count ?? 0, sum);
@@ -437,41 +440,14 @@ internal sealed class StyleEngine
 
     public RuleDatabase Db { get; }
 
-    public LengthContext BaseLength { get; }
+    /// <summary>What a computed style needs to read its values, apart from the engine: a style kept across a change of rules must not keep the old rules alive.</summary>
+    public StyleBasis Basis { get; }
 
-    /// <summary>The registered custom properties (the context's, then the sheets' <c>@property</c> rules), or null when there are none.</summary>
-    public PropertyRegistry? Registry { get; }
+    public LengthContext BaseLength => Basis.BaseLength;
 
-    /// <summary>Whether the context prefers a dark color scheme (the user's preference, which decides among the schemes an element's <c>color-scheme</c> allows).</summary>
-    public bool MediaDark { get; }
-
-    public ColorParseOptions LightColors { get; }
-
-    public ColorParseOptions DarkColors { get; }
+    public PropertyRegistry? Registry => Basis.Registry;
 
     internal static readonly int ColorSchemeId = PropertyIds.Get("color-scheme");
-
-    /// <summary>
-    /// The used color scheme of an element (CSS Color Adjust 1 section 2.1) from its computed <c>color-scheme</c> text: a list naming one
-    /// scheme uses it (<c>only</c> or not); a list naming both follows the user's preference; <c>normal</c> (or no scheme) is the user agent's default, light.
-    /// </summary>
-    internal bool UsedDark(string colorScheme)
-    {
-        bool light = false, dark = false;
-        foreach (string word in colorScheme.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (word.Equals("light", StringComparison.OrdinalIgnoreCase))
-            {
-                light = true;
-            }
-            else if (word.Equals("dark", StringComparison.OrdinalIgnoreCase))
-            {
-                dark = true;
-            }
-        }
-
-        return light && dark ? MediaDark : dark;
-    }
 
     /// <summary>The used color scheme of an element being built: its own <c>color-scheme</c> declaration when it has a plain one, else what it inherits.</summary>
     internal bool UsedDarkFor(ComputedStyle? parent, int[] ids, StyleValue[] vals)
@@ -486,7 +462,7 @@ internal sealed class StyleEngine
         StyleValue v = vals[at];
         return v.Keyword switch
         {
-            CssWideKeyword.None => VarSubstitution.ContainsVar(v.Tokens) ? inherited : UsedDark(v.Text),
+            CssWideKeyword.None => VarSubstitution.ContainsVar(v.Tokens) ? inherited : Basis.UsedDark(v.Text),
             CssWideKeyword.Initial => false,
             _ => inherited,
         };
@@ -509,7 +485,7 @@ internal sealed class StyleEngine
 
     public int StyleCount => _cache.Count;
 
-    public int NextStyleId() => Interlocked.Increment(ref _styleCounter);
+    public int NextStyleId() => Interlocked.Increment(ref _styleCounter.Value);
 
     private CascadeScratch GetScratch()
     {
@@ -596,7 +572,7 @@ internal sealed class StyleEngine
         Document doc = el.Document!;
         Arena a = doc.Arena;
         int e = el.Index;
-        if (pseudo is null && a.Aux[e] >= 0 && a.Kind[a.Aux[e]] == (byte)NodeKind.ShadowRoot && Db.HostRules.TryGetValue(a.Aux[e], out List<RuleSel>? hostRules))
+        if (pseudo is null && a.Aux[e] >= 0 && a.Kind[a.Aux[e]] == (byte)NodeKind.ShadowRoot && Db.HostRules.TryGetValue(KeyOf(doc, a.Aux[e]), out List<RuleSel>? hostRules))
         {
             s.Extra.Clear();
             s.Extra.AddRange(hostRules);
@@ -617,7 +593,7 @@ internal sealed class StyleEngine
         // ::slotted() does not match a slot element: the slot's own assigned nodes stand in for it in the flat tree (CSS Scoping 1 §3.3).
         for (int slot = el.IsSlot ? -1 : doc.Shadow.AssignedSlot(e), guard = 0; slot >= 0 && guard < 4096; slot = doc.Shadow.AssignedSlot(slot), guard++)
         {
-            int root = Node.RootIndex(a, slot);
+            int root = KeyOf(doc, Node.RootIndex(a, slot));
             List<RuleSel>? list = null;
             if (pseudo is null ? Db.SlottedRules.TryGetValue(root, out list) : Db.ScopedPseudoRules.TryGetValue((root, pseudo), out list))
             {
@@ -638,7 +614,7 @@ internal sealed class StyleEngine
             int host = a.Aux[root];
             int hostTree = Node.RootIndex(a, host);
             hostTree = a.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? hostTree : -1;
-            foreach (int scope in new[] { hostTree, root })
+            foreach (int scope in new[] { hostTree < 0 ? -1 : KeyOf(doc, hostTree), KeyOf(doc, root) })
             {
                 List<RuleSel>? list = null;
                 if (pseudo is null ? Db.PartRules.TryGetValue(scope, out list) : Db.ScopedPseudoRules.TryGetValue((-1000 - scope, pseudo), out list))
@@ -743,7 +719,7 @@ internal sealed class StyleEngine
 
         Arena a = el.Document!.Arena;
         int r = Node.RootIndex(a, el.Index);
-        return a.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(r, out int rank) ? rank : 0;
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(KeyOf(el.Document!, r), out int rank) ? rank : 0;
     }
 
     private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s, bool skipDynamic = false)
@@ -967,6 +943,20 @@ internal sealed class StyleEngine
         Volatile.Write(ref _lastInline, new LastInline(doc, t));
         return t;
     }
+
+    /// <summary>Where the database's shadow trees are in <paramref name="doc"/>; null when their keys are its root indices.</summary>
+    public TreeFrame? FrameOf(Document doc) => doc.Shadow.HasRoots ? InlineFor(doc).Frame : null;
+
+    public void SetFrame(Document doc, TreeFrame? frame)
+    {
+        if (frame is not null)
+        {
+            InlineFor(doc).Frame = frame;
+        }
+    }
+
+    /// <summary>The key the database knows the tree rooted at <paramref name="root"/> by.</summary>
+    private int KeyOf(Document doc, int root) => FrameOf(doc) is { } frame ? frame.KeyOf(root) : root;
 
     private StyleRule? HintRule(Node el)
     {
@@ -2082,7 +2072,7 @@ internal sealed class StyleEngine
 
         Arena a = el.Document!.Arena;
         int r = Node.RootIndex(a, el.Index);
-        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? Db.TreeIds.GetValueOrDefault(r, -1) : -1;
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? Db.TreeIds.GetValueOrDefault(KeyOf(el.Document!, r), -1) : -1;
     }
 
     private static int KeyHash(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, ReadOnlySpan<string> cNames, ReadOnlySpan<StyleValue> cVals)
@@ -2588,42 +2578,6 @@ internal sealed class StyleEngine
         return new CustomProps(cur, winners.Count == 0 ? inherited.Winners : winners, tainted is { Count: > 0 } ? tainted : inherited.Tainted);
     }
 
-    /// <summary>
-    /// The computed values of custom properties a keyframe declares for the element whose style this is: var() is read from the element's computed
-    /// custom properties, registered properties are typed against their syntax under the element's own font size, root font size and color scheme.
-    /// A property that is cyclic, invalid or does not match its syntax is absent from the result.
-    /// </summary>
-    internal Dictionary<string, string> ResolveKeyframeCustomProperties(ComputedStyle style, IReadOnlyDictionary<string, ComponentValueList> specified)
-    {
-        PropertyRegistry? registry = Registry;
-        if (registry is null)
-        {
-            return VarSubstitution.ResolveCustomProperties(specified, style.Custom.Values, null, null);
-        }
-
-        LengthContext? ctx = null;
-        return VarSubstitution.ResolveCustomProperties(specified, style.Custom.Values, null, (name, text) =>
-        {
-            if (!registry.TryGet(name, out RegisteredProperty? r) || r!.IsUniversal)
-            {
-                return text;
-            }
-
-            if (ctx is null)
-            {
-                ComputedStyle root = style;
-                while (root.Parent is not null)
-                {
-                    root = root.Parent;
-                }
-
-                ctx = BaseLength with { FontSize = style.FontSizePx, RootFontSize = root.FontSizePx, DarkScheme = style.UsedDarkScheme };
-            }
-
-            return r.Compute(text, ctx.Value);
-        });
-    }
-
     // The lengths a registered property's value resolves against: this element's font-size (read from its own cascaded declaration when that is
     // a plain value, else the parent's) and the root's. A font-size that itself uses var() resolves against the parent's here.
     internal LengthContext CustomLengthContext(ComputedStyle? parent, int[] ids, StyleValue[] vals)
@@ -2689,4 +2643,80 @@ internal enum StructureNeeds : byte
     EmptyReach = 64,
 
     All = Edge | EdgeOfType | Next | Later | Earlier | Empty | EmptyReach,
+}
+
+/// <summary>The media and registration state computed values are read against. It holds no document, rules or caches.</summary>
+internal sealed class StyleBasis(LengthContext baseLength, PropertyRegistry? registry, StyleContext context)
+{
+    public LengthContext BaseLength { get; } = baseLength;
+
+    /// <summary>The registered custom properties (the context's, then the sheets' <c>@property</c> rules), or null when there are none.</summary>
+    public PropertyRegistry? Registry { get; } = registry;
+
+    /// <summary>Whether the context prefers a dark color scheme (the user's preference, which decides among the schemes an element's <c>color-scheme</c> allows).</summary>
+    public bool MediaDark { get; } = context.Media.ColorScheme == PrefersColorScheme.Dark;
+
+    public string DefaultFontFamily { get; } = context.DefaultFontFamily;
+
+    public ColorParseOptions LightColors { get; } = new() { DarkScheme = false };
+
+    public ColorParseOptions DarkColors { get; } = new() { DarkScheme = true };
+
+    /// <summary>
+    /// The used color scheme of an element (CSS Color Adjust 1 section 2.1) from its computed <c>color-scheme</c> text: a list naming one
+    /// scheme uses it (<c>only</c> or not); a list naming both follows the user's preference; <c>normal</c> (or no scheme) is the user agent's default, light.
+    /// </summary>
+    internal bool UsedDark(string colorScheme)
+    {
+        bool light = false, dark = false;
+        foreach (string word in colorScheme.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (word.Equals("light", StringComparison.OrdinalIgnoreCase))
+            {
+                light = true;
+            }
+            else if (word.Equals("dark", StringComparison.OrdinalIgnoreCase))
+            {
+                dark = true;
+            }
+        }
+
+        return light && dark ? MediaDark : dark;
+    }
+
+    /// <summary>
+    /// The computed values of custom properties a keyframe declares for the element whose style this is: var() is read from the element's computed
+    /// custom properties, registered properties are typed against their syntax under the element's own font size, root font size and color scheme.
+    /// A property that is cyclic, invalid or does not match its syntax is absent from the result.
+    /// </summary>
+    internal Dictionary<string, string> ResolveKeyframeCustomProperties(ComputedStyle style, IReadOnlyDictionary<string, ComponentValueList> specified)
+    {
+        PropertyRegistry? registry = Registry;
+        if (registry is null)
+        {
+            return VarSubstitution.ResolveCustomProperties(specified, style.Custom.Values, null, null);
+        }
+
+        LengthContext? ctx = null;
+        return VarSubstitution.ResolveCustomProperties(specified, style.Custom.Values, null, (name, text) =>
+        {
+            if (!registry.TryGet(name, out RegisteredProperty? r) || r!.IsUniversal)
+            {
+                return text;
+            }
+
+            if (ctx is null)
+            {
+                ComputedStyle root = style;
+                while (root.Parent is not null)
+                {
+                    root = root.Parent;
+                }
+
+                ctx = BaseLength with { FontSize = style.FontSizePx, RootFontSize = root.FontSizePx, DarkScheme = style.UsedDarkScheme };
+            }
+
+            return r.Compute(text, ctx.Value);
+        });
+    }
 }

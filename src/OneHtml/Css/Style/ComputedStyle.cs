@@ -219,7 +219,7 @@ public sealed partial class ComputedStyle
 
     internal ComputedStyle(StyleEngine engine, ComputedStyle? parent, int[] ownIds, StyleValue[] ownValues, StyleValue?[] inherited, CustomProps custom, int mode)
     {
-        Engine = engine;
+        Basis = engine.Basis;
         Parent = parent;
         _ownIds = ownIds;
         _ownValues = ownValues;
@@ -240,7 +240,7 @@ public sealed partial class ComputedStyle
     /// <summary>Bits for the chain-resolved properties (color, font-size, font-weight) that a declaration, not inheritance, gave this style.</summary>
     internal int Declared { set => _declared = value; }
 
-    internal StyleEngine Engine { get; }
+    internal StyleBasis Basis { get; }
 
     /// <summary>The next style with the same key hash in the engine's sharing table.</summary>
     internal ComputedStyle? CacheNext { get; set; }

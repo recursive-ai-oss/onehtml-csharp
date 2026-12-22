@@ -692,8 +692,8 @@ internal static class KeyframeResolver
             return;
         }
 
-        PropertyRegistry? registry = style.Engine.Registry;
-        Dictionary<string, string> resolved = style.Engine.ResolveKeyframeCustomProperties(style, specified);
+        PropertyRegistry? registry = style.Basis.Registry;
+        Dictionary<string, string> resolved = style.Basis.ResolveKeyframeCustomProperties(style, specified);
         foreach (string name in specified.Keys)
         {
             if (resolved.TryGetValue(name, out string? value))

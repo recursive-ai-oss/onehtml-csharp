@@ -900,7 +900,7 @@ internal static class ContainerEvaluator
         }
 
         // A registered property compares computed values: the query's value is computed against the registration first (1em against a 10px font is 10px).
-        if (style.Engine.Registry is { } registry && registry.TryGet(leaf.StyleName!, out RegisteredProperty? rp) && rp is not null && !rp.IsUniversal)
+        if (style.Basis.Registry is { } registry && registry.TryGet(leaf.StyleName!, out RegisteredProperty? rp) && rp is not null && !rp.IsUniversal)
         {
             string? computed = rp.Compute(query, style.LengthContextFor(style.FontSizePx));
             if (computed is null)

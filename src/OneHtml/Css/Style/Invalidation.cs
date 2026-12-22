@@ -356,8 +356,8 @@ internal sealed class InvalidationPlan
 
     /// <summary>
     /// The elements each group of sets has to be compared for. A change to an element itself is left out: the caller restyles the
-    /// changed elements anyway (but the elements a state change was traced to are compared). With shadow roots the walks cannot
-    /// follow the flat tree, so anything that reaches beyond its origin is compared everywhere.
+    /// changed elements anyway (but the elements a state change was traced to are compared). Combinators stay inside a node tree, so
+    /// the walks hold with shadow roots too; the selectors that cross into another tree have <see cref="Reach.Host"/>.
     /// </summary>
     public IEnumerable<(IEnumerable<Node> Elements, List<Invalidation> Sets)> Resolve(Document doc, bool shadow, CancellationToken ct)
     {
@@ -369,7 +369,7 @@ internal sealed class InvalidationPlan
                 continue;
             }
 
-            if (reach.Up >= 3 || (shadow && !reach.IsSelf))
+            if (reach.Up >= 3)
             {
                 yield return (DocumentStyles.AllElements(doc), sets);
             }

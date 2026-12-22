@@ -1976,7 +1976,116 @@ public sealed class DocumentStyles
             }
         }
 
+        if (state.Count > 0)
+        {
+            AddContentStateReach(view, change, newToOld, plan, state);
+        }
+
         CompareMatches(view, plan, newToOld, affected, pseudo, ct);
+    }
+
+    // Form-state and :dir() pseudo-classes also read what an element holds: a form is invalid for the controls in it, a textarea's value and an
+    // automatic direction are their text. So inserting, removing, moving and editing text can change them on elements no attribute edit names.
+    private void AddContentStateReach(DocumentStyles view, StyleChange change, int[]? newToOld, InvalidationPlan plan, IReadOnlyList<Invalidation> state)
+    {
+        Arena na = view._doc.Arena;
+        bool content = false;
+        bool everywhere = false;
+        var automatic = new List<int>();
+        var seen = new HashSet<int>();
+        foreach (ElementChange ch in change.Elements)
+        {
+            // An empty list of names stands for a change of the element's children or of their text.
+            if (ch.AttributeNames is not { Count: 0 } || ch.NodeIndex < 0 || ch.NodeIndex >= view._doc.NodeCount)
+            {
+                continue;
+            }
+
+            content = true;
+            Node changed = view._doc.GetNode(ch.NodeIndex);
+            everywhere |= changed.Namespace == ElementNamespace.Html && changed.LocalName is "textarea" or "option" or "optgroup" or "select" or "output";
+            for (int a = ch.NodeIndex; a >= 0 && na.Kind[a] == (byte)NodeKind.Element && seen.Add(a); a = na.Parent[a])
+            {
+                Node e = view._doc.GetNode(a);
+                if (e.Namespace == ElementNamespace.Html && (e.LocalName == "bdi" || string.Equals(e.GetAttribute("dir"), "auto", StringComparison.OrdinalIgnoreCase)))
+                {
+                    automatic.Add(a);
+                }
+            }
+        }
+
+        if (!content)
+        {
+            return;
+        }
+
+        // Direction is inherited into shadow trees, which the walk below does not enter.
+        if (everywhere || (automatic.Count > 0 && view._doc.Shadow.HasRoots) || HoldsChangedControls(view._doc, change, newToOld))
+        {
+            plan.AddEverywhere(state);
+            return;
+        }
+
+        foreach (int root in automatic)
+        {
+            for (int i = root; i >= 0; i = Node.NextPreorder(na, i, root))
+            {
+                if (na.Kind[i] == (byte)NodeKind.Element)
+                {
+                    plan.Add(state, i);
+                }
+            }
+        }
+    }
+
+    // Whether a form control came, went or moved: those reach the other controls of its form and radio group, and the form and fieldsets around it.
+    private bool HoldsChangedControls(Document now, StyleChange change, int[]? newToOld)
+    {
+        if (newToOld is null)
+        {
+            return false;
+        }
+
+        Arena na = now.Arena;
+        Arena oa = _doc.Arena;
+        var survived = new bool[_doc.NodeCount];
+        for (int n = 0; n < newToOld.Length; n++)
+        {
+            int o = newToOld[n];
+            if (o >= 0)
+            {
+                survived[o] = true;
+            }
+            else if (na.Kind[n] == (byte)NodeKind.Element && IsControl(now.GetNode(n)))
+            {
+                return true;
+            }
+        }
+
+        for (int o = 0; o < survived.Length; o++)
+        {
+            if (!survived[o] && oa.Kind[o] == (byte)NodeKind.Element && IsControl(_doc.GetNode(o)))
+            {
+                return true;
+            }
+        }
+
+        foreach (int moved in change.Seed?.Moved ?? [])
+        {
+            for (int i = moved; i >= 0; i = Node.NextPreorder(na, i, moved))
+            {
+                if (na.Kind[i] == (byte)NodeKind.Element && IsControl(now.GetNode(i)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+
+        // A custom element may be form-associated, which the document alone does not say.
+        static bool IsControl(Node e) => e.Namespace == ElementNamespace.Html
+            && (e.LocalName is "input" or "select" or "textarea" or "button" or "option" or "optgroup" or "fieldset" or "form" || e.LocalName.Contains('-', StringComparison.Ordinal));
     }
 
     // Attributes whose change reaches only the element, the elements below it (a disabled fieldset, a language, an editable host) and the ones above

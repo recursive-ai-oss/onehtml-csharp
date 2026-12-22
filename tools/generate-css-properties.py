@@ -67,12 +67,20 @@ LONGHAND_PATCHES = {"text-box": ["text-box-trim", "text-box-edge"]}
 # lists their names with no definition, so each gets the grammar, initial value and inheritance browsers implement (none inherits).
 # `-webkit-box-direction` has no row in the extract at all and is added to OVERRIDES.
 PROPERTY_PATCHES = {
+    # Rows whose extract entry has no definition table: SVG 2 section 13.2.4 (gradient stops) and CSS Multi-column 1 section 3.1.
+    "stop-color": {"initial": "black", "inherited": "no"},
+    "stop-opacity": {"initial": "1", "inherited": "no"},
+    "column-width": {"initial": "auto", "inherited": "no"},
     "-webkit-box-align": {"initial": "stretch", "inherited": "no", "syntax": "stretch | start | center | end | baseline"},
     "-webkit-box-flex": {"initial": "0", "inherited": "no", "syntax": "<number>"},
     "-webkit-box-ordinal-group": {"initial": "1", "inherited": "no", "syntax": "<integer [1,∞]>"},
     "-webkit-box-orient": {"initial": "horizontal", "inherited": "no", "syntax": "horizontal | vertical | inline-axis | block-axis"},
     "-webkit-box-pack": {"initial": "start", "inherited": "no", "syntax": "start | center | end | justify"},
 }
+
+
+# Editor's placeholders in a draft, not properties: CSS Backgrounds 4 has a "background-tbd" definition table standing in for names not yet chosen.
+PLACEHOLDERS = {"background-tbd"}
 
 
 def cs(s):
@@ -138,6 +146,8 @@ def main():
             for k, v in PROPERTY_PATCHES[p["name"]].items():
                 assert not p.get(k), (p["name"], k)
                 p[k] = v
+    assert PLACEHOLDERS <= {p["name"] for p in props}
+    props = [p for p in props if p["name"] not in PLACEHOLDERS]
     props.sort(key=lambda p: p["name"])
     names = [p["name"] for p in props]
     assert len(set(names)) == len(names)
@@ -189,6 +199,9 @@ def main():
 // tests css/css-grid/grid-lanes/tentative/parsing/ at commit ffc4686d117de150daf1287809302e3edea82dc6.
 // The -webkit-box-* properties get a grammar, initial value and inheritance from the generator's PROPERTY_PATCHES (the Compatibility
 // Standard names them without defining them), and -webkit-box-direction is added to OVERRIDES.
+// app-region and its -webkit- alias are added to OVERRIDES too: a non-standard property the Chromium family uses to mark draggable regions of a frameless window.
+// stop-color, stop-opacity and column-width get an initial value and inheritance from PROPERTY_PATCHES, and the background-tbd placeholder
+// is left out.
 // text-box gets its two longhands from the generator's LONGHAND_PATCHES: CSS Inline 3 defines it as a shorthand of text-box-trim and
 // text-box-edge (https://drafts.csswg.org/css-inline-3/#text-box-shorthand), but the extract's row lists none.
 // The data is extracted from the W3C and WHATWG CSS specifications' property definitions; see

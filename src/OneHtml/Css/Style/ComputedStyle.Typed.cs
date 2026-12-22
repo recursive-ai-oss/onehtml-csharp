@@ -47,10 +47,10 @@ public sealed partial class ComputedStyle
         return result;
     }
 
-    private ColorParseOptions ColorOptions => UsedDarkScheme ? Engine.DarkColors : Engine.LightColors;
+    private ColorParseOptions ColorOptions => UsedDarkScheme ? Basis.DarkColors : Basis.LightColors;
 
     /// <summary>Whether the element's used color scheme is dark, which <c>light-dark()</c> and the system colors follow (CSS Color Adjust 1 section 2.1, CSS Color 5 section 4).</summary>
-    internal bool UsedDarkScheme => Engine.UsedDark(Get(StyleEngine.ColorSchemeId).Text);
+    internal bool UsedDarkScheme => Basis.UsedDark(Get(StyleEngine.ColorSchemeId).Text);
 
     /// <summary>
     /// The element's computed <c>display</c>: the declared value, blockified as CSS Display 3 section 2.7 requires for an element that is
@@ -253,7 +253,7 @@ public sealed partial class ComputedStyle
     internal LengthContext LengthContextFor(double fontSizePx)
     {
         ComputedStyle root = Root;
-        return WithContainer(Engine.BaseLength with
+        return WithContainer(Basis.BaseLength with
         {
             FontSize = fontSizePx,
             RootFontSize = ReferenceEquals(root, this) ? 16 : root.FontSizePx,
@@ -295,7 +295,7 @@ public sealed partial class ComputedStyle
                     FontSizeValue? fs;
                     if (TypedProperties.TryParseFontSize(v.Tokens, out fs) && fs is not null)
                     {
-                        LengthContext ctx = st.WithContainer(Engine.BaseLength with
+                        LengthContext ctx = st.WithContainer(Basis.BaseLength with
                         {
                             FontSize = parentPx,
                             RootFontSize = st.Parent is null ? 16 : st.Root._fontSize is var r && !double.IsNaN(r) ? r : 16,
@@ -520,7 +520,7 @@ public sealed partial class ComputedStyle
                 return ff.ToCss();
             case "font-family" when Get(id).Text.Trim().Length == 0:
                 // The initial value is "depends on user agent" (CSS Fonts 4 section 2.1): the context names the platform's default.
-                return Engine.Context.DefaultFontFamily;
+                return Basis.DefaultFontFamily;
             case "display":
                 return Display.ToCss();
             case "-webkit-box-orient":

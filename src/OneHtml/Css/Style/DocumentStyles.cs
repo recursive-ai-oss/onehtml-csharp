@@ -1165,7 +1165,7 @@ public sealed class DocumentStyles
         if (change.SheetsChanged || reindexed)
         {
             newDb = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, oldToNew).Build();
-            engine = new StyleEngine(newDocument, newContext, newDb, options);
+            engine = new StyleEngine(newDocument, newContext, newDb, options, _engine);
             FullRecomputeReason reason = FullReason(_engine.Db, newDb);
             if (reason != FullRecomputeReason.None)
             {

@@ -261,6 +261,9 @@ internal sealed class StyleEngine
 
         /// <summary>Bit 1: the hints of the element are done; bit 2: its style attribute is.</summary>
         public readonly int[] State = new int[count];
+
+        /// <summary>Where the rule database's shadow trees are in this document; null when their keys are its root indices. Set before the document is styled.</summary>
+        public TreeFrame? Frame;
     }
 
     /// <summary>An engine for one document and rule database; <paramref name="earlier"/> is the engine whose styles the new one's are mixed with, if any.</summary>
@@ -569,7 +572,7 @@ internal sealed class StyleEngine
         Document doc = el.Document!;
         Arena a = doc.Arena;
         int e = el.Index;
-        if (pseudo is null && a.Aux[e] >= 0 && a.Kind[a.Aux[e]] == (byte)NodeKind.ShadowRoot && Db.HostRules.TryGetValue(a.Aux[e], out List<RuleSel>? hostRules))
+        if (pseudo is null && a.Aux[e] >= 0 && a.Kind[a.Aux[e]] == (byte)NodeKind.ShadowRoot && Db.HostRules.TryGetValue(KeyOf(doc, a.Aux[e]), out List<RuleSel>? hostRules))
         {
             s.Extra.Clear();
             s.Extra.AddRange(hostRules);
@@ -590,7 +593,7 @@ internal sealed class StyleEngine
         // ::slotted() does not match a slot element: the slot's own assigned nodes stand in for it in the flat tree (CSS Scoping 1 §3.3).
         for (int slot = el.IsSlot ? -1 : doc.Shadow.AssignedSlot(e), guard = 0; slot >= 0 && guard < 4096; slot = doc.Shadow.AssignedSlot(slot), guard++)
         {
-            int root = Node.RootIndex(a, slot);
+            int root = KeyOf(doc, Node.RootIndex(a, slot));
             List<RuleSel>? list = null;
             if (pseudo is null ? Db.SlottedRules.TryGetValue(root, out list) : Db.ScopedPseudoRules.TryGetValue((root, pseudo), out list))
             {
@@ -611,7 +614,7 @@ internal sealed class StyleEngine
             int host = a.Aux[root];
             int hostTree = Node.RootIndex(a, host);
             hostTree = a.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? hostTree : -1;
-            foreach (int scope in new[] { hostTree, root })
+            foreach (int scope in new[] { hostTree < 0 ? -1 : KeyOf(doc, hostTree), KeyOf(doc, root) })
             {
                 List<RuleSel>? list = null;
                 if (pseudo is null ? Db.PartRules.TryGetValue(scope, out list) : Db.ScopedPseudoRules.TryGetValue((-1000 - scope, pseudo), out list))
@@ -716,7 +719,7 @@ internal sealed class StyleEngine
 
         Arena a = el.Document!.Arena;
         int r = Node.RootIndex(a, el.Index);
-        return a.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(r, out int rank) ? rank : 0;
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(KeyOf(el.Document!, r), out int rank) ? rank : 0;
     }
 
     private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s, bool skipDynamic = false)
@@ -940,6 +943,20 @@ internal sealed class StyleEngine
         Volatile.Write(ref _lastInline, new LastInline(doc, t));
         return t;
     }
+
+    /// <summary>Where the database's shadow trees are in <paramref name="doc"/>; null when their keys are its root indices.</summary>
+    public TreeFrame? FrameOf(Document doc) => doc.Shadow.HasRoots ? InlineFor(doc).Frame : null;
+
+    public void SetFrame(Document doc, TreeFrame? frame)
+    {
+        if (frame is not null)
+        {
+            InlineFor(doc).Frame = frame;
+        }
+    }
+
+    /// <summary>The key the database knows the tree rooted at <paramref name="root"/> by.</summary>
+    private int KeyOf(Document doc, int root) => FrameOf(doc) is { } frame ? frame.KeyOf(root) : root;
 
     private StyleRule? HintRule(Node el)
     {
@@ -2055,7 +2072,7 @@ internal sealed class StyleEngine
 
         Arena a = el.Document!.Arena;
         int r = Node.RootIndex(a, el.Index);
-        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? Db.TreeIds.GetValueOrDefault(r, -1) : -1;
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? Db.TreeIds.GetValueOrDefault(KeyOf(el.Document!, r), -1) : -1;
     }
 
     private static int KeyHash(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, ReadOnlySpan<string> cNames, ReadOnlySpan<StyleValue> cVals)

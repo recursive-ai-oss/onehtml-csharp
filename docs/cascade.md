@@ -585,9 +585,11 @@ Only these recompute fully (`FullRecompute`), each with its `FullRecomputeReason
   after. A shadow tree that comes or goes orders no other tree's layers (CSS Cascade 5 section 6.1).
 - `RegisteredPropertiesChanged`: an `@property` rule was added, removed or changed.
 
-Shadow trees: inserting or removing a node renumbers the arena, shadow roots included, so the sheets are gathered again; each
-shadow tree keeps a number of its own across restyles (styles remember it for tree-scoped `@keyframes`, CSS Scoping 1 section
-3.5), equal `style` texts are not parsed again, and the elements restyled are those the change reaches, as in any document.
+Shadow trees: inserting or removing a node renumbers the arena, shadow roots included. While no sheet changed, every shadow root
+is still there, each host is in the same tree and the trees keep their order, the gathered rules are kept and only the new places of the
+roots are noted. Otherwise the sheets are gathered again: each shadow tree keeps a number of its own across restyles (styles remember
+it for tree-scoped `@keyframes`, CSS Scoping 1 section 3.5) and equal `style` texts are not parsed again. Either way the elements
+restyled are those the change reaches, as in any document.
 With shadow roots, a selector that reaches beyond the changed element is compared for every element.
 
 ### From an edit result

@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using RecursiveAI.OneHtml.Dom;
+
+namespace RecursiveAI.OneHtml.Css;
+
+/// <summary>
+/// Where the shadow trees of a rule database are in one document. A database names a shadow tree by its root's arena index in the document it was
+/// gathered from (the tree's key). A later document with the same trees and sheets keeps the database, and this maps its root indices to the keys.
+/// </summary>
+internal sealed class TreeFrame
+{
+    private readonly Dictionary<int, int> _keyOfRoot;
+
+    private TreeFrame(int[] rootOfKey, Dictionary<int, int> keyOfRoot)
+    {
+        RootOfKey = rootOfKey;
+        _keyOfRoot = keyOfRoot;
+    }
+
+    /// <summary>The root index in the document by key; -1 for an index that is not a key.</summary>
+    public int[] RootOfKey { get; }
+
+    /// <summary>The key of the tree rooted at <paramref name="root"/>, or -1 when it is not a shadow root.</summary>
+    public int KeyOf(int root) => _keyOfRoot.TryGetValue(root, out int key) ? key : -1;
+
+    /// <summary>
+    /// The frame of <paramref name="now"/>, or false when the rules must be gathered again: a shadow root came or went, a host moved to another tree,
+    /// or the trees changed their order (which decides the cascade between them).
+    /// </summary>
+    /// <param name="before">The document <paramref name="earlier"/> belongs to.</param>
+    /// <param name="earlier">Its frame; null when its root indices are the keys.</param>
+    /// <param name="now">The later document.</param>
+    /// <param name="oldToNew">The new index of each old node, or -1; null when the indices are the same.</param>
+    /// <param name="frame">The frame of the later document; null when its root indices are still the keys.</param>
+    public static bool TryFollow(Document before, TreeFrame? earlier, Document now, int[]? oldToNew, out TreeFrame? frame)
+    {
+        frame = earlier;
+        if (oldToNew is null)
+        {
+            return true;
+        }
+
+        Arena oa = before.Arena;
+        Arena na = now.Arena;
+        int roots = 0;
+        for (int i = 0; i < na.Count; i++)
+        {
+            if (na.Kind[i] == (byte)NodeKind.ShadowRoot)
+            {
+                roots++;
+            }
+        }
+
+        var keys = new List<(int Key, int Root)>(roots);
+        var keyOfRoot = new Dictionary<int, int>(roots);
+        bool identity = true;
+        int last = -1;
+        for (int o = 0; o < oa.Count; o++)
+        {
+            if (oa.Kind[o] != (byte)NodeKind.ShadowRoot)
+            {
+                continue;
+            }
+
+            // Old roots are visited in index order, so their new indices have to rise too.
+            int n = oldToNew[o];
+            if (n <= last || na.Kind[n] != (byte)NodeKind.ShadowRoot)
+            {
+                return false;
+            }
+
+            last = n;
+            roots--;
+            int oldTree = Node.RootIndex(oa, oa.Aux[o]);
+            int newTree = Node.RootIndex(na, na.Aux[n]);
+            if (oa.Kind[oldTree] != na.Kind[newTree] || (oa.Kind[oldTree] == (byte)NodeKind.ShadowRoot && oldToNew[oldTree] != newTree))
+            {
+                return false;
+            }
+
+            int key = earlier is null ? o : earlier.KeyOf(o);
+            keys.Add((key, n));
+            keyOfRoot.Add(n, key);
+            identity &= key == n;
+        }
+
+        if (roots != 0)
+        {
+            return false;
+        }
+
+        if (identity)
+        {
+            frame = null;
+            return true;
+        }
+
+        int size = 0;
+        foreach ((int key, _) in keys)
+        {
+            size = Math.Max(size, key + 1);
+        }
+
+        var rootOfKey = new int[size];
+        Array.Fill(rootOfKey, -1);
+        foreach ((int key, int root) in keys)
+        {
+            rootOfKey[key] = root;
+        }
+
+        frame = new TreeFrame(rootOfKey, keyOfRoot);
+        return true;
+    }
+}

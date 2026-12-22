@@ -216,6 +216,7 @@ public sealed class DocumentStyles
             BulkCache = engine.UsesBulkCaches ? new SelectorBulkCache() : null,
             Containers = engine.Db.HasContainerRules || !context.ContainerSizes.IsEmpty ? new ContainerEnv(doc, context.ContainerSizes, StyleOf) : null,
             Environment = context.Environment,
+            TreeMap = engine.FrameOf(doc)?.RootOfKey,
         };
         if (fallback is null)
         {
@@ -279,7 +280,7 @@ public sealed class DocumentStyles
         }
 
         int root = Node.RootIndex(_doc.Arena, scope.Index);
-        return _doc.Arena.Kind[root] == (byte)NodeKind.ShadowRoot ? root : -1;
+        return _doc.Arena.Kind[root] != (byte)NodeKind.ShadowRoot ? -1 : _engine.FrameOf(_doc) is { } frame ? frame.KeyOf(root) : root;
     }
 
     /// <summary>
@@ -1159,10 +1160,24 @@ public sealed class DocumentStyles
         RuleDatabase? newDb = null;
         bool roots = _doc.Shadow.HasRoots || newDocument.Shadow.HasRoots;
 
-        // The rules of a document with shadow roots name their trees by node index and the engine reads the document it was made for, so
-        // they are gathered again when the index space changed. The new gather keeps each tree's number, which is what a style remembers.
+        // The rules of a document with shadow roots name their trees by node index. While the sheets and the trees stay the same, the database is
+        // kept and the new document's root indices are mapped to the old ones; otherwise it is gathered again, keeping each tree's number,
+        // which is what a style remembers.
         bool reindexed = roots && (oldToNew is not null || !sameShape);
-        if (change.SheetsChanged || reindexed)
+        bool gather = change.SheetsChanged;
+        if (roots && !gather)
+        {
+            if (_doc.Shadow.HasRoots && newDocument.Shadow.HasRoots && TreeFrame.TryFollow(_doc, engine.FrameOf(_doc), newDocument, oldToNew, out TreeFrame? frame))
+            {
+                engine.SetFrame(newDocument, frame);
+            }
+            else
+            {
+                gather = reindexed;
+            }
+        }
+
+        if (gather)
         {
             newDb = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, oldToNew).Build();
             engine = new StyleEngine(newDocument, newContext, newDb, options, _engine);
@@ -1198,7 +1213,9 @@ public sealed class DocumentStyles
         }
 
         // Below, the old rules are also matched against the new document, where their shadow trees' roots have other indices.
-        view._match.TreeMap = reindexed ? oldToNew : null;
+        int[]? newRulesMap = view._match.TreeMap;
+        int[]? oldRulesMap = newDb is not null && reindexed ? Compose(_match.TreeMap, oldToNew) : newRulesMap;
+        view._match.TreeMap = oldRulesMap;
         var affected = new HashSet<int>();
         if (newToOld is not null)
         {
@@ -1251,9 +1268,9 @@ public sealed class DocumentStyles
             AddSelectorReach(view, change, newToOld, pseudoAffected, cancellationToken, pseudo: true);
             if (newDb is not null)
             {
-                view._match.TreeMap = null;
+                view._match.TreeMap = newRulesMap;
                 AddRuleReach(view, newDb, newToOld, pseudoAffected, cancellationToken, pseudo: true);
-                view._match.TreeMap = reindexed ? oldToNew : null;
+                view._match.TreeMap = oldRulesMap;
             }
         }
 
@@ -1265,9 +1282,9 @@ public sealed class DocumentStyles
         AddSelectorReach(view, change, newToOld, affected, cancellationToken);
         if (newDb is not null)
         {
-            view._match.TreeMap = null;
+            view._match.TreeMap = newRulesMap;
             AddRuleReach(view, newDb, newToOld, affected, cancellationToken);
-            view._match.TreeMap = reindexed ? oldToNew : null;
+            view._match.TreeMap = oldRulesMap;
         }
 
         if (roots)
@@ -1285,7 +1302,7 @@ public sealed class DocumentStyles
             }
         }
 
-        view._match.TreeMap = null;
+        view._match.TreeMap = newRulesMap;
         view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken);
         var changed = new List<int>(view._overlay!.Keys);
         changed.Sort();
@@ -1305,6 +1322,23 @@ public sealed class DocumentStyles
 
         view.Flatten(changed);
         return new RestyleResult(view, changed, false, pseudoList);
+    }
+
+    // Where the old rules' trees are in the new document: by key in the old one, then by node from old to new.
+    private static int[]? Compose(int[]? rootOfKey, int[]? oldToNew)
+    {
+        if (rootOfKey is null || oldToNew is null)
+        {
+            return rootOfKey ?? oldToNew;
+        }
+
+        var map = new int[rootOfKey.Length];
+        for (int i = 0; i < map.Length; i++)
+        {
+            map[i] = rootOfKey[i] >= 0 ? oldToNew[rootOfKey[i]] : -1;
+        }
+
+        return map;
     }
 
     // What of the old rules the styles of elements no rule change reaches still depend on.

@@ -2522,23 +2522,19 @@ internal sealed class StyleEngine
 
         HashSet<string>? tainted = NeedsTaintSet(inherited, winners);
         Dictionary<string, string> resolved = specified.Count == 0 ? [] : VarSubstitution.ResolveCustomProperties(specified, inherited.Values, null, null, name => winners.TryGetValue(name, out StyleValue? w) ? w.NewAttrScope() : null, tainted);
-        var all = new Dictionary<string, string>(inherited.Values, StringComparer.Ordinal);
+        var edits = new Dictionary<string, string?>(removed.Count + specified.Count, StringComparer.Ordinal);
         foreach (string r in removed)
         {
-            all.Remove(r);
+            edits[r] = null;
         }
 
+        // One that did not resolve is guaranteed-invalid: it does not fall back to the inherited value.
         foreach (string name in specified.Keys)
         {
-            all.Remove(name);
+            edits[name] = resolved.GetValueOrDefault(name);
         }
 
-        foreach (KeyValuePair<string, string> kv in resolved)
-        {
-            all[kv.Key] = kv.Value;
-        }
-
-        return new CustomProps(all, winners.Count == 0 ? null : winners, tainted is { Count: > 0 } ? tainted : null);
+        return new CustomProps(inherited.Values.With(edits), winners.Count == 0 ? null : winners, tainted is { Count: > 0 } ? tainted : null);
     }
 
     // Custom properties when some are registered (CSS Properties and Values API 1 sections 2 to 5): a registered property that does not inherit
@@ -2548,25 +2544,20 @@ internal sealed class StyleEngine
     private CustomProps BuildCustomRegistered(PropertyRegistry registry, ComputedStyle? parent, string[] names, StyleValue[] values, int[] ids, StyleValue[] vals)
     {
         CustomProps inherited = parent?.Custom ?? CustomProps.Empty;
-        Dictionary<string, string> cur = inherited.Values;
-        bool copied = false;
+        CustomValues cur = inherited.Values;
+        var edits = new Dictionary<string, string?>(StringComparer.Ordinal);
+        bool edited = false;
 
         void Set(string name, string? value)
         {
-            if (!copied)
-            {
-                cur = new Dictionary<string, string>(cur, StringComparer.Ordinal);
-                copied = true;
-            }
+            edits[name] = value;
+            edited = true;
+        }
 
-            if (value is null)
-            {
-                cur.Remove(name);
-            }
-            else
-            {
-                cur[name] = value;
-            }
+        void Commit()
+        {
+            cur = cur.With(edits);
+            edits.Clear();
         }
 
         foreach (RegisteredProperty rp in parent is null ? registry.All : registry.NonInheriting)
@@ -2581,7 +2572,8 @@ internal sealed class StyleEngine
 
         if (names.Length == 0)
         {
-            return copied ? new CustomProps(cur, inherited.Winners, inherited.Tainted) : inherited;
+            Commit();
+            return edited ? new CustomProps(cur, inherited.Winners, inherited.Tainted) : inherited;
         }
 
         var specified = new Dictionary<string, ComponentValueList>(names.Length, StringComparer.Ordinal);
@@ -2620,6 +2612,8 @@ internal sealed class StyleEngine
             }
         }
 
+        // var() in the values below reads the initial and inherited values set above.
+        Commit();
         HashSet<string>? tainted = NeedsTaintSet(inherited, winners);
         if (specified.Count > 0)
         {
@@ -2649,11 +2643,12 @@ internal sealed class StyleEngine
             }
         }
 
-        if (!copied)
+        if (!edited)
         {
             return inherited;
         }
 
+        Commit();
         return new CustomProps(cur, winners.Count == 0 ? inherited.Winners : winners, tainted is { Count: > 0 } ? tainted : inherited.Tainted);
     }
 

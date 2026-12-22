@@ -161,6 +161,9 @@ internal sealed class Simple
 
     /// <summary>True for a host form, and for an :is(), :where() or :not() with a host form somewhere in its arguments: the simple selectors a featureless shadow host can match.</summary>
     public bool MentionsHost;
+
+    /// <summary>For a logical pseudo-class, whether its arguments are cheap enough not to remember: 0 not yet worked out, 1 yes, 2 no. Set by the matcher.</summary>
+    public byte CheapArguments;
 }
 
 /// <summary>The shadow-scoping selectors. The parser accepts them; matching them across shadow boundaries is the cascade's job.</summary>

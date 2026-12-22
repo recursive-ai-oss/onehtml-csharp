@@ -335,7 +335,7 @@ internal static class SelectorMatcher
         {
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
             ResetBacktracking(ref c);
-            c.ScopeRoot = rs.Rule.ScopeRoot;
+            c.ScopeRoot = InDocument(c.TreeMap, rs.Rule.ScopeRoot);
             c.HostEl = c.ScopeRoot >= 0 ? c.A.Aux[c.ScopeRoot] : -1;
             if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, slot))
             {
@@ -343,6 +343,9 @@ internal static class SelectorMatcher
             }
         }
     }
+
+    // A rule names its shadow tree by a key, which TreeMap turns into the root's index in this document.
+    private static int InDocument(int[]? treeMap, int scope) => scope < 0 || treeMap is null ? scope : scope < treeMap.Length ? treeMap[scope] : -1;
 
     /// <summary>
     /// Tests the selectors that end in <c>::part()</c> for one element: everything before the pseudo-element is matched against the part's
@@ -833,10 +836,10 @@ internal static class SelectorMatcher
             }
 
             // A compound of a shadow tree's sheet is read in that tree's context: the host is featureless, and the rest of the selector reaches the host from inside.
-            if (anchor.ScopeRoot >= 0)
+            if (InDocument(a.TreeMap, anchor.ScopeRoot) is >= 0 and int treeRoot)
             {
-                a.ScopeRoot = b.ScopeRoot = anchor.ScopeRoot;
-                a.HostEl = b.HostEl = a.A.Aux[anchor.ScopeRoot];
+                a.ScopeRoot = b.ScopeRoot = treeRoot;
+                a.HostEl = b.HostEl = a.A.Aux[treeRoot];
             }
             else
             {

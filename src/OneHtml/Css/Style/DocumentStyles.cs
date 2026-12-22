@@ -374,7 +374,8 @@ public sealed class DocumentStyles
         {
             if (_changed is not null)
             {
-                return _changed;
+                // A list, as for a view that was not merged, and a new one each time: the caller may change it.
+                return new List<int>(_changed);
             }
 
             if (_overlay is null)

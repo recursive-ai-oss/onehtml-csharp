@@ -27,6 +27,7 @@ internal sealed class CustomValues : IReadOnlyDictionary<string, string>
     // One bit for each changed name (see Bit): most lookups are of names this set does not change, and they then hash the name once.
     private readonly ulong _changedBits;
     private CustomValues? _flat;
+    private Dictionary<string, string>? _dictionary;
 
     private CustomValues(Dictionary<string, string> table, Dictionary<string, string?>? changes, int count)
     {
@@ -246,6 +247,32 @@ internal sealed class CustomValues : IReadOnlyDictionary<string, string>
 
         var flat = new CustomValues(table, null, Count);
         return Interlocked.CompareExchange(ref _flat, flat, null) ?? flat;
+    }
+
+    // The set as callers of the public API get it: a dictionary of its own, so that nothing done to it reaches the tables the cascade shares.
+    // Built on first request and kept, so that styles holding this set all return one instance.
+    public Dictionary<string, string> ToDictionary()
+    {
+        if (Volatile.Read(ref _dictionary) is { } made)
+        {
+            return made;
+        }
+
+        Dictionary<string, string> dictionary;
+        if (_changes is null)
+        {
+            dictionary = new Dictionary<string, string>(_table, StringComparer.Ordinal);
+        }
+        else
+        {
+            dictionary = new Dictionary<string, string>(Count, StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> kv in this)
+            {
+                dictionary.Add(kv.Key, kv.Value);
+            }
+        }
+
+        return Interlocked.CompareExchange(ref _dictionary, dictionary, null) ?? dictionary;
     }
 
     // Order: the shared table's names in its order (a changed value in place), then the names only this set has. It follows from the

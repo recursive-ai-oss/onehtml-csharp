@@ -669,7 +669,13 @@ public sealed partial class ComputedStyle
     }
 
     /// <summary>All computed custom properties (own and inherited), by name.</summary>
-    public IReadOnlyDictionary<string, string> CustomProperties => _custom.Values;
+    /// <remarks>
+    /// The object is a <see cref="Dictionary{TKey, TValue}"/> with ordinal comparison, built on the first read and then kept: every read of one style
+    /// returns the same instance, and styles with the same set (an element that declares none and its parent) may share it. Treat it as read-only.
+    /// A style never changes, so a dictionary kept from an earlier style keeps the earlier values. To read single names,
+    /// <see cref="TryGetCustomProperty"/> needs no dictionary.
+    /// </remarks>
+    public IReadOnlyDictionary<string, string> CustomProperties => _custom.Values.ToDictionary();
 
     /// <summary>
     /// True when every property of the two styles has the same value text and the custom properties are equal. Used to

@@ -91,6 +91,18 @@ public static class WptMoveBeforeTests
         }
 
         [Fact]
+        public void A_fragment_or_a_doctype_cannot_move_into_a_document()
+        {
+            MutableDocument d = Doc(string.Empty);
+            MutableNode fragment = d.CreateDocumentFragment();
+            Append(fragment, "a");
+            Append(fragment, "b");
+            Hierarchy(() => d.Root.MoveBefore(fragment, default));
+            Hierarchy(() => d.Root.MoveBefore(d.Root.FirstChild, default));
+            Hierarchy(() => d.Root.MoveBefore(Doc(string.Empty).Root.FirstChild, default));
+        }
+
+        [Fact]
         public void Character_data_can_move_into_a_document()
         {
             MutableDocument d = Doc("<!--c-->");

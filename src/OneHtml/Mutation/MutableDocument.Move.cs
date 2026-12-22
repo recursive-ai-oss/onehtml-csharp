@@ -96,8 +96,8 @@ public sealed partial class MutableDocument
             FireMoving(subtree, oldParent);
         }
 
-        // A move can change which element an id in a form attribute finds, without moving a form or a control itself.
-        _ceFormsDirty |= _ceFaces is { Count: > 0 };
+        // Moving any element with an id can change what a form attribute finds, without moving a form or a control.
+        _ceFormsDirty |= _ceFaces is { Count: > 0 } && subtree is not null && subtree.Exists(n => _kind[n] == (byte)NodeKind.Element && AttrValueOf(n, "id") is not null);
         if (_ceFormsDirty)
         {
             _ceFormsDirty = false;

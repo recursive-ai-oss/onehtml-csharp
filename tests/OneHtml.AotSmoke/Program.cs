@@ -194,7 +194,7 @@ RecursiveAI.OneHtml.Editing.BatchResult sheetBatch = new RecursiveAI.OneHtml.Edi
 RestyleResult sheetRestyle = pageRestyle.Styles.Restyle(sheetBatch);
 bool restyleEditOk = pageEdit.Succeeded && !pageRestyle.FullRecompute && pageRestyle.Styles.GetStyle(pageRestyle.Styles.Document.GetElementById("p")).GetPropertyValue("color") == "orange"
     && sheetBatch.Succeeded && !sheetRestyle.FullRecompute && sheetRestyle.Styles.GetStyle(sheetRestyle.Styles.Document.GetElementById("r")).GetPropertyValue("color") == "blue";
-Console.WriteLine($"edit+restyle={restyleEditOk} restyled={pageRestyle.RestyledElements.Count}/{sheetRestyle.RestyledElements.Count}");
+Console.WriteLine($"edit+restyle={restyleEditOk} restyled={pageRestyle.RestyledElements.Count}/{sheetRestyle.RestyledElements.Count} reason={sheetRestyle.Reason}");
 
 // Saved edits: describe an element edit and a stylesheet edit, write the envelope, read it back, replay it on a fresh parse.
 string savedPage = "<!DOCTYPE html><html><head><style>\n.a { color: red }\n.b { margin: 0 }\n</style></head><body><nav id=main-nav><a href=/x>X</a></nav></body></html>";

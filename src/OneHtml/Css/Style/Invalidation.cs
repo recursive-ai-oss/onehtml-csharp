@@ -1,0 +1,531 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Selectors;
+
+namespace RecursiveAI.OneHtml.Css;
+
+/// <summary>What about an element a selector reads, so that a change of it can change what the selector matches.</summary>
+internal enum FeatureKind : byte
+{
+    Class,
+    Id,
+    Attribute,
+
+    /// <summary><c>:empty</c>.</summary>
+    Empty,
+
+    /// <summary>A pseudo-class that reads form state, language, direction or a custom state.</summary>
+    State,
+
+    /// <summary>Any <c>:has()</c>: what a change of the tree shape is followed through.</summary>
+    Has,
+}
+
+/// <summary>
+/// The elements whose match of a selector can change, seen from the element whose feature changed (selectors are matched from
+/// right to left, so this follows the combinators to the right of the compound that reads the feature). Taken in this order:
+/// <see cref="Up"/> (for a feature read inside <c>:has()</c>: the element and its ancestors, and with 2 also the earlier
+/// siblings of each), then <see cref="Side"/> (1 the next sibling, 2 the later ones, 3 all of them), then <see cref="Down"/>
+/// (1 the children, 2 the whole subtree). All zero is the element itself.
+/// </summary>
+internal readonly record struct Reach(byte Up, byte Side, byte Down)
+{
+    /// <summary>Any element of the document.</summary>
+    public static readonly Reach Everything = new(3, 0, 0);
+
+    /// <summary>A selector with a host form, <c>::slotted()</c> or <c>::part()</c>: any element, and none at all in a document with no shadow roots when it needs a host.</summary>
+    public static readonly Reach Host = new(4, 0, 0);
+
+    public bool IsSelf => Up == 0 && Side == 0 && Down == 0;
+
+    /// <summary>This reach followed by one combinator. The result covers at least every element the two together reach.</summary>
+    public Reach Then(ReachStep step)
+    {
+        if (Up >= 3)
+        {
+            return this;
+        }
+
+        switch (step)
+        {
+            case ReachStep.Child:
+                return this with { Down = Down == 0 ? (byte)1 : (byte)2 };
+            case ReachStep.Descendant:
+                return this with { Down = 2 };
+            default:
+                // Siblings of children are children, and siblings of descendants are descendants.
+                if (Down != 0)
+                {
+                    return this;
+                }
+
+                byte side = step == ReachStep.AllSiblings || Side == 3 ? (byte)3 : step == ReachStep.Next && Side == 0 ? (byte)1 : (byte)2;
+                return this with { Side = side };
+        }
+    }
+}
+
+internal enum ReachStep : byte
+{
+    Child,
+    Descendant,
+    Next,
+    Later,
+
+    /// <summary>Every sibling: the position an <c>:nth-child(… of S)</c> counts.</summary>
+    AllSiblings,
+}
+
+/// <summary>The selectors that read one feature and have one <see cref="Reach"/> from it.</summary>
+internal sealed class Invalidation(Reach reach, bool quirks)
+{
+    public readonly Reach Reach = reach;
+    public readonly List<RuleSel> Selectors = [];
+    private RuleIndex? _index;
+
+    /// <summary>The selectors keyed by their subject compound, so that only elements that could match one are compared. Built on first use.</summary>
+    public RuleIndex Index
+    {
+        get
+        {
+            if (_index is { } built)
+            {
+                return built;
+            }
+
+            var index = new RuleIndex(quirks);
+            foreach (RuleSel rs in Selectors)
+            {
+                index.AddSelector(rs, rs.Rule.Selectors!.GetKey(rs.Sel));
+            }
+
+            return _index = index;
+        }
+    }
+}
+
+/// <summary>
+/// The invalidation sets of a rule database: for every class, id, attribute name and pseudo-class that selectors read, which
+/// selectors read it and how far from the changed element their subjects can be. Elements and pseudo-element selectors are
+/// kept apart. Built once per database; immutable afterwards apart from the lazy indexes.
+/// </summary>
+internal sealed class InvalidationMap
+{
+    private readonly Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> _map = [];
+    private readonly bool _quirks;
+
+    // The features of the selector being added, so that each (feature, reach) lists it once.
+    private readonly HashSet<(FeatureKind Kind, string Name, Reach Reach)> _found = [];
+
+    public InvalidationMap(RuleDatabase db)
+    {
+        _quirks = db.Quirks;
+        var steps = new List<ReachStep>();
+        foreach (StyleRule rule in db.Rules)
+        {
+            SelectorList list = rule.Selectors!;
+            for (int i = 0; i < list.Count; i++)
+            {
+                _found.Clear();
+                steps.Clear();
+                Walk(list.Items[i], steps, false, null);
+                if (_found.Count == 0)
+                {
+                    continue;
+                }
+
+                var rs = new RuleSel(rule, i, list.GetSpecificity(i));
+                bool pseudo = list.HasPseudoElement(i);
+                foreach ((FeatureKind kind, string name, Reach reach) in _found)
+                {
+                    Entry(kind, name, pseudo, reach).Selectors.Add(rs);
+                }
+            }
+        }
+    }
+
+    public IReadOnlyList<Invalidation> Get(FeatureKind kind, string name, bool pseudo) =>
+        _map.TryGetValue((kind, name, pseudo), out List<Invalidation>? l) ? l : [];
+
+    private Invalidation Entry(FeatureKind kind, string name, bool pseudo, Reach reach)
+    {
+        if (!_map.TryGetValue((kind, name, pseudo), out List<Invalidation>? l))
+        {
+            _map[(kind, name, pseudo)] = l = [];
+        }
+
+        foreach (Invalidation e in l)
+        {
+            if (e.Reach == reach)
+            {
+                return e;
+            }
+        }
+
+        var added = new Invalidation(reach, _quirks);
+        l.Add(added);
+        return added;
+    }
+
+    // Records the features of a complex selector. "after" holds the combinators between this selector's subject and the subject of
+    // the rule's selector (for a list nested in :is() and the like). The recursion follows selector nesting, which the parser bounds.
+    private void Walk(ComplexSelector s, List<ReachStep> after, bool scoped, Reach? wide)
+    {
+        scoped |= s.HasHostForm;
+        bool anywhere = false;
+        foreach (Compound k in s.Compounds)
+        {
+            scoped |= k.Slotted is not null || k.Part is not null;
+        }
+
+        foreach (Combinator c in s.Combs)
+        {
+            anywhere |= c == Combinator.Column;
+        }
+
+        Reach? fixedReach = s.HasHostForm || scoped ? Reach.Host : anywhere ? Reach.Everything : wide;
+        for (int i = 0; i < s.Compounds.Length; i++)
+        {
+            List<ReachStep> steps = [];
+            for (int j = i; j < s.Combs.Length; j++)
+            {
+                steps.Add(StepOf(s.Combs[j]));
+            }
+
+            steps.AddRange(after);
+            Reach reach = fixedReach ?? Follow(default, steps);
+            foreach (Simple part in s.Compounds[i].Parts)
+            {
+                Add(part, reach);
+                if (part.Sub is null)
+                {
+                    continue;
+                }
+
+                if (part.Kind == SimpleKind.Logical && part.Logical == LogicalKind.Has)
+                {
+                    WalkHas(part.Sub, steps, fixedReach);
+                    continue;
+                }
+
+                List<ReachStep> nested = part.Kind == SimpleKind.Nth ? [ReachStep.AllSiblings, .. steps] : steps;
+                // Any other argument (:has-slotted() and its like) is matched against elements that are not on the combinator path.
+                Reach? below = part.Kind is SimpleKind.Logical or SimpleKind.Nth ? fixedReach : Reach.Everything;
+                foreach (ComplexSelector item in part.Sub.Items)
+                {
+                    Walk(item, nested, scoped, below);
+                }
+            }
+        }
+    }
+
+    // A feature read inside :has() belongs to an element below (or beside) the anchor, so the anchor is looked for upward first.
+    private void WalkHas(SelectorList relative, List<ReachStep> after, Reach? fixedReach)
+    {
+        bool sideways = false;
+        foreach (ComplexSelector rel in relative.Items)
+        {
+            sideways |= rel.Leading is Combinator.NextSibling or Combinator.SubsequentSibling;
+            foreach (Combinator c in rel.Combs)
+            {
+                sideways |= c is Combinator.NextSibling or Combinator.SubsequentSibling;
+            }
+        }
+
+        Reach reach = fixedReach ?? Follow(new Reach(sideways ? (byte)2 : (byte)1, 0, 0), after);
+        _found.Add((FeatureKind.Has, string.Empty, reach));
+
+        // A nested list with combinators of its own reads elements that need not be inside what the anchor reaches.
+        var pending = new Stack<(SelectorList List, bool Anywhere)>();
+        pending.Push((relative, false));
+        while (pending.Count > 0)
+        {
+            (SelectorList list, bool anywhere) = pending.Pop();
+            foreach (ComplexSelector c in list.Items)
+            {
+                bool wide = anywhere || (!ReferenceEquals(list, relative) && c.Compounds.Length > 1);
+                foreach (Compound k in c.Compounds)
+                {
+                    foreach (Simple part in k.Parts)
+                    {
+                        Add(part, wide ? Reach.Everything : reach);
+                        if (part.Sub is not null)
+                        {
+                            // Positions counted "of S" shift for the siblings of what changed, which may lie outside the anchor's reach.
+                            pending.Push((part.Sub, wide || part.Kind == SimpleKind.Nth));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void Add(Simple s, Reach reach)
+    {
+        switch (s.Kind)
+        {
+            case SimpleKind.Class:
+                _found.Add((FeatureKind.Class, s.Name.AsciiLower(), reach));
+                break;
+            case SimpleKind.Id:
+                _found.Add((FeatureKind.Id, s.Name.AsciiLower(), reach));
+                break;
+            case SimpleKind.Attribute:
+                _found.Add((FeatureKind.Attribute, s.LowerName, reach));
+                break;
+            case SimpleKind.PseudoClass when s.Pseudo is PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Visited:
+                _found.Add((FeatureKind.Attribute, "href", reach));
+                break;
+            case SimpleKind.PseudoClass when s.Pseudo == PseudoKind.Empty:
+                _found.Add((FeatureKind.Empty, string.Empty, reach));
+                break;
+            case SimpleKind.PseudoClass or SimpleKind.Lang or SimpleKind.Dir
+                when (s.Deps & (SelectorDependencies.FormState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState)) != 0:
+                _found.Add((FeatureKind.State, string.Empty, reach));
+                break;
+        }
+    }
+
+    private static Reach Follow(Reach reach, List<ReachStep> steps)
+    {
+        foreach (ReachStep s in steps)
+        {
+            reach = reach.Then(s);
+        }
+
+        return reach;
+    }
+
+    private static ReachStep StepOf(Combinator c) => c switch
+    {
+        Combinator.Child => ReachStep.Child,
+        Combinator.NextSibling => ReachStep.Next,
+        Combinator.SubsequentSibling => ReachStep.Later,
+        _ => ReachStep.Descendant,
+    };
+}
+
+/// <summary>
+/// What one restyle has to compare: for each <see cref="Reach"/>, the changed elements it is followed from and the invalidation
+/// sets to match where it leads. Sets that share a reach share one walk of the tree.
+/// </summary>
+internal sealed class InvalidationPlan
+{
+    private readonly Dictionary<Reach, (List<int> Origins, List<Invalidation> Sets)> _groups = [];
+
+    public bool IsEmpty => _groups.Count == 0;
+
+    /// <summary>Follows the sets from one element (an index of the new document).</summary>
+    public void Add(IReadOnlyList<Invalidation> sets, int origin)
+    {
+        foreach (Invalidation set in sets)
+        {
+            List<int> origins = Group(set.Reach, set);
+            if (origins.Count == 0 || origins[^1] != origin)
+            {
+                origins.Add(origin);
+            }
+        }
+    }
+
+    /// <summary>Compares the sets for every element of the document.</summary>
+    public void AddEverywhere(IReadOnlyList<Invalidation> sets)
+    {
+        foreach (Invalidation set in sets)
+        {
+            Group(set.Reach == Reach.Host ? Reach.Host : Reach.Everything, set);
+        }
+    }
+
+    private List<int> Group(Reach reach, Invalidation set)
+    {
+        if (!_groups.TryGetValue(reach, out (List<int> Origins, List<Invalidation> Sets) g))
+        {
+            _groups[reach] = g = ([], []);
+        }
+
+        if (!g.Sets.Contains(set))
+        {
+            g.Sets.Add(set);
+        }
+
+        return g.Origins;
+    }
+
+    /// <summary>
+    /// The elements each group of sets has to be compared for. A change to an element itself is left out: the caller restyles the
+    /// changed elements anyway (but the elements a state change was traced to are compared). With shadow roots the walks cannot
+    /// follow the flat tree, so anything that reaches beyond its origin is compared everywhere.
+    /// </summary>
+    public IEnumerable<(IEnumerable<Node> Elements, List<Invalidation> Sets)> Resolve(Document doc, bool shadow, CancellationToken ct)
+    {
+        foreach ((Reach reach, (List<int> origins, List<Invalidation> sets)) in _groups)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (reach == Reach.Host && !shadow)
+            {
+                continue;
+            }
+
+            if (reach.Up >= 3 || (shadow && !reach.IsSelf))
+            {
+                yield return (DocumentStyles.AllElements(doc), sets);
+            }
+            else
+            {
+                yield return (Walk(doc, reach, origins), sets);
+            }
+        }
+    }
+
+    private static List<Node> Walk(Document doc, Reach reach, List<int> origins)
+    {
+        Arena a = doc.Arena;
+        var from = new List<int>(origins.Count);
+        var seen = new HashSet<int>();
+        foreach (int o in origins)
+        {
+            if (o >= 0 && o < doc.NodeCount && a.Kind[o] == (byte)NodeKind.Element && seen.Add(o))
+            {
+                from.Add(o);
+            }
+        }
+
+        if (reach.Up != 0)
+        {
+            from = Anchors(a, from, reach.Up == 2);
+        }
+
+        if (reach.Side != 0)
+        {
+            from = Siblings(a, from, reach.Side);
+        }
+
+        if (reach.Down != 0)
+        {
+            from = Below(a, from, reach.Down == 2);
+        }
+
+        var nodes = new List<Node>(from.Count);
+        foreach (int i in from)
+        {
+            nodes.Add(new Node(doc, i));
+        }
+
+        return nodes;
+    }
+
+    // Each element and its ancestors, with their earlier siblings when asked.
+    private static List<int> Anchors(Arena a, List<int> from, bool sideways)
+    {
+        var result = new List<int>();
+        var found = new HashSet<int>();
+        var walked = new HashSet<int>();
+        void Take(int i)
+        {
+            if (a.Kind[i] == (byte)NodeKind.Element && found.Add(i))
+            {
+                result.Add(i);
+            }
+        }
+
+        foreach (int o in from)
+        {
+            for (int cur = o; cur >= 0; cur = a.Parent[cur])
+            {
+                Take(cur);
+                if (!walked.Add(cur))
+                {
+                    break;
+                }
+
+                if (sideways)
+                {
+                    for (int s = a.Prev[cur]; s >= 0; s = a.Prev[s])
+                    {
+                        Take(s);
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static List<int> Siblings(Arena a, List<int> from, byte side)
+    {
+        var result = new List<int>();
+        var found = new HashSet<int>();
+        var parents = new HashSet<int>();
+        foreach (int o in from)
+        {
+            if (side == 3)
+            {
+                int p = a.Parent[o];
+                if (p >= 0 && parents.Add(p))
+                {
+                    for (int c = a.First[p]; c >= 0; c = a.Next[c])
+                    {
+                        if (a.Kind[c] == (byte)NodeKind.Element)
+                        {
+                            result.Add(c);
+                        }
+                    }
+                }
+
+                continue;
+            }
+
+            for (int s = a.Next[o]; s >= 0; s = a.Next[s])
+            {
+                if (a.Kind[s] != (byte)NodeKind.Element)
+                {
+                    continue;
+                }
+
+                bool added = found.Add(s);
+                if (added)
+                {
+                    result.Add(s);
+                }
+
+                // An element already taken was taken by a walk that went on to the end.
+                if (side == 1 || !added)
+                {
+                    break;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static List<int> Below(Arena a, List<int> from, bool subtree)
+    {
+        var result = new List<int>();
+        var found = new HashSet<int>();
+        var stack = new Stack<int>();
+        foreach (int o in from)
+        {
+            stack.Push(o);
+            while (stack.Count > 0)
+            {
+                for (int c = a.First[stack.Pop()]; c >= 0; c = a.Next[c])
+                {
+                    if (a.Kind[c] == (byte)NodeKind.Element && found.Add(c))
+                    {
+                        result.Add(c);
+                        if (subtree)
+                        {
+                            stack.Push(c);
+                        }
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+}

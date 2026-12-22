@@ -373,6 +373,12 @@ public sealed class SelectorMatchOptions
     /// <summary>Tables reused by successive matches of one single-threaded owner (the live style state), so a match allocates nothing for its memos.</summary>
     internal MatchScratch? Scratch { get; init; }
 
+    /// <summary>
+    /// Set by a restyle while it matches the rules of the document before against the one after: the new index of each old node, so that a rule
+    /// of a shadow tree's sheet finds its tree. Null when the rules were gathered from the document being matched.
+    /// </summary>
+    internal int[]? TreeMap;
+
     /// <summary>A scope the live tree sets per call so that a query allocates no options object; wins over <see cref="Scope"/>.</summary>
     internal Node ScopeOverride;
 
@@ -383,6 +389,12 @@ public sealed class SelectorMatchOptions
 internal sealed class SelectorBulkCache
 {
     public Dictionary<ComplexSelector, ulong[]> HasMarks { get; } = [];
+
+    /// <summary>
+    /// When set, a <c>:has()</c> argument is answered by walking from the anchor until the walks have visited as many nodes as the
+    /// document has; only then is the whole document marked for it. Null marks at once, which suits a cascade over every element.
+    /// </summary>
+    public Dictionary<ComplexSelector, int>? HasWalked { get; set; }
 
     public Dictionary<Simple, NthOfCache> Nth { get; } = [];
 

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -905,12 +906,54 @@ public readonly ref struct ClassList
     public bool Contains(string token, bool ignoreCase)
     {
         ArgumentNullException.ThrowIfNull(token);
+        if (!ignoreCase)
+        {
+            return ContainsExact(token);
+        }
+
         foreach (ReadOnlySpan<char> t in this)
         {
-            if (ignoreCase ? IsAsciiEqual(t, token) : t.SequenceEqual(token))
+            if (IsAsciiEqual(t, token))
             {
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    private static readonly SearchValues<char> s_spaces = SearchValues.Create(" \t\n\f\r");
+
+    // Selector matching asks this for every class selector it tries, mostly to be told no: a vectorized substring search finds the
+    // token without walking the others. After a hit inside a longer token the search goes on from the next space, so it stays linear.
+    private bool ContainsExact(ReadOnlySpan<char> token)
+    {
+        ReadOnlySpan<char> rest = _value;
+        bool atStart = true;
+        while (!token.IsEmpty && rest.Length >= token.Length)
+        {
+            int i = rest.IndexOf(token);
+            // A string with a space in it is never one token.
+            if (i < 0 || token.IndexOfAny(s_spaces) >= 0)
+            {
+                break;
+            }
+
+            int end = i + token.Length;
+            if ((i == 0 ? atStart : s_spaces.Contains(rest[i - 1])) && (end == rest.Length || s_spaces.Contains(rest[end])))
+            {
+                return true;
+            }
+
+            int space = rest[i..].IndexOfAny(s_spaces);
+            if (space < 0)
+            {
+                break;
+            }
+
+            // The search resumes on the space itself, so a token right after it is seen to start one.
+            rest = rest[(i + space)..];
+            atStart = false;
         }
 
         return false;

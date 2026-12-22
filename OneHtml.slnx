@@ -4,6 +4,7 @@
     <Project Path="bench/AxBuildCost/AxBuildCost.csproj" />
     <Project Path="bench/AxEditCost/AxEditCost.csproj" />
     <Project Path="bench/ReadPath/ReadPath.csproj" />
+    <Project Path="bench/RestyleCycle/RestyleCycle.csproj" />
     <Project Path="bench/StyleMemory/StyleMemory.csproj" />
   </Folder>
   <Folder Name="/fuzz/">

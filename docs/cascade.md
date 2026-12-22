@@ -528,7 +528,8 @@ live.ApplyFormState([FormStateChange.Checked(box, true), FormStateChange.Disable
 
 ## Restyle after a change
 
-`Restyle(newDocument, StyleChange)` returns `RestyleResult(Styles, RestyledElements, FullRecompute)`.
+`Restyle(newDocument, StyleChange)` returns `RestyleResult(Styles, RestyledElements, FullRecompute)`, with `Reason` saying why when
+`FullRecompute` is true.
 
 - `StyleChange.Elements`: `ElementChange(NodeIndex, AttributeNames?)` for elements whose attributes changed (names in
   lower case; null means any), or whose children or text changed. `NodeIndex` is an index in the **new** document.
@@ -540,30 +541,54 @@ live.ApplyFormState([FormStateChange.Checked(box, true), FormStateChange.Disable
 
 An element is recomputed when it is listed, new, moved, or next to an added or removed node (siblings and parents, when a
 sibling, position or `:empty` selector exists, and the descendants of those siblings when such a selector reads a position
-or sibling and then reaches below, as `li:last-child a` does), when a selector that reads a changed attribute, class or id matches it
-differently in the old and the new document (found by matching only those rules, which covers descendant, sibling,
-`:has()` and `:nth-*` reach), when a changed rule matches it, or when its parent's style object changed and the values
-differ. Everything else keeps its style object. A change of quirks mode or of the layer structure, and a tree of another
-shape without `OldToNew`, recompute fully (`FullRecompute`).
+or sibling and then reaches below, as `li:last-child a` does), when a selector that reads a changed class, id or attribute
+matches it differently in the old and the new document (see the invalidation sets below), when a changed rule matches it,
+or when its parent's style object changed and the values differ. Everything else keeps its style object.
 
-### `:has()` after a change of shape
+### Invalidation sets
 
-A `:has()` result for an element X reads only what X's relative selectors reach (Selectors 4 section 4.5), so after nodes
-were added or removed the engine compares old and new matches (as for attribute changes, matching only the rules with
-`:has()`) for the elements the change can reach, instead of recomputing the page. The reach depends on where the
-`:has()` sits in a rule:
+For each class, id and attribute name that selectors read, the engine keeps the selectors that read it, grouped by how far
+from the element that has the feature their subjects can be. Selectors match from right to left, so the reach follows the
+combinators to the right of the compound that reads the feature:
 
-- **Bounded:** every `:has()` of the rule is in a subject compound, alone or inside `:is()`, `:where()` or `:not()` items
-  that are subjects themselves (`.a:has(.b)`, `li:not(:has(> a))`, `:is(.a:has(.b), .c)`). X is then an ancestor of
-  what changed, and, when a relative selector starts with `+` or `~`, also an earlier element sibling of the change or of
-  one of its ancestors. Only those elements are compared. This holds because `:has()` cannot nest, so no other `:has()`
-  result feeds X's.
-- **Unbounded:** a `:has()` before a combinator (`.a:has(.b) + .c`, `.a:has(.b) .c`), or inside `:nth-child(… of S)`.
-  Elements beside or below X depend on X's result, so these rules are compared for every element of the page. This
-  costs one match of those rules per element and no style recomputation beyond the elements whose matches differ.
+| Selector, for a change of `.a` | Compared |
+|---|---|
+| `.x.a` | nothing beyond the element itself, which is recomputed anyway |
+| `.a > .x`, `.a .x` | its children; its subtree |
+| `.a + .x`, `.a ~ .x` | its next sibling; its later siblings |
+| `.a ~ .y .x` | what is below its later siblings |
+| `:has(.a) .x` | what is below it and its ancestors (the possible anchors), and below their earlier siblings for `:has(+ …)`, `:has(~ …)` and the like |
+| `:nth-child(2 of .a)` | all its siblings |
+| `.x:not(.a .y)`, `:is(.a ~ *) .x` | the combinators inside the argument, then those outside it |
 
-Seeds are the elements the shape change touched (new nodes, the parents of removed ones, neighbours and, for rules that
-reach below, the descendants of neighbours). A change of attributes is found by the attribute reach above.
+Only the elements so reached that have the subject's id, class, type or attribute are matched, before and after, against
+those selectors alone; an element whose matches differ is recomputed. A change of the `class` attribute uses the classes
+added and removed, and the selectors that read the attribute itself (`[class^=icon-]`); `:link` reads `href`; text that
+makes an element `:empty`, or stop being so, is a change of that pseudo-class. Pseudo-classes that read form state,
+`:lang()` and `:dir()` are followed the same way from the elements whose state the changed attribute can reach, and not at
+all for attributes none of them reads (`class`, `style`, `data-*`, `aria-*`, links and sizes). A selector with a host form,
+`::slotted()`, `::part()` or `:has-slotted()`, and any selector reaching beyond the element in a document with shadow
+roots, is compared for every element.
+
+With a `:has()` rule, a change of tree shape is followed the same way: from the anchors above (and beside) what changed,
+along the combinators that follow the `:has()`.
+
+A view made by a restyle reads what it did not replace from the view before; the replaced styles of successive restyles are
+merged, so reading a style does not get slower however many restyles led to the view. Within a restyle, a `:has()` argument
+is answered by walking from the anchor until the walks have cost as much as marking the whole document once.
+
+Only these recompute fully (`FullRecompute`), each with its `FullRecomputeReason`:
+
+- `NoNodeMap`: a tree of another shape without `OldToNew`.
+- `QuirksModeChanged`: the document went into or out of quirks mode.
+- `LayerOrderChanged`: the `@layer` names or their order changed in the document's sheets, or in a shadow tree present before and
+  after. A shadow tree that comes or goes orders no other tree's layers (CSS Cascade 5 section 6.1).
+- `RegisteredPropertiesChanged`: an `@property` rule was added, removed or changed.
+
+Shadow trees: inserting or removing a node renumbers the arena, shadow roots included, so the sheets are gathered again; each
+shadow tree keeps a number of its own across restyles (styles remember it for tree-scoped `@keyframes`, CSS Scoping 1 section
+3.5), equal `style` texts are not parsed again, and the elements restyled are those the change reaches, as in any document.
+With shadow roots, a selector that reaches beyond the changed element is compared for every element.
 
 ### From an edit result
 

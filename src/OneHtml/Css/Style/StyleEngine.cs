@@ -61,6 +61,9 @@ internal sealed class CascadeScratch
     /// <summary>For a rule that matched through <c>::part()</c>: the host its selector matched. An <c>attr()</c> in such a rule reads the host's attribute (CSS Values 5 section 8.7).</summary>
     public readonly Dictionary<int, int> AttrHost = [];
     public readonly List<RuleSel> Candidates = [];
+
+    /// <summary>The rule index buckets that hold the current element's candidates.</summary>
+    public readonly List<List<RuleSel>> Buckets = [];
     public readonly List<RuleSel> Matched = [];
     public readonly List<RuleSel> DynamicMatched = [];
     public readonly List<(StyleRule Rule, long Spec)> Sources = [];
@@ -121,6 +124,47 @@ internal sealed class CascadeScratch
     }
 
     public bool Has(int id) => Stamp[id] == Epoch;
+
+    private string[] _seenNames = [];
+    private string[] _sortedNames = [];
+    private int _seenCount;
+
+    /// <summary>
+    /// Puts the custom property names of the element in <see cref="KeyCNames"/> in ordinal order. Neighbouring elements mostly declare
+    /// the same names in the same order (a utility framework declares dozens on <c>*</c>), so the last answer is kept and no name is compared again.
+    /// </summary>
+    public void SortCustomNames()
+    {
+        int n = Custom.Count;
+        if (_seenNames.Length < n)
+        {
+            _seenNames = new string[n * 2];
+            _sortedNames = new string[n * 2];
+            _seenCount = 0;
+        }
+
+        bool same = n == _seenCount;
+        int at = 0;
+        foreach (string name in Custom.Keys)
+        {
+            if (!same || !ReferenceEquals(_seenNames[at], name))
+            {
+                same = false;
+                _seenNames[at] = name;
+            }
+
+            at++;
+        }
+
+        if (!same)
+        {
+            _seenCount = n;
+            Array.Copy(_seenNames, _sortedNames, n);
+            StyleEngine.SortNames(_sortedNames, n);
+        }
+
+        Array.Copy(_sortedNames, KeyCNames, n);
+    }
 }
 
 /// <summary>Which rules are set aside when a rolled-back cascade is evaluated again (CSS Cascade 5 §7.3 and §7.4).</summary>
@@ -238,9 +282,6 @@ internal sealed class StyleEngine
         UsesStructure = sum.UsesStructure;
         UsesStructureBelow = sum.UsesStructureBelow;
         StructureNeeds = sum.Needs;
-        HasSideways = sum.HasSideways;
-        HasBoundedRules = sum.Bounded;
-        HasUnboundedRules = sum.Unbounded;
     }
 
     /// <summary>What the rules say about the selectors they use, so the rules shared by every document are inspected once.</summary>
@@ -251,9 +292,6 @@ internal sealed class StyleEngine
         public bool UsesStructure;
         public bool UsesStructureBelow;
         public StructureNeeds Needs;
-        public bool HasSideways;
-        public List<StyleRule> Bounded = [];
-        public List<StyleRule> Unbounded = [];
 
         public RuleSummary Clone() => new()
         {
@@ -262,9 +300,6 @@ internal sealed class StyleEngine
             UsesStructure = UsesStructure,
             UsesStructureBelow = UsesStructureBelow,
             Needs = Needs,
-            HasSideways = HasSideways,
-            Bounded = [.. Bounded],
-            Unbounded = [.. Unbounded],
         };
     }
 
@@ -277,11 +312,6 @@ internal sealed class StyleEngine
             sum.UsesHas |= (deps & SelectorDependencies.Has) != 0;
             sum.UsesStructure |= (deps & (SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator | SelectorDependencies.Empty | SelectorDependencies.Has)) != 0;
             sum.UsesBulkCaches |= (deps & (SelectorDependencies.Has | SelectorDependencies.Structural)) != 0;
-            if ((deps & SelectorDependencies.Has) != 0)
-            {
-                ClassifyHasRule(r, sum);
-            }
-
             if ((deps & PositionDeps) != 0)
             {
                 foreach (ComplexSelector cs in r.Selectors.Items)
@@ -304,94 +334,6 @@ internal sealed class StyleEngine
         }
 
         return sum;
-    }
-
-    // ---- reach of :has() (Selectors 4 section 4.5) ----
-    //
-    // A rule whose every :has() sits in the subject compound (alone, or inside :is()/:where()/:not() items that are subjects
-    // themselves) is "bounded": its result for an element X changes only if something X's relative selectors can reach
-    // changed, and X then is an ancestor of the change or, when a relative selector starts with + or ~, an earlier sibling of
-    // the change or of one of its ancestors. A :has() anywhere else (before a combinator, inside :nth-child(of S)) makes other
-    // elements depend on X's result, so such a rule is "unbounded" and is compared for every element. A :has() cannot nest in
-    // a :has(), so the subject's own result cannot depend on another :has() result outside the walk above.
-
-    /// <summary>Rules with a :has() in a subject compound only (see the notes above).</summary>
-    public List<StyleRule> HasBoundedRules { get; }
-
-    /// <summary>Rules with a :has() anywhere else.</summary>
-    public List<StyleRule> HasUnboundedRules { get; }
-
-    /// <summary>True when a bounded rule has a relative selector that starts with a sibling combinator, so earlier siblings of a change's ancestors can be affected.</summary>
-    public bool HasSideways { get; }
-
-    private static void ClassifyHasRule(StyleRule r, RuleSummary sum)
-    {
-        bool bounded = true;
-        bool sideways = false;
-        foreach (ComplexSelector cs in r.Selectors!.Items)
-        {
-            if ((cs.Deps & SelectorDependencies.Has) != 0 && !SubjectOnlyHas(cs, ref sideways))
-            {
-                bounded = false;
-            }
-        }
-
-        if (bounded)
-        {
-            sum.Bounded.Add(r);
-            sum.HasSideways |= sideways;
-        }
-        else
-        {
-            sum.Unbounded.Add(r);
-        }
-    }
-
-    private static bool SubjectOnlyHas(ComplexSelector cs, ref bool sideways)
-    {
-        for (int j = 0; j < cs.Compounds.Length - 1; j++)
-        {
-            foreach (Simple part in cs.Compounds[j].Parts)
-            {
-                if ((part.Deps & SelectorDependencies.Has) != 0)
-                {
-                    return false;
-                }
-            }
-        }
-
-        foreach (Simple part in cs.Compounds[^1].Parts)
-        {
-            if ((part.Deps & SelectorDependencies.Has) == 0)
-            {
-                continue;
-            }
-
-            if (part.Kind != SimpleKind.Logical || part.Sub is null)
-            {
-                return false;
-            }
-
-            if (part.Logical == LogicalKind.Has)
-            {
-                foreach (ComplexSelector item in part.Sub.Items)
-                {
-                    sideways |= item.Leading is Combinator.NextSibling or Combinator.SubsequentSibling;
-                }
-            }
-            else
-            {
-                foreach (ComplexSelector item in part.Sub.Items)
-                {
-                    if (!SubjectOnlyHas(item, ref sideways))
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-
-        return true;
     }
 
     private const SelectorDependencies PositionDeps = SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator | SelectorDependencies.Empty;
@@ -591,7 +533,7 @@ internal sealed class StyleEngine
     /// <summary>Appends the rules whose selectors match the element (each once, with its highest matching specificity) to <paramref name="s"/>.</summary>
     private void MatchRules(Node el, SelectorMatchOptions? options, CascadeScratch s, RuleSel[]?[]? staticMatches)
     {
-        s.Candidates.Clear();
+        s.Buckets.Clear();
         s.Matched.Clear();
         bool scoped = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         if (staticMatches is not null)
@@ -600,13 +542,13 @@ internal sealed class StyleEngine
         }
         else
         {
-            Db.Index.Collect(el, s.Candidates);
-            if (s.Candidates.Count == 0 && !scoped)
+            Db.Index.Collect(el, s.Buckets);
+            if (s.Buckets.Count == 0 && !scoped)
             {
                 return;
             }
 
-            if (s.Candidates.Count > 0)
+            if (s.Buckets.Count > 0)
             {
                 FilterLocked(el, options, s);
             }
@@ -804,18 +746,18 @@ internal sealed class StyleEngine
         return a.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(r, out int rank) ? rank : 0;
     }
 
-    private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s)
+    private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s, bool skipDynamic = false)
     {
         if (options?.BulkCache is { } bulk)
         {
             lock (bulk)
             {
-                SelectorMatcher.FilterMatching(el, s.Candidates, options, s.Matched);
+                SelectorMatcher.FilterMatching(el, s.Buckets, options, s.Matched, skipDynamic);
             }
         }
         else
         {
-            SelectorMatcher.FilterMatching(el, s.Candidates, options, s.Matched);
+            SelectorMatcher.FilterMatching(el, s.Buckets, options, s.Matched, skipDynamic);
         }
     }
 
@@ -827,20 +769,11 @@ internal sealed class StyleEngine
         RuleSel[]? kept = staticMatches[el.Index];
         if (kept is null)
         {
-            Db.Index.Collect(el, s.Candidates);
-            int w = 0;
-            for (int r = 0; r < s.Candidates.Count; r++)
+            s.Buckets.Clear();
+            Db.Index.Collect(el, s.Buckets);
+            if (s.Buckets.Count > 0)
             {
-                if (!s.Candidates[r].Rule.Dynamic)
-                {
-                    s.Candidates[w++] = s.Candidates[r];
-                }
-            }
-
-            s.Candidates.RemoveRange(w, s.Candidates.Count - w);
-            if (w > 0)
-            {
-                FilterLocked(el, options, s);
+                FilterLocked(el, options, s, skipDynamic: true);
             }
 
             kept = s.Matched.Count == 0 ? [] : s.Matched.ToArray();
@@ -849,12 +782,12 @@ internal sealed class StyleEngine
         }
 
         s.Matched.AddRange(kept);
-        MatchSet(el, Db.DynamicIndex, options, s.Candidates, s.DynamicMatched);
+        MatchSet(el, Db.DynamicIndex, options, s.Buckets, s.DynamicMatched);
         s.Matched.AddRange(s.DynamicMatched);
     }
 
     /// <summary>The selectors of a rule set that match an element, as (rule id, selector index) pairs; used by overlay and restyle to see which rules a state change reaches.</summary>
-    public static void MatchSet(Node el, RuleIndex index, SelectorMatchOptions? options, List<RuleSel> candidates, List<RuleSel> matched, bool pseudo = false)
+    public static void MatchSet(Node el, RuleIndex index, SelectorMatchOptions? options, List<List<RuleSel>> candidates, List<RuleSel> matched, bool pseudo = false)
     {
         candidates.Clear();
         matched.Clear();
@@ -878,11 +811,14 @@ internal sealed class StyleEngine
     }
 
     // A pseudo-element selector matches when everything before the pseudo-element matches the originating element.
-    private static void Filter(Node el, List<RuleSel> candidates, SelectorMatchOptions? options, List<RuleSel> matched, bool pseudo)
+    private static void Filter(Node el, List<List<RuleSel>> candidates, SelectorMatchOptions? options, List<RuleSel> matched, bool pseudo)
     {
         if (pseudo)
         {
-            SelectorMatcher.FilterMatchingPseudo(el, candidates, options, matched);
+            foreach (List<RuleSel> bucket in candidates)
+            {
+                SelectorMatcher.FilterMatchingPseudo(el, bucket, options, matched);
+            }
         }
         else
         {
@@ -2005,8 +1941,7 @@ internal sealed class StyleEngine
                 s.KeyCVals = new StyleValue[cn * 2];
             }
 
-            s.Custom.Keys.CopyTo(s.KeyCNames, 0);
-            SortNames(s.KeyCNames, cn);
+            s.SortCustomNames();
             for (int i = 0; i < cn; i++)
             {
                 Cand cc = s.Custom[s.KeyCNames[i]];
@@ -2142,12 +2077,12 @@ internal sealed class StyleEngine
 
         if (rule.Kind == DeclarationKind.Sheet)
         {
-            return rule.ScopeRoot >= 0 ? rule.ScopeRoot : -1;
+            return rule.ScopeRoot >= 0 ? Db.TreeIds.GetValueOrDefault(rule.ScopeRoot, -1) : -1;
         }
 
         Arena a = el.Document!.Arena;
         int r = Node.RootIndex(a, el.Index);
-        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? r : -1;
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? Db.TreeIds.GetValueOrDefault(r, -1) : -1;
     }
 
     private static int KeyHash(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, ReadOnlySpan<string> cNames, ReadOnlySpan<StyleValue> cVals)
@@ -2158,9 +2093,10 @@ internal sealed class StyleEngine
             hash = HashCode.Combine(hash, ids[i], RuntimeHelpers.GetHashCode(vals[i]));
         }
 
-        for (int i = 0; i < cNames.Length; i++)
+        // A custom property's value object is its declaration's, so it stands for the name too; KeyMatches compares both.
+        for (int i = 0; i < cVals.Length; i++)
         {
-            hash = HashCode.Combine(hash, cNames[i].GetHashCode(StringComparison.Ordinal), RuntimeHelpers.GetHashCode(cVals[i]));
+            hash = HashCode.Combine(hash, RuntimeHelpers.GetHashCode(cVals[i]));
         }
 
         return hash;
@@ -2203,7 +2139,7 @@ internal sealed class StyleEngine
     }
 
     // Ordinal sort of the first n names without the delegate that Array.Sort with a comparer allocates (a shell sort: no recursion, no buffer).
-    private static void SortNames(string[] names, int n)
+    internal static void SortNames(string[] names, int n)
     {
         for (int gap = n / 2; gap > 0; gap /= 2)
         {

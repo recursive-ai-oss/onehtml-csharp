@@ -29,6 +29,7 @@ internal static class ColorMath
         ColorSpace.Srgb => "srgb",
         ColorSpace.SrgbLinear => "srgb-linear",
         ColorSpace.DisplayP3 => "display-p3",
+        ColorSpace.DisplayP3Linear => "display-p3-linear",
         ColorSpace.A98Rgb => "a98-rgb",
         ColorSpace.ProphotoRgb => "prophoto-rgb",
         ColorSpace.Rec2020 => "rec2020",
@@ -265,6 +266,8 @@ internal static class ColorMath
 
             case ColorSpace.DisplayP3:
                 return Mul(LinP3ToXyz, SrgbToLinear(a), SrgbToLinear(b), SrgbToLinear(d));
+            case ColorSpace.DisplayP3Linear:
+                return Mul(LinP3ToXyz, a, b, d);
             case ColorSpace.A98Rgb:
                 return Mul(LinA98ToXyz, A98ToLinear(a), A98ToLinear(b), A98ToLinear(d));
             case ColorSpace.ProphotoRgb:
@@ -411,6 +414,8 @@ internal static class ColorMath
                 return [LinearToSrgb(l[0]), LinearToSrgb(l[1]), LinearToSrgb(l[2])];
             }
 
+            case ColorSpace.DisplayP3Linear:
+                return Mul(XyzToLinP3, x, y, z);
             case ColorSpace.A98Rgb:
             {
                 double[] l = Mul(XyzToLinA98, x, y, z);

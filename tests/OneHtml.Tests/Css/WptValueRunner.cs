@@ -77,7 +77,8 @@ internal sealed class WptValueRunner
         var runner = new WptValueRunner(directory, Path.GetFileName(path), generic);
         string html = File.ReadAllText(path);
         runner.ReadContainer(html);
-        runner.Run(JsScript.ExtractScript(html));
+        string script = JsScript.ExtractScript(html);
+        runner.Run(directory.StartsWith("css-color", StringComparison.Ordinal) ? ExpandLoops(script) : script);
         return runner._results;
     }
 
@@ -113,6 +114,57 @@ internal sealed class WptValueRunner
         d["flex-grow"] = QuantityKinds.Number;
         d["line-height"] = QuantityKinds.Number | lp;
         return d;
+    }
+
+    // The color files write many calls inside `for (const name of [...])`; each loop is unrolled by substituting the values into its template
+    // literals, with the one derived constant the files use (`colorSpace == "xyz" ? "xyz-d65" : colorSpace`).
+    private static string ExpandLoops(string script)
+    {
+        var lists = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (Match m in Regex.Matches(script, @"const\s+(?<n>[A-Z_]+)\s*=\s*\[(?<v>[^\]]*)\]", RegexOptions.CultureInvariant))
+        {
+            lists[m.Groups["n"].Value] = Strings(m.Groups["v"].Value);
+        }
+
+        var header = new Regex(@"for\s*\(\s*(?:const|let)\s+(?<v>\w+)\s+of\s+(?<list>\[[^\]]*\]|[A-Z_]+)\s*\)\s*\{", RegexOptions.CultureInvariant);
+        for (Match m = header.Match(script); m.Success; m = header.Match(script))
+        {
+            int open = m.Index + m.Length - 1;
+            int close = JsScript.MatchClose(script, open);
+            string list = m.Groups["list"].Value;
+            var values = new List<string>();
+            if (list.StartsWith("[...", StringComparison.Ordinal))
+            {
+                foreach (Match spread in Regex.Matches(list, @"\.\.\.(?<n>[A-Z_]+)", RegexOptions.CultureInvariant))
+                {
+                    values.AddRange(lists[spread.Groups["n"].Value]);
+                }
+            }
+            else
+            {
+                values = list.StartsWith('[') ? Strings(list) : lists[list];
+            }
+
+            string variable = m.Groups["v"].Value, body = script[(open + 1)..close];
+            var unrolled = new System.Text.StringBuilder();
+            foreach (string value in values)
+            {
+                string copy = body;
+                var derived = new Regex(@"const\s+(?<n>\w+)\s*=\s*" + variable + @"\s*===?\s*""xyz""\s*\?\s*""xyz-d65""\s*:\s*" + variable + ";", RegexOptions.CultureInvariant);
+                if (derived.Match(copy) is { Success: true } d)
+                {
+                    copy = copy.Remove(d.Index, d.Length).Replace("${" + d.Groups["n"].Value + "}", value == "xyz" ? "xyz-d65" : value, StringComparison.Ordinal);
+                }
+
+                unrolled.Append(copy.Replace("${" + variable + "}", value, StringComparison.Ordinal));
+            }
+
+            script = script[..m.Index] + unrolled + script[(close + 1)..];
+        }
+
+        return script;
+
+        static List<string> Strings(string text) => [.. Regex.Matches(text, @"""([^""]*)""|'([^']*)'", RegexOptions.CultureInvariant).Select(x => x.Groups[1].Success ? x.Groups[1].Value : x.Groups[2].Value)];
     }
 
     // ---- reading the page's fixed inputs ----
@@ -459,7 +511,21 @@ internal sealed class WptValueRunner
 
         try
         {
+            // A list of accepted results (`["rgb(0, 0, 0)", "rgb(255, 255, 255)"]`) passes when any of them does.
+            int list = call.Args.FindIndex(x => x.Raw.StartsWith('['));
+            string[] accepted = list < 1 ? [] : [.. Regex.Matches(call.Args[list].Raw, @"""([^""]*)""", RegexOptions.CultureInvariant).Select(m => m.Groups[1].Value)];
+            if (accepted.Length > 0)
+            {
+                values[list] = accepted[0];
+            }
+
             string? failure = Check(call.Name, args);
+            for (int k = 1; failure is not null && k < accepted.Length; k++)
+            {
+                values[list] = accepted[k];
+                failure = Check(call.Name, args);
+            }
+
             Record(call.Name, input, failure is null ? WptOutcome.Pass : WptOutcome.Fail, failure ?? string.Empty);
         }
         catch (WptNotApplicableException ex)

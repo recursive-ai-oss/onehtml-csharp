@@ -83,7 +83,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
 ## Colors
 
 - Forms: named colors, hex (3, 4, 6, 8 digits), `rgb() rgba() hsl() hsla() hwb() lab() lch() oklab() oklch()`,
-  `color()` with the predefined spaces except `display-p3-linear`, `color-mix()`, relative color syntax,
+  `color()` with the predefined spaces (`display-p3-linear` included), `color-mix()`, `contrast-color()`, relative color syntax,
   `light-dark()`, `currentcolor`, `transparent` and the system colors.
   `light-dark()` and the system colors use the element's used color scheme (CSS Color Adjust 1 section 2): a `color-scheme` naming only `light` or only `dark` (with or without `only`) decides; a list naming both follows `prefers-color-scheme`; `normal` (or no declaration) is the user agent's default, light, whatever the preference. The scheme is inherited. A registered `<color>` custom property is computed under the scheme of the element that declares it, and its children inherit that computed value. System colors have a light and a dark palette (the dark one covers Canvas, CanvasText, Field, FieldText, ButtonFace, ButtonText, GrayText, the link colors, Window, WindowText, Menu, MenuText, InfoBackground and InfoText).
 - **Legacy serialization** (hex, named, `rgb()`, `hsl()`, `hwb()`, with no `none`): `rgb(r, g, b)` or
@@ -113,6 +113,10 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   - `ComputedStyle`'s typed colors and `GetComputedValue` return the color resolved against the element's `color`, as `getComputedStyle` does (CSSOM
     resolved values). A renderer that needs the function parses the property's cascaded tokens (`ComputedStyle.GetValue`) with `CssColor.TryParse`.
   - A registered `<color>` custom property computes to the function and keeps it.
+- **`contrast-color()` (CSS Color 5 section 8)** is `rgb(0, 0, 0)` or `rgb(255, 255, 255)`, whichever has the higher contrast as text on the argument,
+  and white when they tie. The specification leaves the measure to the user agent: this library uses the WCAG 2 relative-luminance ratio on the
+  argument without its alpha, with a luminance outside 0..1 held to that range. With `currentcolor` in the argument it stays a function, as above.
+- `color()` channels that a calculation makes NaN are 0.
 - `currentcolor` outside a function stays the keyword. System colors inside a mix follow `DarkScheme` like any other use.
 - `color-mix()` in `hsl` or `hwb` returns sRGB. Hues interpolate with the four methods. Missing components take the
   other operand's value.
@@ -133,7 +137,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
 - System colors take fixed light-scheme sRGB values (dark with `ColorParseOptions.DarkScheme`) and keep their keyword
   in `SystemName`; `ToCss()` prints the keyword.
 - Gamut mapping to sRGB (`ToSrgb`) is the CSS Gamut Mapping algorithm in OKLCH with the JND of 0.02.
-- **Not implemented:** `alpha()`, `contrast-color()`, `color-layers()`, `display-p3-linear`, single-operand
+- **Not implemented:** `alpha()`, `color-layers()`, single-operand
   `color-mix()`, `color-mix()` with 0% weights, and the specified-value serialization of `color-mix()`, relative colors
   and math functions inside colors (for a color that does not depend on `currentcolor`, `ToCss()` returns the resolved color; `lab(calc(0.5) ...)` prints the number). A
   font-relative or container length inside a color calculation does not parse, because the color parser has no length

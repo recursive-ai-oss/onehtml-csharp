@@ -81,6 +81,8 @@ bool colorOk = CssColor.TryParse("color-mix(in oklch, hsl(120 30% 50%), rgb(from
     && ColorSpaces.CarryMissingComponents(ColorSpace.Oklch, 1, ColorSpace.Lab) == 1
     && CssColor.TryParse("color-mix(in srgb, currentcolor, red)", out CssColor deferred) && deferred.DependsOnCurrentColor && deferred.Kind == ColorKind.CurrentColorFunction
     && deferred.Resolve(CssColor.FromRgb(0, 0, 255)).ToCss() == "color(srgb 0.5 0 0.5)"
+    && CssColor.TryParse("contrast-color(color(display-p3-linear 1 1 1))", out CssColor contrast) && contrast.ToCss() == "rgb(0, 0, 0)"
+    && CssColor.TryParse("color(display-p3-linear 1 0 0)", out CssColor p3) && p3.Space == ColorSpace.DisplayP3Linear
     && CssColor.TryParse("oklch(none 0.1 30)", out CssColor noneL) && (noneL.ConvertTo(ColorSpace.Oklab).MissingMask & 1) == 1;
 bool calcOk = CssQuantity.TryParse(CssTree.ParseComponentValueList("clamp(1px, 2em + 10%, 100px)").Values, QuantityKinds.LengthPercentage, out CssQuantity length)
     && length.Resolve(LengthContext.Default, 200) == 52;

@@ -15,11 +15,10 @@ color-computed-named-color\.html	.*	.*	System-color and deprecated-color keyword
 color-computed\.html	.*	.*	System-color keywords compute to the light-scheme sRGB values, not the keyword.
 color-valid\.html	.*	.*	The declared value of transparent and of named colors serializes as the sRGB value, not as the keyword (CSS Color 4 section 15.2 keeps the keyword for the declared value).
 color-valid-lab\.html	.*	.*	Math functions inside lab(), lch(), oklab() and oklch() are resolved when parsed, so the specified serialization shows the number, not calc() (CSS Values 4 section 10.9).
+color-valid-color-function\.html	.*	calc\(	Math functions inside color() are resolved when parsed, so the specified serialization shows the number, not calc() (CSS Values 4 section 10.9).
 alpha-color-.*\.html	.*	.*	The alpha() function (CSS Color 6) is not implemented.
-color-valid-contrast-color-function\.html	.*	.*	The contrast-color() function (CSS Color 6) is not implemented.
-contrast-color-function-calc-container\.html	.*	.*	The contrast-color() function (CSS Color 6) is not implemented.
+color-valid-contrast-color-function\.html	.*	.*	The specified value of contrast-color() is not kept as written; ToCss returns black or white, or the computed form of the function when it uses currentcolor.
 color-(valid|computed)-(rgb|hsl|hwb|lab|color-function)\.html	.*	(\dem|cqw|1em|2cqw)	A font-relative or container length inside a color calculation needs a length context that the color parser does not have; the cascade resolves such colors.
-color-computed-color-function\.html	.*	display-p3-linear	The display-p3-linear color space is not implemented.
 color-computed-lab\.html	.*	1\.28rad	Serialization keeps six decimals (CSS Color 4 section 15.1 allows at least the round-trip precision), where the test expects six significant digits.
 # --- CSS Values ---
 progress-computed\.html	.*	.*	The progress() function (CSS Values 5) is not implemented.
@@ -30,3 +29,4 @@ inherit-function-parsing\.html	.*	.*	The inherit() function (CSS Values 5) is no
 typed_arithmetic\.html	.*	.*	Products and quotients that leave a percentage or a zero-valued unit in the result type (CSS Values 4 section 10.1 type algebra) are not simplified.
 # --- Media Queries ---
 (display-state|navigation-controls|resizable|display-mode)\.tentative\.html	.*	.*	The feature is a tentative proposal that no specification defines yet, so it is an unknown feature here.
+contrast-color-function-calc-container\.html	.*	cqw	A container length inside a color calculation needs a length context that the color parser does not have.

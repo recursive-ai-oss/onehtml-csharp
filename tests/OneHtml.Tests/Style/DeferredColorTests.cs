@@ -20,6 +20,7 @@ public class DeferredColorTests
 
     [Theory]
     [InlineData("color-mix(in srgb, currentColor, red)", "color-mix(in srgb, currentcolor, rgb(255, 0, 0))")]
+    [InlineData("color-mix(in srgb, currentcolor 1e-10%, red 0%)", "color-mix(in srgb, currentcolor 1e-10%, rgb(255, 0, 0) 0%)")]
     [InlineData("color-mix(in oklab, currentcolor 25%, red)", "color-mix(currentcolor 25%, rgb(255, 0, 0) 75%)")]
     [InlineData("color-mix(currentcolor, transparent)", "color-mix(currentcolor, rgba(0, 0, 0, 0))")]
     [InlineData("color-mix(in hsl longer hue, currentcolor 70%, Canvas 70%)", "color-mix(in hsl longer hue, currentcolor, rgb(255, 255, 255))")]

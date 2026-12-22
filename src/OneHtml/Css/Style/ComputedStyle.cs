@@ -757,24 +757,6 @@ public sealed partial class ComputedStyle
             }
         }
 
-        if (ReferenceEquals(_custom, other._custom))
-        {
-            return true;
-        }
-
-        if (_custom.Values.Count != other._custom.Values.Count)
-        {
-            return false;
-        }
-
-        foreach (KeyValuePair<string, string> kv in _custom.Values)
-        {
-            if (!other._custom.Values.TryGetValue(kv.Key, out string? ov) || ov != kv.Value)
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return ReferenceEquals(_custom, other._custom) || _custom.Values.SameAs(other._custom.Values);
     }
 }

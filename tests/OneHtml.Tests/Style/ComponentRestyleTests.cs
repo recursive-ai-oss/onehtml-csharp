@@ -246,6 +246,26 @@ public class ComponentRestyleTests
         return false;
     }
 
+    [Fact]
+    public void An_append_beside_a_shadow_tree_with_keyframes_is_incremental()
+    {
+        MutableDocument document = MutableDocument.Parse("<!doctype html><body><div><template shadowrootmode=open><style>@keyframes k{to{opacity:0}}</style><span>x</span></template></div><ul id=list><li>a</li></ul>");
+        WorkingSnapshot from = document.Snapshot();
+        DocumentStyles styles = DocumentStyles.Create(from.Document, options: from.Source.CreateStyleSourceOptions(from, null));
+        styles.ComputeAll();
+        document.GetElementById("list").AppendChild(document.CreateElement("li"));
+        DocumentCommit commit = document.Commit();
+        RestyleResult result = styles.Restyle(commit);
+
+        Assert.False(result.FullRecompute, result.Reason.ToString());
+        Assert.Empty(result.RestyledElements);
+        DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
+        foreach (Node e in DocumentStyles.AllElements(commit.Snapshot.Document))
+        {
+            Assert.Null(result.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+        }
+    }
+
     [Theory]
     [InlineData("@layer a, b;", "@layer b, a;", FullRecomputeReason.LayerOrderChanged)]
     [InlineData("p { color: red }", "@property --w { syntax: '<length>'; inherits: false; initial-value: 1px }", FullRecomputeReason.RegisteredPropertiesChanged)]

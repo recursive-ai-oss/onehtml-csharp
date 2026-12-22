@@ -1951,7 +1951,8 @@ public sealed class DocumentStyles
             return;
         }
 
-        if (everywhere || HoldsChangedControls(view._doc, change, newToOld))
+        // Direction is inherited into shadow trees, which the walk below does not enter.
+        if (everywhere || (automatic.Count > 0 && view._doc.Shadow.HasRoots) || HoldsChangedControls(view._doc, change, newToOld))
         {
             plan.AddEverywhere(state);
             return;

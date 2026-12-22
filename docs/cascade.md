@@ -567,8 +567,9 @@ added and removed, and the selectors that read the attribute itself (`[class^=ic
 makes an element `:empty`, or stop being so, is a change of that pseudo-class. Pseudo-classes that read form state,
 `:lang()` and `:dir()` are followed the same way from the elements whose state the changed attribute can reach, and not at
 all for attributes none of them reads (`class`, `style`, `data-*`, `aria-*`, links and sizes). A selector with a host form,
-`::slotted()`, `::part()` or `:has-slotted()`, and any selector reaching beyond the element in a document with shadow
-roots, is compared for every element.
+`::slotted()`, `::part()` or `:has-slotted()` is compared for every element. Other combinators stay inside one node tree, so
+the reach is the same in a document with shadow roots, except that the state pseudo-classes are compared for every element
+there.
 
 Those pseudo-classes also read what an element holds, so an insert, removal, move or text change follows them too: for every
 element when a form control (or a custom element, which may be form-associated) came, went or moved, or the text of a
@@ -595,7 +596,6 @@ is still there, each host is in the same tree and the trees keep their order, th
 roots are noted. Otherwise the sheets are gathered again: each shadow tree keeps a number of its own across restyles (styles remember
 it for tree-scoped `@keyframes`, CSS Scoping 1 section 3.5) and equal `style` texts are not parsed again. Either way the elements
 restyled are those the change reaches, as in any document.
-With shadow roots, a selector that reaches beyond the changed element is compared for every element.
 
 ### From an edit result
 

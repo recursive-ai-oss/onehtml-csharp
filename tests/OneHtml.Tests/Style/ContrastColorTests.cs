@@ -39,6 +39,16 @@ public class ContrastColorTests
     public void Contrast_color_takes_one_color(string value) => Assert.False(CssColor.TryParse(value, out _));
 
     [Fact]
+    public void Declarations_are_checked_like_other_colors()
+    {
+        static bool Supported(string value) => DeclarationSupport.IsSupported("color", CssTree.ParseComponentValueList(value).Values);
+        Assert.True(Supported("contrast-color(currentcolor)"));
+        Assert.True(Supported("color-mix(red, contrast-color(blue))"));
+        Assert.False(Supported("contrast-color()"));
+        Assert.False(Supported("contrast-color(white black)"));
+    }
+
+    [Fact]
     public void Contrast_color_of_currentcolor_stays_a_function_and_resolves_per_element()
     {
         CssColor c = Color("contrast-color(color-mix(in srgb, currentColor, black 10%))");

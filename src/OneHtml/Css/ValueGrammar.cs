@@ -130,7 +130,7 @@ internal static partial class ValueGrammar
         return name.Equals("calc-size", StringComparison.OrdinalIgnoreCase) || name.Equals("anchor", StringComparison.OrdinalIgnoreCase)
             || name.Equals("anchor-size", StringComparison.OrdinalIgnoreCase) || name.Equals("mix", StringComparison.OrdinalIgnoreCase)
             || name.Equals("progress", StringComparison.OrdinalIgnoreCase) || name.Equals("light-dark", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("contrast-color", StringComparison.OrdinalIgnoreCase) || name.StartsWith("-", StringComparison.Ordinal);
+            || name.StartsWith("-", StringComparison.Ordinal);
     }
 
     /// <summary>True when <paramref name="r"/> matches the type this class defines under <paramref name="name"/> (for example <c>transform-function</c>).</summary>

@@ -74,7 +74,7 @@ supported unless the value cannot match anyway. So a gap here can accept an inva
   `random-item()`, `sibling-index()`, `sibling-count()`; CSS Values 5) anywhere, at any depth, is "unknown" for the matcher, and `IsSupported` accepts it when it is
   otherwise well formed (no stray brackets, strings or semicolons), for shorthands too.
 - Where a length, number or similar type refuses a function the type checks do not model (`calc-size()`, `anchor()`, `anchor-size()`, `mix()`,
-  `progress()`, `light-dark()`, `contrast-color()`, vendor-prefixed functions), the answer is "unknown".
+  `progress()`, `light-dark()`, vendor-prefixed functions), the answer is "unknown".
 - A value of more than 2,048 component values, or a search of more than 400,000 steps, is "unknown" too.
 
 `GrammarSoundnessTests` checks the rule over every style sheet, `<style>` element and `style` attribute under `testdata` (and `ONEHTML_SOUNDNESS_DIR` when

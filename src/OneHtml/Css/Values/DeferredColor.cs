@@ -47,13 +47,13 @@ internal sealed class DeferredColor(TokenRange source, int index, bool darkSchem
         sb.Append(Argument(c1));
         if (!implied)
         {
-            sb.Append(' ').Append(ColorSerializer.Num(e1)).Append('%');
+            sb.Append(' ').Append(ComputedNumbers.Format(e1)).Append('%');
         }
 
         sb.Append(", ").Append(Argument(c2));
         if (!implied)
         {
-            sb.Append(' ').Append(ColorSerializer.Num(e2)).Append('%');
+            sb.Append(' ').Append(ComputedNumbers.Format(e2)).Append('%');
         }
 
         return sb.Append(')').ToString();

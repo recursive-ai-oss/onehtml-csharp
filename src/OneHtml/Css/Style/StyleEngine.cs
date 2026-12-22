@@ -124,6 +124,47 @@ internal sealed class CascadeScratch
     }
 
     public bool Has(int id) => Stamp[id] == Epoch;
+
+    private string[] _seenNames = [];
+    private string[] _sortedNames = [];
+    private int _seenCount;
+
+    /// <summary>
+    /// Puts the custom property names of the element in <see cref="KeyCNames"/> in ordinal order. Neighbouring elements mostly declare
+    /// the same names in the same order (a utility framework declares dozens on <c>*</c>), so the last answer is kept and no name is compared again.
+    /// </summary>
+    public void SortCustomNames()
+    {
+        int n = Custom.Count;
+        if (_seenNames.Length < n)
+        {
+            _seenNames = new string[n * 2];
+            _sortedNames = new string[n * 2];
+            _seenCount = 0;
+        }
+
+        bool same = n == _seenCount;
+        int at = 0;
+        foreach (string name in Custom.Keys)
+        {
+            if (!same || !ReferenceEquals(_seenNames[at], name))
+            {
+                same = false;
+                _seenNames[at] = name;
+            }
+
+            at++;
+        }
+
+        if (!same)
+        {
+            _seenCount = n;
+            Array.Copy(_seenNames, _sortedNames, n);
+            StyleEngine.SortNames(_sortedNames, n);
+        }
+
+        Array.Copy(_sortedNames, KeyCNames, n);
+    }
 }
 
 /// <summary>Which rules are set aside when a rolled-back cascade is evaluated again (CSS Cascade 5 §7.3 and §7.4).</summary>
@@ -1900,8 +1941,7 @@ internal sealed class StyleEngine
                 s.KeyCVals = new StyleValue[cn * 2];
             }
 
-            s.Custom.Keys.CopyTo(s.KeyCNames, 0);
-            SortNames(s.KeyCNames, cn);
+            s.SortCustomNames();
             for (int i = 0; i < cn; i++)
             {
                 Cand cc = s.Custom[s.KeyCNames[i]];
@@ -2053,9 +2093,10 @@ internal sealed class StyleEngine
             hash = HashCode.Combine(hash, ids[i], RuntimeHelpers.GetHashCode(vals[i]));
         }
 
-        for (int i = 0; i < cNames.Length; i++)
+        // A custom property's value object is its declaration's, so it stands for the name too; KeyMatches compares both.
+        for (int i = 0; i < cVals.Length; i++)
         {
-            hash = HashCode.Combine(hash, cNames[i].GetHashCode(StringComparison.Ordinal), RuntimeHelpers.GetHashCode(cVals[i]));
+            hash = HashCode.Combine(hash, RuntimeHelpers.GetHashCode(cVals[i]));
         }
 
         return hash;
@@ -2098,7 +2139,7 @@ internal sealed class StyleEngine
     }
 
     // Ordinal sort of the first n names without the delegate that Array.Sort with a comparer allocates (a shell sort: no recursion, no buffer).
-    private static void SortNames(string[] names, int n)
+    internal static void SortNames(string[] names, int n)
     {
         for (int gap = n / 2; gap > 0; gap /= 2)
         {

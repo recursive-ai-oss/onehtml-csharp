@@ -390,6 +390,12 @@ internal sealed class SelectorBulkCache
 {
     public Dictionary<ComplexSelector, ulong[]> HasMarks { get; } = [];
 
+    /// <summary>
+    /// When set, a <c>:has()</c> argument is answered by walking from the anchor until the walks have visited as many nodes as the
+    /// document has; only then is the whole document marked for it. Null marks at once, which suits a cascade over every element.
+    /// </summary>
+    public Dictionary<ComplexSelector, int>? HasWalked { get; set; }
+
     public Dictionary<Simple, NthOfCache> Nth { get; } = [];
 
     public Dictionary<(Simple Simple, int Element), bool> Logical { get; } = [];

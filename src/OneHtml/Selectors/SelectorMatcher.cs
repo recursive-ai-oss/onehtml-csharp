@@ -54,6 +54,9 @@ internal ref struct MatchCtx
     public Dictionary<ComplexSelector, ulong[]>? HasMarks;
     public HashSet<ComplexSelector>? StaleHasMarks;
 
+    /// <summary>See <see cref="SelectorBulkCache.HasWalked"/>.</summary>
+    public Dictionary<ComplexSelector, int>? HasWalked;
+
     /// <summary>Tables the caller keeps between matches so that backtracking and nested <c>:is()</c> evaluation allocate nothing; null makes each match allocate its own.</summary>
     public MatchScratch? Scratch;
     public Dictionary<Simple, NthOfCache>? NthCaches;
@@ -201,6 +204,7 @@ internal static class SelectorMatcher
         if (options?.BulkCache is { } cache)
         {
             c.HasMarks = cache.HasMarks;
+            c.HasWalked = cache.HasWalked;
             c.StaleHasMarks = cache.StaleHasMarks;
             c.NthCaches = cache.Nth;
             c.LogicalMemo = cache.Logical;
@@ -1715,6 +1719,57 @@ internal static class SelectorMatcher
         return false;
     }
 
+    // Whether an element that a one-compound relative selector reaches from the anchor matches it; counts the elements tried.
+    private static bool WalkRelative(ref MatchCtx c, Combinator leading, Compound k, int anchor, ref int visited)
+    {
+        Arena a = c.A;
+        switch (leading)
+        {
+            case Combinator.Child:
+                for (int ch = a.First[anchor]; ch >= 0; ch = a.Next[ch])
+                {
+                    if (a.Kind[ch] == (byte)NodeKind.Element && Count(ref visited) && MatchCompound(ref c, k, ch))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            case Combinator.NextSibling:
+            {
+                int q = NextElement(a, anchor);
+                return q >= 0 && Count(ref visited) && MatchCompound(ref c, k, q);
+            }
+
+            case Combinator.SubsequentSibling:
+                for (int q = NextElement(a, anchor); q >= 0; q = NextElement(a, q))
+                {
+                    if (Count(ref visited) && MatchCompound(ref c, k, q))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            default:
+                for (int d = Node.NextPreorder(a, anchor, anchor); d >= 0; d = Node.NextPreorder(a, d, anchor))
+                {
+                    if (a.Kind[d] == (byte)NodeKind.Element && Count(ref visited) && MatchCompound(ref c, k, d))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+        }
+    }
+
+    private static bool Count(ref int visited)
+    {
+        visited++;
+        return true;
+    }
+
     private static bool HasRelative(ref MatchCtx c, ComplexSelector rel, int anchor)
     {
         if (HasColumn(rel) || rel.Leading == Combinator.Column)
@@ -1726,6 +1781,7 @@ internal static class SelectorMatcher
         if (rel.Compounds.Length == 1)
         {
             Compound k = rel.Compounds[0];
+            int visited = 0;
             if (c.Bulk)
             {
                 // One pass over the tree marks every element that has a match; each :has() test is then a bit lookup,
@@ -1733,6 +1789,13 @@ internal static class SelectorMatcher
                 Dictionary<ComplexSelector, ulong[]> all = c.HasMarks ??= [];
                 if (!all.TryGetValue(rel, out ulong[]? marks))
                 {
+                    if (c.HasWalked is { } walked && walked.GetValueOrDefault(rel) is int before && before < a.Count)
+                    {
+                        bool found = WalkRelative(ref c, rel.Leading, k, anchor, ref visited);
+                        walked[rel] = before + visited + 1;
+                        return found;
+                    }
+
                     marks = BuildHasMarks(ref c, rel, k, null);
                     all[rel] = marks;
                 }
@@ -1745,45 +1808,7 @@ internal static class SelectorMatcher
                 return (marks[anchor >> 6] & (1UL << (anchor & 63))) != 0;
             }
 
-            switch (rel.Leading)
-            {
-                case Combinator.Child:
-                    for (int ch = a.First[anchor]; ch >= 0; ch = a.Next[ch])
-                    {
-                        if (a.Kind[ch] == (byte)NodeKind.Element && MatchCompound(ref c, k, ch))
-                        {
-                            return true;
-                        }
-                    }
-
-                    return false;
-                case Combinator.NextSibling:
-                {
-                    int q = NextElement(a, anchor);
-                    return q >= 0 && MatchCompound(ref c, k, q);
-                }
-
-                case Combinator.SubsequentSibling:
-                    for (int q = NextElement(a, anchor); q >= 0; q = NextElement(a, q))
-                    {
-                        if (MatchCompound(ref c, k, q))
-                        {
-                            return true;
-                        }
-                    }
-
-                    return false;
-                default:
-                    for (int d = Node.NextPreorder(a, anchor, anchor); d >= 0; d = Node.NextPreorder(a, d, anchor))
-                    {
-                        if (a.Kind[d] == (byte)NodeKind.Element && MatchCompound(ref c, k, d))
-                        {
-                            return true;
-                        }
-                    }
-
-                    return false;
-            }
+            return WalkRelative(ref c, rel.Leading, k, anchor, ref visited);
         }
 
         // General case: walk forward from the anchor one compound at a time, keeping the set of elements reached.

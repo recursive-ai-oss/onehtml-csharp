@@ -11,12 +11,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- **A restyle after a DOM change costs much less on script-heavy pages.** A class, id or attribute change compares only the selectors that read it, only where their combinators lead (invalidation sets; `docs/cascade.md`), and no longer every form-state rule on every element. The rule index copies no candidate lists, class selectors are tested by a vectorized search, universal custom properties are no longer re-sorted and re-hashed by name for every element, `:has()` arguments are walked rather than marked page-wide when few elements ask, and reading a style no longer walks one view per earlier restyle. Results are unchanged.
 - **`color-mix()` and relative colors that use `currentcolor` stay functions (CSS Color 5 sections 10.1 and 10.2).** `CssColor.TryParse` returns them with `Kind` `ColorKind.CurrentColorFunction` and the new `DependsOnCurrentColor`; `ToCss()` writes the computed function, and `CssColor.Resolve(currentColor)` computes it per element, so an inherited value mixes each element's own `color`. Before, the operand was mixed at parse time as transparent black unless `ColorParseOptions.CurrentColor` was given (which still resolves while parsing, now for relative colors too). `ComputedStyle` colors stay resolved against the element's `color`.
 - **`color-mix()` accepts a left-out interpolation method** (`in oklab`).
 - **`position-visibility` takes the current keywords (CSS Anchor Positioning 1 section 6.6).** `anchor-valid` and `anchor-visible` are accepted beside `no-overflow`; the computed value lists the keywords in grammar order, and the legacy `anchors-valid` and `anchors-visible` compute to the current names. Before, `anchor-valid` and `anchor-visible` declarations were dropped.
 
 ### Fixed
 
+- A restyle now sees that a change of `class` or `id` can move an attribute selector such as `[class*=x]`, that a change of `href` moves `:link`, and that a change of a text's data can make its parent `:empty`.
 - A restyle after inserting or removing nodes in a document with shadow roots recomputed every style when any shadow tree had `@keyframes`, or when the number of shadow roots changed. It now restyles only what the change reaches. The descendants of a moved element in such a document are restyled too, the old rules of a shadow tree's sheet find their tree at its new place, and a changed `@property` registration recomputes fully.
 - A live query on a mutable document (`Matches`, `QuerySelector`) answered `:valid`, `:invalid` and `:indeterminate` for radio buttons from the groups as they were before a structural change, when a checkedness had been set and the tree was queried before and after.
 - The form owner of a form-associated custom element with a `form` attribute is the first element with that id, when it is a form; a later form with the same id no longer takes it.

@@ -192,9 +192,12 @@ public sealed class DocumentStyles
     private readonly StyleSourceOptions _options;
     private readonly StyleEngine _engine;
     private readonly SelectorMatchOptions _match;
-    private readonly ComputedStyle?[]? _styles;
-    private readonly DocumentStyles? _fallback;
-    private readonly Dictionary<int, ComputedStyle>? _overlay;
+    private ComputedStyle?[]? _styles;
+    private DocumentStyles? _fallback;
+    private Dictionary<int, ComputedStyle>? _overlay;
+
+    // ChangedElements of a view whose overlay has been merged with the ones below it.
+    private int[]? _changed;
     private readonly PseudoStyleCache _pseudo = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<long, ComputedStyle?> _highlights = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _highlightNames = new(StringComparer.Ordinal);
@@ -340,6 +343,11 @@ public sealed class DocumentStyles
     {
         get
         {
+            if (_changed is not null)
+            {
+                return _changed;
+            }
+
             if (_overlay is null)
             {
                 return [];
@@ -1183,6 +1191,11 @@ public sealed class DocumentStyles
         }
 
         var view = new DocumentStyles(newDocument, newContext, options, engine, fallback);
+        if (view._match.BulkCache is { } bulk)
+        {
+            // A restyle matches a few elements: walking for their :has() beats marking the whole tree for every selector.
+            bulk.HasWalked = [];
+        }
 
         // Below, the old rules are also matched against the new document, where their shadow trees' roots have other indices.
         view._match.TreeMap = reindexed ? oldToNew : null;
@@ -1290,6 +1303,7 @@ public sealed class DocumentStyles
             pseudoList.Sort();
         }
 
+        view.Flatten(changed);
         return new RestyleResult(view, changed, false, pseudoList);
     }
 
@@ -1329,6 +1343,48 @@ public sealed class DocumentStyles
         }
 
         return true;
+    }
+
+    // A restyled view reads what it did not replace from the view before, and a page restyles thousands of times. So the overlays are
+    // merged, which keeps a read one step deep and lets the views between be collected; an overlay that has grown large becomes an array.
+    private void Flatten(List<int> changed)
+    {
+        if (_fallback?._overlay is null && (_fallback?._fallback is null))
+        {
+            return;
+        }
+
+        _changed = [.. changed];
+        while (_fallback is { _fallback: not null } below)
+        {
+            if (below._overlay is { } theirs)
+            {
+                foreach ((int index, ComputedStyle style) in theirs)
+                {
+                    _overlay!.TryAdd(index, style);
+                }
+            }
+            else
+            {
+                break;
+            }
+
+            _fallback = below._fallback;
+        }
+
+        if (_overlay!.Count > (_doc.NodeCount / 8) + 64 && _fallback is { _overlay: null } dense)
+        {
+            var styles = new ComputedStyle?[_doc.NodeCount];
+            Array.Copy(dense._styles!, styles, Math.Min(styles.Length, dense._styles!.Length));
+            foreach ((int index, ComputedStyle style) in _overlay)
+            {
+                styles[index] = style;
+            }
+
+            _styles = styles;
+            _overlay = null;
+            _fallback = null;
+        }
     }
 
     private static bool IsIdentity(int[] map, int newCount)
@@ -2381,8 +2437,6 @@ public sealed class DocumentStyles
         }
     }
 
-    // The elements whose style this view computed itself, because they differ from the view it was made from.
-    internal HashSet<int> OverlayKeys() => _overlay is null ? [] : [.. _overlay.Keys];
 
     private static int Depth(Arena a, int index)
     {

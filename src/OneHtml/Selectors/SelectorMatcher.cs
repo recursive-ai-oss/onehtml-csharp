@@ -73,6 +73,9 @@ internal ref struct MatchCtx
     /// <summary>For the style of a scroll button, its <c>PseudoElementKind</c> plus one (zero for any other match): the originating element's <c>:enabled</c> and <c>:disabled</c> after <c>::scroll-button()</c> read the host's disabled set.</summary>
     public int ButtonKindPlusOne;
 
+    /// <summary>The state of the scrollbar box being styled, which the scrollbar pseudo-classes read.</summary>
+    public Css.ScrollbarState Scrollbar;
+
     /// <summary>True while the pseudo-classes written after <c>::scroll-button()</c> are being matched.</summary>
     public bool OnButton;
 
@@ -517,6 +520,7 @@ internal static class SelectorMatcher
             A = a,
             Scope = scope,
             State = options?.State,
+            Scrollbar = options?.Scrollbar ?? Css.ScrollbarState.None,
             TreeMap = options?.TreeMap,
             Custom = options?.Custom,
             Scratch = options?.Scratch,
@@ -1372,6 +1376,11 @@ internal static class SelectorMatcher
             case PseudoKind.TargetCurrent:
                 // CSS Overflow 5 section 3.3.1: only the scroll target itself (and its scroll marker), no ancestors.
                 return c.State is { } tc && (InChain(ref c, tc.TargetCurrent, el, true) || tc.InTargetCurrentSets(el));
+
+            case PseudoKind.ScrollbarState:
+                return (c.Scrollbar & s.ScrollbarFlag) != 0;
+            case PseudoKind.ScrollbarEnabled:
+                return (c.Scrollbar & Css.ScrollbarState.Disabled) == 0;
 
             case PseudoKind.Checked:
                 return ElementState.IsChecked(n, c.State?.FormState);

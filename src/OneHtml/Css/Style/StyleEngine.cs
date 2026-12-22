@@ -1082,7 +1082,7 @@ internal sealed class StyleEngine
     private sealed class KindRules
     {
         public int Names;
-        public readonly RuleIndex?[] Index = new RuleIndex?[(int)PseudoElementKind.ColumnScrollMarkerGroup + 1];
+        public readonly RuleIndex?[] Index = new RuleIndex?[(int)PseudoElementKind.WebkitResizer + 1];
     }
 
     private KindRules? _kindRules;

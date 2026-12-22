@@ -52,6 +52,15 @@ internal static class UserAgentSheets
         input[type=range i]:disabled { color: rgb(197, 197, 197); background-color: transparent; }
         input:disabled, textarea:disabled, select:disabled, button:disabled { cursor: default; }
         select:disabled { color: rgb(128, 128, 128); opacity: 0.7; border-color: rgba(118, 118, 118, 0.3); }
+
+        /* None of what follows is in the rendering section; Chrome shows it. The options of a drop-down or list box, */
+        option { padding: 0 2px 1px; white-space: nowrap; min-height: 1.2em; }
+        optgroup option { font-weight: normal; }
+        option:disabled { color: rgb(128, 128, 128); }
+        /* the labels of button inputs (a button element's text stays selectable), */
+        input:is([type=button i], [type=submit i], [type=reset i]) { user-select: none; }
+        /* and replaced content, which is clipped to its content box. */
+        img, video, canvas, iframe, embed, object { overflow: clip; overflow-clip-margin: content-box; }
         """;
 
     // CSS Color Adjust 1 section 3: under forced colors a link takes the system link colors, not the fixed blue, purple and red of the HTML Standard's

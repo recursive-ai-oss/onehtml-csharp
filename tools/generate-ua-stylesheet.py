@@ -4,7 +4,9 @@
 Input: https://html.spec.whatwg.org/multipage/rendering.html (saved as a file; its SHA-256 and the retrieval date
 are written into the generated file). Every `<pre>` block of the section that is CSS is taken, except:
   - blocks the section introduces with "In quirks mode": they go into the quirks sheet;
-  - the block after "ISO-8859-8" (the encoding-specific rules), and the examples that are HTML or script.
+  - the block after "ISO-8859-8" (the encoding-specific rules), and the examples that are HTML or script;
+  - blocks the section introduces as applying "with base appearance": the section ties them to the computed `appearance`
+    (`base-select`), which a style sheet cannot test, and applied to every `select` they replace its native look.
 
 Usage: tools/generate-ua-stylesheet.py <rendering.html> <retrieval date yyyy-MM-dd>
 
@@ -30,7 +32,7 @@ def main():
             continue
         before = html.unescape(re.sub(r"<[^>]+>", "", text[max(0, m.start() - 700):m.start()]))
         tail = " ".join(before.split())[-160:]
-        if "ISO-8859-8" in tail:
+        if "ISO-8859-8" in tail or "with base appearance" in tail:
             continue
         (quirks if "In quirks mode" in tail else standard).append(body.strip())
 

@@ -247,7 +247,19 @@ The user agent defines these variables, all as `0px` (a desktop window has no cu
 
 ## Form-control defaults
 
-The user-agent sheet gives form controls the style Chrome computes for them on Linux in light colours (the table is `testdata/chrome/form-controls.*`): the platform control font (Arial at 13.3333px), the text, background and border colours of buttons, fields, selects and check, radio, range and colour controls, enabled, disabled and read-only, their padding, borders and cursors, `textarea` and `meter`/`progress` as inline blocks, and a square select (the `0.5em` radius of the HTML Standard's rule is for `appearance: base-select`; Chrome's computed radius is `0px` otherwise, so the control sheet resets it). Dark colour schemes are not modelled. SVG elements other than the outermost `svg` are `position: static` with a blockified display, as in Chrome.
+The user-agent sheet gives form controls the style Chrome computes for them on Linux in light colours (the table is `testdata/chrome/form-controls.*`): the platform control font (Arial at 13.3333px), the text, background and border colours of buttons, fields, selects and check, radio, range and colour controls, enabled, disabled and read-only, their padding, borders and cursors, `textarea` and `meter`/`progress` as inline blocks, and a square select (Chrome's computed radius is `0px`). Dark colour schemes are not modelled.
+
+The HTML Standard's rules for a `select` rendered with *base appearance* (and for its options, picker and check mark) are left out of the sheet:
+the section ties them to the computed `appearance: base-select`, which a style sheet cannot test, and applied to every `select` they would replace
+its native look. So `appearance: base-select` gets no user-agent styles of its own.
+
+Not in the rendering section, from Chrome's computed style only: options have `padding: 0 2px 1px`, `white-space: nowrap` and `min-height: 1.2em`
+(Chrome computes 24px for the options of a drop-down, and also a `gap` there, which are not copied); an option in an `optgroup` has normal weight;
+a disabled option is grey; `input` buttons (not `button` elements) are `user-select: none`; and `img`, `video`, `canvas`, `iframe`, `embed` and
+`object` are `overflow: clip` with `overflow-clip-margin: content-box`. Chrome differs from the rendering section, which the library follows, in
+computing `align-content: normal` for buttons, inputs and selects and `text-align: start` for `li`.
+
+SVG elements other than the outermost `svg` are `position: static` with a blockified display, as in Chrome.
 
 Computed forms the same unit settled, each from Chrome 156 output: a lone unitless zero length is `0px`; a lone `em` length is px; nested `calc()` and `min()` simplify, and a `calc()` that reduces to a constant computes to the constant; `clip: rect()` keeps its form; border and outline widths snap to whole device pixels (a width under 1px is 1px, larger widths round down), `outline-width` stays as specified under `outline-style: none` while `border-*-width` is 0 under a none style; on a rendered element `currentcolor` in `border-*-color`, `outline-color`, `column-rule-color` and `text-decoration-color` resolves to the used text colour and deprecated system colours resolve as the CSS Color 4 section 6.2 aliases; `word-spacing: normal` is `0px`. An element with `display: none` keeps the specified `currentcolor`. Values in `@keyframes` are specified text and unaffected.
 
@@ -999,6 +1011,33 @@ changed are rebuilt on their next read, and no element is restyled (`ChangedElem
 mapping its elements and dropping those the new snapshot does not have. The pseudo-classes after `::scroll-button()` that are not `:enabled` or `:disabled` (`:hover`, `:focus`, ...) read the originating
 element as for `::before`; `:enabled` or `:disabled` written before the pseudo-element (`button:disabled::scroll-button(up)`) read the originating element too. The set is layout state, not
 interaction state: it does not change `HasInteractionState` or `WithoutInteraction()`.
+
+### `::-webkit-scrollbar` and its family
+
+Non-standard, so the behaviour is what Chrome 156 does and what WebKit documents for authors ("Styling Scrollbars", webkit.org/blog/363).
+`PseudoElementKind.WebkitScrollbar`, `WebkitScrollbarThumb`, `WebkitScrollbarTrack`, `WebkitScrollbarTrackPiece`, `WebkitScrollbarButton`,
+`WebkitScrollbarCorner` and `WebkitResizer` are `::-webkit-scrollbar`, `-thumb`, `-track`, `-track-piece`, `-button`, `-corner` and
+`::-webkit-resizer`. Any element may be asked, `GetPseudoStyle` is null when no rule styles the box, and there are no user-agent rules. Every part
+inherits from the originating element, not from the scrollbar (in Chrome, `background: inherit` and `currentColor` on a thumb read the element).
+A declaration that is absent keeps its initial value: `width` and `height` are `auto`, which leaves the scrollbar's size to the renderer.
+
+**Selectors.** After these pseudo-elements `:horizontal`, `:vertical`, `:decrement`, `:increment`, `:start`, `:end`, `:double-button`,
+`:single-button`, `:no-button`, `:corner-present`, `:window-inactive`, `:hover`, `:active`, `:enabled` and `:disabled` are valid, and `:not()`,
+`:is()` and `:where()` over those (nothing is forgiven inside them: `:is(:focus)` makes the selector invalid). No other pseudo-class and no
+further pseudo-element may follow, and the pseudo-elements take no arguments. They may follow `::part()` and `::details-content` (the latter parses
+and styles nothing). Elsewhere the eleven scrollbar pseudo-classes are valid on any element and match nothing; `::selection:window-inactive` is
+valid too.
+
+**State.** One element has two scrollbars and several boxes in each, so the state is given with the question rather than stored in the
+`StyleContext`: `GetPseudoStyle(element, kind, ScrollbarState state)` on `DocumentStyles` and `LiveDocumentStyles`. `ScrollbarState` is a set of
+flags, one for each pseudo-class (`Disabled` for `:disabled`; `:enabled` matches without it). The library does not check that a combination makes
+sense: the host that lays out the scrollbar says what holds for the box. Without a state only `:enabled` matches. Pseudo-classes written before the
+pseudo-element (`div:hover::-webkit-scrollbar`) read the element as for any pseudo-element. A state with another kind throws `ArgumentException`.
+
+**Left to the renderer,** as observed in Chrome 156: the root element's `::-webkit-scrollbar` (or else `body`'s) sizes the viewport's scrollbar;
+`width: 0` and `display: none` remove the vertical one and `height` sets only the horizontal one; rules that set no size (only a background, or only
+the thumb or track) leave the native width; `scrollbar-width: thin | none` wins over the pseudo-elements, and any `scrollbar-color` other than
+`auto` turns them off.
 
 ### `::scroll-marker`, `::column` and the column forms
 

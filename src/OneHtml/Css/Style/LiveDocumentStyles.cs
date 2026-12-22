@@ -205,6 +205,7 @@ public sealed class LiveDocumentStyles
     // Generated-box styles, kept for as long as what they were computed from is unchanged (see GetPseudoStyle). Never cleared; an entry is
     // overwritten in place, so a change and the reads after it allocate nothing once every box has been built.
     private readonly Dictionary<long, PseudoSlot> _pseudo = [];
+    private readonly Dictionary<(long, ScrollbarState), PseudoSlot> _scrollbars = [];
     private readonly object _pseudoGate = new();
     private readonly Dictionary<string, int> _highlightNames = new(StringComparer.Ordinal);
     private int _stateVersion = 1;
@@ -561,7 +562,7 @@ public sealed class LiveDocumentStyles
     /// <summary>
     /// Replaces the set of disabled scroll buttons (CSS Overflow 5 section 3.4; <see cref="StyleContext.DisabledScrollButtons"/>): a button in the set matches
     /// <c>:disabled</c> after <c>::scroll-button()</c>, every other one matches <c>:enabled</c>. Only the buttons whose state changes are rebuilt on their next
-    /// <see cref="GetPseudoStyle"/>; no element is restyled, so <see cref="ChangedElementIndices"/> is not touched. Nothing is applied when an argument is invalid.
+    /// <see cref="GetPseudoStyle(Node, PseudoElementKind)"/>; no element is restyled, so <see cref="ChangedElementIndices"/> is not touched. Nothing is applied when an argument is invalid.
     /// </summary>
     /// <param name="buttons">The (element, kind) pairs that are disabled; null or empty enables every button. Null nodes and duplicates are ignored.</param>
     /// <exception cref="ArgumentException">A node is not an element of the document, or a kind is not a scroll button kind.</exception>
@@ -622,7 +623,7 @@ public sealed class LiveDocumentStyles
         }
     }
 
-    /// <summary>True when a rule that styles <c>::before</c>, <c>::after</c> or <c>::marker</c> reads an interaction state, so <see cref="ChangedElementIndices"/> does not list every generated box that changed; read those through <see cref="GetPseudoStyle"/>.</summary>
+    /// <summary>True when a rule that styles <c>::before</c>, <c>::after</c> or <c>::marker</c> reads an interaction state, so <see cref="ChangedElementIndices"/> does not list every generated box that changed; read those through <see cref="GetPseudoStyle(Node, PseudoElementKind)"/>.</summary>
     public bool HasInteractivePseudoElementRules => _engine.Db.PseudoElementDynamic;
 
     /// <summary>The current context: the starting media features with the current interaction state. Builds a new object, so it is not for the per-change path.</summary>
@@ -732,7 +733,7 @@ public sealed class LiveDocumentStyles
     public StyleValue? GetValue(int elementIndex, int propertyId) => GetStyle(elementIndex).GetValue(propertyId);
 
     /// <summary>
-    /// The style of a generated box under the current state, as <see cref="DocumentStyles.GetPseudoStyle"/> reads it. A box is computed on
+    /// The style of a generated box under the current state, as <see cref="DocumentStyles.GetPseudoStyle(Node, PseudoElementKind)"/> reads it. A box is computed on
     /// first use and kept while what it was computed from is unchanged: the style it inherits from (the element's, or for the slider thumb
     /// and fill the track's), for <c>::selection</c> the highlight style above it, and, when a rule styling generated boxes reads
     /// interaction state, the state itself. So a state change leaves the cached boxes of elements it does not reach as they are, and a
@@ -778,6 +779,49 @@ public sealed class LiveDocumentStyles
 
         ComputedStyle? built = _engine.ComputePseudo(element, name, origin, _cur);
         Store(key, built, origin, null);
+        return built;
+    }
+
+    /// <summary>
+    /// The style of one box of an element's custom scrollbar under the current state, as
+    /// <see cref="DocumentStyles.GetPseudoStyle(Node, PseudoElementKind, ScrollbarState)"/> reads it.
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="kind"><see cref="PseudoElementKind.WebkitScrollbar"/> to <see cref="PseudoElementKind.WebkitResizer"/>.</param>
+    /// <param name="state">The state of the box; <see cref="ScrollbarState.None"/> is <see cref="GetPseudoStyle(Node, PseudoElementKind)"/>.</param>
+    /// <returns>The style, or null when no rule styles that box.</returns>
+    /// <exception cref="ArgumentException">The node is not an element of this document, or a state is given for a kind that is not a scrollbar kind.</exception>
+    public ComputedStyle? GetPseudoStyle(Node element, PseudoElementKind kind, ScrollbarState state)
+    {
+        if (state == ScrollbarState.None)
+        {
+            return GetPseudoStyle(element, kind);
+        }
+
+        PseudoNames.CheckScrollbar(kind);
+        ComputedStyle origin = GetStyle(element);
+        if (_engine.NoRuleStyles(kind))
+        {
+            return null;
+        }
+
+        (long, ScrollbarState) key = (PseudoNames.Key(element.Index, kind), state);
+        lock (_pseudoGate)
+        {
+            if (_scrollbars.TryGetValue(key, out PseudoSlot slot)
+                && ReferenceEquals(slot.Origin, origin)
+                && (!_engine.Db.PseudoAnyDynamic || slot.Version == _stateVersion))
+            {
+                return slot.Style;
+            }
+        }
+
+        ComputedStyle? built = _engine.ComputePseudo(element, PseudoNames.Of(kind), origin, _cur.ForScrollbar(state));
+        lock (_pseudoGate)
+        {
+            _scrollbars[key] = new PseudoSlot(built, origin, null, _stateVersion, 0);
+        }
+
         return built;
     }
 
@@ -948,7 +992,7 @@ public sealed class LiveDocumentStyles
     /// <summary>
     /// The computed style of an element's highlight pseudo-element under the current state, as <see cref="DocumentStyles.GetHighlightStyle"/> reads it:
     /// <c>::highlight(name)</c>, or <c>"::selection"</c>, <c>"::spelling-error"</c>, <c>"::grammar-error"</c> or <c>"::target-text"</c>. Never null. Kept
-    /// while what it was built from is unchanged, like <see cref="GetPseudoStyle"/>; safe to call from several threads between state changes.
+    /// while what it was built from is unchanged, like <see cref="GetPseudoStyle(Node, PseudoElementKind)"/>; safe to call from several threads between state changes.
     /// </summary>
     /// <param name="element">An element of <see cref="Document"/>.</param>
     /// <param name="name">The highlight; see <see cref="DocumentStyles.GetHighlightStyle"/>.</param>

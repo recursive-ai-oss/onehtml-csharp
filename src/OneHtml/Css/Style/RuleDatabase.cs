@@ -1997,8 +1997,10 @@ internal sealed class RuleGatherer
                         end--;
                     }
 
+                    // The scrollbar pseudo-classes read the state given with the box, and the rule is filed under the pseudo-element too.
                     bool dynamicRule = r.Dynamic;
-                    if (end < parts.Length && parts[end - 1] is { Kind: SimpleKind.PseudoElement, Name: "scroll-marker" or "scroll-button" } trailed)
+                    if (end < parts.Length && parts[end - 1] is { Kind: SimpleKind.PseudoElement } trailed
+                        && (trailed.Name is "scroll-marker" or "scroll-button" || PseudoNames.IsScrollbarName(trailed.Name)))
                     {
                         // The :enabled and :disabled after ::scroll-button() read the host's disabled set, which the live path keeps per button. They
                         // need no restyle pass, so a rule that reads nothing else (the user-agent rule for a disabled button) is not interaction-dependent.
@@ -2125,9 +2127,10 @@ internal sealed class RuleGatherer
             return;
         }
 
-        Simple tail = last.Parts[^1];
+        Simple[] tailParts = WithoutScrollbarState(last.Parts);
+        Simple tail = tailParts[^1];
         bool pseudoAfter = tail.Kind == SimpleKind.PseudoElement && !ReferenceEquals(tail, target);
-        IReadOnlyList<string> tailNames = pseudoAfter ? PseudoNames.Canonicals(last.Parts) : [];
+        IReadOnlyList<string> tailNames = pseudoAfter ? PseudoNames.Canonicals(tailParts) : [];
         if (!pseudoAfter)
         {
             AddTo(target.Scope == ScopeKind.Slotted ? _db.SlottedRules : _db.PartRules, r.ScopeRoot, rs);
@@ -2147,6 +2150,18 @@ internal sealed class RuleGatherer
         }
 
         _db.HasScopedRules = true;
+    }
+
+    // The parts up to a scrollbar pseudo-element, without the pseudo-classes written after it; any other compound as it is.
+    private static Simple[] WithoutScrollbarState(Simple[] parts)
+    {
+        int end = parts.Length;
+        while (end > 1 && parts[end - 1].Kind is SimpleKind.PseudoClass or SimpleKind.Logical)
+        {
+            end--;
+        }
+
+        return end < parts.Length && parts[end - 1] is { Kind: SimpleKind.PseudoElement } p && PseudoNames.IsScrollbarName(p.Name) ? parts[..end] : parts;
     }
 
     private static void AddTo(Dictionary<int, List<RuleSel>> map, int root, RuleSel rs)

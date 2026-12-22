@@ -39,6 +39,9 @@ internal static class SelectorParser
 
         /// <summary>After ::slotted(): no pseudo-class may follow, so no item is valid (CSS Scoping 1 §3.3).</summary>
         AfterSlotted,
+
+        /// <summary>After a scrollbar pseudo-element: items are compounds of the scrollbar pseudo-classes.</summary>
+        AfterScrollbar,
     }
 
     private sealed class State
@@ -438,6 +441,11 @@ internal static class SelectorParser
         // The argument of :host() and ::slotted() is one compound, and what may follow ::part() or ::slotted() is limited; a forgiving
         // list drops an item that breaks either rule, and a strict one is invalid.
         if (st.CompoundOnly && compounds.Count != 1)
+        {
+            return null;
+        }
+
+        if (st.Restrict == Restriction.AfterScrollbar && (relative || !IsAllowedAfterScrollbar(compounds)))
         {
             return null;
         }
@@ -1098,6 +1106,39 @@ internal static class SelectorParser
         ["has-slotted"] = PseudoKind.HasSlotted,
         ["active-view-transition"] = PseudoKind.Never,
         ["xr-overlay"] = PseudoKind.Never,
+        // Chrome accepts the scrollbar pseudo-classes anywhere; away from a scrollbar pseudo-element they match nothing.
+        ["horizontal"] = PseudoKind.Never,
+        ["vertical"] = PseudoKind.Never,
+        ["decrement"] = PseudoKind.Never,
+        ["increment"] = PseudoKind.Never,
+        ["start"] = PseudoKind.Never,
+        ["end"] = PseudoKind.Never,
+        ["double-button"] = PseudoKind.Never,
+        ["single-button"] = PseudoKind.Never,
+        ["no-button"] = PseudoKind.Never,
+        ["corner-present"] = PseudoKind.Never,
+        ["window-inactive"] = PseudoKind.Never,
+    };
+
+    /// <summary>The pseudo-classes that may follow a scrollbar pseudo-element, and what each asks of the box's state.</summary>
+    private static readonly Dictionary<string, Css.ScrollbarState> s_afterScrollbar = new(StringComparer.Ordinal)
+    {
+        ["horizontal"] = Css.ScrollbarState.Horizontal,
+        ["vertical"] = Css.ScrollbarState.Vertical,
+        ["decrement"] = Css.ScrollbarState.Decrement,
+        ["increment"] = Css.ScrollbarState.Increment,
+        ["start"] = Css.ScrollbarState.Start,
+        ["end"] = Css.ScrollbarState.End,
+        ["double-button"] = Css.ScrollbarState.DoubleButton,
+        ["single-button"] = Css.ScrollbarState.SingleButton,
+        ["no-button"] = Css.ScrollbarState.NoButton,
+        ["corner-present"] = Css.ScrollbarState.CornerPresent,
+        ["window-inactive"] = Css.ScrollbarState.WindowInactive,
+        ["hover"] = Css.ScrollbarState.Hover,
+        ["active"] = Css.ScrollbarState.Active,
+        ["disabled"] = Css.ScrollbarState.Disabled,
+        // Asks that the disabled state is absent.
+        ["enabled"] = Css.ScrollbarState.None,
     };
 
     private static readonly HashSet<string> s_legacyPseudoElements = new(StringComparer.Ordinal) { "before", "after", "first-line", "first-letter" };
@@ -1110,6 +1151,17 @@ internal static class SelectorParser
         "picker-icon", "checkmark", "scroll-marker", "scroll-marker-group", "scroll-button", "picker", "column", "text-fragment",
         "search-text", "slider-thumb", "slider-track", "slider-fill",
     };
+
+    private static Simple? ParseScrollbarPseudoClass(string lower) => !s_afterScrollbar.TryGetValue(lower, out Css.ScrollbarState flag)
+        ? null
+        : new Simple
+        {
+            Kind = SimpleKind.PseudoClass,
+            Pseudo = flag == Css.ScrollbarState.None ? PseudoKind.ScrollbarEnabled : PseudoKind.ScrollbarState,
+            ScrollbarFlag = flag,
+            Name = lower,
+            Specificity = new Specificity(0, 1, 0),
+        };
 
     private static readonly HashSet<string> s_afterPseudoElement = new(StringComparer.Ordinal)
     {
@@ -1156,6 +1208,11 @@ internal static class SelectorParser
 
         return true;
     }
+
+    /// <summary>True for one compound of scrollbar pseudo-classes and of :is(), :where() and :not() over such.</summary>
+    private static bool IsAllowedAfterScrollbar(List<Compound> compounds) => compounds.Count == 1 && !compounds[0].HasPseudoElement
+        && Array.TrueForAll(compounds[0].Parts, p => (p.Kind == SimpleKind.PseudoClass && p.Pseudo is PseudoKind.ScrollbarState or PseudoKind.ScrollbarEnabled)
+            || (p.Kind == SimpleKind.Logical && p.Logical != LogicalKind.Has));
 
     private static Simple? ParseColon(State st, ComponentValue[] v, ref int pos, int e, int depth, bool insideHas, bool allowPe, string? lastPe)
     {
@@ -1204,8 +1261,10 @@ internal static class SelectorParser
             // WPT css-multicol/parsing/column-pseudo-valid.html also takes ::column after the generated boxes ::before and ::after.
             bool ofColumn = (lastPe == "column" && doubleColon && !isFn && lower is "scroll-marker" or "scroll-marker-group")
                 || (lastPe is "before" or "after" && doubleColon && !isFn && lower == "column");
+            // Chrome also takes a scrollbar pseudo-element after ::details-content.
+            bool ofContent = lastPe == "details-content" && doubleColon && !isFn && Css.PseudoNames.IsScrollbarName(lower);
             if (!allowPe || lastPe == "slotted" && !s_afterSlotted.Contains(lower) || lastPe == "part" && lower is "part" or "slotted"
-                || lastPe is not null and not ("part" or "slotted") && !markerOfGenerated && !ofColumn)
+                || lastPe is not null and not ("part" or "slotted") && !markerOfGenerated && !ofColumn && !ofContent)
             {
                 return null;
             }
@@ -1214,7 +1273,14 @@ internal static class SelectorParser
         }
         else
         {
-            if (lastPe is not null)
+            bool afterScrollbar = Css.PseudoNames.IsScrollbarName(lastPe);
+            bool onScrollbar = afterScrollbar || st.Restrict == Restriction.AfterScrollbar;
+            if (onScrollbar && !(s_afterScrollbar.ContainsKey(lower) ? !isFn : isFn && lower is "is" or "where" or "not"))
+            {
+                return null;
+            }
+
+            if (lastPe is not null && !afterScrollbar)
             {
                 // After a pseudo-element only the pseudo-classes that do not depend on tree position may follow: user-action
                 // ones, and after ::part() also the element-state ones. After ::slotted() only :is() and :where() parse, and every
@@ -1222,7 +1288,8 @@ internal static class SelectorParser
                 // ::highlight() takes no pseudo-class after it (WPT css-highlight-api/highlight-pseudo-parsing.html).
                 bool ok = lastPe != "highlight" && (lastPe == "part" ? s_afterPart.Contains(lower) : lastPe == "slotted" ? lower is "is" or "where" : s_afterPseudoElement.Contains(lower) || (lastPe == "scroll-marker" && lower is "target-current" or "target-before" or "target-after" or "is" or "where" or "not")
                     // CSS Overflow 5 section 3.4: a scroll button is a button-like box that matches :enabled or :disabled by whether its container can scroll that way.
-                    || (lastPe == "scroll-button" && lower is "enabled" or "disabled"));
+                    || (lastPe == "scroll-button" && lower is "enabled" or "disabled")
+                    || (lastPe == "selection" && lower == "window-inactive"));
                 if (!ok)
                 {
                     return null;
@@ -1230,7 +1297,11 @@ internal static class SelectorParser
             }
 
             Restriction saved = st.Restrict;
-            if (lastPe == "part" && lower is "is" or "where" or "not")
+            if (afterScrollbar)
+            {
+                st.Restrict = Restriction.AfterScrollbar;
+            }
+            else if (lastPe == "part" && lower is "is" or "where" or "not")
             {
                 st.Restrict = Restriction.AfterPart;
             }
@@ -1239,7 +1310,7 @@ internal static class SelectorParser
                 st.Restrict = Restriction.AfterSlotted;
             }
 
-            result = isFn ? ParseFunctionalPseudoClass(st, c, lower, depth, insideHas) : ParseSimplePseudoClass(lower);
+            result = isFn ? ParseFunctionalPseudoClass(st, c, lower, depth, insideHas) : onScrollbar ? ParseScrollbarPseudoClass(lower) : ParseSimplePseudoClass(lower);
             st.Restrict = saved;
             if (result is not null && lastPe == "slotted")
             {
@@ -1325,6 +1396,12 @@ internal static class SelectorParser
                 ListKind kind = isHas ? ListKind.Relative : lower == "not" ? ListKind.Normal : ListKind.Forgiving;
                 SelectorList? sub = ParseList(st, args, 0, args.Length, kind, depth + 1, insideHas, false);
                 if (sub is null || (kind != ListKind.Forgiving && sub.Count == 0))
+                {
+                    return null;
+                }
+
+                // On a scrollbar pseudo-element Chrome forgives nothing: every item must be valid there.
+                if (st.Restrict == Restriction.AfterScrollbar && (sub.Count == 0 || Array.Exists(sub.Items, x => x.Invalid)))
                 {
                     return null;
                 }
@@ -1835,6 +1912,11 @@ internal static class SelectorParser
         if (!isFn)
         {
             return functionalOnly ? null : s;
+        }
+
+        if (Css.PseudoNames.IsScrollbarName(lower))
+        {
+            return null;
         }
 
         if (plainOnly)

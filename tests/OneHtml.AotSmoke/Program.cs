@@ -730,6 +730,13 @@ scrollMarkerOk = scrollMarkerOk && sbStyles.GetPseudoStyle(sbEl, RecursiveAI.One
     && sbLive.GetPseudoStyle(sbEl, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonNext)?.GetPropertyValue("color") == "blue"
     && sbLive.GetPseudoStyle(sbEl, RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonPrev)?.GetPropertyValue("color") == "red"
     && sbLive.DisabledScrollButtons.Count == 1;
+// The scrollbar pseudo-elements, with the state of the box asked about.
+var barDoc = RecursiveAI.OneHtml.Document.Parse("<!doctype html><style>#s::-webkit-scrollbar{width:8px} #s::-webkit-scrollbar:horizontal{height:4px}</style><div id=s></div>");
+var barStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(barDoc);
+var barEl = barDoc.GetElementById("s");
+scrollMarkerOk = scrollMarkerOk && barStyles.GetPseudoStyle(barEl, RecursiveAI.OneHtml.Css.PseudoElementKind.WebkitScrollbar)?.GetPropertyValue("width") == "8px"
+    && barStyles.GetPseudoStyle(barEl, RecursiveAI.OneHtml.Css.PseudoElementKind.WebkitScrollbar, RecursiveAI.OneHtml.Css.ScrollbarState.Horizontal)?.GetPropertyValue("height") == "4px"
+    && RecursiveAI.OneHtml.Css.LiveDocumentStyles.Create(barStyles).GetPseudoStyle(barEl, RecursiveAI.OneHtml.Css.PseudoElementKind.WebkitScrollbar, RecursiveAI.OneHtml.Css.ScrollbarState.Horizontal)?.GetPropertyValue("height") == "4px";
 Console.WriteLine($"scrollMarkers={scrollMarkerOk}");
 // Declarative adopted style sheets: the resolver seam, a pending stand-in and its completion.
 var u100Opts = new RecursiveAI.OneHtml.Mutation.MutableDocumentOptions { AdoptedSheetSpecifierResolver = spec => spec == "a" ? RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Pending("k") : RecursiveAI.OneHtml.Mutation.AdoptedSheetResolution.Unresolvable };

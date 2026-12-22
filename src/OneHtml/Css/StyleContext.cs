@@ -302,7 +302,7 @@ public sealed record StyleContext
     /// <summary>
     /// The scroll buttons that are disabled, as (scroll container, <c>PseudoElementKind.ScrollButtonUp</c> to <c>ScrollButtonNext</c>) pairs (CSS Overflow 5 section 3.4). A scroll button is disabled
     /// when its scroll container cannot scroll that way, which only layout knows, so the host says. Empty by default, so every scroll button is enabled. In
-    /// <see cref="DocumentStyles.GetPseudoStyle"/> the <c>:disabled</c> after <c>::scroll-button()</c> matches the pairs named here and <c>:enabled</c> matches all others; the
+    /// <see cref="DocumentStyles.GetPseudoStyle(Node, PseudoElementKind)"/> the <c>:disabled</c> after <c>::scroll-button()</c> matches the pairs named here and <c>:enabled</c> matches all others; the
     /// pairs name the direction the host resolved (for a button written as <c>::scroll-button(*)</c> or by its logical direction the host names the kind it asks for). Reading gives the
     /// pairs sorted by element index then kind, without duplicates. The nodes must belong to the document the context is used with. Not interaction state: it does not change
     /// <see cref="HasInteractionState"/> or <see cref="WithoutInteraction"/>.

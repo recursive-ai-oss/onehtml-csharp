@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-23
+
 ### Added
 
 - **`::-webkit-scrollbar` and its family are styled.** `PseudoElementKind.WebkitScrollbar`, `WebkitScrollbarThumb`, `WebkitScrollbarTrack`, `WebkitScrollbarTrackPiece`, `WebkitScrollbarButton`, `WebkitScrollbarCorner` and `WebkitResizer` are served by `GetPseudoStyle`, and the new `GetPseudoStyle(element, kind, ScrollbarState)` overload says which box is asked about, so `:horizontal`, `:vertical`, `:hover` and the other scrollbar pseudo-classes match. Selectors such as `::-webkit-scrollbar-thumb:horizontal` no longer make their rule invalid.

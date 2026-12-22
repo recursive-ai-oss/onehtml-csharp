@@ -229,7 +229,7 @@ public sealed partial class ComputedStyle
         Id = engine.NextStyleId();
     }
 
-    /// <summary>The shadow root (arena index) whose tree the winning <c>animation-name</c> declaration came from, or -1: <c>@keyframes</c> names are tree-scoped (CSS Scoping 1 §3.5). Part of the sharing key.</summary>
+    /// <summary>The number (<see cref="RuleDatabase.TreeIds"/>) of the shadow tree the winning <c>animation-name</c> declaration came from, or -1: <c>@keyframes</c> names are tree-scoped (CSS Scoping 1 §3.5). Part of the sharing key.</summary>
     internal int AnimationScope = -1;
 
     private int[] _keyIds = [];

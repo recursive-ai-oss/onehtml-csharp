@@ -346,6 +346,23 @@ internal sealed class RuleDatabase
 
     public readonly List<StyleRule> Rules = [];
 
+    /// <summary>
+    /// A number for each shadow tree, by its root's arena index, that a restyle carries to the same tree in the next document, where the
+    /// root usually has another index. Styles and layer names refer to a tree by this number, so they survive the renumbering.
+    /// </summary>
+    public readonly Dictionary<int, int> TreeIds = [];
+
+    /// <summary>The root index of each tree number (the reverse of <see cref="TreeIds"/>).</summary>
+    public readonly Dictionary<int, int> TreeRoots = [];
+
+    public int NextTreeId = 1;
+
+    /// <summary>The parsed text of each <c>style</c> element, so equal texts are parsed once, also by the gather after this one.</summary>
+    public readonly Dictionary<string, Stylesheet> ParsedSheets = new(StringComparer.Ordinal);
+
+    /// <summary>The layer names of each tree (0 is the document and the sheets outside every tree), for telling whether a tree's layer order changed.</summary>
+    public readonly Dictionary<int, string> LayerSignatures = [];
+
     /// <summary>The rank of each shadow tree in shadow-including tree order (see <see cref="StyleRule.ContextRank"/>), by the root's arena index. The document is 0 and is not listed.</summary>
     public readonly Dictionary<int, int> ContextRanks = [];
 
@@ -569,7 +586,7 @@ internal sealed class RuleDatabase
     /// </summary>
     public bool FindKeyframes(int scope, string name, out KeyframesRule? rule)
     {
-        for (int s = scope, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
+        for (int s = TreeRoots.TryGetValue(scope, out int root) ? root : -1, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
         {
             if (ScopedKeyframeWinners.TryGetValue((s, name), out rule))
             {
@@ -638,8 +655,6 @@ internal sealed class RuleDatabase
 
     /// <summary>Every rule identified by what it says, for comparing two gathers.</summary>
     public string[] Signatures = [];
-
-    public string LayerSignature = string.Empty;
 
     private InvalidationMap? _invalidation;
 
@@ -739,6 +754,29 @@ internal sealed class RuleGatherer
 
         /// <summary>The condition of the innermost enclosing <c>@container</c> rule.</summary>
         public ContainerCondition? Container;
+    }
+
+    private readonly Dictionary<int, int> _carriedIds = [];
+    private Dictionary<string, Stylesheet>? _parsedBefore;
+
+    /// <summary>
+    /// Makes this gather follow an earlier one of the same document: a shadow tree that is still there keeps its number, and a
+    /// style text seen then is not parsed again. <paramref name="oldToNew"/> maps the earlier document's node indices; null when they are the same.
+    /// </summary>
+    public RuleGatherer Follow(RuleDatabase earlier, int[]? oldToNew)
+    {
+        _parsedBefore = earlier.ParsedSheets;
+        _db.NextTreeId = earlier.NextTreeId;
+        foreach ((int root, int id) in earlier.TreeIds)
+        {
+            int now = oldToNew is null ? root : root < oldToNew.Length ? oldToNew[root] : -1;
+            if (now >= 0)
+            {
+                _carriedIds[now] = id;
+            }
+        }
+
+        return this;
     }
 
     public RuleDatabase Build()
@@ -937,6 +975,9 @@ internal sealed class RuleGatherer
             if (shadow >= 0 && a.Kind[shadow] == (byte)NodeKind.ShadowRoot)
             {
                 _db.ContextRanks[shadow] = ++nextRank;
+                int id = _carriedIds.TryGetValue(shadow, out int kept) ? kept : _db.NextTreeId++;
+                _db.TreeIds[shadow] = id;
+                _db.TreeRoots[id] = shadow;
                 _db.HasScopedRules = true;
                 work.Push((shadow, shadow));
             }
@@ -959,7 +1000,7 @@ internal sealed class RuleGatherer
         _db.OuterScopes[root] = _doc.Arena.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? hostTree : -1;
         if (!_scopeLayers.TryGetValue(root, out int layer))
         {
-            layer = _db.Layers.CreateAnonymous(LayerTree.RootOf(StyleOrigin.Author), _opts.MaxLayers);
+            layer = _db.Layers.CreateTree(LayerTree.RootOf(StyleOrigin.Author), _db.TreeIds[root], _opts.MaxLayers);
             _scopeLayers[root] = layer;
         }
 
@@ -1066,7 +1107,7 @@ internal sealed class RuleGatherer
             // A sheet the host set directly (CSSOM) stands in for the element's own text.
             sheet = set?.Resource is { } res
                 ? ParseResource(res, null, null)
-                : Stylesheet.Parse(text, null, _parse, _ct);
+                : ParseText(text);
         }
         catch (CssLimitExceededException ex)
         {
@@ -1164,6 +1205,16 @@ internal sealed class RuleGatherer
         }
 
         return false;
+    }
+
+    private Stylesheet ParseText(string text)
+    {
+        if (_db.ParsedSheets.TryGetValue(text, out Stylesheet? sheet) || (_parsedBefore?.TryGetValue(text, out sheet) ?? false))
+        {
+            return _db.ParsedSheets[text] = sheet!;
+        }
+
+        return _db.ParsedSheets[text] = Stylesheet.Parse(text, null, _parse, _ct);
     }
 
     private Stylesheet ParseResource(StylesheetResource res, string? url, string? charsetHint) => res.Text is not null
@@ -2033,7 +2084,7 @@ internal sealed class RuleGatherer
                 }
             }
 
-            sigs[r.Id] = Signature(r);
+            sigs[r.Id] = Signature(r, _db.Layers.PathOf(r.Layer));
         }
 
         _db.Index = all;
@@ -2049,7 +2100,7 @@ internal sealed class RuleGatherer
         _db.FocusAnchorIndex = anchorIndex;
         _db.HasSidewaysFocus = (sh?.HasSidewaysFocus ?? false) || focusAnchors.Exists(a => a.HasSideways);
         _db.Signatures = sigs;
-        _db.LayerSignature = _db.Layers.Signature();
+        _db.Layers.Signatures(_db.LayerSignatures);
     }
 
     // Files a selector of a style sheet in the scoped lists: those the rightmost-key index cannot serve because the element they
@@ -2193,10 +2244,11 @@ internal sealed class RuleGatherer
         return key;
     }
 
-    private static string Signature(StyleRule r)
+    // A rule of a shadow tree always has a layer of that tree, whose path names the tree.
+    private static string Signature(StyleRule r, string layer)
     {
         var sb = new StringBuilder();
-        sb.Append((int)r.Origin).Append('|').Append(r.Layer).Append('|').Append(r.SelectorText).Append('|');
+        sb.Append((int)r.Origin).Append('|').Append(layer).Append('|').Append(r.SelectorText).Append('|');
         foreach (CssNode d in r.DeclNodes)
         {
             sb.Append(d.Raw).Append(';');

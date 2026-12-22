@@ -20,6 +20,9 @@ internal ref struct MatchCtx
 
     public bool Quirks;
 
+    /// <summary>See <see cref="SelectorMatchOptions.TreeMap"/>.</summary>
+    public int[]? TreeMap;
+
     /// <summary>True for a query over many elements, which makes per-query caches worthwhile.</summary>
     public bool Bulk;
 
@@ -304,6 +307,15 @@ internal static class SelectorMatcher
             c.ElScopeKnown = true;
         }
 
+        if (scope >= 0 && c.TreeMap is { } map)
+        {
+            scope = scope < map.Length ? map[scope] : -1;
+            if (scope < 0)
+            {
+                return false;
+            }
+        }
+
         c.ScopeRoot = scope;
         c.HostEl = scope >= 0 ? c.A.Aux[scope] : -1;
         if (scope == c.ElScope)
@@ -462,6 +474,7 @@ internal static class SelectorMatcher
             A = a,
             Scope = scope,
             State = options?.State,
+            TreeMap = options?.TreeMap,
             Custom = options?.Custom,
             Scratch = options?.Scratch,
             Quirks = doc.Mode == QuirksMode.Quirks,

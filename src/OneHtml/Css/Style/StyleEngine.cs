@@ -2037,12 +2037,12 @@ internal sealed class StyleEngine
 
         if (rule.Kind == DeclarationKind.Sheet)
         {
-            return rule.ScopeRoot >= 0 ? rule.ScopeRoot : -1;
+            return rule.ScopeRoot >= 0 ? Db.TreeIds.GetValueOrDefault(rule.ScopeRoot, -1) : -1;
         }
 
         Arena a = el.Document!.Arena;
         int r = Node.RootIndex(a, el.Index);
-        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? r : -1;
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? Db.TreeIds.GetValueOrDefault(r, -1) : -1;
     }
 
     private static int KeyHash(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, ReadOnlySpan<string> cNames, ReadOnlySpan<StyleValue> cVals)

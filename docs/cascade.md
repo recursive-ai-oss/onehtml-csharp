@@ -528,7 +528,8 @@ live.ApplyFormState([FormStateChange.Checked(box, true), FormStateChange.Disable
 
 ## Restyle after a change
 
-`Restyle(newDocument, StyleChange)` returns `RestyleResult(Styles, RestyledElements, FullRecompute)`.
+`Restyle(newDocument, StyleChange)` returns `RestyleResult(Styles, RestyledElements, FullRecompute)`, with `Reason` saying why when
+`FullRecompute` is true.
 
 - `StyleChange.Elements`: `ElementChange(NodeIndex, AttributeNames?)` for elements whose attributes changed (names in
   lower case; null means any), or whose children or text changed. `NodeIndex` is an index in the **new** document.
@@ -543,8 +544,20 @@ sibling, position or `:empty` selector exists, and the descendants of those sibl
 or sibling and then reaches below, as `li:last-child a` does), when a selector that reads a changed attribute, class or id matches it
 differently in the old and the new document (found by matching only those rules, which covers descendant, sibling,
 `:has()` and `:nth-*` reach), when a changed rule matches it, or when its parent's style object changed and the values
-differ. Everything else keeps its style object. A change of quirks mode or of the layer structure, and a tree of another
-shape without `OldToNew`, recompute fully (`FullRecompute`).
+differ. Everything else keeps its style object.
+
+Only these recompute fully (`FullRecompute`), each with its `FullRecomputeReason`:
+
+- `NoNodeMap`: a tree of another shape without `OldToNew`.
+- `QuirksModeChanged`: the document went into or out of quirks mode.
+- `LayerOrderChanged`: the `@layer` names or their order changed in the document's sheets, or in a shadow tree present before and
+  after. A shadow tree that comes or goes orders no other tree's layers (CSS Cascade 5 section 6.1).
+- `RegisteredPropertiesChanged`: an `@property` rule was added, removed or changed.
+
+Shadow trees: inserting or removing a node renumbers the arena, shadow roots included, so the sheets are gathered again; each
+shadow tree keeps a number of its own across restyles (styles remember it for tree-scoped `@keyframes`, CSS Scoping 1 section
+3.5), equal `style` texts are not parsed again, and the elements restyled are those the change reaches, as in any document.
+With shadow roots, a selector that reaches beyond the changed element is compared for every element.
 
 ### `:has()` after a change of shape
 

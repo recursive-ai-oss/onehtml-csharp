@@ -108,7 +108,8 @@ internal sealed class LayerTree
     private readonly List<List<int>> _children = [];
     private int[] _rank = [];
     private readonly int[] _max = new int[3];
-    private int _anon;
+    private readonly Dictionary<int, int> _anonymous = [];
+    private readonly Dictionary<int, int> _trees = [];
 
     public LayerTree()
     {
@@ -176,8 +177,34 @@ internal sealed class LayerTree
         }
     }
 
-    /// <summary>Creates an anonymous layer below <paramref name="parent"/> (never referable by name).</summary>
-    public int CreateAnonymous(int parent, int limit) => Count >= limit ? -1 : Add(parent, "(anonymous " + (++_anon).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+    /// <summary>
+    /// Creates an anonymous layer below <paramref name="parent"/> (never referable by name). It is named by its place among its parent's
+    /// anonymous layers, so the name does not depend on what other trees hold.
+    /// </summary>
+    public int CreateAnonymous(int parent, int limit)
+    {
+        if (Count >= limit)
+        {
+            return -1;
+        }
+
+        int n = _anonymous.GetValueOrDefault(parent) + 1;
+        _anonymous[parent] = n;
+        return Add(parent, "(anonymous " + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+    }
+
+    /// <summary>The layer that holds the sheets and layers of one shadow tree (CSS Cascade 5 section 6.1: layers are per tree context).</summary>
+    public int CreateTree(int parent, int tree, int limit)
+    {
+        if (Count >= limit)
+        {
+            return -1;
+        }
+
+        int layer = Add(parent, "(tree " + tree.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+        _trees[layer] = tree;
+        return layer;
+    }
 
     /// <summary>
     /// Assigns each layer its rank within its origin: a layer's sub-layers in order of first appearance, then the layer
@@ -233,15 +260,27 @@ internal sealed class LayerTree
     }
 
     /// <summary>A signature of the structure for comparing two gathers: layer paths in rank order.</summary>
-    public string Signature()
+    /// <summary>The layers of each tree in the order they were made: entry 0 those outside every shadow tree, and one per tree number.</summary>
+    public void Signatures(Dictionary<int, string> into)
     {
-        var sb = new System.Text.StringBuilder();
+        var tree = new int[Count];
+        var text = new Dictionary<int, System.Text.StringBuilder> { [0] = new() };
         for (int i = 3; i < Count; i++)
         {
+            // A layer is made after its parent.
+            tree[i] = _trees.TryGetValue(i, out int own) ? own : tree[_parent[i]];
+            if (!text.TryGetValue(tree[i], out System.Text.StringBuilder? sb))
+            {
+                text[tree[i]] = sb = new();
+            }
+
             sb.Append(PathOf(i)).Append('|');
         }
 
-        return sb.ToString();
+        foreach ((int id, System.Text.StringBuilder sb) in text)
+        {
+            into[id] = sb.ToString();
+        }
     }
 }
 

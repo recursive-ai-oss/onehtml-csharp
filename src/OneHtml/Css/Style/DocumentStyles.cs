@@ -132,6 +132,25 @@ public enum PseudoElementKind : byte
     ColumnScrollMarkerGroup = 31,
 }
 
+/// <summary>Why a restyle recomputed every style instead of only those a change could reach.</summary>
+public enum FullRecomputeReason
+{
+    /// <summary>It did not: the change was applied incrementally.</summary>
+    None,
+
+    /// <summary>The tree has another shape and <see cref="StyleChange.OldToNew"/> was not given, so no element can be matched with its old style.</summary>
+    NoNodeMap,
+
+    /// <summary>The document went into or out of quirks mode, which changes how selectors and values are read everywhere.</summary>
+    QuirksModeChanged,
+
+    /// <summary>The <c>@layer</c> order of the document's sheets, or of a shadow tree that is still there, changed (CSS Cascade 5 section 6.4).</summary>
+    LayerOrderChanged,
+
+    /// <summary>A custom property registration (<c>@property</c>) was added, removed or changed (CSS Properties and Values API 1), which changes how every <c>var()</c> of it computes.</summary>
+    RegisteredPropertiesChanged,
+}
+
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>
 /// <param name="Styles">The styles of the new document.</param>
 /// <param name="RestyledElements">The indices (<see cref="Node.Index"/>) of the elements whose style object was replaced, ascending. Empty after a full recompute, which replaces everything.</param>
@@ -139,6 +158,9 @@ public enum PseudoElementKind : byte
 /// <param name="PseudoElementsMayDiffer">The indices of the elements whose <c>::before</c>, <c>::after</c> or <c>::marker</c> style may differ from the old document's, ascending: a superset of <paramref name="RestyledElements"/> that adds the elements whose pseudo-element rules match differently (an attribute, class or id change reaching a selector before the pseudo-element, a shape change, an added, removed or edited rule). Without any pseudo-element rule it is just the changed elements; after a full recompute it is empty.</param>
 public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> RestyledElements, bool FullRecompute, IReadOnlyList<int>? PseudoElementsMayDiffer = null)
 {
+    /// <summary>Why <see cref="FullRecompute"/> is true; <see cref="FullRecomputeReason.None"/> otherwise.</summary>
+    public FullRecomputeReason Reason { get; init; }
+
     /// <summary>
     /// The <c>@keyframes</c> names whose winning rule differs from the old styles': added, removed, or with other text, ascending (ordinal). A rule that moved
     /// without changing its text is not listed. Elements that use such a name keep their computed style, so they are not in <see cref="RestyledElements"/>: read
@@ -1020,25 +1042,36 @@ public sealed class DocumentStyles
             }
         }
 
-        foreach (KeyValuePair<(int Root, string Name), KeyframesRule> kv in now._engine.Db.ScopedKeyframeWinners)
+        Dictionary<(int Tree, string Name), string> before = ScopedKeyframes(old._engine.Db), after = ScopedKeyframes(now._engine.Db);
+        foreach (((int Tree, string Name) key, string signature) in after)
         {
-            bool same = old._engine.Db.ScopedKeyframeWinners.TryGetValue(kv.Key, out KeyframesRule? before) && before.Signature == kv.Value.Signature;
-            if (!same && !names.Contains(kv.Key.Name))
+            if ((!before.TryGetValue(key, out string? was) || was != signature) && !names.Contains(key.Name))
             {
-                names.Add(kv.Key.Name);
+                names.Add(key.Name);
             }
         }
 
-        foreach ((int Root, string Name) k in old._engine.Db.ScopedKeyframeWinners.Keys)
+        foreach ((int Tree, string Name) key in before.Keys)
         {
-            if (!now._engine.Db.ScopedKeyframeWinners.ContainsKey(k) && !names.Contains(k.Name))
+            if (!after.ContainsKey(key) && !names.Contains(key.Name))
             {
-                names.Add(k.Name);
+                names.Add(key.Name);
             }
         }
 
         names.Sort(StringComparer.Ordinal);
         return names;
+    }
+
+    private static Dictionary<(int Tree, string Name), string> ScopedKeyframes(RuleDatabase db)
+    {
+        var rules = new Dictionary<(int, string), string>();
+        foreach (((int root, string name), KeyframesRule rule) in db.ScopedKeyframeWinners)
+        {
+            rules[(db.TreeIds[root], name)] = rule.Signature;
+        }
+
+        return rules;
     }
 
     // The options of the new view: the same as this view's, except that an edit of a linked sheet swaps that sheet's text in
@@ -1104,7 +1137,7 @@ public sealed class DocumentStyles
         bool sameShape = SameShape(_doc, newDocument);
         if (!sameShape && oldToNew is null)
         {
-            return new RestyleResult(Create(newDocument, newContext, options, cancellationToken), [], true);
+            return new RestyleResult(Create(newDocument, newContext, options, cancellationToken), [], true) { Reason = FullRecomputeReason.NoNodeMap };
         }
 
         // An identity map is only a shortcut when the tree has the same shape: a node can keep its index and still have a new parent
@@ -1119,19 +1152,17 @@ public sealed class DocumentStyles
         bool roots = _doc.Shadow.HasRoots || newDocument.Shadow.HasRoots;
 
         // The rules of a document with shadow roots name their trees by node index and the engine reads the document it was made for, so
-        // they are gathered again when the index space changed.
+        // they are gathered again when the index space changed. The new gather keeps each tree's number, which is what a style remembers.
         bool reindexed = roots && (oldToNew is not null || !sameShape);
         if (change.SheetsChanged || reindexed)
         {
-            newDb = new RuleGatherer(newDocument, newContext, options, cancellationToken).Build();
-
-            // A style remembers the tree its animation-name came from by the root's index, so moved indices need new styles.
-            if (newDb.Quirks != _engine.Db.Quirks || newDb.LayerSignature != _engine.Db.LayerSignature || (reindexed && (newDb.HasScopedKeyframes || _engine.Db.HasScopedKeyframes)))
-            {
-                return new RestyleResult(new DocumentStyles(newDocument, newContext, options, new StyleEngine(newDocument, newContext, newDb, options), null), [], true);
-            }
-
+            newDb = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, oldToNew).Build();
             engine = new StyleEngine(newDocument, newContext, newDb, options);
+            FullRecomputeReason reason = FullReason(_engine.Db, newDb);
+            if (reason != FullRecomputeReason.None)
+            {
+                return new RestyleResult(new DocumentStyles(newDocument, newContext, options, engine, null), [], true) { Reason = reason };
+            }
         }
 
         int[]? newToOld = null;
@@ -1152,10 +1183,13 @@ public sealed class DocumentStyles
         }
 
         var view = new DocumentStyles(newDocument, newContext, options, engine, fallback);
+
+        // Below, the old rules are also matched against the new document, where their shadow trees' roots have other indices.
+        view._match.TreeMap = reindexed ? oldToNew : null;
         var affected = new HashSet<int>();
         if (newToOld is not null)
         {
-            if (change.Seed is { Gaps: not null } precise && !roots)
+            if (change.Seed is { Gaps: not null } precise)
             {
                 AddPreciseShape(newDocument, newToOld, precise, engine.StructureNeeds | _engine.StructureNeeds, engine.UsesStructure || _engine.UsesStructure, engine.UsesHas || _engine.UsesHas, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected);
             }
@@ -1204,7 +1238,9 @@ public sealed class DocumentStyles
             AddSelectorReach(view, change, newToOld, pseudoAffected, cancellationToken, pseudo: true);
             if (newDb is not null)
             {
+                view._match.TreeMap = null;
                 AddRuleReach(view, newDb, newToOld, pseudoAffected, cancellationToken, pseudo: true);
+                view._match.TreeMap = reindexed ? oldToNew : null;
             }
         }
 
@@ -1216,7 +1252,9 @@ public sealed class DocumentStyles
         AddSelectorReach(view, change, newToOld, affected, cancellationToken);
         if (newDb is not null)
         {
+            view._match.TreeMap = null;
             AddRuleReach(view, newDb, newToOld, affected, cancellationToken);
+            view._match.TreeMap = reindexed ? oldToNew : null;
         }
 
         if (roots)
@@ -1234,6 +1272,7 @@ public sealed class DocumentStyles
             }
         }
 
+        view._match.TreeMap = null;
         view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken);
         var changed = new List<int>(view._overlay!.Keys);
         changed.Sort();
@@ -1252,6 +1291,44 @@ public sealed class DocumentStyles
         }
 
         return new RestyleResult(view, changed, false, pseudoList);
+    }
+
+    // What of the old rules the styles of elements no rule change reaches still depend on.
+    private static FullRecomputeReason FullReason(RuleDatabase old, RuleDatabase now)
+    {
+        if (now.Quirks != old.Quirks)
+        {
+            return FullRecomputeReason.QuirksModeChanged;
+        }
+
+        // A tree that came or went orders no one else's layers, so only those in both are compared.
+        foreach ((int tree, string layers) in now.LayerSignatures)
+        {
+            if (old.LayerSignatures.TryGetValue(tree, out string? before) ? before != layers : tree == 0)
+            {
+                return FullRecomputeReason.LayerOrderChanged;
+            }
+        }
+
+        return SameRegistrations(old.PropertyRules, now.PropertyRules) ? FullRecomputeReason.None : FullRecomputeReason.RegisteredPropertiesChanged;
+    }
+
+    private static bool SameRegistrations(Dictionary<string, RegisteredProperty> a, Dictionary<string, RegisteredProperty> b)
+    {
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        foreach ((string name, RegisteredProperty p) in a)
+        {
+            if (!b.TryGetValue(name, out RegisteredProperty? q) || p.Syntax != q.Syntax || p.Inherits != q.Inherits || p.InitialValue != q.InitialValue)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool IsIdentity(int[] map, int newCount)
@@ -1338,7 +1415,8 @@ public sealed class DocumentStyles
     {
         Arena na = newDoc.Arena;
         var stack = new Stack<int>();
-        foreach (int r in seed.Inserted)
+        // A moved subtree has new ancestors, so everything in it is looked at, like an inserted one.
+        foreach (int r in seed.Inserted.Concat(seed.Moved))
         {
             stack.Push(r);
             while (stack.Count > 0)
@@ -1353,14 +1431,6 @@ public sealed class DocumentStyles
                 {
                     stack.Push(c);
                 }
-            }
-        }
-
-        foreach (int m in seed.Moved)
-        {
-            if (na.Kind[m] == (byte)NodeKind.Element)
-            {
-                affected.Add(m);
             }
         }
 

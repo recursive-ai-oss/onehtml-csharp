@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`MutableNode.MoveBefore(node, child)`**, the DOM's state-preserving move (`moveBefore`, DOM 4.2.3 "move"): focus, form control state and host-reported states (open popover, modal dialog) are kept, live ranges and node iterators are adjusted, mutation observers get a removal and an insertion record, and the commit lists the node in `DocumentChanges.Moved`. `MutationHooks.MovingSteps` runs for each node of the moved subtree instead of the removing and insertion steps, and custom elements get `CustomElementDefinition.ConnectedMove` (`CustomElementCallbacks.ConnectedMove`), or disconnected and connected. See `docs/mutable-document.md` and `docs/wpt-move-before.md`.
+
+### Fixed
+
+- A live query on a mutable document (`Matches`, `QuerySelector`) answered `:valid`, `:invalid` and `:indeterminate` for radio buttons from the groups as they were before a structural change, when a checkedness had been set and the tree was queried before and after.
+- The form owner of a form-associated custom element with a `form` attribute is the first element with that id, when it is a form; a later form with the same id no longer takes it.
+
 ## [1.10.0] - 2026-12-13
 
 ### Tests

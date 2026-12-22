@@ -403,6 +403,41 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
         }
     }
 
+    /// <summary>
+    /// Moves a node of this document to be a child of this node, before <paramref name="child"/>, without removing it first (DOM
+    /// <c>moveBefore</c>, the "move" algorithm). The node stays connected, so focus, form control state, the states a host set on it (open
+    /// popover, modal dialog) and its identity are kept; live ranges and node iterators are adjusted as for a removal and an insertion,
+    /// mutation observers get one record for each place, custom elements get <c>connectedMoveCallback</c> (or disconnected and connected),
+    /// and the commit lists the node in <see cref="DocumentChanges.Moved"/>. Removing, insertion and children changed steps do not run;
+    /// <see cref="MutationHooks.MovingSteps"/> does.
+    /// </summary>
+    /// <param name="node">The element, text, comment or processing instruction to move; it must have the same shadow-including root as this node, connected or not.</param>
+    /// <param name="child">A child of this node, or the null node to append. When it is <paramref name="node"/> itself, the node keeps its place.</param>
+    /// <returns><paramref name="node"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="node"/> is the null node.</exception>
+    /// <exception cref="DomException">
+    /// <see cref="DomExceptionKind.HierarchyRequestError"/> when the two roots differ, the node is this node or an ancestor of it, is not an
+    /// element or character data, or would break the child rules of a document, or this node cannot have children;
+    /// <see cref="DomExceptionKind.NotFoundError"/> when <paramref name="child"/> is not a child of this node. Nothing changes when it throws.
+    /// </exception>
+    public MutableNode MoveBefore(MutableNode node, MutableNode child)
+    {
+        int p = S;
+        bool ceOwn = D.CeBegin(false);
+        try
+        {
+            int n = !node.IsNull && !ReferenceEquals(node.Document, D) ? -1 : D.Check(node);
+            int c = child.IsNull ? -1 : !ReferenceEquals(child.Document, D) ? -2 : D.Check(child);
+            D.MoveNode(p, n, c);
+        }
+        finally
+        {
+            D.CeEnd(ceOwn);
+        }
+
+        return node;
+    }
+
     /// <summary>Replaces a child with a node (DOM <c>replaceChild</c>).</summary>
     /// <param name="newChild">The node to insert.</param>
     /// <param name="oldChild">The child to replace.</param>

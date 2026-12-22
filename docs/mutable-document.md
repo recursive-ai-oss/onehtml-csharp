@@ -109,6 +109,7 @@ public readonly struct MutableNode : IEquatable<MutableNode>
     public MutableNode ReplaceChild(MutableNode newChild, MutableNode oldChild);
     public MutableNode RemoveChild(MutableNode child);
     public void Remove();                                                         // ChildNode.remove()
+    public MutableNode MoveBefore(MutableNode node, MutableNode child);           // ParentNode.moveBefore(); child null = append
     public void ReplaceChildren(ReadOnlySpan<MutableNode> nodes);
     public void SetTextContent(string text);                                      // remove all children, insert one text node
     public void SetInnerHtml(string html);                                        // fragment-parse in this element's context, replace children
@@ -170,6 +171,21 @@ Existing typed exceptions apply otherwise: `ArgumentNullException`/`ArgumentExce
 - **Text.** The DOM does not merge adjacent text nodes, so neither does a commit; `Normalize` merges them when a caller asks (`dom-node-model.md` section 4).
 - **`SetInnerHtml`/`ParseFragment`** build a `FragmentContext` from the element (name, namespace, form association, quirks mode of the document) and use the existing fragment parser. Scripts stay inert text. `template` elements get a content fragment as the parser does.
 - **Serialization of a `template`** and of void/raw-text elements follows HTML 13.3 as the existing `Document.SerializeNode` does.
+
+### Moving a node
+
+`MoveBefore` is the DOM Standard's "move" (4.2.3), a primitive of its own rather than a removal followed by an insertion. The node and the new parent must have the same shadow-including root; both may be in a disconnected tree. The node may be an element, text, comment or processing instruction, and a `child` equal to the node stands for its next sibling. A move to where the node already is still runs in full (records, range adjustments, custom element reactions) and lists nothing in the change set.
+
+| State | Across a move |
+|---|---|
+| Node identity, attributes, form control value, checkedness and dirty flags | kept |
+| Focus | kept, with no blur or focus events and no focus fix-up, also when the new place is inert or hidden (fix-up after rendering is the host's) |
+| Host-reported states (popover showing, modal, open, media) | kept |
+| `:hover`, `:active`, `:target` | the host's: the library keeps the node it was told, and a host that hit-tests reports again |
+| Form owner, `disabled`, radio group, id and slot lookups, language, direction, style | read for the new place; a checked radio button whose form owner changes unchecks the others of its new group (HTML 4.10.5.1.16) |
+| Live ranges, node iterators | pre-remove steps at the old place, then the insert adjustment at the new one, so a boundary inside the moved node collapses to the old parent |
+| Mutation observers | a childList record for the old parent, then one for the new parent; subtree observers of the old place keep watching the node until delivery |
+| Change set | one `Moved` entry, never `Removed` and `Inserted`; a restyle or tree update treats both places as changed |
 
 ## 3. Identity and the snapshot relationship
 

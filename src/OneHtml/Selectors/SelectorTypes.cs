@@ -398,7 +398,7 @@ internal sealed class SelectorBulkCache
 
     public Dictionary<Simple, NthOfCache> Nth { get; } = [];
 
-    public Dictionary<(Simple Simple, int Element), bool> Logical { get; } = [];
+    public LogicalMemo Logical { get; } = new();
 
     /// <summary>Selectors whose cached <c>:has()</c> marks were cleared by <see cref="InvalidateInteraction"/> and are rebuilt, into the same array, the next time they are asked.</summary>
     public HashSet<ComplexSelector> StaleHasMarks { get; } = [];
@@ -430,9 +430,6 @@ internal sealed class SelectorBulkCache
             }
         }
 
-        if (Logical.Count > 0)
-        {
-            Logical.Clear();
-        }
+        Logical.Clear();
     }
 }

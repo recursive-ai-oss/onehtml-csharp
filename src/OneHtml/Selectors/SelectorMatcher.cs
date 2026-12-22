@@ -60,7 +60,7 @@ internal ref struct MatchCtx
     /// <summary>Tables the caller keeps between matches so that backtracking and nested <c>:is()</c> evaluation allocate nothing; null makes each match allocate its own.</summary>
     public MatchScratch? Scratch;
     public Dictionary<Simple, NthOfCache>? NthCaches;
-    public Dictionary<(Simple Simple, int Element), bool>? LogicalMemo;
+    public LogicalMemo? LogicalMemo;
 
     /// <summary>How many :is()/:where()/:not() evaluations enclose the current one, and how many nested evaluations ran: the one-off query paths start a memo only once nesting shows up.</summary>
     public int LogicalDepth;
@@ -104,7 +104,7 @@ internal sealed class MatchScratch
 {
     public HashSet<(int Selector, int Compound, int Element)> Failed { get; } = [];
 
-    public Dictionary<(Simple Simple, int Element), bool> Logical { get; } = [];
+    public LogicalMemo Logical { get; } = new();
 
     /// <summary>The frontier lists and visited set of the general <c>:has()</c> walk, and whether a walk is using them.</summary>
     public List<int> FrontierA { get; } = [];
@@ -125,14 +125,50 @@ internal sealed class MatchScratch
         return Failed;
     }
 
-    public Dictionary<(Simple Simple, int Element), bool> TakeLogical()
+    public LogicalMemo TakeLogical()
     {
-        if (Logical.Count > 0)
+        Logical.Clear();
+        return Logical;
+    }
+}
+
+/// <summary>
+/// Remembered answers of <c>:is()</c>, <c>:where()</c> and <c>:not()</c>: two bits (known, matches) per selector and element, 32 elements to
+/// an entry, so neighbouring elements asked the same question share one. It stops growing at a fixed number of entries.
+/// </summary>
+internal sealed class LogicalMemo
+{
+    private const int MaxEntries = 1 << 20;
+
+    private readonly Dictionary<(Simple Simple, int Block), ulong> _blocks = [];
+
+    public void Clear()
+    {
+        if (_blocks.Count > 0)
         {
-            Logical.Clear();
+            _blocks.Clear();
+        }
+    }
+
+    public bool TryGet(Simple s, int el, out bool matches)
+    {
+        _blocks.TryGetValue((s, el >> 5), out ulong bits);
+        bits >>= (el & 31) * 2;
+        matches = (bits & 2) != 0;
+        return (bits & 1) != 0;
+    }
+
+    public void Set(Simple s, int el, bool matches)
+    {
+        (Simple, int) key = (s, el >> 5);
+
+        // Read again: evaluating the selector may have filled in neighbours of this element.
+        if (!_blocks.TryGetValue(key, out ulong bits) && _blocks.Count >= MaxEntries)
+        {
+            return;
         }
 
-        return Logical;
+        _blocks[key] = bits | ((matches ? 3UL : 1UL) << ((el & 31) * 2));
     }
 }
 
@@ -1523,9 +1559,8 @@ internal static class SelectorMatcher
 
     // :is(), :where() and :not() are pure in the element for a fixed document and interaction state, and a descendant combinator
     // inside them asks the same question of the same ancestors again from every element below. Nested forms (what CSS nesting
-    // desugars to) would otherwise cost depth^nesting. In a bulk query the answers are kept per (selector, element), up to a
-    // bound that keeps the table small next to the document.
-    private const int LogicalMemoLimit = 1 << 21;
+    // desugars to) would otherwise cost depth^nesting. In a bulk query the answers are kept per (selector, element), except
+    // for arguments that cost less to evaluate again than to remember (see IsCheap).
 
     // A one-off query (Matches, QuerySelector(All), Closest) has no memo to begin with, so a flat :is(a, b) pays nothing. Once
     // evaluations nest (an :is() asked from inside another one's argument, where the same ancestor is asked again from every
@@ -1533,15 +1568,52 @@ internal static class SelectorMatcher
     // (nested selectors x elements) rather than depth to the nesting.
     private const int NestedBeforeMemo = 32;
 
-    private static bool MatchIsOrNot(ref MatchCtx c, Simple s, int el)
+    // Arguments that are one compound each of type, id, class and attribute selectors, a few in all, such as :not([hidden]) or
+    // :where(.a, .b): evaluating them looks at the element only and takes a bounded time, so no table entry is spent on them.
+    private const int CheapSimpleLimit = 16;
+
+    private static bool IsCheap(SelectorList list)
     {
-        Dictionary<(Simple Simple, int Element), bool>? memo = c.LogicalMemo;
-        if (memo is null && c.LogicalDepth > 0 && ++c.LogicalNested > NestedBeforeMemo)
+        int simples = 0;
+        foreach (ComplexSelector s in list.Items)
         {
-            c.LogicalMemo = memo = c.Scratch?.TakeLogical() ?? [];
+            if (s.Compounds.Length != 1 || (simples += s.Compounds[0].Parts.Length) > CheapSimpleLimit)
+            {
+                return false;
+            }
+
+            foreach (Simple part in s.Compounds[0].Parts)
+            {
+                if (part.Kind is not (SimpleKind.Type or SimpleKind.Id or SimpleKind.Class or SimpleKind.Attribute))
+                {
+                    return false;
+                }
+            }
         }
 
-        if (memo is not null && memo.TryGetValue((s, el), out bool known))
+        return true;
+    }
+
+    private static bool MatchIsOrNot(ref MatchCtx c, Simple s, int el)
+    {
+        // Cheap arguments still count as nested evaluations: they show that the enclosing answers are worth keeping.
+        LogicalMemo? memo = c.LogicalMemo;
+        if (memo is null && c.LogicalDepth > 0 && ++c.LogicalNested > NestedBeforeMemo)
+        {
+            c.LogicalMemo = memo = c.Scratch?.TakeLogical() ?? new();
+        }
+
+        if (s.CheapArguments == 0)
+        {
+            s.CheapArguments = IsCheap(s.Sub!) ? (byte)1 : (byte)2;
+        }
+
+        if (s.CheapArguments == 1)
+        {
+            return MatchList(ref c, s.Sub!, el) != (s.Logical == LogicalKind.Not);
+        }
+
+        if (memo is not null && memo.TryGet(s, el, out bool known))
         {
             return known;
         }
@@ -1554,10 +1626,7 @@ internal static class SelectorMatcher
             r = !r;
         }
 
-        if (memo is not null && memo.Count < LogicalMemoLimit)
-        {
-            memo[(s, el)] = r;
-        }
+        memo?.Set(s, el, r);
 
         return r;
     }

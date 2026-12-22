@@ -404,7 +404,7 @@ internal static class TypedOverrideResolver
         }
 
         var node = new Node(doc, d);
-        if (!ReferenceEquals(plain.Custom, with.Custom))
+        if (!ReferenceEquals(plain.Custom.Values, with.Custom.Values))
         {
             foreach (System.Collections.Generic.KeyValuePair<string, string> kv in with.Custom.Values)
             {

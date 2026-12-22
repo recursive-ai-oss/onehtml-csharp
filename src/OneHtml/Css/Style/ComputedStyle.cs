@@ -174,12 +174,12 @@ internal static class LogicalMap
     }
 }
 
-/// <summary>The computed custom properties of an element: a flat map, shared with the parent when the element declares none.</summary>
+/// <summary>The computed custom properties of an element, shared with the parent when the element declares none.</summary>
 internal sealed class CustomProps
 {
-    public static readonly CustomProps Empty = new(new Dictionary<string, string>(StringComparer.Ordinal), null);
+    public static readonly CustomProps Empty = new(CustomValues.Empty, null);
 
-    public CustomProps(Dictionary<string, string> values, Dictionary<string, StyleValue>? winners, HashSet<string>? tainted = null)
+    public CustomProps(CustomValues values, Dictionary<string, StyleValue>? winners, HashSet<string>? tainted = null)
     {
         Values = values;
         Winners = winners;
@@ -190,7 +190,7 @@ internal sealed class CustomProps
     public HashSet<string>? Tainted { get; }
 
     /// <summary>All computed (valid) custom properties, own and inherited.</summary>
-    public Dictionary<string, string> Values { get; }
+    public CustomValues Values { get; }
 
     /// <summary>The declarations that won for this element's own custom properties, or null when it has none.</summary>
     public Dictionary<string, StyleValue>? Winners { get; }

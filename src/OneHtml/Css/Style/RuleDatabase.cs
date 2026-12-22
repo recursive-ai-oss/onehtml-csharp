@@ -193,10 +193,45 @@ internal sealed class RuleIndex
     /// <summary>Adds the candidate selectors for an element: those whose key it could satisfy. The caller still matches each. Allocation-free.</summary>
     public void Collect(Node element, List<RuleSel> into)
     {
-        _base?.Collect(element, into);
+        var sink = new Copy(into);
+        Visit(element, ref sink);
+    }
+
+    /// <summary>As <see cref="Collect(Node, List{RuleSel})"/>, but adds the buckets that hold the candidates, in the same order, and copies no selector.</summary>
+    public void Collect(Node element, List<List<RuleSel>> into)
+    {
+        var sink = new Refer(into);
+        Visit(element, ref sink);
+    }
+
+    private interface ISink
+    {
+        void Take(List<RuleSel> bucket);
+    }
+
+    private readonly struct Copy(List<RuleSel> into) : ISink
+    {
+        public void Take(List<RuleSel> bucket) => into.AddRange(bucket);
+    }
+
+    private readonly struct Refer(List<List<RuleSel>> into) : ISink
+    {
+        public void Take(List<RuleSel> bucket)
+        {
+            if (bucket.Count > 0)
+            {
+                into.Add(bucket);
+            }
+        }
+    }
+
+    private void Visit<TSink>(Node element, ref TSink into)
+        where TSink : struct, ISink
+    {
+        _base?.Visit(element, ref into);
         if (_byId.Count > 0 && element.TryGetAttributeValue("id", out ReadOnlySpan<char> id) && id.Length > 0 && TryBucket(_byId, id, out List<RuleSel>? l))
         {
-            into.AddRange(l);
+            into.Take(l);
         }
 
         if (_byClass.Count > 0 && element.TryGetAttributeValue("class", out ReadOnlySpan<char> cls))
@@ -217,25 +252,26 @@ internal sealed class RuleIndex
 
                 if (i > s && TryBucket(_byClass, cls.Slice(s, i - s), out List<RuleSel>? l2))
                 {
-                    into.AddRange(l2);
+                    into.Take(l2);
                 }
             }
         }
 
         if (_byTag.Count > 0 && TryBucket(_byTag, element.LocalName, out List<RuleSel>? l3, true))
         {
-            into.AddRange(l3);
+            into.Take(l3);
         }
 
         if (_byAttribute.Count > 0)
         {
-            CollectByAttribute(element, into);
+            CollectByAttribute(element, ref into);
         }
 
-        into.AddRange(_generic);
+        into.Take(_generic);
     }
 
-    private void CollectByAttribute(Node element, List<RuleSel> into)
+    private void CollectByAttribute<TSink>(Node element, ref TSink into)
+        where TSink : struct, ISink
     {
         Document doc = element.Document!;
         Arena a = doc.Arena;
@@ -245,7 +281,7 @@ internal sealed class RuleIndex
         {
             if (TryBucket(_byAttribute, doc.Names.NameOf(a.AName[i]), out List<RuleSel>? l, true))
             {
-                into.AddRange(l);
+                into.Take(l);
             }
         }
     }

@@ -695,7 +695,7 @@ public sealed class DocumentStyles
             }
             else
             {
-                var cand = new List<RuleSel>();
+                var cand = new List<List<RuleSel>>();
                 var oldM = new List<RuleSel>();
                 var newM = new List<RuleSel>();
                 int n = 0;
@@ -1849,7 +1849,7 @@ public sealed class DocumentStyles
         }
 
         // The old match context belongs to the old document; the new one to the new document.
-        var cand = new List<RuleSel>();
+        var cand = new List<List<RuleSel>>();
         var oldM = new List<RuleSel>();
         var newM = new List<RuleSel>();
         bool shadow = view._doc.Shadow.HasRoots || _doc.Shadow.HasRoots;
@@ -1969,7 +1969,7 @@ public sealed class DocumentStyles
             return;
         }
 
-        var cand = new List<RuleSel>();
+        var cand = new List<List<RuleSel>>();
         var m = new List<RuleSel>();
         int count = 0;
         foreach (Node e in AllElements(view._doc))

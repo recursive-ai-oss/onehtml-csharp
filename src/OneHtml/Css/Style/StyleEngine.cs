@@ -61,6 +61,9 @@ internal sealed class CascadeScratch
     /// <summary>For a rule that matched through <c>::part()</c>: the host its selector matched. An <c>attr()</c> in such a rule reads the host's attribute (CSS Values 5 section 8.7).</summary>
     public readonly Dictionary<int, int> AttrHost = [];
     public readonly List<RuleSel> Candidates = [];
+
+    /// <summary>The rule index buckets that hold the current element's candidates.</summary>
+    public readonly List<List<RuleSel>> Buckets = [];
     public readonly List<RuleSel> Matched = [];
     public readonly List<RuleSel> DynamicMatched = [];
     public readonly List<(StyleRule Rule, long Spec)> Sources = [];
@@ -489,7 +492,7 @@ internal sealed class StyleEngine
     /// <summary>Appends the rules whose selectors match the element (each once, with its highest matching specificity) to <paramref name="s"/>.</summary>
     private void MatchRules(Node el, SelectorMatchOptions? options, CascadeScratch s, RuleSel[]?[]? staticMatches)
     {
-        s.Candidates.Clear();
+        s.Buckets.Clear();
         s.Matched.Clear();
         bool scoped = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         if (staticMatches is not null)
@@ -498,13 +501,13 @@ internal sealed class StyleEngine
         }
         else
         {
-            Db.Index.Collect(el, s.Candidates);
-            if (s.Candidates.Count == 0 && !scoped)
+            Db.Index.Collect(el, s.Buckets);
+            if (s.Buckets.Count == 0 && !scoped)
             {
                 return;
             }
 
-            if (s.Candidates.Count > 0)
+            if (s.Buckets.Count > 0)
             {
                 FilterLocked(el, options, s);
             }
@@ -702,18 +705,18 @@ internal sealed class StyleEngine
         return a.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(r, out int rank) ? rank : 0;
     }
 
-    private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s)
+    private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s, bool skipDynamic = false)
     {
         if (options?.BulkCache is { } bulk)
         {
             lock (bulk)
             {
-                SelectorMatcher.FilterMatching(el, s.Candidates, options, s.Matched);
+                SelectorMatcher.FilterMatching(el, s.Buckets, options, s.Matched, skipDynamic);
             }
         }
         else
         {
-            SelectorMatcher.FilterMatching(el, s.Candidates, options, s.Matched);
+            SelectorMatcher.FilterMatching(el, s.Buckets, options, s.Matched, skipDynamic);
         }
     }
 
@@ -725,20 +728,11 @@ internal sealed class StyleEngine
         RuleSel[]? kept = staticMatches[el.Index];
         if (kept is null)
         {
-            Db.Index.Collect(el, s.Candidates);
-            int w = 0;
-            for (int r = 0; r < s.Candidates.Count; r++)
+            s.Buckets.Clear();
+            Db.Index.Collect(el, s.Buckets);
+            if (s.Buckets.Count > 0)
             {
-                if (!s.Candidates[r].Rule.Dynamic)
-                {
-                    s.Candidates[w++] = s.Candidates[r];
-                }
-            }
-
-            s.Candidates.RemoveRange(w, s.Candidates.Count - w);
-            if (w > 0)
-            {
-                FilterLocked(el, options, s);
+                FilterLocked(el, options, s, skipDynamic: true);
             }
 
             kept = s.Matched.Count == 0 ? [] : s.Matched.ToArray();
@@ -747,12 +741,12 @@ internal sealed class StyleEngine
         }
 
         s.Matched.AddRange(kept);
-        MatchSet(el, Db.DynamicIndex, options, s.Candidates, s.DynamicMatched);
+        MatchSet(el, Db.DynamicIndex, options, s.Buckets, s.DynamicMatched);
         s.Matched.AddRange(s.DynamicMatched);
     }
 
     /// <summary>The selectors of a rule set that match an element, as (rule id, selector index) pairs; used by overlay and restyle to see which rules a state change reaches.</summary>
-    public static void MatchSet(Node el, RuleIndex index, SelectorMatchOptions? options, List<RuleSel> candidates, List<RuleSel> matched, bool pseudo = false)
+    public static void MatchSet(Node el, RuleIndex index, SelectorMatchOptions? options, List<List<RuleSel>> candidates, List<RuleSel> matched, bool pseudo = false)
     {
         candidates.Clear();
         matched.Clear();
@@ -776,11 +770,14 @@ internal sealed class StyleEngine
     }
 
     // A pseudo-element selector matches when everything before the pseudo-element matches the originating element.
-    private static void Filter(Node el, List<RuleSel> candidates, SelectorMatchOptions? options, List<RuleSel> matched, bool pseudo)
+    private static void Filter(Node el, List<List<RuleSel>> candidates, SelectorMatchOptions? options, List<RuleSel> matched, bool pseudo)
     {
         if (pseudo)
         {
-            SelectorMatcher.FilterMatchingPseudo(el, candidates, options, matched);
+            foreach (List<RuleSel> bucket in candidates)
+            {
+                SelectorMatcher.FilterMatchingPseudo(el, bucket, options, matched);
+            }
         }
         else
         {

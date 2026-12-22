@@ -177,6 +177,23 @@ internal static class SelectorMatcher
     /// </summary>
     internal static void FilterMatching(Node element, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched)
     {
+        MatchCtx c = CreateForFilter(element, options);
+        Filter(ref c, element.Index, candidates, matched, false);
+    }
+
+    /// <summary>As the flat overload, over the rule index's buckets as they are, so no candidate is copied.</summary>
+    // skipDynamic leaves out the rules that read an interaction state.
+    internal static void FilterMatching(Node element, List<List<Css.RuleSel>> buckets, SelectorMatchOptions? options, List<Css.RuleSel> matched, bool skipDynamic = false)
+    {
+        MatchCtx c = CreateForFilter(element, options);
+        foreach (List<Css.RuleSel> bucket in buckets)
+        {
+            Filter(ref c, element.Index, bucket, matched, skipDynamic);
+        }
+    }
+
+    private static MatchCtx CreateForFilter(Node element, SelectorMatchOptions? options)
+    {
         MatchCtx c = Create(element, options, options?.BulkCache is not null);
         if (options?.BulkCache is { } cache)
         {
@@ -186,10 +203,20 @@ internal static class SelectorMatcher
             c.LogicalMemo = cache.Logical;
         }
 
-        int el = element.Index;
+        return c;
+    }
+
+    private static void Filter(ref MatchCtx c, int el, List<Css.RuleSel> candidates, List<Css.RuleSel> matched, bool skipDynamic)
+    {
         bool roots = c.Doc.Shadow.HasRoots;
-        foreach (Css.RuleSel rs in candidates)
+        for (int i = 0; i < candidates.Count; i++)
         {
+            Css.RuleSel rs = candidates[i];
+            if (skipDynamic && rs.Rule.Dynamic)
+            {
+                continue;
+            }
+
             ResetBacktracking(ref c);
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
             if (roots && !EnterScope(ref c, rs.Rule, sel, el))

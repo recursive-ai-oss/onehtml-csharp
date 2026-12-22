@@ -548,6 +548,8 @@ public sealed partial class ComputedStyle
                 return OverflowName(ComputedOverflowY);
             case "overflow":
                 return ComputedOverflowX == ComputedOverflowY ? OverflowName(ComputedOverflowX) : OverflowName(ComputedOverflowX) + " " + OverflowName(ComputedOverflowY);
+            case "position-visibility":
+                return TypedProperties.PositionVisibilityText(Get(id).Tokens) ?? Get(id).Text;
             case "outline-style":
                 return OutlineStyle;
             case "outline-width":

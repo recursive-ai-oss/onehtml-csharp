@@ -650,7 +650,8 @@ internal sealed class WptValueRunner
             return null;
         }
 
-        string ours = Squash(SpecifiedValueText.Serialize(list));
+        // The properties whose specified keywords the library puts in canonical order.
+        string ours = Squash(prop == "position-visibility" && TypedProperties.TrySerialize(prop, list, out string canonical) ? canonical : SpecifiedValueText.Serialize(list));
         if (ours == Squash(expected))
         {
             return null;

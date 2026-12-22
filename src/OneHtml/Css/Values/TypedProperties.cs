@@ -1337,8 +1337,51 @@ public static class TypedProperties
         "display", "visibility", "content", "color", "background-color", "background-image", "opacity", "zoom", "font-size", "font-weight",
         "font-style", "font-family", "outline-width", "outline-style", "outline-color", "outline-offset", "clip", "clip-path", "position",
         "top", "right", "bottom", "left", "inset-block-start", "inset-block-end", "inset-inline-start", "inset-inline-end",
-        "overflow-x", "overflow-y", "overflow-block", "overflow-inline", "speak", "speak-as", "pointer-events",
+        "overflow-x", "overflow-y", "overflow-block", "overflow-inline", "speak", "speak-as", "pointer-events", "position-visibility",
         "grid-lanes-direction", "grid-lanes-pack", "fit-tolerance", "flow-tolerance");
+
+    // CSS Anchor Positioning 1 section 6.6: `always | [ anchor-valid || anchor-visible || no-overflow ]`, serialized in the order of the grammar.
+    // `anchors-valid` and `anchors-visible` are legacy value aliases, so they are written as the current keywords. Null when the value is not one.
+    internal static string? PositionVisibilityText(ComponentValueList value)
+    {
+        TokenRange r = TokenRange.Of(value).Trim();
+        int seen = 0;
+        for (int i = r.From; i < r.To; i = r.SkipWs(r.Next(i)))
+        {
+            if (r.Kind(i) != CssTokenKind.Ident)
+            {
+                return null;
+            }
+
+            int bit = r.IdentString(i).AsciiLower() switch
+            {
+                "anchor-valid" or "anchors-valid" => 1,
+                "anchor-visible" or "anchors-visible" => 2,
+                "no-overflow" => 4,
+                "always" => 8,
+                _ => 0,
+            };
+            if (bit == 0 || (seen & bit) != 0)
+            {
+                return null;
+            }
+
+            seen |= bit;
+        }
+
+        return seen switch
+        {
+            1 => "anchor-valid",
+            2 => "anchor-visible",
+            3 => "anchor-valid anchor-visible",
+            4 => "no-overflow",
+            5 => "anchor-valid no-overflow",
+            6 => "anchor-visible no-overflow",
+            7 => "anchor-valid anchor-visible no-overflow",
+            8 => "always",
+            _ => null,
+        };
+    }
 
     /// <summary>
     /// Parses a value for a typed property and returns its serialization. Returns false when the property has no typed
@@ -1354,6 +1397,9 @@ public static class TypedProperties
         string p = property.AsciiLower();
         switch (p)
         {
+            case "position-visibility" when PositionVisibilityText(value) is { } pv:
+                css = pv;
+                return true;
             case "display" when DisplayValue.TryParse(value, out DisplayValue d):
                 css = d.ToCss();
                 return true;

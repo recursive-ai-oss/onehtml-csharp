@@ -15,4 +15,3 @@ justify-items-computed	legacy$	legacy is kept as written; the test expects norma
 place-(items|self)-computed	.*	the place-* shorthands keep their specified text; the computed value is not collapsed to the single-value form or reordered
 position-try-computed	.*	position-try keeps its specified text; the default order is not dropped
 position-try-fallbacks-computed	.*	position-try-fallbacks keeps its specified text; no reordering or de-duplication
-position-visibility-computed	.*	position-visibility keeps its specified text; the keywords are not sorted into the canonical order

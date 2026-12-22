@@ -76,25 +76,24 @@ public class CustomPropertyApiTests
     [Fact]
     public void Changed_elements_stay_a_list_after_views_are_merged()
     {
-        Document doc = Document.Parse("<!doctype html><style>p:hover{color:red}</style><p id=a></p><p id=b></p>");
+        Document doc = Document.Parse("<!doctype html><style>.on{color:red}</style><p id=a></p>");
         DocumentStyles view = DocumentStyles.Create(doc);
-        Node[] targets = [doc.GetElementById("a"), doc.GetElementById("b")];
-        for (int round = 0; round < 6; round++)
-        {
-            foreach (Node element in targets)
-            {
-                _ = view.GetStyle(element);
-            }
 
-            view = view.WithContext(StyleContext.Default.WithHover(targets[round % 2]));
+        // Each restyle of an already restyled view merges their overlays, which stores the changed elements differently.
+        for (int round = 0; round < 4; round++)
+        {
+            Node a = doc.GetElementById("a");
+            _ = view.GetStyle(a);
+            EditResult edit = doc.Apply([Edit.SetAttribute(a, "class", round % 2 == 0 ? "on" : "off")]);
+            doc = edit.Document!;
+            view = view.Restyle(edit).Styles;
+
             List<int> changed = Assert.IsType<List<int>>(view.ChangedElements);
-            Assert.NotEmpty(changed);
-            Assert.Equal(changed.Order(), changed);
+            Assert.Equal([doc.GetElementById("a").Index], changed);
 
             // Each read is a list of the caller's own.
-            int count = changed.Count;
             changed.Add(-1);
-            Assert.Equal(count, view.ChangedElements.Count);
+            Assert.Single(view.ChangedElements);
         }
     }
 }

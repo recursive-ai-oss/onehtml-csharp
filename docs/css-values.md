@@ -184,8 +184,11 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
 
 `StyleContext` is an immutable record. Today it holds `MediaFeatures`: media type, width, height, device pixel ratio,
 `prefers-color-scheme`, `prefers-reduced-motion`, `-transparency`, `-data`, `prefers-contrast`, `forced-colors`,
-`hover`/`any-hover`, `pointer`/`any-pointer`, color bits, and `scripting`, which is always `none` because the library
-never runs script. The defaults are a 1280x720 light-scheme screen. New members get defaults, so existing callers keep
+`hover`/`any-hover`, `pointer`/`any-pointer`, color bits, and `scripting`. `scripting` is `none` by default, because the
+library runs no script; a host that does sets `initial-only` or `enabled` (Media Queries 5). `(scripting)` alone is true
+for both, so both apply the user-agent rule that hides `noscript`. Any other value is read as `none`. The parser's
+scripting flag (`ParseOptions.ScriptingEnabled`), which decides how `noscript` content is parsed, is a separate setting:
+neither follows the other. The defaults are a 1280x720 light-scheme screen. New members get defaults, so existing callers keep
 working when the interaction state (focus, hover, `:target`, `:active`) is added.
 
 ## `@supports`

@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `:valid` and `:invalid` could answer differently for the same `pattern` and value on a loaded machine: a short match that exceeded the wall-clock time limit was taken as if the pattern did not exist. It is now tried again with a longer limit before the pattern is ignored.
 - A restyle now sees that a change of `class` or `id` can move an attribute selector such as `[class*=x]`, that a change of `href` moves `:link`, and that a change of a text's data can make its parent `:empty`.
 - A restyle after inserting or removing nodes in a document with shadow roots recomputed every style when any shadow tree had `@keyframes`, or when the number of shadow roots changed. It now restyles only what the change reaches. The descendants of a moved element in such a document are restyled too, the old rules of a shadow tree's sheet find their tree at its new place, and a changed `@property` registration recomputes fully.
 - A live query on a mutable document (`Matches`, `QuerySelector`) answered `:valid`, `:invalid` and `:indeterminate` for radio buttons from the groups as they were before a structural change, when a checkedness had been set and the tree was queried before and after.

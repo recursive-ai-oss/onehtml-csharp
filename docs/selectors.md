@@ -131,7 +131,7 @@ attribute change restyles the rules that use them. The CSS Forms 1 draft names i
 `:optimal-value`); those are not implemented.
 
 `:valid`/`:invalid` are decided where static: `required`, `email`, `url` (absolute URL parse), `pattern` (the BCL
-ECMAScript-mode regex with a 50 ms timeout; a pattern that does not compile, is over 4,096 characters or times out is ignored, as an invalid pattern is), number/range/date-time `min`/`max`, and
+ECMAScript-mode regex with a 50 ms timeout, tried once more with 500 ms so that a loaded machine cannot change the answer; a pattern that does not compile, is over 4,096 characters or times out twice is ignored, as an invalid pattern is), number/range/date-time `min`/`max`, and
 number `step`. There is no custom validity.
 
 The exception is state a user or script changed: `InteractionState.FormState` (a `FormStateOverrides`) replaces what the attributes say for

@@ -1090,7 +1090,7 @@ internal static class ElementState
         }
 
         if (t is InputType.Text or InputType.Search or InputType.Url or InputType.Tel or InputType.Email or InputType.Password
-            && !PatternMatches(AttrString(n, "pattern"), value))
+            && !PatternMatches(AttrString(n, "pattern"), value, PatternFirstLimit))
         {
             return false;
         }
@@ -1100,22 +1100,26 @@ internal static class ElementState
 
     /// <summary>
     /// HTML 4.10.5.3.6: the value must match <c>^(?:pattern)$</c>. The engine is the BCL's in ECMAScript mode with a
-    /// timeout; a pattern it cannot compile (or that runs out of time) is ignored, as an invalid pattern is.
+    /// timeout; a pattern it cannot compile (or that runs out of time) is ignored, as an invalid pattern is. The timeout is wall-clock time,
+    /// so a short match can exceed the first limit when the thread is preempted or the matcher is still being compiled; a second, much longer
+    /// attempt keeps the answer from depending on the machine's load, and only a runaway pattern fails both.
     /// </summary>
-    private static bool PatternMatches(string pattern, string value)
+    internal static bool PatternMatches(string pattern, string value, TimeSpan firstLimit)
     {
         if (pattern.Length == 0 || pattern.Length > 4096)
         {
             return true;
         }
 
+        string anchored = "^(?:" + pattern + ")$";
+        return TryMatch(value, anchored, firstLimit) ?? TryMatch(value, anchored, PatternRetryLimit) ?? true;
+    }
+
+    private static bool? TryMatch(string value, string anchored, TimeSpan limit)
+    {
         try
         {
-            return System.Text.RegularExpressions.Regex.IsMatch(
-                value,
-                "^(?:" + pattern + ")$",
-                System.Text.RegularExpressions.RegexOptions.ECMAScript,
-                TimeSpan.FromMilliseconds(50));
+            return System.Text.RegularExpressions.Regex.IsMatch(value, anchored, System.Text.RegularExpressions.RegexOptions.ECMAScript, limit);
         }
         catch (ArgumentException)
         {
@@ -1123,9 +1127,12 @@ internal static class ElementState
         }
         catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
         {
-            return true;
+            return null;
         }
     }
+
+    private static readonly TimeSpan PatternFirstLimit = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan PatternRetryLimit = TimeSpan.FromMilliseconds(500);
 
     private static bool ValueMissing(Node n, InputType t, FormStateOverrides? ov)
     {

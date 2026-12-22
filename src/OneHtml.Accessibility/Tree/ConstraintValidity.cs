@@ -118,11 +118,17 @@ internal static class ConstraintValidity
         }
 
         string text = value.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
+        // The timeout is wall-clock time: a preempted thread can exceed the first limit on a short match, so it is tried again with a much longer one.
+        return Mismatch(pattern, text, TimeSpan.FromMilliseconds(50)) ?? Mismatch(pattern, text, TimeSpan.FromMilliseconds(500)) ?? false;
+    }
+
+    private static bool? Mismatch(string pattern, string text, TimeSpan limit)
+    {
         try
         {
             // The pattern must match the whole value (HTML 4.10.5.3.6). NonBacktracking keeps the time linear in the value whatever the
             // author wrote; a pattern it cannot compile (lookaround, back-reference) is treated as no pattern, as an invalid one is.
-            var regex = new Regex("^(?:" + pattern + ")\\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+            var regex = new Regex("^(?:" + pattern + ")\\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, limit);
             return !regex.IsMatch(text);
         }
         catch (ArgumentException)
@@ -131,7 +137,7 @@ internal static class ConstraintValidity
         }
         catch (RegexMatchTimeoutException)
         {
-            return false;
+            return null;
         }
         catch (NotSupportedException)
         {

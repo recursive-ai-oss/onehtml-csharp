@@ -1552,6 +1552,13 @@ internal static class SelectorMatcher
 
     private static bool MatchIsOrNot(ref MatchCtx c, Simple s, int el)
     {
+        // Cheap arguments still count as nested evaluations: they show that the enclosing answers are worth keeping.
+        LogicalMemo? memo = c.LogicalMemo;
+        if (memo is null && c.LogicalDepth > 0 && ++c.LogicalNested > NestedBeforeMemo)
+        {
+            c.LogicalMemo = memo = c.Scratch?.TakeLogical() ?? new();
+        }
+
         if (s.CheapArguments == 0)
         {
             s.CheapArguments = IsCheap(s.Sub!) ? (byte)1 : (byte)2;
@@ -1560,12 +1567,6 @@ internal static class SelectorMatcher
         if (s.CheapArguments == 1)
         {
             return MatchList(ref c, s.Sub!, el) != (s.Logical == LogicalKind.Not);
-        }
-
-        LogicalMemo? memo = c.LogicalMemo;
-        if (memo is null && c.LogicalDepth > 0 && ++c.LogicalNested > NestedBeforeMemo)
-        {
-            c.LogicalMemo = memo = c.Scratch?.TakeLogical() ?? new();
         }
 
         if (memo is not null && memo.TryGet(s, el, out bool known))

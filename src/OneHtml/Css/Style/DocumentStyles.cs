@@ -1171,7 +1171,7 @@ public sealed class DocumentStyles
 
         // :has() rules reach from a changed node to its ancestors and beside them (AddHasReach); the seeds are what the shape
         // change touched, before any attribute reach is added.
-        List<int>? hasSeeds = newToOld is not null && (_engine.HasBoundedRules.Count > 0 || _engine.HasUnboundedRules.Count > 0) ? [.. affected] : null;
+        List<int>? hasSeeds = newToOld is not null && _engine.UsesHas ? [.. affected] : null;
 
         // Pseudo-element rules are not part of an element's own style, so the reach below skips them. The elements they
         // can restyle are found the same way, in a second pass over the pseudo-element selectors only, and reported apart.
@@ -1659,6 +1659,8 @@ public sealed class DocumentStyles
             && x.Prev.AsSpan(0, n).SequenceEqual(y.Prev.AsSpan(0, n));
     }
 
+    // Elements a change of attributes, text or custom element state can make match differently, by the invalidation sets of the
+    // changed features (InvalidationMap): each names the selectors that read the feature and how far from the element their subjects are.
     private void AddSelectorReach(DocumentStyles view, StyleChange change, int[]? newToOld, HashSet<int> affected, CancellationToken ct, bool pseudo = false)
     {
         if (change.Elements.Count == 0)
@@ -1666,10 +1668,11 @@ public sealed class DocumentStyles
             return;
         }
 
+        InvalidationMap map = _engine.Db.Invalidation;
+        var plan = new InvalidationPlan();
         var attrs = new HashSet<string>(StringComparer.Ordinal);
-        var classes = new HashSet<string>(StringComparer.Ordinal);
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        bool anyAttr = false;
+        var tokens = new HashSet<string>(StringComparer.Ordinal);
+        bool emptiness = map.Get(FeatureKind.Empty, string.Empty, pseudo).Count > 0;
         foreach (ElementChange ch in change.Elements)
         {
             int oldIdx = OldIndex(newToOld, ch.NodeIndex);
@@ -1678,87 +1681,74 @@ public sealed class DocumentStyles
                 continue;
             }
 
+            // A change of text alone can make an element :empty or stop it being so without changing the shape of the tree.
+            if (emptiness && IsEmptyElement(view._doc, ch.NodeIndex) != IsEmptyElement(_doc, oldIdx))
+            {
+                plan.Add(map.Get(FeatureKind.Empty, string.Empty, pseudo), ch.NodeIndex);
+            }
+
             Node oldE = _doc.GetNode(oldIdx);
             Node newE = view._doc.GetNode(ch.NodeIndex);
             IEnumerable<string> names = ch.AttributeNames ?? AllAttributeNames(oldE, newE);
             foreach (string raw in names)
             {
                 string name = raw.AsciiLower();
-                anyAttr = true;
+                attrs.Add(name);
+                plan.Add(map.Get(FeatureKind.Attribute, name, pseudo), ch.NodeIndex);
                 if (name == "class")
                 {
-                    SymmetricDifference(oldE.GetAttribute("class"), newE.GetAttribute("class"), classes);
+                    tokens.Clear();
+                    SymmetricDifference(oldE.GetAttribute("class"), newE.GetAttribute("class"), tokens);
+                    foreach (string t in tokens)
+                    {
+                        plan.Add(map.Get(FeatureKind.Class, t, pseudo), ch.NodeIndex);
+                    }
                 }
                 else if (name == "id")
                 {
                     if (oldE.GetAttribute("id") is { Length: > 0 } a)
                     {
-                        ids.Add(a.AsciiLower());
+                        plan.Add(map.Get(FeatureKind.Id, a.AsciiLower(), pseudo), ch.NodeIndex);
                     }
 
                     if (newE.GetAttribute("id") is { Length: > 0 } b)
                     {
-                        ids.Add(b.AsciiLower());
+                        plan.Add(map.Get(FeatureKind.Id, b.AsciiLower(), pseudo), ch.NodeIndex);
+                    }
+                }
+            }
+        }
+
+        // Form-state, :lang() and :dir() pseudo-classes read attributes the selector text does not name, on the element and on the ones around it. An
+        // attribute that none of them reads (class, style, data-*, aria-*, links, sizes) leaves them out.
+        IReadOnlyList<Invalidation> state = map.Get(FeatureKind.State, string.Empty, pseudo);
+        if (state.Count > 0)
+        {
+            foreach (string a in attrs)
+            {
+                if (ReadByNoStatePseudoClass(a))
+                {
+                    continue;
+                }
+
+                // Where the elements whose state a change can reach are known, the selectors are followed from those.
+                if (StateReach(view, change, newToOld, attrs) is { } reach)
+                {
+                    foreach (int e in reach)
+                    {
+                        plan.Add(state, e);
                     }
                 }
                 else
                 {
-                    attrs.Add(name);
+                    plan.AddEverywhere(state);
                 }
-            }
-        }
 
-        if (!anyAttr)
-        {
-            return;
-        }
-
-        // Form-state, :lang() and :dir() rules read attributes the selector text does not name, on the element and on the ones around it. An
-        // attribute that none of them reads (style, data-*, aria-*, links, sizes) leaves those rules out: the element itself is restyled anyway.
-        bool stateReach = false;
-        foreach (string a in attrs)
-        {
-            if (!ReadByNoStatePseudoClass(a))
-            {
-                stateReach = true;
                 break;
             }
         }
 
-        List<StyleRule> rules = _engine.Db.RulesReading(attrs, classes, ids, false);
-
-        // A rule whose selectors read only the element itself (a class, an attribute, a tag) can match differently only on the elements that changed,
-        // which are restyled already.
-        // A rule made of host forms (the built-in style sheet has some) matches nothing in a document with no shadow roots.
-        bool noShadow = !view._doc.Shadow.HasRoots && !_doc.Shadow.HasRoots;
-        rules.RemoveAll(r => r.Selectors!.ReadsOnlyTheSubject || (noShadow && r.Selectors.OnlyHostForms));
-
-        // A rule that reaches only downward and to later siblings (descendant, child and sibling combinators) can match differently only on the
-        // elements below a changed one and below its later siblings.
-        var down = new List<StyleRule>();
-        bool sideways = false;
-        for (int i = rules.Count - 1; i >= 0; i--)
-        {
-            if (rules[i].Selectors!.ReachesDownOnly(out bool side))
-            {
-                down.Add(rules[i]);
-                sideways |= side;
-                rules.RemoveAt(i);
-            }
-        }
-
-        AddMatchDifferences(view, rules, null, newToOld, affected, pseudo, ct);
-        if (down.Count > 0)
-        {
-            AddMatchDifferences(view, down, DownReach(view, change, sideways), newToOld, affected, pseudo, ct);
-        }
-
-        if (stateReach && _engine.Db.StateRules is { Count: > 0 } stateRules)
-        {
-            // Where the state a change can reach is known, only those elements are compared instead of every element of the document.
-            List<int>? reach = StateReach(view, change, newToOld, attrs);
-            AddMatchDifferences(view, stateRules, reach, newToOld, affected, pseudo, ct);
-        }
+        CompareMatches(view, plan, newToOld, affected, pseudo, ct);
     }
 
     // Attributes whose change reaches only the element, the elements below it (a disabled fieldset, a language, an editable host) and the ones above
@@ -1768,55 +1758,6 @@ public sealed class DocumentStyles
     private static bool ReachesNearOnly(string lowerName) =>
         lowerName is "checked" or "disabled" or "required" or "readonly" or "value" or "min" or "max" or "step" or "pattern" or "maxlength" or "minlength"
             or "placeholder" or "open" or "lang" or "dir" or "contenteditable" or "hidden" or "xml:lang" or "aria-disabled";
-
-    // The changed elements, what is below them and, when asked, the later siblings of each with what is below those; null when the walk cannot name them.
-    private List<int>? DownReach(DocumentStyles view, StyleChange change, bool sideways)
-    {
-        if (view._doc.Shadow.HasRoots || _doc.Shadow.HasRoots)
-        {
-            return null;
-        }
-
-        var result = new List<int>();
-        var seen = new HashSet<int>();
-        Arena arena = view._doc.Arena;
-        var stack = new Stack<int>();
-        foreach (ElementChange ch in change.Elements)
-        {
-            int idx = ch.NodeIndex;
-            if (idx < 0 || idx >= view._doc.NodeCount || arena.Kind[idx] != (byte)NodeKind.Element)
-            {
-                continue;
-            }
-
-            stack.Push(idx);
-            for (int sib = sideways ? arena.Next[idx] : -1; sib >= 0; sib = arena.Next[sib])
-            {
-                stack.Push(sib);
-            }
-
-            while (stack.Count > 0)
-            {
-                int n = stack.Pop();
-                if (arena.Kind[n] == (byte)NodeKind.Element && !seen.Add(n))
-                {
-                    continue;
-                }
-
-                if (arena.Kind[n] == (byte)NodeKind.Element)
-                {
-                    result.Add(n);
-                }
-
-                for (int c = arena.First[n]; c >= 0; c = arena.Next[c])
-                {
-                    stack.Push(c);
-                }
-            }
-        }
-
-        return result;
-    }
 
     // The elements the state pseudo-class rules can match differently after the attribute edits of the change, or null when they cannot be named.
     private List<int>? StateReach(DocumentStyles view, StyleChange change, int[]? newToOld, HashSet<string> attrs)
@@ -1878,98 +1819,31 @@ public sealed class DocumentStyles
         return view._doc.Shadow.HasRoots || _doc.Shadow.HasRoots ? null : result;
     }
 
-    /// <summary>
-    /// Elements whose :has() rules match differently after a change of the tree shape (Selectors 4 section 4.5). A rule with
-    /// its :has() in the subject compound can change only for ancestors of what changed (and, for a relative selector that
-    /// starts with + or ~, for earlier siblings of those ancestors and of the change), so only those are compared. Other :has()
-    /// rules are compared for every element, since an element beside or below the one whose :has() changed can depend on it.
-    /// </summary>
+    // Elements whose :has() selectors match differently after a change of the tree shape (Selectors 4 section 4.5): the anchor is
+    // an ancestor of what changed (or, for a relative selector with a sibling combinator, an earlier sibling of one), and the
+    // selector's subject is where its combinators lead from the anchor.
     private void AddHasReach(DocumentStyles view, List<int> seeds, int[]? newToOld, HashSet<int> affected, bool pseudo, CancellationToken ct)
     {
-        StyleEngine old = _engine;
-        if (old.HasBoundedRules.Count > 0)
-        {
-            AddMatchDifferences(view, old.HasBoundedRules, AncestorsAndEarlierSiblings(view._doc.Arena, seeds, old.HasSideways, ct), newToOld, affected, pseudo, ct);
-        }
-
-        if (old.HasUnboundedRules.Count > 0)
-        {
-            AddMatchDifferences(view, old.HasUnboundedRules, null, newToOld, affected, pseudo, ct);
-        }
-    }
-
-    // The elements a walk upward from each seed reaches: its ancestors, and when asked the earlier element siblings of the
-    // seed and of each ancestor. A node whose walk was done is not walked again, so each element is visited once.
-    private static List<int> AncestorsAndEarlierSiblings(Arena a, List<int> seeds, bool sideways, CancellationToken ct)
-    {
-        var result = new List<int>();
-        var done = new HashSet<int>();
-        int n = 0;
-        foreach (int seed in seeds)
-        {
-            for (int cur = seed; cur >= 0 && done.Add(cur); cur = a.Parent[cur])
-            {
-                if ((++n & 255) == 0)
-                {
-                    ct.ThrowIfCancellationRequested();
-                }
-
-                if (cur != seed)
-                {
-                    result.Add(cur);
-                }
-
-                if (!sideways)
-                {
-                    continue;
-                }
-
-                for (int s = a.Prev[cur]; s >= 0; s = a.Prev[s])
-                {
-                    if (a.Kind[s] == (byte)NodeKind.Element)
-                    {
-                        result.Add(s);
-                    }
-                }
-            }
-        }
-
-        return result;
-    }
-
-    private static IEnumerable<Node> ElementsOf(Document doc, List<int> indexes)
-    {
-        foreach (int i in indexes)
-        {
-            if (doc.Arena.Kind[i] == (byte)NodeKind.Element)
-            {
-                yield return doc.GetNode(i);
-            }
-        }
-    }
-
-    // Adds the candidate elements (all elements when null) that match some selector of the rules differently in the old and the
-    // new document. Elements without an old counterpart are new and are in the affected set already.
-    private void AddMatchDifferences(DocumentStyles view, List<StyleRule> rules, List<int>? candidates, int[]? newToOld, HashSet<int> affected, bool pseudo, CancellationToken ct)
-    {
-        if (rules.Count == 0)
+        IReadOnlyList<Invalidation> has = _engine.Db.Invalidation.Get(FeatureKind.Has, string.Empty, pseudo);
+        if (has.Count == 0)
         {
             return;
         }
 
-        var index = new RuleIndex(_engine.Db.Quirks);
-        foreach (StyleRule r in rules)
+        var plan = new InvalidationPlan();
+        foreach (int seed in seeds)
         {
-            for (int i = 0; i < r.Selectors!.Count; i++)
-            {
-                if (r.Selectors.HasPseudoElement(i) == pseudo)
-                {
-                    index.Add(new RuleSel(r, i, r.Selectors.GetSpecificity(i)), r.Selectors.GetKey(i));
-                }
-            }
+            plan.Add(has, seed);
         }
 
-        if (pseudo && index.Count == 0)
+        CompareMatches(view, plan, newToOld, affected, pseudo, ct);
+    }
+
+    // Adds the elements the plan reaches that match some of its selectors differently in the old and the new document. Elements
+    // without an old counterpart are new and are in the affected set already.
+    private void CompareMatches(DocumentStyles view, InvalidationPlan plan, int[]? newToOld, HashSet<int> affected, bool pseudo, CancellationToken ct)
+    {
+        if (plan.IsEmpty)
         {
             return;
         }
@@ -1978,39 +1852,46 @@ public sealed class DocumentStyles
         var cand = new List<RuleSel>();
         var oldM = new List<RuleSel>();
         var newM = new List<RuleSel>();
+        bool shadow = view._doc.Shadow.HasRoots || _doc.Shadow.HasRoots;
         int count = 0;
-        IEnumerable<Node> elements = candidates is null ? AllElements(view._doc) : ElementsOf(view._doc, candidates);
-        foreach (Node e in elements)
+        foreach ((IEnumerable<Node> elements, List<Invalidation> sets) in plan.Resolve(view._doc, shadow, ct))
         {
-            if ((++count & 255) == 0)
+            foreach (Node e in elements)
             {
-                ct.ThrowIfCancellationRequested();
-            }
+                if ((++count & 255) == 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                }
 
-            if (affected.Contains(e.Index))
-            {
-                continue;
-            }
+                if (affected.Contains(e.Index))
+                {
+                    continue;
+                }
 
-            int oi = OldIndex(newToOld, e.Index);
-            if (oi < 0)
-            {
-                continue;
-            }
+                int oi = OldIndex(newToOld, e.Index);
+                if (oi < 0)
+                {
+                    continue;
+                }
 
-            Node oldNode = _doc.GetNode(oi);
-            StyleEngine.MatchSet(oldNode, index, _match, cand, oldM, pseudo);
-            StyleEngine.MatchSet(e, index, view._match, cand, newM, pseudo);
-            if (!SameMatches(oldM, newM))
-            {
-                affected.Add(e.Index);
+                Node oldNode = _doc.GetNode(oi);
+                foreach (Invalidation set in sets)
+                {
+                    StyleEngine.MatchSet(oldNode, set.Index, _match, cand, oldM, pseudo);
+                    StyleEngine.MatchSet(e, set.Index, view._match, cand, newM, pseudo);
+                    if (!SameMatches(oldM, newM))
+                    {
+                        affected.Add(e.Index);
+                        break;
+                    }
+                }
             }
         }
     }
 
     // Attributes that no form-state pseudo-class (HTML 4.16.3), :lang() or :dir() reads from an element, so changing one cannot change what another element matches.
     private static bool ReadByNoStatePseudoClass(string lowerName) =>
-        lowerName is "style" or "title" or "role" or "href" or "src" or "alt" or "width" or "height" or "target" or "rel" or "tabindex"
+        lowerName is "class" or "style" or "title" or "role" or "href" or "src" or "alt" or "width" or "height" or "target" or "rel" or "tabindex"
         || lowerName.StartsWith("data-", StringComparison.Ordinal) || lowerName.StartsWith("aria-", StringComparison.Ordinal);
 
     private static IEnumerable<string> AllAttributeNames(Node a, Node b)
@@ -2355,18 +2236,26 @@ public sealed class DocumentStyles
     // compared old against new, so only the elements whose match changed are restyled.
     private void AddHasSlottedReach(DocumentStyles view, int[]? newToOld, HashSet<int> affected, CancellationToken ct)
     {
-        List<StyleRule>? rules = null;
+        var slotted = new Invalidation(Reach.Everything, _engine.Db.Quirks);
         foreach (StyleRule r in _engine.Db.Rules)
         {
             if (r.Selectors is not null && r.SelectorText.Contains("has-slotted", StringComparison.OrdinalIgnoreCase))
             {
-                (rules ??= []).Add(r);
+                for (int i = 0; i < r.Selectors.Count; i++)
+                {
+                    if (!r.Selectors.HasPseudoElement(i))
+                    {
+                        slotted.Selectors.Add(new RuleSel(r, i, r.Selectors.GetSpecificity(i)));
+                    }
+                }
             }
         }
 
-        if (rules is not null)
+        if (slotted.Selectors.Count > 0)
         {
-            AddMatchDifferences(view, rules, null, newToOld, affected, false, ct);
+            var plan = new InvalidationPlan();
+            plan.AddEverywhere([slotted]);
+            CompareMatches(view, plan, newToOld, affected, false, ct);
         }
     }
 

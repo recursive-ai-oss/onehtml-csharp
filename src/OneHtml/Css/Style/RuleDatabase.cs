@@ -605,90 +605,16 @@ internal sealed class RuleDatabase
 
     public string LayerSignature = string.Empty;
 
-    private RefIndex? _ref;
+    private InvalidationMap? _invalidation;
 
-    /// <summary>
-    /// The rules whose selectors read one of the given attribute names, class names or ids (lower-cased), or whose
-    /// pseudo-classes read attributes that selector text does not name (<c>:checked</c>, <c>:disabled</c>, <c>:lang()</c>, …)
-    /// when any attribute changed. Used to find what an attribute change can reach.
-    /// </summary>
-    public List<StyleRule> RulesReading(HashSet<string> attributes, HashSet<string> classes, HashSet<string> ids, bool anyChange)
+    /// <summary>What a change of a class, id, attribute or state can make match differently. Built on the first restyle that asks.</summary>
+    public InvalidationMap Invalidation
     {
-        RefIndex r = Refs();
-
-        var result = new HashSet<StyleRule>();
-        Gather(r.ByAttribute, attributes, result);
-        Gather(r.ByClass, classes, result);
-        Gather(r.ById, ids, result);
-        if (anyChange && attributes.Count > 0)
+        get
         {
-            foreach (StyleRule rule in r.Stateful)
+            lock (this)
             {
-                result.Add(rule);
-            }
-        }
-
-        return [.. result];
-
-        static void Gather(Dictionary<string, List<StyleRule>> map, HashSet<string> keys, HashSet<StyleRule> into)
-        {
-            foreach (string k in keys)
-            {
-                if (map.TryGetValue(k, out List<StyleRule>? l))
-                {
-                    into.UnionWith(l);
-                }
-            }
-        }
-    }
-
-    private RefIndex Refs()
-    {
-        lock (this)
-        {
-            return _ref ??= new RefIndex(this);
-        }
-    }
-
-    /// <summary>The rules that read form state, <c>:lang()</c>, <c>:dir()</c> or a custom state, which attributes the selector text does not name can change.</summary>
-    public List<StyleRule> StateRules => Refs().Stateful;
-
-    private sealed class RefIndex
-    {
-        public readonly Dictionary<string, List<StyleRule>> ByAttribute = new(StringComparer.Ordinal);
-        public readonly Dictionary<string, List<StyleRule>> ByClass = new(StringComparer.Ordinal);
-        public readonly Dictionary<string, List<StyleRule>> ById = new(StringComparer.Ordinal);
-        public readonly List<StyleRule> Stateful = [];
-
-        public RefIndex(RuleDatabase db)
-        {
-            foreach (StyleRule r in db.Rules)
-            {
-                var a = new HashSet<string>(StringComparer.Ordinal);
-                var c = new HashSet<string>(StringComparer.Ordinal);
-                var i = new HashSet<string>(StringComparer.Ordinal);
-                r.Selectors!.CollectDependencies(a, c, i);
-                Add(ByAttribute, a, r);
-                Add(ByClass, c, r);
-                Add(ById, i, r);
-                if ((r.Selectors.Dependencies & (SelectorDependencies.FormState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState)) != 0)
-                {
-                    Stateful.Add(r);
-                }
-            }
-        }
-
-        private static void Add(Dictionary<string, List<StyleRule>> map, HashSet<string> names, StyleRule r)
-        {
-            foreach (string n in names)
-            {
-                string k = n.AsciiLower();
-                if (!map.TryGetValue(k, out List<StyleRule>? l))
-                {
-                    map[k] = l = [];
-                }
-
-                l.Add(r);
+                return _invalidation ??= new InvalidationMap(this);
             }
         }
     }

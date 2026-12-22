@@ -243,6 +243,33 @@ public sealed class PatchedUpdateTests
     }
 
     [Fact]
+    public void Moving_nodes_with_move_before_updates_the_tree_and_records_as_a_fresh_build_would()
+    {
+        Run r = Run.Start(Page());
+        r.Q("body").MoveBefore(r.Q("#list li:nth-child(3)"), default);
+        r.Step("out of the list");
+        r.Q("#list").MoveBefore(r.Q("#list li:nth-child(5)"), r.Q("#list li:first-child"));
+        r.Step("reorder");
+        r.Q("nav").MoveBefore(r.Q("#b"), default);
+        r.Q("#h").MoveBefore(r.Q("#ed").FirstChild, default);
+        r.Step("two places");
+        r.Q(".box").MoveBefore(r.Q("#list"), default);
+        r.Step("the list itself");
+    }
+
+    // web-platform-tests dom/nodes/moveBefore/role-updates-after-move.html
+    [Fact]
+    public void A_role_that_depends_on_the_ancestors_follows_a_move()
+    {
+        Run r = Run.Start("<!DOCTYPE html><body><header id=h>x</header><section id=s aria-label=S></section></body>");
+        Assert.Contains(r.Tree.Nodes, n => n.Role == "banner");
+        r.Q("#s").MoveBefore(r.Q("#h"), default);
+        AxUpdate u = r.Step("into a section");
+        Assert.Contains("sectionheader", u.Tree.ToChromeJson(), StringComparison.Ordinal);
+        Assert.DoesNotContain(u.Tree.Nodes, n => n.Role == "banner");
+    }
+
+    [Fact]
     public void Hiding_and_showing_an_element_are_patches_that_take_its_nodes_out_and_put_them_back()
     {
         Run r = Run.Start(Page());

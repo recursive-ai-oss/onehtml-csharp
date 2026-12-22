@@ -53,6 +53,9 @@ public enum CustomElementCallbacks
 
     /// <summary><c>formStateRestoreCallback</c>.</summary>
     FormStateRestore = 128,
+
+    /// <summary><c>connectedMoveCallback</c>.</summary>
+    ConnectedMove = 256,
 }
 
 /// <summary>
@@ -170,6 +173,16 @@ public abstract class CustomElementDefinition
     /// <summary><c>disconnectedCallback</c>: the element was removed from a connected tree.</summary>
     /// <param name="element">The element.</param>
     public virtual void Disconnected(MutableNode element)
+    {
+    }
+
+    /// <summary>
+    /// <c>connectedMoveCallback</c>: the element was moved within a connected tree by <see cref="MutableNode.MoveBefore"/>. When
+    /// <see cref="Callbacks"/> does not include <see cref="CustomElementCallbacks.ConnectedMove"/>, a move queues
+    /// <see cref="Disconnected"/> then <see cref="Connected"/> instead.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    public virtual void ConnectedMove(MutableNode element)
     {
     }
 

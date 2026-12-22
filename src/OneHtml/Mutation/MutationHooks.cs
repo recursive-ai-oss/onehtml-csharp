@@ -40,6 +40,17 @@ public class MutationHooks
     }
 
     /// <summary>
+    /// The moving steps (DOM 4.2.3 "move", <see cref="MutableNode.MoveBefore"/>): runs for the moved node and then each of its shadow-including
+    /// descendants in tree order, once the node is in its new place. A move runs no removing, insertion, children changed or post-connection
+    /// steps, so a host carries per-node state (frames, focus, animations) across here. A registration with a name gets the step for matching elements only.
+    /// </summary>
+    /// <param name="moved">The moved node or one of its descendants; it has the identity it had before.</param>
+    /// <param name="oldParent">The parent the root of the moved subtree had (the same value for every node of the subtree).</param>
+    public virtual void MovingSteps(MutableNode moved, MutableNode oldParent)
+    {
+    }
+
+    /// <summary>
     /// The adopting steps (DOM 4.5 adopt), run on the hooks of the document the node moved to, for the adopted node and each of its shadow-including
     /// descendants in tree order, after <see cref="NodeAdopted"/> for the same node. <paramref name="node"/> is the node's <b>new</b> handle.
     /// </summary>

@@ -20,6 +20,7 @@ public sealed partial class MutableDocument
         FormReset,
         FormDisabled,
         FormStateRestore,
+        ConnectedMove,
     }
 
     private sealed class CeReaction(CeKind kind, CustomElementDefinition def)
@@ -1257,6 +1258,7 @@ public sealed partial class MutableDocument
             CeKind.FormReset => CustomElementCallbacks.FormReset,
             CeKind.FormDisabled => CustomElementCallbacks.FormDisabled,
             CeKind.FormStateRestore => CustomElementCallbacks.FormStateRestore,
+            CeKind.ConnectedMove => CustomElementCallbacks.ConnectedMove,
             _ => CustomElementCallbacks.None,
         };
         if ((def.CapturedCallbacks & need) == 0)
@@ -1407,6 +1409,9 @@ public sealed partial class MutableDocument
             case CeKind.Disconnected:
                 def.Disconnected(el);
                 break;
+            case CeKind.ConnectedMove:
+                def.ConnectedMove(el);
+                break;
             case CeKind.Adopted:
                 def.Adopted(el, r.Doc1!, r.Doc2!);
                 break;
@@ -1486,6 +1491,31 @@ public sealed partial class MutableDocument
             if (d._ceRemoveConnected && d.CeState(s) == CustomElementState.Custom)
             {
                 d.CeEnqueueCallback(s, CeKind.Disconnected, null);
+            }
+
+            d.CeNoteForms(s);
+        }
+
+        // DOM 4.2.3 "move" and HTML 4.13.6: connectedMoveCallback, or else disconnectedCallback then connectedCallback.
+        public override void MovingSteps(MutableNode moved, MutableNode oldParent)
+        {
+            int s = moved.Slot;
+            if (d._kind[s] != (byte)NodeKind.Element)
+            {
+                return;
+            }
+
+            if (d.CeState(s) == CustomElementState.Custom && d.IsConnectedSlot(s))
+            {
+                if ((d.CeGet(s)!.Def!.CapturedCallbacks & CustomElementCallbacks.ConnectedMove) != 0)
+                {
+                    d.CeEnqueueCallback(s, CeKind.ConnectedMove, null);
+                }
+                else
+                {
+                    d.CeEnqueueCallback(s, CeKind.Disconnected, null);
+                    d.CeEnqueueCallback(s, CeKind.Connected, null);
+                }
             }
 
             d.CeNoteForms(s);
@@ -1689,9 +1719,10 @@ public sealed partial class MutableDocument
             int root = CeTreeRoot(s);
             foreach (int n in Subtree(root))
             {
-                if (n != root && CeIsHtml(n, "form") && AttrValueOf(n, "id") == fa && CeTreeRoot(n) == root)
+                // HTML 4.10.18.3: the first element with the id decides, and it owns the control only when it is a form.
+                if (n != root && AttrValueOf(n, "id") == fa && CeTreeRoot(n) == root)
                 {
-                    return n;
+                    return CeIsHtml(n, "form") ? n : -1;
                 }
             }
 

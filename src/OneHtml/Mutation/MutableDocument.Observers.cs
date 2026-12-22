@@ -340,36 +340,7 @@ public sealed partial class MutableDocument
 
         if (observed && _moRegs is not null)
         {
-            for (int a = parent; a >= 0; a = _parent[a])
-            {
-                if (!_moRegs.TryGetValue(a, out List<MoReg>? list))
-                {
-                    continue;
-                }
-
-                // Registrations added below only go onto the removed node's list, never the one being walked.
-                foreach (MoReg reg in list.ToArray())
-                {
-                    if (!reg.Options.Subtree)
-                    {
-                        continue;
-                    }
-
-                    // A transient made from a transient keeps pointing at the registration it ultimately came from, so replacing that
-                    // registration (or disconnecting) ends the whole chain.
-                    var transient = new MoReg(this, node, reg.Observer, reg.Options, reg.Source ?? reg);
-                    if (!_moRegs.TryGetValue(node, out List<MoReg>? own))
-                    {
-                        own = [];
-                        _moRegs[node] = own;
-                    }
-
-                    own.Add(transient);
-                    reg.Observer.Transients.Add(transient);
-                    MoMarkPending(reg.Observer);
-                }
-            }
-
+            MoAddTransients(parent, node);
             if (!suppress)
             {
                 MoQueueChildList(parent, null, [node], previous, next, removedHandles);
@@ -379,6 +350,45 @@ public sealed partial class MutableDocument
         if (hooked)
         {
             FireChildrenChanged(parent);
+        }
+    }
+
+    // DOM 4.2.3 "remove" and "move": subtree observers of the old place keep watching the node until the records are delivered.
+    private void MoAddTransients(int parent, int node)
+    {
+        if (_moRegs is null)
+        {
+            return;
+        }
+
+        for (int a = parent; a >= 0; a = _parent[a])
+        {
+            if (!_moRegs.TryGetValue(a, out List<MoReg>? list))
+            {
+                continue;
+            }
+
+            // Registrations added below only go onto the removed node's list, never the one being walked.
+            foreach (MoReg reg in list.ToArray())
+            {
+                if (!reg.Options.Subtree)
+                {
+                    continue;
+                }
+
+                // A transient made from a transient keeps pointing at the registration it ultimately came from, so replacing that
+                // registration (or disconnecting) ends the whole chain.
+                var transient = new MoReg(this, node, reg.Observer, reg.Options, reg.Source ?? reg);
+                if (!_moRegs.TryGetValue(node, out List<MoReg>? own))
+                {
+                    own = [];
+                    _moRegs[node] = own;
+                }
+
+                own.Add(transient);
+                reg.Observer.Transients.Add(transient);
+                MoMarkPending(reg.Observer);
+            }
         }
     }
 

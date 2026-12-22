@@ -885,7 +885,18 @@ bool faceOk = faceDoc.IsFormAssociatedCustomElement(faceNode) && faceNode.Labels
     && RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(faceDoc, RecursiveAI.OneHtml.Css.DocumentStyles.Create(faceDoc)).Find(faceNode)?.Name.Value == "Name";
 Console.WriteLine($"formAssociatedLabel={faceOk}");
 
-return faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
+var moveDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<div id=a><p id=p></p></div><div id=b></div>");
+var moveDefinition = new MoveDefinition();
+moveDoc.CustomElements.Define(moveDefinition);
+var moveElement = moveDoc.CreateElement("x-move");
+moveDoc.Root.QuerySelector("#p").AppendChild(moveElement);
+var moveHooks = new MoveProbe();
+moveDoc.AddMutationHooks(moveHooks);
+moveDoc.Commit();
+moveDoc.Root.QuerySelector("#b").MoveBefore(moveDoc.Root.QuerySelector("#p"), default);
+bool moveOk = moveDefinition.Moves == 1 && moveHooks.Moved == 2 && moveDoc.Commit().Changes.Moved.Count == 1 && moveElement.IsConnected;
+Console.WriteLine($"move={moveOk}");
+return moveOk && faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {
@@ -954,4 +965,27 @@ internal sealed class AskBuiltinDefinition : RecursiveAI.OneHtml.Mutation.Custom
     public override RecursiveAI.OneHtml.Mutation.MutableNode Construct(RecursiveAI.OneHtml.Mutation.MutableDocument document) => document.CustomElements.ConstructHtmlElement(this);
 
     public override void AttributeChangedNs(RecursiveAI.OneHtml.Mutation.MutableNode element, string localName, string? oldValue, string? newValue, string? namespaceUri) => Uris.Add(namespaceUri);
+}
+
+internal sealed class MoveProbe : RecursiveAI.OneHtml.Mutation.MutationHooks
+{
+    public int Moved { get; private set; }
+
+    public override void MovingSteps(RecursiveAI.OneHtml.Mutation.MutableNode moved, RecursiveAI.OneHtml.Mutation.MutableNode oldParent) => Moved++;
+}
+
+internal sealed class MoveDefinition : RecursiveAI.OneHtml.Mutation.CustomElementDefinition
+{
+    public MoveDefinition()
+        : base("x-move")
+    {
+    }
+
+    public int Moves { get; private set; }
+
+    public override RecursiveAI.OneHtml.Mutation.CustomElementCallbacks Callbacks => RecursiveAI.OneHtml.Mutation.CustomElementCallbacks.ConnectedMove;
+
+    public override RecursiveAI.OneHtml.Mutation.MutableNode Construct(RecursiveAI.OneHtml.Mutation.MutableDocument document) => document.CustomElements.ConstructHtmlElement(this);
+
+    public override void ConnectedMove(RecursiveAI.OneHtml.Mutation.MutableNode element) => Moves++;
 }

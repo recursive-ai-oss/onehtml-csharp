@@ -5,7 +5,7 @@ using RecursiveAI.OneHtml.Selectors;
 
 namespace RecursiveAI.OneHtml.Css;
 
-/// <summary>Names and cache keys of the pseudo-elements that <see cref="DocumentStyles.GetPseudoStyle"/> serves.</summary>
+/// <summary>Names and cache keys of the pseudo-elements that <see cref="DocumentStyles.GetPseudoStyle(Node, PseudoElementKind)"/> serves.</summary>
 internal static class PseudoNames
 {
     public static string Of(PseudoElementKind kind) => kind switch
@@ -32,9 +32,29 @@ internal static class PseudoNames
         PseudoElementKind.Column => "column",
         PseudoElementKind.ColumnScrollMarker => "column::scroll-marker",
         PseudoElementKind.ColumnScrollMarkerGroup => "column::scroll-marker-group",
+        >= PseudoElementKind.WebkitScrollbar and <= PseudoElementKind.WebkitResizer => ScrollbarNames[kind - PseudoElementKind.WebkitScrollbar],
         >= PseudoElementKind.ScrollButtonUp and <= PseudoElementKind.ScrollButtonNext => ScrollButtonNames[kind - PseudoElementKind.ScrollButtonUp],
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
+
+    // In PseudoElementKind order.
+    private static readonly string[] ScrollbarNames =
+    [
+        "-webkit-scrollbar", "-webkit-scrollbar-thumb", "-webkit-scrollbar-track", "-webkit-scrollbar-track-piece", "-webkit-scrollbar-button",
+        "-webkit-scrollbar-corner", "-webkit-resizer",
+    ];
+
+    /// <summary>Whether a lower-cased pseudo-element name is one of the scrollbar family.</summary>
+    public static bool IsScrollbarName(string? name) => name is not null && Array.IndexOf(ScrollbarNames, name) >= 0;
+
+    /// <summary>Throws unless the kind is one of the scrollbar family.</summary>
+    public static void CheckScrollbar(PseudoElementKind kind)
+    {
+        if (kind is < PseudoElementKind.WebkitScrollbar or > PseudoElementKind.WebkitResizer)
+        {
+            throw new ArgumentException("A scrollbar state is given only with a scrollbar pseudo-element.", nameof(kind));
+        }
+    }
 
     // The direction keywords of ::scroll-button() (CSS Overflow 5), in PseudoElementKind order, and the index names built from them.
     private static readonly string[] Directions = ["up", "down", "left", "right", "block-start", "block-end", "inline-start", "inline-end", "prev", "next"];
@@ -67,6 +87,12 @@ internal static class PseudoNames
         for (int i = 1; i < parts.Length; i++)
         {
             if (parts[i] is { Kind: SimpleKind.PseudoElement, Name: "column" } && parts[i - 1] is { Kind: SimpleKind.PseudoElement, Name: "before" or "after" })
+            {
+                return [];
+            }
+
+            // The scrollbar of a details element's content box is not served either.
+            if (parts[i - 1] is { Kind: SimpleKind.PseudoElement, Name: "details-content" } && parts[i] is { Kind: SimpleKind.PseudoElement } after && IsScrollbarName(after.Name))
             {
                 return [];
             }
@@ -163,6 +189,7 @@ internal static class PseudoNames
         "-webkit-slider-runnable-track" or "-moz-range-track" => "slider-track",
         "-moz-range-progress" or "-webkit-meter-optimum-value" or "-webkit-meter-suboptimum-value" or "-webkit-meter-even-less-good-value" => "slider-fill",
         "-webkit-meter-bar" => "slider-track",
+        _ when IsScrollbarName(selectorName) => selectorName,
         _ => null,
     };
 

@@ -936,8 +936,9 @@ internal sealed class LabelContentNameRule : AriaRule
                     || s.GetPropertyValue("clip") is not ("auto" or "")
                     || s.GetPropertyValue("text-indent") is not ("0px" or "0" or "")
                     || (s.GetPropertyValue("position") is "absolute" or "fixed" && (s.GetPropertyValue("left").StartsWith('-') || s.GetPropertyValue("top").StartsWith('-')))
-                    || s.GetPropertyValue("overflow-x") is not ("visible" or "")
-                    || s.GetPropertyValue("overflow-y") is not ("visible" or "")
+                    // Replaced content is clipped to its own box by default, which hides no text.
+                    || (n.DomNode.LocalName is not ("img" or "video" or "canvas" or "iframe" or "embed" or "object")
+                        && (s.GetPropertyValue("overflow-x") is not ("visible" or "") || s.GetPropertyValue("overflow-y") is not ("visible" or "")))
                     || s.GetPropertyValue("transform") is not ("none" or "")
                     || s.GetPropertyValue("font-family").Contains("icon", StringComparison.OrdinalIgnoreCase)
                     || s.GetPropertyValue("font-family").Contains("symbol", StringComparison.OrdinalIgnoreCase)

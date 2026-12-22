@@ -383,6 +383,23 @@ public sealed class SelectorMatchOptions
     internal Node ScopeOverride;
 
     internal static SelectorMatchOptions ForScope(Node scope) => new() { Scope = scope };
+
+    /// <summary>The state of the scrollbar box being styled; none outside such a match.</summary>
+    internal Css.ScrollbarState Scrollbar { get; private init; }
+
+    // Without the bulk cache: the answers it keeps do not say which box they were found for.
+    internal SelectorMatchOptions ForScrollbar(Css.ScrollbarState scrollbar) => new()
+    {
+        Scope = Scope,
+        State = State,
+        Custom = Custom,
+        Containers = Containers,
+        Environment = Environment,
+        Scratch = Scratch,
+        TreeMap = TreeMap,
+        ScopeOverride = ScopeOverride,
+        Scrollbar = scrollbar,
+    };
 }
 
 /// <summary>Persistent bulk state for repeated matching. Not thread-safe: callers lock around its use.</summary>

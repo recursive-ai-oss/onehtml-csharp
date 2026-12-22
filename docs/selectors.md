@@ -66,6 +66,8 @@ methods); this file records what those texts leave open or what this library add
   nodes, text included, a slot's fallback content standing in for an empty nested slot. The functional form `:has-slotted(<compound-selector>)` matches a slot with a flattened assigned
   element that matches the argument (text never does); the argument is one compound, optionally chained with `+` and `~` (`:has-slotted(div + div)` matches among the light-tree siblings, as the web-platform tests expect; `:has-slotted(div > span)`, a descendant combinator and a selector list are invalid), and the specificity is a pseudo-class's plus the argument's.
   `::scroll-button(<direction> | *)` takes the ten direction keywords of CSS Overflow 5 or `*` and is otherwise invalid.
+- The scrollbar pseudo-classes (`:horizontal`, `:window-inactive` and the rest) and what may follow `::-webkit-scrollbar` and its family are
+  described in `cascade.md`.
 - The column combinator `||` parses and never matches.
 - Limits, checked while parsing and before allocating: 65,536 characters; nesting of `:is/:where/:not/:has/:nth-… of`
   16; 128 compounds per complex selector; 4,096 complex selectors per list; 16,384 simple selectors. Exceeding one

@@ -20,7 +20,7 @@ public enum PseudoElementKind : byte
     /// <summary><c>::marker</c>.</summary>
     Marker = 2,
 
-    /// <summary><c>::selection</c>, the highlight of selected content (CSS Pseudo-Elements 4 section 3). Only the highlight properties apply; see <see cref="DocumentStyles.GetPseudoStyle"/>.</summary>
+    /// <summary><c>::selection</c>, the highlight of selected content (CSS Pseudo-Elements 4 section 3). Only the highlight properties apply; see <see cref="DocumentStyles.GetPseudoStyle(Node, PseudoElementKind)"/>.</summary>
     Selection = 3,
 
     /// <summary><c>::placeholder</c>, the placeholder text of an <c>input</c> or <c>textarea</c> that has a <c>placeholder</c> attribute.</summary>
@@ -130,6 +130,31 @@ public enum PseudoElementKind : byte
 
     /// <summary><c>::column::scroll-marker-group</c> (CSS Multicol 2), the group of the column scroll markers of a multicol container. Inherits like <see cref="ColumnScrollMarker"/>.</summary>
     ColumnScrollMarkerGroup = 31,
+
+    /// <summary>
+    /// <c>::-webkit-scrollbar</c>, the scrollbar of a scroll container (non-standard; Chrome's behaviour). Like the other scrollbar pseudo-elements it
+    /// may be asked of any element, inherits from that element, and has a style only when a rule styles it. One element has several scrollbar boxes that
+    /// differ by orientation, position and pointer state, which <see cref="DocumentStyles.GetPseudoStyle(Node, PseudoElementKind, ScrollbarState)"/> takes.
+    /// </summary>
+    WebkitScrollbar = 32,
+
+    /// <summary><c>::-webkit-scrollbar-thumb</c>, the draggable part of the track.</summary>
+    WebkitScrollbarThumb = 33,
+
+    /// <summary><c>::-webkit-scrollbar-track</c>, the track.</summary>
+    WebkitScrollbarTrack = 34,
+
+    /// <summary><c>::-webkit-scrollbar-track-piece</c>, the part of the track on one side of the thumb.</summary>
+    WebkitScrollbarTrackPiece = 35,
+
+    /// <summary><c>::-webkit-scrollbar-button</c>, a button at an end of the scrollbar.</summary>
+    WebkitScrollbarButton = 36,
+
+    /// <summary><c>::-webkit-scrollbar-corner</c>, the square where the two scrollbars meet.</summary>
+    WebkitScrollbarCorner = 37,
+
+    /// <summary><c>::-webkit-resizer</c>, the drag handle of a resizable element.</summary>
+    WebkitResizer = 38,
 }
 
 /// <summary>Why a restyle recomputed every style instead of only those a change could reach.</summary>
@@ -199,6 +224,9 @@ public sealed class DocumentStyles
     // ChangedElements of a view whose overlay has been merged with the ones below it.
     private int[]? _changed;
     private readonly PseudoStyleCache _pseudo = new();
+
+    // Scrollbar boxes asked for with a state; the stateless ones are in _pseudo.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(long, ScrollbarState), ComputedStyle?> _scrollbars = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<long, ComputedStyle?> _highlights = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _highlightNames = new(StringComparer.Ordinal);
 
@@ -555,6 +583,46 @@ public sealed class DocumentStyles
         }
 
         return _pseudo.GetOrAdd(key, built);
+    }
+
+    /// <summary>
+    /// The computed style of one box of an element's custom scrollbar (the <c>::-webkit-scrollbar</c> family and <c>::-webkit-resizer</c>; non-standard,
+    /// Chrome's behaviour). <paramref name="state"/> says which box is asked about: the scrollbar pseudo-classes written after the pseudo-element match
+    /// by it, <c>:enabled</c> matching unless <see cref="ScrollbarState.Disabled"/> is set. It is supplied by the host, which lays the scrollbar out;
+    /// it is not part of the <see cref="StyleContext"/>, and pseudo-classes written before the pseudo-element still match the element itself.
+    /// With <see cref="ScrollbarState.None"/> this is <see cref="GetPseudoStyle(Node, PseudoElementKind)"/>.
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="kind"><see cref="PseudoElementKind.WebkitScrollbar"/> to <see cref="PseudoElementKind.WebkitResizer"/>.</param>
+    /// <param name="state">The state of the box.</param>
+    /// <returns>The style, or null when no rule styles that box.</returns>
+    /// <exception cref="ArgumentException">The node is not an element of this document, or a state is given for a kind that is not a scrollbar kind.</exception>
+    public ComputedStyle? GetPseudoStyle(Node element, PseudoElementKind kind, ScrollbarState state)
+    {
+        if (state == ScrollbarState.None)
+        {
+            return GetPseudoStyle(element, kind);
+        }
+
+        PseudoNames.CheckScrollbar(kind);
+        if (element.IsNull || !ReferenceEquals(element.Document, _doc) || !element.IsElement)
+        {
+            throw new ArgumentException("The node is not an element of this document.", nameof(element));
+        }
+
+        if (_engine.NoRuleStyles(kind))
+        {
+            return null;
+        }
+
+        (long, ScrollbarState) key = (PseudoNames.Key(element.Index, kind), state);
+        if (_scrollbars.TryGetValue(key, out ComputedStyle? cached))
+        {
+            return cached;
+        }
+
+        ComputedStyle? built = _engine.ComputePseudo(element, PseudoNames.Of(kind), StyleOf(element.Index), _match.ForScrollbar(state));
+        return _scrollbars.GetOrAdd(key, built);
     }
 
     /// <summary>

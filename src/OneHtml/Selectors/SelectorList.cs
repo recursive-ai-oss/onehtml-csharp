@@ -111,6 +111,8 @@ internal enum PseudoKind : byte
     Muted,
     VolumeLocked,
     Visited,
+    ScrollbarState,
+    ScrollbarEnabled,
 }
 
 /// <summary>One simple selector. A single class with a kind keeps the matcher a flat switch.</summary>
@@ -118,6 +120,9 @@ internal sealed class Simple
 {
     public SimpleKind Kind;
     public PseudoKind Pseudo;
+
+    /// <summary>The state a <see cref="PseudoKind.ScrollbarState"/> pseudo-class asks for.</summary>
+    public Css.ScrollbarState ScrollbarFlag;
     public NthKind Nth;
     public LogicalKind Logical;
     public AttrOp Op;

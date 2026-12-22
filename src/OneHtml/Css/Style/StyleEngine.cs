@@ -815,10 +815,7 @@ internal sealed class StyleEngine
     {
         if (pseudo)
         {
-            foreach (List<RuleSel> bucket in candidates)
-            {
-                SelectorMatcher.FilterMatchingPseudo(el, bucket, options, matched);
-            }
+            SelectorMatcher.FilterMatchingPseudo(el, candidates, options, matched);
         }
         else
         {
@@ -1151,12 +1148,12 @@ internal sealed class StyleEngine
         // ::first-line and ::first-letter take a limited set of properties.
         int formatted = pseudo == "first-line" ? 1 : pseudo == "first-letter" ? 2 : 0;
         CascadeScratch s = GetScratch();
-        s.Candidates.Clear();
+        s.Buckets.Clear();
         s.Matched.Clear();
         s.AttrHost.Clear();
-        index?.Collect(el, s.Candidates);
+        index?.Collect(el, s.Buckets);
         bool scopedPseudo = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
-        if (s.Candidates.Count == 0 && !inherits && !scopedPseudo)
+        if (s.Buckets.Count == 0 && !inherits && !scopedPseudo)
         {
             return null;
         }
@@ -1168,12 +1165,12 @@ internal sealed class StyleEngine
         {
             lock (bulk)
             {
-                SelectorMatcher.FilterMatchingPseudo(el, s.Candidates, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
+                SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
             }
         }
         else
         {
-            SelectorMatcher.FilterMatchingPseudo(el, s.Candidates, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
+            SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
         }
 
         if (scopedPseudo)

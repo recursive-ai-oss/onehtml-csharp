@@ -241,6 +241,11 @@ internal sealed class ComplexSelector
     public int Id;
 
     public SelectorKey Key;
+
+    private uint[]? _ancestors;
+
+    /// <summary>See <see cref="AncestorFilter.RequiredOf"/>; found on first use of the parsed selector and kept.</summary>
+    public uint[] AncestorNames => _ancestors ??= AncestorFilter.RequiredOf(this);
 }
 
 /// <summary>

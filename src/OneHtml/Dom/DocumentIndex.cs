@@ -15,6 +15,7 @@ internal sealed class DocumentIndex
     private SiblingTable? _siblings;
     private SiblingTable? _types;
     private FormTables? _forms;
+    private Selectors.AncestorFilter? _ancestors;
 
     public DocumentIndex(Document doc) => _doc = doc;
 
@@ -82,6 +83,9 @@ internal sealed class DocumentIndex
     public SiblingTable Types => _types ?? Publish(ref _types, BuildSiblings(true));
 
     public FormTables Forms => _forms ?? Publish(ref _forms, FormTables.Build(_doc));
+
+    /// <summary>The names on each element's ancestors, for rejecting descendant selectors early.</summary>
+    public Selectors.AncestorFilter Ancestors => _ancestors ?? Publish(ref _ancestors, new Selectors.AncestorFilter(_doc));
 
     private static T Publish<T>(ref T? field, T built)
         where T : class

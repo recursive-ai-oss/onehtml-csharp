@@ -737,7 +737,7 @@ internal static class KeyframeResolver
         {
             if (!expansions.TryGetValue(d, out ShorthandExpansion? ex))
             {
-                SubstitutionResult sub = VarSubstitution.Substitute(d.FullValue, style.CustomProperties);
+                SubstitutionResult sub = VarSubstitution.Substitute(d.FullValue, style.Custom.Values);
                 ex = sub.IsValid && !VarSubstitution.ContainsVar(sub.Value) ? Shorthands.Expand(shorthand, sub.Value) : null;
                 if (ex is not null && ex.Status != ShorthandStatus.Expanded)
                 {
@@ -766,7 +766,7 @@ internal static class KeyframeResolver
             return;
         }
 
-        SubstitutionResult r = VarSubstitution.Substitute(v.Tokens, style.CustomProperties);
+        SubstitutionResult r = VarSubstitution.Substitute(v.Tokens, style.Custom.Values);
         if (!r.IsValid)
         {
             into[slot] = unset;

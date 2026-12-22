@@ -735,7 +735,7 @@ internal static class ContainerEvaluator
         ComponentValueList list = CssTree.ParseComponentValueList(text).Values;
         if (VarSubstitution.ContainsVar(list))
         {
-            SubstitutionResult sub = VarSubstitution.Substitute(list, style.CustomProperties);
+            SubstitutionResult sub = VarSubstitution.Substitute(list, style.Custom.Values);
             if (!sub.IsValid)
             {
                 return null;
@@ -834,7 +834,7 @@ internal static class ContainerEvaluator
         list = CssTree.ParseComponentValueList(resolved).Values;
         if (VarSubstitution.ContainsVar(list))
         {
-            SubstitutionResult sub = VarSubstitution.Substitute(list, style.CustomProperties);
+            SubstitutionResult sub = VarSubstitution.Substitute(list, style.Custom.Values);
             if (!sub.IsValid)
             {
                 return false;
@@ -890,7 +890,7 @@ internal static class ContainerEvaluator
         ComponentValueList list = CssTree.ParseComponentValueList(query).Values;
         if (VarSubstitution.ContainsVar(list))
         {
-            SubstitutionResult sub = VarSubstitution.Substitute(list, style.CustomProperties);
+            SubstitutionResult sub = VarSubstitution.Substitute(list, style.Custom.Values);
             if (!sub.IsValid)
             {
                 return Tri.Unknown;

@@ -570,6 +570,11 @@ all for attributes none of them reads (`class`, `style`, `data-*`, `aria-*`, lin
 `::slotted()`, `::part()` or `:has-slotted()`, and any selector reaching beyond the element in a document with shadow
 roots, is compared for every element.
 
+Those pseudo-classes also read what an element holds, so an insert, removal, move or text change follows them too: for every
+element when a form control (or a custom element, which may be form-associated) came, went or moved, or the text of a
+`textarea`, `select`, `option` or `output` changed; and under an element with an automatic direction (`dir=auto`, `bdi`) when
+text or children below it changed.
+
 With a `:has()` rule, a change of tree shape is followed the same way: from the anchors above (and beside) what changed,
 along the combinators that follow the `:has()`.
 

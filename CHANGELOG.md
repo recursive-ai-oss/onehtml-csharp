@@ -21,6 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A restyle after inserting, removing or moving nodes, or editing text, now re-checks form-state pseudo-classes (`form:invalid`, `:default`, `:indeterminate`, `:placeholder-shown` on a `textarea`) and `:dir()` under an automatic direction.
 - `stop-color`, `stop-opacity` and `column-width` have their initial values (`black`, `1`, `auto`) and do not inherit, and the placeholder `background-tbd` is no longer listed as a property.
 - The user-agent sheet gives the text of form controls its system color (`buttontext` on buttons, `fieldtext` in fields), as Chrome does, instead of the color of the surrounding text.
 - Computed styles kept across a restyle no longer keep the earlier style rules and document in memory. A page whose sheets change often, or one with shadow roots that changes its tree, grew by the size of its rule set at every restyle.

@@ -15,7 +15,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   It checks the input against the pinned SHA-256, is deterministic, and records commit and date in the generated file.
   The fetch commands are in the script's header. `tools/generate-css-colors.py` does the same for the named-color
   table of CSS Color 4 (`Generated/NamedColors.g.cs`).
-- **Content.** 822 properties, of which 170 are shorthands, 64 are logical-property members (20 logical groups), and 64
+- **Content.** 828 properties, of which 172 are shorthands, 64 are logical-property members (20 logical groups), and 64
   are legacy aliases. Each entry has its name, inheritance (yes, no, "see longhands", unspecified), initial value as
   text, applies-to, percentages, computed-value text, value syntax, alias target, longhands, reset-only longhands
   and logical group. The initial value is parsed to component values on first use.
@@ -28,13 +28,15 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
     and the others the generator reports with `PropertyInitialKind.SeeLonghands`;
   - *depends on the user agent* (1): `font-family`;
   - *not defined for shorthand properties* (1): `marker`;
-  - *missing in the source* (73): the `-webkit-` aliases of the flexbox, animation, transition, transform, mask, box
-    and appearance properties, and `column-width`, `font-stretch`, `grid-column-gap`, `grid-gap`, `grid-row-gap`,
-    `stop-color`, `stop-opacity`, `word-wrap`.
+  - *missing in the source* (67): the `-webkit-` aliases of the flexbox, animation, transition, transform, mask, box
+    and appearance properties, and `flow-tolerance`, `font-stretch`, `grid-column-gap`, `grid-gap`, `grid-row-gap`,
+    `word-wrap`.
   `PropertyTable.All.Where(p => p.InitialKind != PropertyInitialKind.Value)` lists them.
 - **Rows the extract lacks.** `tools/generate-css-properties.py` adds four rows (`OVERRIDES`): `flow-tolerance` (an alias of `fit-tolerance`),
   `grid-lanes-direction`, `grid-lanes-pack` and the `grid-lanes` shorthand. Their sources are CSS Grid Layout 3 and the tentative
-  web-platform-tests parsing files; the generated table's header says so.
+  web-platform-tests parsing files; the generated table's header says so. Rows whose extract entry lacks an initial value or an inheritance
+  (`stop-color`, `stop-opacity`, `column-width`) get it from the defining specification (`PROPERTY_PATCHES`), and the draft's
+  `background-tbd` placeholder is left out.
 - **Typed properties.** 37 properties have a typed parser (`TypedProperties.IsTyped`): the accessibility set
   (`display`, `visibility`, `content`, `color` and the other color properties, `background-image`, `opacity`, `font-size`,
   `font-weight`, `font-style`, `font-family`, `outline-*`, `clip`, `clip-path`, `position` (the five keywords and `running(<custom-ident>)`, see `cascade.md`) and the offsets,

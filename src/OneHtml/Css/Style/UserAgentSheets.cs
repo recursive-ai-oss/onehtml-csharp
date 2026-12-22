@@ -23,6 +23,10 @@ internal static class UserAgentSheets
         textarea, input:is([type=date i], [type=time i], [type=datetime-local i], [type=month i], [type=week i]) { font-family: monospace; }
         label, input, select, button { cursor: default; }
 
+        /* The text of a control is the system colour, not the colour around it; only a file input inherits. */
+        input:not([type=file i]), textarea, select { color: fieldtext; }
+        input:is([type=button i], [type=submit i], [type=reset i], [type=color i]), button { color: buttontext; }
+
         input:not(:is([type=button i], [type=submit i], [type=reset i], [type=checkbox i], [type=radio i], [type=range i], [type=color i], [type=file i], [type=image i], [type=hidden i])) {
           background-color: rgb(255, 255, 255); border: 2px inset rgb(118, 118, 118); padding: 1px 2px; overflow: clip; cursor: text;
         }
@@ -94,7 +98,7 @@ internal static class UserAgentSheets
         ::scroll-button(*) {
           letter-spacing: initial; word-spacing: initial; line-height: initial; text-transform: initial; text-indent: initial; text-shadow: initial;
           appearance: auto; text-align: center; display: inline-block; box-sizing: border-box; align-content: center;
-          font: 13.3333px Arial; cursor: default; background-color: rgb(239, 239, 239); border: 2px outset rgb(0, 0, 0); padding: 1px 6px;
+          font: 13.3333px Arial; cursor: default; color: buttontext; background-color: rgb(239, 239, 239); border: 2px outset rgb(0, 0, 0); padding: 1px 6px;
         }
         ::scroll-button(*):disabled { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
 

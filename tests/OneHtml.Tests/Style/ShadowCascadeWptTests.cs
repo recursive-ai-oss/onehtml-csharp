@@ -899,7 +899,8 @@ public class ShadowCascadeWptTests
 
         var q = new ShadowPage("<!doctype html><style>:root{color:red} ::part(test):is(:focus){color:green}</style><div id=host></div>");
         MutableNode root = q.Attach(q.El("host"), "<button id=b part=test>Should be green on focus</button>", ShadowRootMode.Closed);
-        Assert.Equal(ShadowPage.Red, q.Prop("b", "color"));
+        // A button has its own system colour, so only the rule under test can make it green.
+        Assert.NotEqual(ShadowPage.Green, q.Prop("b", "color"));
         (Document doc, _, WorkingSnapshot snap) = q.Compute();
         Node b = snap.ToNode(q.El("b"));
         DocumentStyles focused = DocumentStyles.Create(doc, new StyleContext { Focus = b });

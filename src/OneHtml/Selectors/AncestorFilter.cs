@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using RecursiveAI.OneHtml.Dom;
+
+namespace RecursiveAI.OneHtml.Selectors;
+
+/// <summary>
+/// For each element of one immutable snapshot, a 256-bit set of hashes of the ids, classes and type names of its ancestors
+/// (a shadow root's host counts as an ancestor of the tree inside it). A selector such as <c>.menu a</c> needs <c>menu</c>
+/// on some ancestor of its subject, so an element whose set lacks the bit cannot match and no ancestor is visited. The set can
+/// only claim too much (hashes collide, names are folded to lower case), so it rejects and never accepts.
+/// </summary>
+/// <remarks>
+/// Built on first use, in blocks of <see cref="BlockSize"/> nodes, so that restyling a few elements of a large document pays for
+/// those elements and their ancestors only. Safe to use from any number of threads: two that race compute the same bits.
+/// </remarks>
+internal sealed class AncestorFilter
+{
+    private const int BlockShift = 6;
+    private const int BlockSize = 1 << BlockShift;
+    private const int Words = 4;
+
+    private const uint IdSalt = 0x9E3779B9;
+    private const uint ClassSalt = 0x85EBCA6B;
+    private const uint TagSalt = 0xC2B2AE35;
+
+    /// <summary>The most names asked of one selector.</summary>
+    private const int MaxHashes = 4;
+
+    private sealed class Block
+    {
+        public long Done;
+        public readonly ulong[] Bits = new ulong[BlockSize * Words];
+    }
+
+    private readonly Document _doc;
+    private readonly Block?[] _blocks;
+
+    public AncestorFilter(Document doc)
+    {
+        _doc = doc;
+        _blocks = new Block?[(doc.Arena.Count >> BlockShift) + 1];
+    }
+
+    /// <summary>The hashes a selector requires of its subject's ancestors; empty when it requires none.</summary>
+    public static uint[] RequiredOf(ComplexSelector selector)
+    {
+        Span<uint> found = stackalloc uint[MaxHashes];
+        int count = 0;
+
+        // Ids first, then classes, then types: the rarer the name, the more elements it rules out.
+        for (int pass = 0; pass < 3 && count < MaxHashes; pass++)
+        {
+            SimpleKind kind = pass == 0 ? SimpleKind.Id : pass == 1 ? SimpleKind.Class : SimpleKind.Type;
+
+            // A compound followed by a child or descendant combinator matches a strict ancestor of the subject, whatever
+            // sibling steps lie between: siblings have the same ancestors.
+            for (int k = selector.Combs.Length - 1; k >= 0 && count < MaxHashes; k--)
+            {
+                if (selector.Combs[k] is not (Combinator.Child or Combinator.Descendant))
+                {
+                    continue;
+                }
+
+                foreach (Simple part in selector.Compounds[k].Parts)
+                {
+                    if (part.Kind != kind || count >= MaxHashes || (kind == SimpleKind.Type && part.Name == "*"))
+                    {
+                        continue;
+                    }
+
+                    found[count++] = Hash(part.Name, kind == SimpleKind.Id ? IdSalt : kind == SimpleKind.Class ? ClassSalt : TagSalt);
+                }
+            }
+        }
+
+        return count == 0 ? [] : found[..count].ToArray();
+    }
+
+    /// <summary>False when some required name is on no ancestor of the element.</summary>
+    public bool MayMatch(int element, uint[] required)
+    {
+        Block block = Ensure(element);
+        int at = (element & (BlockSize - 1)) * Words;
+        foreach (uint hash in required)
+        {
+            if ((block.Bits[at + (int)((hash >> 6) & (Words - 1))] & (1UL << (int)(hash & 63))) == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // FNV-1a over the ASCII-lowered name; the salt keeps a class apart from a type or an id of the same spelling.
+    private static uint Hash(ReadOnlySpan<char> name, uint salt)
+    {
+        uint h = 2166136261 ^ salt;
+        foreach (char c in name)
+        {
+            h = (h ^ (char.IsAsciiLetterUpper(c) ? (uint)(c | 0x20) : c)) * 16777619;
+        }
+
+        return h ^ (h >> 15);
+    }
+
+    private Block BlockOf(int node)
+    {
+        ref Block? slot = ref _blocks[node >> BlockShift];
+        return Volatile.Read(ref slot) ?? Interlocked.CompareExchange(ref slot, new Block(), null) ?? slot!;
+    }
+
+    private bool IsDone(int node, out Block block)
+    {
+        block = BlockOf(node);
+        return (Volatile.Read(ref block.Done) & (1L << (node & (BlockSize - 1)))) != 0;
+    }
+
+    // The element that stands above a node for matching: its parent element, or the host of the shadow root that is its parent.
+    private static int Above(Arena a, int node)
+    {
+        int p = a.Parent[node];
+        if (p < 0)
+        {
+            return -1;
+        }
+
+        return a.Kind[p] == (byte)NodeKind.Element ? p : a.Kind[p] == (byte)NodeKind.ShadowRoot ? a.Aux[p] : -1;
+    }
+
+    private Block Ensure(int element)
+    {
+        if (IsDone(element, out Block block))
+        {
+            return block;
+        }
+
+        // Up to the nearest element already computed, then down again: a loop, so depth never reaches the call stack.
+        Arena a = _doc.Arena;
+        var pending = new List<int> { element };
+        for (int p = Above(a, element); p >= 0 && !IsDone(p, out _); p = Above(a, p))
+        {
+            pending.Add(p);
+        }
+
+        Span<ulong> bits = stackalloc ulong[Words];
+        for (int i = pending.Count - 1; i >= 0; i--)
+        {
+            int node = pending[i];
+            bits.Clear();
+            int parent = Above(a, node);
+            if (parent >= 0)
+            {
+                Block from = BlockOf(parent);
+                from.Bits.AsSpan((parent & (BlockSize - 1)) * Words, Words).CopyTo(bits);
+                AddNamesOf(parent, bits);
+            }
+
+            block = BlockOf(node);
+            bits.CopyTo(block.Bits.AsSpan((node & (BlockSize - 1)) * Words, Words));
+            Interlocked.Or(ref block.Done, 1L << (node & (BlockSize - 1)));
+        }
+
+        return block;
+    }
+
+    private void AddNamesOf(int element, Span<ulong> bits)
+    {
+        var node = new Node(_doc, element);
+        Set(bits, Hash(node.LocalName, TagSalt));
+        int at = node.FindAttr(N.Id);
+        if (at >= 0)
+        {
+            Set(bits, Hash(node.AttrValue(at), IdSalt));
+        }
+
+        at = node.FindAttr(N.Class);
+        if (at < 0)
+        {
+            return;
+        }
+
+        ReadOnlySpan<char> value = node.AttrValue(at);
+        int i = 0;
+        while (i < value.Length)
+        {
+            while (i < value.Length && value[i] is ' ' or '\t' or '\n' or '\f' or '\r')
+            {
+                i++;
+            }
+
+            int start = i;
+            while (i < value.Length && value[i] is not (' ' or '\t' or '\n' or '\f' or '\r'))
+            {
+                i++;
+            }
+
+            if (i > start)
+            {
+                Set(bits, Hash(value[start..i], ClassSalt));
+            }
+        }
+    }
+
+    private static void Set(Span<ulong> bits, uint hash) => bits[(int)((hash >> 6) & (Words - 1))] |= 1UL << (int)(hash & 63);
+}

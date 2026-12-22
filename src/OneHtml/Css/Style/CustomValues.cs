@@ -68,6 +68,88 @@ internal sealed class CustomValues : IReadOnlyDictionary<string, string>
         }
     }
 
+    // The two tables last found to hold the same names and values on this thread. After the rules are gathered again every
+    // element compares a set built on the old table with one built on the new, so one comparison answers for all of them.
+    [ThreadStatic]
+    private static Dictionary<string, string>? t_tableA;
+
+    [ThreadStatic]
+    private static Dictionary<string, string>? t_tableB;
+
+    /// <summary>Whether both sets hold the same names with the same values.</summary>
+    public bool SameAs(CustomValues other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (Count != other.Count)
+        {
+            return false;
+        }
+
+        if (SameTable(_table, other._table))
+        {
+            // Over equal tables only a changed name can differ.
+            return ChangesAgree(this, other) && ChangesAgree(other, this);
+        }
+
+        foreach (KeyValuePair<string, string> kv in this)
+        {
+            if (!other.TryGetValue(kv.Key, out string? value) || !string.Equals(value, kv.Value, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool ChangesAgree(CustomValues from, CustomValues to)
+    {
+        if (from._changes is null)
+        {
+            return true;
+        }
+
+        foreach (string name in from._changes.Keys)
+        {
+            bool here = from.TryGetValue(name, out string? a);
+            if (here != to.TryGetValue(name, out string? b) || (here && !string.Equals(a, b, StringComparison.Ordinal)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SameTable(Dictionary<string, string> a, Dictionary<string, string> b)
+    {
+        if (ReferenceEquals(a, b) || (ReferenceEquals(a, t_tableA) && ReferenceEquals(b, t_tableB)))
+        {
+            return true;
+        }
+
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        foreach (KeyValuePair<string, string> kv in a)
+        {
+            if (!b.TryGetValue(kv.Key, out string? value) || !string.Equals(value, kv.Value, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        t_tableA = a;
+        t_tableB = b;
+        return true;
+    }
+
     public bool ContainsKey(string key) => TryGetValue(key, out _);
 
     public bool TryGetValue(string key, [MaybeNullWhen(false)] out string value)

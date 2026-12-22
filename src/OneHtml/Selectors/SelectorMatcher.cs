@@ -224,6 +224,7 @@ internal static class SelectorMatcher
     {
         MatchCtx c = CreateForFilter(element, options);
         Filter(ref c, element.Index, candidates, matched, false);
+        ReturnFailed(ref c);
     }
 
     /// <summary>As the flat overload, over the rule index's buckets as they are, so no candidate is copied.</summary>
@@ -235,6 +236,8 @@ internal static class SelectorMatcher
         {
             Filter(ref c, element.Index, bucket, matched, skipDynamic);
         }
+
+        ReturnFailed(ref c);
     }
 
     private static MatchCtx CreateForFilter(Node element, SelectorMatchOptions? options)
@@ -252,9 +255,35 @@ internal static class SelectorMatcher
         return c;
     }
 
+    // A match without a caller's scratch borrows the thread's failure memo, so a pass over the candidates of one element
+    // does not allocate a set. It is taken out while in use: a match started inside this one gets its own.
+    private const int MaxSpareCapacity = 4096;
+
+    [ThreadStatic]
+    private static HashSet<(int, int, int)>? t_failed;
+
+    private static HashSet<(int Selector, int Compound, int Element)> RentFailed()
+    {
+        HashSet<(int, int, int)> set = t_failed ?? [];
+        t_failed = null;
+        set.Clear();
+        return set;
+    }
+
+    private static void ReturnFailed(ref MatchCtx c)
+    {
+        // A set that grew large is dropped rather than held by the thread.
+        if (c.Scratch is null && c.Failed is { } set && set.EnsureCapacity(0) <= MaxSpareCapacity)
+        {
+            t_failed = set;
+            c.Failed = null;
+        }
+    }
+
     private static void Filter(ref MatchCtx c, int el, List<Css.RuleSel> candidates, List<Css.RuleSel> matched, bool skipDynamic)
     {
         bool roots = c.Doc.Shadow.HasRoots;
+        AncestorFilter? ancestors = null;
         for (int i = 0; i < candidates.Count; i++)
         {
             Css.RuleSel rs = candidates[i];
@@ -263,8 +292,13 @@ internal static class SelectorMatcher
                 continue;
             }
 
-            ResetBacktracking(ref c);
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
+            if (LacksAncestor(ref c, sel, el, ref ancestors))
+            {
+                continue;
+            }
+
+            ResetBacktracking(ref c);
             if (roots && !EnterScope(ref c, rs.Rule, sel, el))
             {
                 continue;
@@ -275,6 +309,20 @@ internal static class SelectorMatcher
                 matched.Add(rs);
             }
         }
+    }
+
+    // True when the selector needs a name on an ancestor that no ancestor of the subject has. A live tree changes under the
+    // names, so it is matched in full.
+    private static bool LacksAncestor(ref MatchCtx c, ComplexSelector sel, int el, ref AncestorFilter? ancestors)
+    {
+        uint[] required = sel.AncestorNames;
+        if (required.Length == 0 || c.Doc.IsLive)
+        {
+            return false;
+        }
+
+        ancestors ??= c.Doc.Index.Ancestors;
+        return !ancestors.MayMatch(el, required);
     }
 
     /// <summary>
@@ -378,14 +426,44 @@ internal static class SelectorMatcher
     /// </summary>
     internal static void FilterMatchingPseudo(Node element, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched, int buttonKind = -1)
     {
+        MatchCtx c = CreateForPseudo(element, options, buttonKind);
+        AncestorFilter? ancestors = null;
+        FilterPseudo(ref c, element.Index, candidates, matched, ref ancestors);
+        ReturnFailed(ref c);
+    }
+
+    /// <summary>As the flat overload, over the rule index's buckets as they are, so no candidate is copied.</summary>
+    internal static void FilterMatchingPseudo(Node element, List<List<Css.RuleSel>> buckets, SelectorMatchOptions? options, List<Css.RuleSel> matched, int buttonKind = -1)
+    {
+        MatchCtx c = CreateForPseudo(element, options, buttonKind);
+        AncestorFilter? ancestors = null;
+        foreach (List<Css.RuleSel> bucket in buckets)
+        {
+            FilterPseudo(ref c, element.Index, bucket, matched, ref ancestors);
+        }
+
+        ReturnFailed(ref c);
+    }
+
+    private static MatchCtx CreateForPseudo(Node element, SelectorMatchOptions? options, int buttonKind)
+    {
         MatchCtx c = Create(element, options, false);
         c.IgnoreTrailingPseudo = true;
         c.ButtonKindPlusOne = buttonKind + 1;
-        int el = element.Index;
+        return c;
+    }
+
+    private static void FilterPseudo(ref MatchCtx c, int el, List<Css.RuleSel> candidates, List<Css.RuleSel> matched, ref AncestorFilter? ancestors)
+    {
         bool roots = c.Doc.Shadow.HasRoots;
         foreach (Css.RuleSel rs in candidates)
         {
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
+            if (LacksAncestor(ref c, sel, el, ref ancestors))
+            {
+                continue;
+            }
+
             ResetBacktracking(ref c);
             if (roots && !EnterScope(ref c, rs.Rule, sel, el))
             {
@@ -683,7 +761,7 @@ internal static class SelectorMatcher
         if (++c.Steps > MemoThreshold)
         {
             c.UseMemo = true;
-            c.Failed ??= c.Scratch?.TakeFailed() ?? [];
+            c.Failed ??= c.Scratch?.TakeFailed() ?? RentFailed();
         }
 
         bool r = MatchFrom(ref c, s, i, el);

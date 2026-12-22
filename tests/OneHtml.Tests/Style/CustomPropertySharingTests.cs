@@ -14,6 +14,38 @@ namespace RecursiveAI.OneHtml.Tests.Style;
 public class CustomPropertySharingTests
 {
     [Fact]
+    public void Comparing_two_sets_agrees_with_comparing_their_contents()
+    {
+        var random = new Random(11);
+        for (int run = 0; run < 200; run++)
+        {
+            // Two roots that may or may not hold the same table, each with its own chain of small changes.
+            var roots = new Dictionary<string, string?>(StringComparer.Ordinal);
+            for (int i = 0; i < 40; i++)
+            {
+                roots["--p" + i] = "v" + random.Next(3);
+            }
+
+            CustomValues first = CustomValues.Empty.With(roots);
+            if (random.Next(3) == 0)
+            {
+                roots["--p" + random.Next(40)] = "w";
+            }
+
+            CustomValues[] sets = [first, random.Next(2) == 0 ? first : CustomValues.Empty.With(roots)];
+            for (int step = 0; step < 12; step++)
+            {
+                int which = random.Next(2);
+                string name = "--p" + random.Next(random.Next(2) == 0 ? 3 : 44);
+                sets[which] = sets[which].With(new() { [name] = random.Next(4) == 0 ? null : "v" + random.Next(3) });
+                bool equal = sets[0].OrderBy(k => k.Key, StringComparer.Ordinal).SequenceEqual(sets[1].OrderBy(k => k.Key, StringComparer.Ordinal));
+                Assert.Equal(equal, sets[0].SameAs(sets[1]));
+                Assert.Equal(equal, sets[1].SameAs(sets[0]));
+            }
+        }
+    }
+
+    [Fact]
     public void A_derived_set_reads_like_a_copied_dictionary()
     {
         var random = new Random(7);

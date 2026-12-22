@@ -590,9 +590,9 @@ public sealed class RegisteredProperty
                     return null;
                 }
 
-                if (c.IsCurrentColor)
+                if (c.DependsOnCurrentColor)
                 {
-                    return independentOnly ? null : "currentcolor";
+                    return independentOnly ? null : c.ToCss();
                 }
 
                 return ComputedStyle.Concrete(c).ToCss();

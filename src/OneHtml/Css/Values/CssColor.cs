@@ -60,18 +60,28 @@ public enum ColorKind : byte
 
     /// <summary>The <c>currentcolor</c> keyword; resolve it with <see cref="CssColor.Resolve"/>.</summary>
     CurrentColor,
+
+    /// <summary>
+    /// A color function that depends on <c>currentcolor</c>: a <c>color-mix()</c> or a relative color with it as an argument, at any depth
+    /// (CSS Color 5 sections 10.1 and 10.2). The computed value is the function; resolve it per element with <see cref="CssColor.Resolve"/>.
+    /// </summary>
+    CurrentColorFunction,
 }
 
 /// <summary>
 /// A CSS color (CSS Color 4): components in a <see cref="ColorSpace"/>, alpha, and the per-component "missing"
 /// (<c>none</c>) flags. Colors written as hex, a named color, <c>rgb()</c>, <c>hsl()</c> or <c>hwb()</c> are stored as
-/// sRGB and serialize in the legacy <c>rgb()</c> form (§15.2).
+/// sRGB and serialize in the legacy <c>rgb()</c> form (§15.2). A <c>color-mix()</c> or relative color that uses <c>currentcolor</c> stays a function
+/// (<see cref="DependsOnCurrentColor"/>) unless <see cref="ColorParseOptions.CurrentColor"/> names the color to use.
 /// </summary>
 public readonly struct CssColor : IEquatable<CssColor>
 {
+    // The keyword name of a system color (a string), or the unresolved function of a color that depends on currentcolor (a DeferredColor).
+    private readonly object? _extra;
+
     internal CssColor(ColorSpace space, double c1, double c2, double c3, double alpha, byte missing, bool legacy, ColorKind kind = ColorKind.Value, string? systemName = null)
     {
-        SystemName = systemName;
+        _extra = systemName;
         Space = space;
         C1 = c1;
         C2 = c2;
@@ -80,6 +90,20 @@ public readonly struct CssColor : IEquatable<CssColor>
         MissingMask = missing;
         IsLegacy = legacy;
         Kind = kind;
+    }
+
+    // The components of a deferred color are what it gives with a transparent currentcolor, for code that reads them without resolving.
+    internal CssColor(in CssColor fallback, DeferredColor deferred)
+    {
+        _extra = deferred;
+        Space = fallback.Space;
+        C1 = fallback.C1;
+        C2 = fallback.C2;
+        C3 = fallback.C3;
+        Alpha = fallback.Alpha;
+        MissingMask = fallback.MissingMask;
+        IsLegacy = fallback.IsLegacy;
+        Kind = ColorKind.CurrentColorFunction;
     }
 
     /// <summary>The space the components are in.</summary>
@@ -103,14 +127,23 @@ public readonly struct CssColor : IEquatable<CssColor>
     /// <summary>True for colors that serialize in the legacy <c>rgb()</c> form.</summary>
     public bool IsLegacy { get; }
 
-    /// <summary>Value or currentcolor.</summary>
+    /// <summary>Value, the currentcolor keyword, or a function that depends on it.</summary>
     public ColorKind Kind { get; }
 
     /// <summary>For a system color keyword (<c>Canvas</c>, <c>LinkText</c>, ...), its lower-case name; the components are the light-scheme default. Null otherwise.</summary>
-    public string? SystemName { get; }
+    public string? SystemName => _extra as string;
 
     /// <summary>True for the <c>currentcolor</c> keyword.</summary>
     public bool IsCurrentColor => Kind == ColorKind.CurrentColor;
+
+    /// <summary>
+    /// True when the used color depends on the element's <c>color</c>: the <c>currentcolor</c> keyword, or a <c>color-mix()</c> or relative color
+    /// that uses it. Call <see cref="Resolve"/> before reading components; until then those of a function are what it gives for a transparent
+    /// <c>currentcolor</c>.
+    /// </summary>
+    public bool DependsOnCurrentColor => Kind != ColorKind.Value;
+
+    internal DeferredColor? Deferred => _extra as DeferredColor;
 
     /// <summary>The <c>currentcolor</c> keyword.</summary>
     public static CssColor CurrentColor { get; } = new(ColorSpace.Srgb, 0, 0, 0, 1, 0, true, ColorKind.CurrentColor);
@@ -135,9 +168,18 @@ public readonly struct CssColor : IEquatable<CssColor>
     public static CssColor FromRgb(int r, int g, int b, double alpha = 1) =>
         new(ColorSpace.Srgb, Math.Clamp(r, 0, 255) / 255.0, Math.Clamp(g, 0, 255) / 255.0, Math.Clamp(b, 0, 255) / 255.0, Math.Clamp(alpha, 0, 1), 0, true);
 
-    /// <summary>Replaces <c>currentcolor</c> by <paramref name="current"/>; any other color is returned unchanged.</summary>
-    /// <param name="current">The color to use for <c>currentcolor</c>.</param>
-    public CssColor Resolve(CssColor current) => IsCurrentColor ? current : this;
+    /// <summary>
+    /// The used color with <c>currentcolor</c> standing for <paramref name="current"/>: the keyword becomes <paramref name="current"/>, and a
+    /// <c>color-mix()</c> or relative color that uses it is computed with it. A color that does not depend on <c>currentcolor</c> is returned
+    /// unchanged. Resolving a function parses it again, so keep the result rather than resolving on every paint.
+    /// </summary>
+    /// <param name="current">The computed <c>color</c> of the element. If it itself depends on <c>currentcolor</c>, a function is returned unchanged.</param>
+    public CssColor Resolve(CssColor current) => Kind switch
+    {
+        ColorKind.CurrentColor => current,
+        ColorKind.CurrentColorFunction when !current.DependsOnCurrentColor => Deferred!.Evaluate(current),
+        _ => this,
+    };
 
     /// <summary>
     /// The color as gamma-encoded sRGB with alpha, each in 0..1. Out-of-gamut colors are mapped into the sRGB gamut by
@@ -201,7 +243,11 @@ public readonly struct CssColor : IEquatable<CssColor>
         return TryParse(tree.Values, out color, options);
     }
 
-    /// <summary>The specified-value serialization (CSS Color 4 §15): legacy colors as <c>rgb()</c>/<c>rgba()</c>, the rest in their own function form.</summary>
+    /// <summary>
+    /// The specified-value serialization (CSS Color 4 §15): legacy colors as <c>rgb()</c>/<c>rgba()</c>, the rest in their own function form.
+    /// A function that depends on <c>currentcolor</c> is written as its computed value (CSS Color 5 section 11): the function, with its other
+    /// colors resolved.
+    /// </summary>
     public string ToCss() => ColorSerializer.Serialize(this);
 
     /// <inheritdoc />
@@ -233,9 +279,9 @@ public sealed class ColorParseOptions
     public bool DarkScheme { get; init; }
 
     /// <summary>
-    /// The color that <c>currentcolor</c> stands for inside <c>color-mix()</c> operands (CSS Color 5 section 3: the mix is computed against the used
-    /// color). When null, a <c>currentcolor</c> operand mixes as transparent black, since no element color is known. A bare <c>currentcolor</c> outside
-    /// a mix stays the keyword either way.
+    /// The color that <c>currentcolor</c> stands for inside <c>color-mix()</c> operands and relative color origins. When null, or when it depends on
+    /// <c>currentcolor</c> itself, such a function is kept unresolved (<see cref="ColorKind.CurrentColorFunction"/>). A bare <c>currentcolor</c>
+    /// outside a function stays the keyword either way.
     /// </summary>
     public CssColor? CurrentColor { get; init; }
 }
@@ -247,6 +293,11 @@ internal static class ColorSerializer
         if (c.IsCurrentColor)
         {
             return "currentcolor";
+        }
+
+        if (c.Deferred is { } deferred)
+        {
+            return deferred.Css;
         }
 
         if (c.SystemName is { } system)

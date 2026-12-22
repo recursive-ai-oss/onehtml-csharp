@@ -322,7 +322,7 @@ internal static partial class ValueGrammar
         ["position-try"] = "<'position-try-order'>? <'position-try-fallbacks'>",
         ["position-try-fallbacks"] = "none | [ [ <dashed-ident> || <try-tactic> ] | <position-area> ]#",
         ["position-try-order"] = "normal | <try-size>",
-        ["position-visibility"] = "always | [ anchors-visible || no-overflow ]",
+        ["position-visibility"] = "always | [ [ anchor-valid | anchors-valid ] || [ anchor-visible | anchors-visible ] || no-overflow ]",
         // CSS Shapes 1 and CSS Images 4.
         ["object-view-box"] = "none | <basic-shape-rect>",
         // CSS Overscroll Behavior 1 section 2: the shorthand takes one or two keywords.

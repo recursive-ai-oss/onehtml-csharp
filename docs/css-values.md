@@ -101,9 +101,19 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   360, `hsl` saturation and lightness to 0..100, `hwb` whiteness and blackness at least 0 (a sum of 100% or more is
   a gray), NaN from math becomes 0, an infinite hue becomes 0. `rgb()` channels clamp to 0..255.
 - `color-mix()` operands: a percentage may be a math function that computes to one (`calc(25% + 25%)`; Values 4 section 10.12 clamps it to 0..100%
-  instead of rejecting it); a math function of another type is invalid. `currentcolor` as an operand mixes the color in
-  `ColorParseOptions.CurrentColor` (the element's color, which `ComputedStyle` supplies); with none it is transparent black, as before. `currentcolor`
-  outside a mix stays the keyword. System colors inside a mix follow `DarkScheme` like any other use.
+  instead of rejecting it); a math function of another type is invalid. The interpolation method may be left out and is then `in oklab`.
+- **`currentcolor` in a function (CSS Color 5 sections 10.1 and 10.2).** A `color-mix()` or relative color that uses `currentcolor`, at any depth, computes
+  to the function, so that every element it is inherited by mixes its own `color`. `CssColor.TryParse` gives `Kind` `ColorKind.CurrentColorFunction` and
+  `DependsOnCurrentColor` true; `CssColor.Resolve(color)` computes it for one element (it parses the function again, so keep the result). Its
+  components before resolving are what it gives for a transparent `currentcolor`. Supplying `ColorParseOptions.CurrentColor` resolves it while parsing.
+  - `ToCss()` writes the computed value: colors that do not depend on `currentcolor` are resolved (`rgb(255, 0, 0)` for `red`, a system color as its
+    sRGB value, a `light-dark()` as the chosen branch), `color-mix()` leaves out `in oklab` and the percentages that change nothing (section 11.1), and a
+    relative color keeps its channel arguments as written (keywords lower case, angles in degrees, math over channel keywords as written).
+  - In the `color` property `currentcolor` is the inherited color, which is known, so `color` computes to a resolved color and children inherit that.
+  - `ComputedStyle`'s typed colors and `GetComputedValue` return the color resolved against the element's `color`, as `getComputedStyle` does (CSSOM
+    resolved values). A renderer that needs the function parses the property's cascaded tokens (`ComputedStyle.GetValue`) with `CssColor.TryParse`.
+  - A registered `<color>` custom property computes to the function and keeps it.
+- `currentcolor` outside a function stays the keyword. System colors inside a mix follow `DarkScheme` like any other use.
 - `color-mix()` in `hsl` or `hwb` returns sRGB. Hues interpolate with the four methods. Missing components take the
   other operand's value.
 - Relative colors: channel keywords are numbers (`rgb` 0..255, `hsl` and `hwb` percentages as numbers 0..100). The
@@ -125,7 +135,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
 - Gamut mapping to sRGB (`ToSrgb`) is the CSS Gamut Mapping algorithm in OKLCH with the JND of 0.02.
 - **Not implemented:** `alpha()`, `contrast-color()`, `color-layers()`, `display-p3-linear`, single-operand
   `color-mix()`, `color-mix()` with 0% weights, and the specified-value serialization of `color-mix()`, relative colors
-  and math functions inside colors (`ToCss()` returns the resolved color; `lab(calc(0.5) ...)` prints the number). A
+  and math functions inside colors (for a color that does not depend on `currentcolor`, `ToCss()` returns the resolved color; `lab(calc(0.5) ...)` prints the number). A
   font-relative or container length inside a color calculation does not parse, because the color parser has no length
   context.
 

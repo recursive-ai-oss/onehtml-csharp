@@ -690,6 +690,12 @@ The restyle keeps an old style object for an element whose recomputed values are
 below the same parent style object: `em`, `%`, `currentcolor` and `bolder` resolve through the parent chain, so a
 replaced parent replaces every descendant style that the new rules reach.
 
+A retained style also needs the same winning declarations: the same properties, written the same way, with the same origin and
+importance. Equal value text is not enough: an `em`, `%`, `bolder` or `currentcolor` an element declares resolves otherwise than
+the same text it inherits, and `LiveDocumentStyles` builds a kept style again under a new parent from the declarations it has.
+So an element whose declarations changed is listed even when its values happen to resolve as before. Container query sizes, the
+tree of an `animation-name` and `attr()` taint of custom properties have to match too.
+
 A retained style also needs the same origin for each winning declaration (user agent, user, author): the same `display: none`
 from the user-agent rule for `[hidden]` and from an author rule are different answers to the accessibility tree, which tells
 a hidden attribute from a style.

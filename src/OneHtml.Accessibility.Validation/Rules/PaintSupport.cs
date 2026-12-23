@@ -179,12 +179,16 @@ internal sealed class PaintCalculator
 
         for (int i = chain.Count - 1; i >= 0; i--)
         {
-            below = Apply(below, _context.Styles.GetStyle(chain[i]), _context.Styles.GetPseudoStyle(chain[i], PseudoElementKind.Before), _context.Styles.GetPseudoStyle(chain[i], PseudoElementKind.After), NativeFill(chain[i], _context.Styles.GetStyle(chain[i]), _context.FormState));
+            below = Apply(below, _context.Styles.GetStyle(chain[i]), BoxStyle(chain[i], PseudoElementKind.Before), BoxStyle(chain[i], PseudoElementKind.After), NativeFill(chain[i], _context.Styles.GetStyle(chain[i]), _context.FormState));
             _memo[chain[i].Index] = below;
         }
 
         return below;
     }
+
+    // Only a box with content paints.
+    private ComputedStyle? BoxStyle(Node element, PseudoElementKind kind) =>
+        _context.Styles.HasGeneratedContent(element, kind) ? _context.Styles.GetPseudoStyle(element, kind) : null;
 
     /// <summary>The state after painting a generated box (<c>::before</c>, <c>::after</c>) of the element, which sits inside the element.</summary>
     internal PaintState OfPseudo(Node host, ComputedStyle pseudo) => Apply(Of(host), pseudo, null, null, null);

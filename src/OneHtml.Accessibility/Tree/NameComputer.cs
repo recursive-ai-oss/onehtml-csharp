@@ -1179,7 +1179,7 @@ internal sealed class NameComputer
 
     private void AppendPseudo(Node el, PseudoElementKind kind)
     {
-        ComputedStyle? ps = _styles.GetPseudoStyle(el, kind);
+        ComputedStyle? ps = _styles.HasGeneratedContent(el, kind) ? _styles.GetPseudoStyle(el, kind) : null;
         if (ps is null || !ps.Display.IsRendered)
         {
             return;

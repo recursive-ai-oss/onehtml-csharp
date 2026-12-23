@@ -12,6 +12,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- **Fewer rules are tried against each element.** A selector whose subject is only `:is()` or `:where()` is tried against the elements that have what one of its arguments requires, `:root` against the document element, and `::before` and `::after` rules that need an attribute against the elements that have it. Styles are unchanged.
+- The accessibility tree and the contrast rules ask `HasGeneratedContent` before computing a `::before` or `::after` style.
 - **Custom properties declared by the same rules are cascaded once.** Elements and pseudo-elements whose custom property declarations come from the same rules, such as the hundred a utility framework declares on `*, ::before, ::after`, no longer each walk and sort all of them. Results are unchanged.
 - **`MediaQueryList.Parse(ComponentValueList)` parses a value once.** Later calls for the same values of one tree give the same list without allocating, so a renderer that reads every `@media` prelude on each build pays for each once.
 - **Pseudo-element styles carry over from view to view.** The views `Restyle` and `WithContext` make, and `LiveDocumentStyles.Rebase`, no longer cascade `::before`, `::after` and the others again for elements nothing changed for. Elements that a rule with a state pseudo-class or a container query can reach for that pseudo-element, and elements in or beside a shadow tree, are computed again as before. Live styles keep the boxes that no state can change across state changes.

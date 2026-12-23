@@ -95,7 +95,7 @@ public class HasGeneratedContentTests
     }
 
     private static readonly string[] Classes = ["a", "b", "c", "d"];
-    private static readonly string[] Selectors = [".a", ".b", ".c .d", ".a:hover", ".b:hover .c", ".d:focus-within > .a", "[data-k]", "li", ".a + .b", "div:has(.c)", ".c.d", ":root"];
+    private static readonly string[] Selectors = [".a", ".b", ".c .d", ".a:hover", ".b:hover .c", ".d:focus-within > .a", "[data-k]", "li", ".a + .b", "div:has(.c)", ".c.d", ":root", ":is(.a:hover, .b:focus)", ":where(.c, [data-k], li.d)", ":is(.c .d, :root)"];
     private static readonly string[] Pseudos = ["", "::before", "::before", "::after", "::after"];
     private static readonly string[] Declarations =
     [

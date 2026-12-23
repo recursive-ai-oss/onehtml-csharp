@@ -27,6 +27,7 @@ internal sealed class RuleIndex
     private readonly Dictionary<string, List<RuleSel>> _byTag;
     private readonly Dictionary<string, List<RuleSel>> _byAttribute;
     private readonly List<RuleSel> _generic = [];
+    private readonly List<RuleSel> _documentElement = [];
     private readonly bool _quirks;
 
     // Rules shared by every document (the user-agent sheet's), consulted first so candidates stay in rule order.
@@ -74,23 +75,40 @@ internal sealed class RuleIndex
     /// Adds a style rule's selector. It is filed under its id, class or type; or, when an attribute selector in the same compound is
     /// likely to rule more elements out than the type does, under that attribute; or under a key from <see cref="AddByOtherKey"/> when
     /// it has none of those. A selector that can never match (a pseudo-class that needs script, history or a top layer) is not filed.
+    /// For a selector that ends in a pseudo-element, the simple selectors before it say which element it can be asked of.
     /// </summary>
     public void AddSelector(RuleSel rs, SelectorKey key)
     {
-        ComplexSelector cs = rs.Rule.Selectors!.Items[rs.Sel];
-        foreach (Simple p in cs.Compounds[^1].Parts)
+        ComplexSelector selector = rs.Rule.Selectors!.Items[rs.Sel];
+        Compound subject = selector.Compounds[^1];
+        ReadOnlySpan<Simple> parts = subject.Parts;
+        for (int i = 0; i < parts.Length; i++)
         {
-            if (p.Kind == SimpleKind.PseudoClass && p.Pseudo == PseudoKind.Never)
+            if (parts[i].Kind == SimpleKind.PseudoElement)
             {
-                OwnCount++;
-                return;
+                // What follows reads the state of the box, not of the element.
+                parts = parts[..i];
+                break;
+            }
+        }
+
+        // The pseudo-elements of a host are kept: their rules are asked about through this index too.
+        if (!selector.HasPseudoElement || !subject.HasHostForm)
+        {
+            foreach (Simple p in parts)
+            {
+                if (p.Kind == SimpleKind.PseudoClass && p.Pseudo == PseudoKind.Never)
+                {
+                    OwnCount++;
+                    return;
+                }
             }
         }
 
         if (key.Kind == SelectorKeyKind.Tag)
         {
             // Most elements of a type have none of a given attribute: p[align=left] is a candidate only for the p elements that have an align.
-            foreach (Simple p in cs.Compounds[^1].Parts)
+            foreach (Simple p in parts)
             {
                 if (p.Kind == SimpleKind.Attribute)
                 {
@@ -103,7 +121,7 @@ internal sealed class RuleIndex
         else if (key.Kind == SelectorKeyKind.None)
         {
             OwnCount++;
-            if (AddByOtherKey(rs))
+            if (AddByOtherKey(rs, parts))
             {
                 return;
             }
@@ -116,73 +134,154 @@ internal sealed class RuleIndex
 
     private static string Lower(string s) => s.AsciiLower();
 
+    // The most buckets one selector is put in, and how far :is() inside :is() is read. Beyond either it is filed as matching anything.
+    private const int MaxKeys = 64;
+    private const int MaxKeyDepth = 8;
+
+    private enum FileUnder
+    {
+        Id,
+        Class,
+        Tag,
+        Attribute,
+        DocumentElement,
+    }
+
     /// <summary>
     /// Files a selector that has no id, class or type key under something else its rightmost compound requires, so that elements
-    /// without it never see the selector as a candidate. Every key is a necessary condition for a match, so the candidates are
-    /// a superset of the matches and the cascade's result does not change. Returns false when the selector has no such key.
+    /// without it never see the selector as a candidate. An element that can match has at least one of the keys, so the candidates are
+    /// a superset of the matches and the cascade's result does not change. Returns false when the compound requires no such key.
+    /// An element with two of the keys is offered the selector twice, as one with a repeated class name is.
     /// </summary>
-    private bool AddByOtherKey(RuleSel rs)
+    private bool AddByOtherKey(RuleSel rs, ReadOnlySpan<Simple> parts)
     {
-        ComplexSelector cs = rs.Rule.Selectors!.Items[rs.Sel];
-        foreach (Simple p in cs.Compounds[^1].Parts)
+        var keys = new List<(FileUnder Under, string Name)>();
+        if (!KeysOf(parts, keys, 0))
+        {
+            return false;
+        }
+
+        foreach ((FileUnder under, string name) in keys)
+        {
+            List<RuleSel> bucket = under switch
+            {
+                FileUnder.Id => Bucket(_byId, _quirks ? Lower(name) : name),
+                FileUnder.Class => Bucket(_byClass, _quirks ? Lower(name) : name),
+                FileUnder.Tag => Bucket(_byTag, name),
+                FileUnder.Attribute => Bucket(_byAttribute, name),
+                _ => _documentElement,
+            };
+            bucket.Add(rs);
+        }
+
+        return true;
+    }
+
+    // Adds keys of which an element matching these simple selectors has at least one; false, adding nothing, when there are none.
+    private static bool KeysOf(ReadOnlySpan<Simple> parts, List<(FileUnder Under, string Name)> into, int depth)
+    {
+        // An id, class or type here says most (the caller has already looked for one in the compound a selector is filed by).
+        SelectorKey own = default;
+        foreach (Simple p in parts)
+        {
+            if (p.Kind == SimpleKind.Id)
+            {
+                own = new SelectorKey(SelectorKeyKind.Id, p.Name);
+                break;
+            }
+
+            if (p.Kind == SimpleKind.Class && own.Kind != SelectorKeyKind.Class)
+            {
+                own = new SelectorKey(SelectorKeyKind.Class, p.Name);
+            }
+            else if (p.Kind == SimpleKind.Type && !p.IsUniversal && own.Kind == SelectorKeyKind.None)
+            {
+                own = new SelectorKey(SelectorKeyKind.Tag, p.LowerName);
+            }
+        }
+
+        if (own.Kind != SelectorKeyKind.None)
+        {
+            return AddKey(into, own.Kind == SelectorKeyKind.Id ? FileUnder.Id : own.Kind == SelectorKeyKind.Class ? FileUnder.Class : FileUnder.Tag, own.Name);
+        }
+
+        foreach (Simple p in parts)
         {
             switch (p.Kind)
             {
                 case SimpleKind.Attribute:
                     // Selectors 4 section 6: an attribute selector matches only an element that has the attribute. HTML elements compare
                     // the name in lower case, others as written; the bucket is the lower-cased name and lookups fold the element's names.
-                    Bucket(_byAttribute, p.LowerName).Add(rs);
-                    return true;
+                    return AddKey(into, FileUnder.Attribute, p.LowerName);
                 case SimpleKind.PseudoClass when p.Pseudo is PseudoKind.Link or PseudoKind.AnyLink or PseudoKind.Visited:
                     // HTML section 4.16.3: :link and :any-link match a and area elements that have an href attribute.
-                    Bucket(_byAttribute, "href").Add(rs);
-                    return true;
+                    return AddKey(into, FileUnder.Attribute, "href");
+                case SimpleKind.PseudoClass when p.Pseudo == PseudoKind.Root:
+                    return AddKey(into, FileUnder.DocumentElement, string.Empty);
                 case SimpleKind.Heading:
                 case SimpleKind.PseudoClass when p.Pseudo == PseudoKind.HeadingAny:
                     // Selectors 5 :heading matches h1 to h6.
+                    int mark = into.Count;
                     for (int level = 1; level <= 6; level++)
                     {
-                        Bucket(_byTag, "h" + level.ToString(CultureInfo.InvariantCulture)).Add(rs);
+                        if (!AddKey(into, FileUnder.Tag, "h" + level.ToString(CultureInfo.InvariantCulture)))
+                        {
+                            into.RemoveRange(mark, into.Count - mark);
+                            return false;
+                        }
                     }
 
                     return true;
-                case SimpleKind.Logical when p.Logical is LogicalKind.Is or LogicalKind.Where && TagsOf(p.Sub) is { } tags:
-                    foreach (string tag in tags)
+                case SimpleKind.Logical when p.Logical is LogicalKind.Is or LogicalKind.Where && depth < MaxKeyDepth && p.Sub is { Count: > 0 } list:
+                    // Selectors 4 section 4.2: the element matches one of the arguments, so it has what that argument's last compound requires.
+                    if (KeysOfAny(list, into, depth + 1))
                     {
-                        Bucket(_byTag, tag).Add(rs);
+                        return true;
                     }
 
-                    return true;
+                    break;
             }
         }
 
         return false;
     }
 
-    // The type names of a selector list when every item ends in a type selector; null when any item does not (it could match another element).
-    private static List<string>? TagsOf(SelectorList? list)
+    private static bool KeysOfAny(SelectorList list, List<(FileUnder Under, string Name)> into, int depth)
     {
-        if (list is null || list.Count == 0)
+        int mark = into.Count;
+        foreach (ComplexSelector argument in list.Items)
         {
-            return null;
-        }
-
-        var tags = new List<string>();
-        for (int i = 0; i < list.Count; i++)
-        {
-            SelectorKey key = list.Items[i].Key;
-            if (key.Kind != SelectorKeyKind.Tag)
+            // An argument the forgiving list dropped matches nothing and requires no key.
+            if (argument.Invalid)
             {
-                return null;
+                continue;
             }
 
-            if (!tags.Contains(key.Name))
+            if (argument.Compounds.Length == 0 || !KeysOf(argument.Compounds[^1].Parts, into, depth))
             {
-                tags.Add(key.Name);
+                into.RemoveRange(mark, into.Count - mark);
+                return false;
             }
         }
 
-        return tags;
+        return into.Count > mark;
+    }
+
+    // Lists hold at most MaxKeys entries, so looking for the key among them is cheap.
+    private static bool AddKey(List<(FileUnder Under, string Name)> into, FileUnder under, string name)
+    {
+        if (into.Contains((under, name)))
+        {
+            return true;
+        }
+
+        if (into.Count == MaxKeys)
+        {
+            return false;
+        }
+
+        into.Add((under, name));
+        return true;
     }
 
     private static List<RuleSel> Bucket(Dictionary<string, List<RuleSel>> d, string k)
@@ -273,7 +372,20 @@ internal sealed class RuleIndex
             CollectByAttribute(element, ref into);
         }
 
+        if (_documentElement.Count > 0 && IsDocumentElement(element))
+        {
+            into.Take(_documentElement);
+        }
+
         into.Take(_generic);
+    }
+
+    // As :root matches (Selectors 4 section 14.1).
+    private static bool IsDocumentElement(Node element)
+    {
+        Arena a = element.Document!.Arena;
+        int parent = a.Parent[element.Index];
+        return parent >= 0 && a.Kind[parent] == (byte)NodeKind.Document;
     }
 
     private void CollectByAttribute<TSink>(Node element, ref TSink into)
@@ -2188,7 +2300,7 @@ internal sealed class RuleGatherer
                                 _db.PseudoIndex[pn] = pi = new RuleIndex(_db.Quirks);
                             }
 
-                            pi.Add(new RuleSel(r, i, list.GetSpecificity(i)), list.GetKey(i));
+                            pi.AddSelector(new RuleSel(r, i, list.GetSpecificity(i)), list.GetKey(i));
                             _db.PseudoAnyDynamic |= dynamicRule;
                             _db.PseudoElementDynamic |= dynamicRule;
                         }

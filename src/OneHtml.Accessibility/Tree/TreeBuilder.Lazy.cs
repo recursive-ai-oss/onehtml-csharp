@@ -991,7 +991,8 @@ internal sealed partial class TreeBuilder
 
             for (int k = 0; k < 2; k++)
             {
-                ComputedStyle? ps = _styles.GetPseudoStyle(n.DomNode, k == 0 ? PseudoElementKind.Before : PseudoElementKind.After);
+                PseudoElementKind kind = k == 0 ? PseudoElementKind.Before : PseudoElementKind.After;
+                ComputedStyle? ps = _styles.HasGeneratedContent(n.DomNode, kind) ? _styles.GetPseudoStyle(n.DomNode, kind) : null;
                 if (ps?.Content is { IsNone: false, IsNormal: false } content)
                 {
                     foreach (ContentItem item in content.HasAlternativeText ? content.AlternativeText : content.Items)

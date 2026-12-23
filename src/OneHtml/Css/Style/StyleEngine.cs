@@ -157,9 +157,16 @@ internal sealed class CascadeScratch
     private string[] _sortedNames = [];
     private int _seenCount;
 
+    // For each ordinal position, the position in Custom's own order of the name that sorts there.
+    private int[] _order = [];
+    private StyleValue[] _declaredValues = [];
+    private StyleRule?[] _declaredRules = [];
+    private string[]? _copiedInto;
+
     /// <summary>
-    /// Puts the custom property names of the element in <see cref="KeyCNames"/> in ordinal order. Neighbouring elements mostly declare
-    /// the same names in the same order (a utility framework declares dozens on <c>*</c>), so the last answer is kept and no name is compared again.
+    /// Puts the custom property names of the element in <see cref="KeyCNames"/> in ordinal order; <see cref="SortedCustom"/> then gives what
+    /// won for each. Neighbouring elements mostly declare the same names in the same order (a utility framework declares dozens on
+    /// <c>*</c>), so the last answer is kept: no name is compared or looked up again.
     /// </summary>
     public void SortCustomNames()
     {
@@ -168,19 +175,24 @@ internal sealed class CascadeScratch
         {
             _seenNames = new string[n * 2];
             _sortedNames = new string[n * 2];
+            _order = new int[n * 2];
+            _declaredValues = new StyleValue[n * 2];
+            _declaredRules = new StyleRule?[n * 2];
             _seenCount = 0;
         }
 
         bool same = n == _seenCount;
         int at = 0;
-        foreach (string name in Custom.Keys)
+        foreach (KeyValuePair<string, Cand> kv in Custom)
         {
-            if (!same || !ReferenceEquals(_seenNames[at], name))
+            if (!same || !ReferenceEquals(_seenNames[at], kv.Key))
             {
                 same = false;
-                _seenNames[at] = name;
+                _seenNames[at] = kv.Key;
             }
 
+            _declaredValues[at] = kv.Value.V!;
+            _declaredRules[at] = kv.Value.Rule;
             at++;
         }
 
@@ -188,10 +200,26 @@ internal sealed class CascadeScratch
         {
             _seenCount = n;
             Array.Copy(_seenNames, _sortedNames, n);
-            StyleEngine.SortNames(_sortedNames, n);
+            for (int i = 0; i < n; i++)
+            {
+                _order[i] = i;
+            }
+
+            StyleEngine.SortNames(_sortedNames, _order, n);
         }
 
-        Array.Copy(_sortedNames, KeyCNames, n);
+        if (!same || !ReferenceEquals(_copiedInto, KeyCNames))
+        {
+            Array.Copy(_sortedNames, KeyCNames, n);
+            _copiedInto = KeyCNames;
+        }
+    }
+
+    /// <summary>The value and rule that won for <c>KeyCNames[i]</c>, after <see cref="SortCustomNames"/>.</summary>
+    public (StyleValue Value, StyleRule? Rule) SortedCustom(int i)
+    {
+        int at = _order[i];
+        return (_declaredValues[at], _declaredRules[at]);
     }
 }
 
@@ -1959,9 +1987,8 @@ internal sealed class StyleEngine
             s.SortCustomNames();
             for (int i = 0; i < cn; i++)
             {
-                Cand cc = s.Custom[s.KeyCNames[i]];
-                StyleValue cv = cc.V!;
-                s.KeyCVals[i] = cv.NeedsAttrs && cv.AttrElement.IsNull ? BindAttrs(AttrOwner(el, s, cc.Rule), cv) : cv;
+                (StyleValue cv, StyleRule? rule) = s.SortedCustom(i);
+                s.KeyCVals[i] = cv.NeedsAttrs && cv.AttrElement.IsNull ? BindAttrs(AttrOwner(el, s, rule), cv) : cv;
             }
         }
 
@@ -2153,22 +2180,25 @@ internal sealed class StyleEngine
         return Publish(hash, built, parent, ids, vals, cNames, cVals, old.AnimationScope);
     }
 
-    // Ordinal sort of the first n names without the delegate that Array.Sort with a comparer allocates (a shell sort: no recursion, no buffer).
-    internal static void SortNames(string[] names, int n)
+    // Ordinal sort of the first n names, moving <c>order</c> with them, without the delegate that Array.Sort with a comparer allocates (a shell sort: no recursion, no buffer).
+    internal static void SortNames(string[] names, int[] order, int n)
     {
         for (int gap = n / 2; gap > 0; gap /= 2)
         {
             for (int i = gap; i < n; i++)
             {
                 string t = names[i];
+                int from = order[i];
                 int j = i;
                 while (j >= gap && string.CompareOrdinal(names[j - gap], t) > 0)
                 {
                     names[j] = names[j - gap];
+                    order[j] = order[j - gap];
                     j -= gap;
                 }
 
                 names[j] = t;
+                order[j] = from;
             }
         }
     }

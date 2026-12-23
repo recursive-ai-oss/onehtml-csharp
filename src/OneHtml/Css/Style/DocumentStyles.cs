@@ -764,14 +764,19 @@ public sealed class DocumentStyles
     // ---- interaction overlay ----
 
     /// <summary>
-    /// The styles under another context. When only the interaction state differs, the result is an overlay: it recomputes
-    /// the elements that a rule with a dynamic pseudo-class (<c>:hover</c>, <c>:focus</c>, <c>:focus-visible</c>,
-    /// <c>:focus-within</c>, <c>:active</c>, <c>:target</c>, also inside <c>:has()</c>) matches differently, plus their
-    /// descendants wherever inheritance changes a value, and shares every other style with this view. When the media features
-    /// differ the rule set itself differs, so the sheets are gathered again.
+    /// The styles under another context, equal to what <see cref="Create"/> gives under it. Elements the change does not reach keep their style
+    /// objects and are shared with this view. When only the interaction state differs, the elements recomputed are those a rule with a dynamic
+    /// pseudo-class (<c>:hover</c>, <c>:focus</c>, <c>:focus-visible</c>, <c>:focus-within</c>, <c>:active</c>, <c>:target</c>, also inside
+    /// <c>:has()</c>) matches differently, plus their descendants wherever inheritance changes a value. When the media features differ, no sheet
+    /// is parsed again, and while every media query answers as before the rules are not gathered again either (the resolver is then not asked).
+    /// The elements recomputed are those matched by rules the queries added or removed, those that read the viewport's size or the preferred
+    /// color scheme when that changed, and their descendants. Everything is recomputed when the change is one this does not narrow: registered
+    /// properties, the default font, layer order, a media change together with an interaction or form state change, or a changed size or scheme
+    /// that keyframes, registered initial values or shadow-tree host, slot or part rules read.
     /// </summary>
-    /// <param name="context">The new context; its nodes must belong to this document.</param>
+    /// <param name="context">The new context; node handles in it must belong to <see cref="Document"/>.</param>
     /// <param name="cancellationToken">Cancels the work.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> is null.</exception>
     /// <exception cref="ArgumentException">The context names a node of another document.</exception>
     public DocumentStyles WithContext(StyleContext context, CancellationToken cancellationToken = default)
     {
@@ -779,8 +784,7 @@ public sealed class DocumentStyles
         CheckContext(_doc, context);
         if (!context.Media.Equals(_context.Media) || !ReferenceEquals(context.RegisteredProperties, _context.RegisteredProperties) || !string.Equals(context.DefaultFontFamily, _context.DefaultFontFamily, StringComparison.Ordinal))
         {
-            // Registered properties and the platform font family change every element's custom properties or computed font, not just some.
-            return Create(_doc, context, _options, cancellationToken);
+            return WithMedia(context, cancellationToken);
         }
 
         var view = new DocumentStyles(_doc, context, _options, _engine, this);
@@ -839,6 +843,136 @@ public sealed class DocumentStyles
         // An env() style is rebuilt as a new object whether or not its values moved, so a change of environment compares by value.
         view.RunWorklist(affected, environmentChanged, cancellationToken);
         return view;
+    }
+
+    // Other media features, registered properties or default font. The sheets are not parsed again, and while every media query answers as before
+    // the rule set is kept as it is. Styles are kept too, except those that read what changed: the elements matched by rules the queries added or
+    // removed, and by declarations that read the viewport's size or the color scheme preference when that changed.
+    private DocumentStyles WithMedia(StyleContext context, CancellationToken cancellationToken)
+    {
+        RuleDatabase old = _engine.Db;
+        TreeFrame? frame = _engine.FrameOf(_doc);
+        bool sameRules = old.AnswersAlike(context.Media);
+        RuleDatabase db = sameRules ? old : new RuleGatherer(_doc, context, _options, cancellationToken).Follow(old, frame?.RootOfKey).Build();
+        var engine = new StyleEngine(_doc, context, db, _options, _engine);
+        if (sameRules && frame is not null)
+        {
+            engine.SetFrame(_doc, frame);
+        }
+
+        bool resized = context.Media.Width != _context.Media.Width || context.Media.Height != _context.Media.Height;
+        bool recolored = context.Media.ColorScheme != _context.Media.ColorScheme;
+        MediaDependencies? reads = resized || recolored ? db.MediaDependencies : null;
+
+        // Registered properties and the platform font family change every element's custom properties or computed font, not just some.
+        // A change of anything but the media, the container sizes and the environment at the same time is not narrowed either.
+        if (!ReferenceEquals(context.RegisteredProperties, _context.RegisteredProperties)
+            || !string.Equals(context.DefaultFontFamily, _context.DefaultFontFamily, StringComparison.Ordinal)
+            || !SameInteraction(_context, context) || !context.FormState.Equals(_context.FormState) || context.VisitedPass != _context.VisitedPass
+            || !context.DisabledScrollButtons.Equals(_context.DisabledScrollButtons)
+            || (resized && (reads!.SizeEverywhere || context.RegisteredProperties.Any(static p => p.InitialValue is { } v && MediaDependencies.ReadsSize(v))))
+            || (recolored && reads!.SchemeEverywhere)
+            || (!sameRules && FullReason(old, db) != FullRecomputeReason.None))
+        {
+            return new DocumentStyles(_doc, context, _options, engine, null);
+        }
+
+        var view = new DocumentStyles(_doc, context, _options, engine, this);
+        if (view._match.BulkCache is { } bulk)
+        {
+            bulk.HasWalked = [];
+        }
+
+        var affected = new HashSet<int>();
+
+        // Elements whose style object cannot be kept even when its values read the same: what they resolve to is different.
+        var replace = new HashSet<int>();
+        if (!sameRules)
+        {
+            AddRuleReach(view, db, RuleChanges.Between(old.Rules, db.Rules), null, affected, cancellationToken);
+            if (_doc.Shadow.HasRoots)
+            {
+                AddScopedDifferences(view, null, affected, dynamicOnly: false, cancellationToken);
+            }
+        }
+
+        if (reads is not null)
+        {
+            AddMediaReaders(view, resized ? reads.SizeRules : [], recolored ? reads.SchemeRules : [], resized, recolored, replace, cancellationToken);
+        }
+
+        AddContainerDescendants(_context.ContainerSizes, context.ContainerSizes, replace, cancellationToken);
+        if (!context.Environment.Equals(_context.Environment))
+        {
+            foreach (Node e in AllElements(_doc))
+            {
+                if (StyleOf(e.Index).UsesEnvironment)
+                {
+                    affected.Add(e.Index);
+                }
+            }
+        }
+
+        affected.UnionWith(replace);
+        view.RunWorklist(affected, true, cancellationToken, replace);
+        var changed = new List<int>(view._overlay!.Keys);
+        changed.Sort();
+        view.Flatten(changed);
+        return view;
+    }
+
+    // The elements that read the viewport's size or the color scheme preference themselves: by a rule that matches them or by their own attributes.
+    private void AddMediaReaders(DocumentStyles view, List<StyleRule> sizeRules, List<StyleRule> schemeRules, bool resized, bool recolored, HashSet<int> into, CancellationToken cancellationToken)
+    {
+        var index = new RuleIndex(view._engine.Db.Quirks);
+        foreach (StyleRule r in sizeRules.Count == 0 ? schemeRules : schemeRules.Count == 0 ? sizeRules : [.. sizeRules, .. schemeRules])
+        {
+            for (int s = 0; s < r.Selectors!.Count; s++)
+            {
+                // A pseudo-element's style is computed again by every view.
+                if (!r.Selectors.HasPseudoElement(s))
+                {
+                    index.Add(new RuleSel(r, s, r.Selectors.GetSpecificity(s)), r.Selectors.GetKey(s));
+                }
+            }
+        }
+
+        var cand = new List<List<RuleSel>>();
+        var matched = new List<RuleSel>();
+        int count = 0;
+        foreach (Node e in AllElements(_doc))
+        {
+            if ((++count & 255) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            bool own = false;
+            if (e.Namespace == ElementNamespace.Svg)
+            {
+                // Presentation attributes are CSS values.
+                foreach (Attr a in e.Attributes)
+                {
+                    own |= (resized && MediaDependencies.ReadsSize(a.Value)) || (recolored && a.QualifiedName == "color-scheme");
+                }
+            }
+
+            if (!own && e.TryGetAttributeValue("style", out ReadOnlySpan<char> style))
+            {
+                own = (resized && MediaDependencies.ReadsSize(style)) || (recolored && MediaDependencies.ReadsScheme(style));
+            }
+
+            if (!own && index.Count > 0)
+            {
+                StyleEngine.MatchSet(e, index, view._match, cand, matched);
+                own = matched.Count > 0;
+            }
+
+            if (own)
+            {
+                into.Add(e.Index);
+            }
+        }
     }
 
     // A container whose size was added, removed or changed can change which rules apply to its descendants (container queries) and what their cq units
@@ -2341,7 +2475,7 @@ public sealed class DocumentStyles
 
     // ---- recompute the affected set and what inheritance carries below it ----
 
-    private void RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct)
+    private void RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null)
     {
         if (affected.Count == 0)
         {
@@ -2371,7 +2505,7 @@ public sealed class DocumentStyles
             ComputedStyle old = _fallback!.StyleOf(idx);
             // Typed values (em, %, currentcolor, bolder) resolve through the parent chain, so equal value text is only
             // enough when the old style still hangs below the same parent object.
-            bool same = ReferenceEquals(fresh, old) || (compareByValue && ReferenceEquals(old.Parent, parent) && fresh.FastValueEquals(old));
+            bool same = ReferenceEquals(fresh, old) || (compareByValue && ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && fresh.FastValueEquals(old));
             if (same)
             {
                 continue;

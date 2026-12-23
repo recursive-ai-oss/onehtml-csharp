@@ -416,6 +416,36 @@ internal sealed class RuleDatabase
     /// <summary>Every <c>@keyframes</c> rule that applies, in document order.</summary>
     public readonly List<KeyframeEntry> KeyframeEntries = [];
 
+    /// <summary>Each media query list the gather asked, once, with its answer.</summary>
+    public readonly Dictionary<MediaQueryList, bool> MediaAnswers = [];
+
+    /// <summary>What chose the user-agent rules.</summary>
+    public (bool Scripting, bool ForcedColors) UserAgentMedia;
+
+    private MediaDependencies? _mediaDependencies;
+
+    /// <summary>What the styles read of the media features besides the queries. Found on the first change of media.</summary>
+    public MediaDependencies MediaDependencies => _mediaDependencies ??= MediaDependencies.Of(this);
+
+    /// <summary>True when a gather under these features would take the same rules: every query it asked answers as it did.</summary>
+    public bool AnswersAlike(MediaFeatures media)
+    {
+        if (UserAgentMedia != (media.Scripting != "none", media.ForcedColors))
+        {
+            return false;
+        }
+
+        foreach ((MediaQueryList query, bool answer) in MediaAnswers)
+        {
+            if (query.Matches(media) != answer)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>The registrations of valid <c>@property</c> rules by name; of several rules for one name, the last.</summary>
     public readonly Dictionary<string, RegisteredProperty> PropertyRules = new(StringComparer.Ordinal);
 
@@ -864,6 +894,7 @@ internal sealed class RuleGatherer
     {
         _db.Quirks = _doc.Mode == QuirksMode.Quirks;
         _db.ParseLimits = ParseLimits;
+        _db.UserAgentMedia = (_ctx.Media.Scripting != "none", _ctx.Media.ForcedColors);
         _earlierRules = _before is not null && _before.Quirks == _db.Quirks ? new EarlierRules(_before) : null;
         _baseUrl = ResolveBase();
         _db.Rules.EnsureCapacity(_before?.Rules.Count ?? 0);
@@ -950,6 +981,16 @@ internal sealed class RuleGatherer
         }
 
         return documentUrl;
+    }
+
+    private bool Applies(MediaQueryList query)
+    {
+        if (!_db.MediaAnswers.TryGetValue(query, out bool answer))
+        {
+            _db.MediaAnswers[query] = answer = query.Matches(_ctx.Media);
+        }
+
+        return answer;
     }
 
     private static string? ResolveUrl(string? baseUrl, string href)
@@ -1132,7 +1173,7 @@ internal sealed class RuleGatherer
                 continue;
             }
 
-            if (cs.Media is { Length: > 0 } media && !MediaQueryList.Parse(media).Matches(_ctx.Media))
+            if (cs.Media is { Length: > 0 } media && !Applies(MediaQueryList.Parse(media)))
             {
                 continue;
             }
@@ -1166,7 +1207,7 @@ internal sealed class RuleGatherer
             return false;
         }
 
-        if (e.GetAttribute("media") is { } media && !MediaQueryList.Parse(media).Matches(_ctx.Media))
+        if (e.GetAttribute("media") is { } media && !Applies(MediaQueryList.Parse(media)))
         {
             return false;
         }
@@ -1739,7 +1780,7 @@ internal sealed class RuleGatherer
             case AtRuleKind.Media:
                 // A rule without its block is invalid and dropped, which leaves the @import prelude open; the same for every at-rule below.
                 f.SawNonImport |= n.HasBlock;
-                if (n.HasBlock && f.Sheet.Sheet.MediaOf(n).Matches(_ctx.Media))
+                if (n.HasBlock && Applies(f.Sheet.Sheet.MediaOf(n)))
                 {
                     PushGroup(frames, f, n, f.Layer);
                 }
@@ -2020,7 +2061,7 @@ internal sealed class RuleGatherer
             }
         }
 
-        if (!ir.MediaRange.IsEmpty && !MediaQueryList.Parse(ir.MediaText).Matches(_ctx.Media))
+        if (!ir.MediaRange.IsEmpty && !Applies(MediaQueryList.Parse(ir.MediaText)))
         {
             return;
         }

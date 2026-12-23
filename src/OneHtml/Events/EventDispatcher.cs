@@ -187,6 +187,9 @@ public static class EventDispatcher
         }
 
         FillTouches(e, n);
+
+        // The thread keeps the buffer; the nodes in it must not stay reachable from there.
+        Array.Clear(items);
     }
 
     private static void BuildHostPath(EventTargetRef target, DomEvent e, EventTargetRef related)

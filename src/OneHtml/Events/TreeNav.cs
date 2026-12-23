@@ -436,6 +436,8 @@ public static class ShadowDom
             into[i] = new EventPathItem(it.Invocation, it.ShadowAdjusted, it.Related, it.InvocationInShadowTree, it.RootOfClosedTree, it.SlotInClosedTree);
         }
 
+        // The thread keeps the buffer; the nodes in it must not stay reachable from there.
+        Array.Clear(items);
         return n;
     }
 

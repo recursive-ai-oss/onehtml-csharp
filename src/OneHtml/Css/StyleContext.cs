@@ -336,18 +336,35 @@ public sealed record StyleContext
     /// and every selector match treats all links as unvisited, so a page's rules and scripts cannot learn the history (HTML Standard 4.16.3; Selectors 4 section 8.3).
     /// Changing it needs a new context, as every other field does.
     /// </summary>
-    public Func<Node, bool>? VisitedLinks { get; init; }
+    public Func<Node, bool>? VisitedLinks
+    {
+        get => _visitedLinks;
+        init
+        {
+            _visitedLinks = value;
+            _visitedSet = null;
+        }
+    }
+
+    private Func<Node, bool>? _visitedLinks;
+
+    // The elements behind VisitedLinks when it was given as a set: a restyle moves them to the new document's nodes.
+    private NodeSet? _visitedSet;
+
+    internal NodeSet? VisitedSet => _visitedSet;
 
     /// <summary>The same context with this visited-link function (<see cref="VisitedLinks"/>); null clears it.</summary>
     /// <param name="visited">Says whether a link element's target was visited.</param>
     public StyleContext WithVisitedLinks(Func<Node, bool>? visited) => this with { VisitedLinks = visited };
 
     /// <summary>The same context with exactly these link elements visited (<see cref="VisitedLinks"/>); null or empty clears it.</summary>
-    /// <param name="links">The visited <c>a</c> and <c>area</c> elements of the document.</param>
+    /// <param name="links">The visited <c>a</c> and <c>area</c> elements of the document. A restyle of a changed document keeps the same elements in the set, as it does the hovered one, and drops those that are gone.</param>
     public StyleContext WithVisitedLinks(IEnumerable<Node>? links)
     {
         NodeSet set = NodeSet.From(links);
-        return set.Count == 0 ? this with { VisitedLinks = null } : this with { VisitedLinks = n => set.Contains(n.Index) };
+        StyleContext context = this with { VisitedLinks = set.Count == 0 ? null : n => set.Contains(n.Index) };
+        context._visitedSet = set.Count == 0 ? null : set;
+        return context;
     }
 
     /// <summary>True for the context of the pass that computes how visited links paint; set only by <see cref="DocumentStyles.GetVisitedStyle"/>.</summary>

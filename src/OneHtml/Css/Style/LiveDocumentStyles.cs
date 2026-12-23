@@ -227,6 +227,9 @@ public sealed class LiveDocumentStyles
     private readonly int[] _withinStamp;
     private readonly int[] _affectedStamp;
     private readonly int[] _queuedStamp;
+    // With shadow roots the two walks of TestBelow meet most elements twice; each is matched once per anchor.
+    private readonly int[] _testedStamp;
+    private int _reach;
     private int _epoch;
     private int[] _affected = new int[64];
     private int _affectedCount;
@@ -316,6 +319,7 @@ public sealed class LiveDocumentStyles
         _withinStamp = new int[n];
         _affectedStamp = new int[n];
         _queuedStamp = new int[n];
+        _testedStamp = _flat ? new int[n] : [];
         for (int i = 0; i < n; i++)
         {
             if (_a.Kind[i] != (byte)NodeKind.Element)
@@ -1592,9 +1596,37 @@ public sealed class LiveDocumentStyles
         }
 
         Visit(x.Index, true);
-        for (int i = _flat ? _doc.Shadow.FlatParent(_a, x.Index) : _a.Parent[x.Index]; i >= 0 && _a.Kind[i] == (byte)NodeKind.Element && _withinStamp[i] != _epoch; i = _flat ? _doc.Shadow.FlatParent(_a, i) : _a.Parent[i])
+        if (!_flat)
         {
-            Visit(i, false);
+            for (int i = _a.Parent[x.Index]; i >= 0 && _a.Kind[i] == (byte)NodeKind.Element && _withinStamp[i] != _epoch; i = _a.Parent[i])
+            {
+                Visit(i, false);
+            }
+
+            return;
+        }
+
+        // The state follows the flat tree, and a :has() reads from the ancestors in the node trees, which are others for a child of a host that
+        // no slot takes. So both chains are walked, and to the end: an element of one says nothing about what is above it in the other.
+        for (int i = _doc.Shadow.FlatParent(_a, x.Index), guard = 0; i >= 0 && _a.Kind[i] == (byte)NodeKind.Element && guard < 1 << 20; i = _doc.Shadow.FlatParent(_a, i), guard++)
+        {
+            if (_withinStamp[i] != _epoch)
+            {
+                Visit(i, false);
+            }
+        }
+
+        for (int i = _a.Parent[x.Index], guard = 0; i >= 0 && guard < 1 << 20; i = _a.Parent[i], guard++)
+        {
+            if (_a.Kind[i] == (byte)NodeKind.ShadowRoot)
+            {
+                i = _a.Aux[i];
+            }
+
+            if (_a.Kind[i] == (byte)NodeKind.Element && _withinStamp[i] != _epoch)
+            {
+                Visit(i, false);
+            }
         }
     }
 
@@ -1652,6 +1684,12 @@ public sealed class LiveDocumentStyles
 
     private void TestReach(Node p, FocusAnchor a)
     {
+        if (_flat && ++_reach == int.MaxValue)
+        {
+            Array.Clear(_testedStamp);
+            _reach = 1;
+        }
+
         // The element itself first: the anchor compound may be the selector's subject.
         if (SelectorMatcher.MatchesComplex(p, a.Selector, _prev, a.ScopeRoot) != SelectorMatcher.MatchesComplex(p, a.Selector, _cur, a.ScopeRoot))
         {
@@ -1665,54 +1703,64 @@ public sealed class LiveDocumentStyles
 
         if (a.ReachesBeside)
         {
-            for (Node sib = _flat ? p.FlatNextSibling : p.NextSibling; !sib.IsNull; sib = _flat ? sib.FlatNextSibling : sib.NextSibling)
+            TestBeside(p, a, false);
+            if (_flat)
             {
-                if (!sib.IsElement)
-                {
-                    continue;
-                }
-
-                TestOne(sib, a);
-                if (a.ReachesBelow)
-                {
-                    TestBelow(sib, a);
-                }
+                TestBeside(p, a, true);
             }
         }
     }
 
-    // The descendant elements an anchor can reach: all of them, or only as many levels as its child combinators allow.
+    private void TestBeside(Node p, FocusAnchor a, bool flatTree)
+    {
+        for (Node sib = flatTree ? p.FlatNextSibling : p.NextSibling; !sib.IsNull; sib = flatTree ? sib.FlatNextSibling : sib.NextSibling)
+        {
+            if (!sib.IsElement)
+            {
+                continue;
+            }
+
+            TestOne(sib, a);
+            if (a.ReachesBelow)
+            {
+                TestBelow(sib, a);
+            }
+        }
+    }
+
+    // The descendant elements an anchor can reach: all of them, or only as many levels as its child combinators allow. In a document with
+    // shadow roots they are walked twice. Combinators follow the node trees, into a host's shadow tree from :host, so a slotted or unslotted
+    // child of a host is reached from the host there; what follows ::slotted() hangs below the anchor in the flat tree only.
     private void TestBelow(Node root, FocusAnchor a)
     {
-        if (a.MaxDepth == int.MaxValue)
+        if (!_flat)
         {
-            if (_flat)
+            if (a.MaxDepth == int.MaxValue)
             {
-                foreach (Node d in root.FlatDescendants)
+                foreach (Node d in root.DescendantElements)
                 {
-                    if (d.IsElement)
-                    {
-                        TestOne(d, a);
-                    }
+                    TestOne(d, a);
                 }
 
                 return;
             }
 
-            foreach (Node d in root.DescendantElements)
-            {
-                TestOne(d, a);
-            }
-
+            TestLevels(root.Index, a, false);
             return;
         }
 
+        TestLevels(root.Index, a, false);
+        TestLevels(root.Index, a, true);
+    }
+
+    private void TestLevels(int root, FocusAnchor a, bool flatTree)
+    {
         _levels.Clear();
-        _levels.Push((root.Index, 1));
+        _levels.Push((root, 1));
         while (_levels.Count > 0)
         {
             (int parent, int level) = _levels.Pop();
-            for (int c = _flat ? _doc.Shadow.FlatFirstChild(_a, parent) : _a.First[parent]; c >= 0; c = _flat ? _doc.Shadow.FlatNextSibling(_a, c) : _a.Next[c])
+            for (int c = flatTree ? _doc.Shadow.FlatFirstChild(_a, parent) : _a.First[parent]; c >= 0; c = flatTree ? _doc.Shadow.FlatNextSibling(_a, c) : _a.Next[c])
             {
                 if (_a.Kind[c] != (byte)NodeKind.Element)
                 {
@@ -1725,11 +1773,40 @@ public sealed class LiveDocumentStyles
                     _levels.Push((c, level + 1));
                 }
             }
+
+            // A shadow tree's top elements are one level below its host.
+            int shadow = !flatTree && _flat ? _a.Aux[parent] : -1;
+            if (shadow >= 0 && _a.Kind[shadow] == (byte)NodeKind.ShadowRoot)
+            {
+                for (int c = _a.First[shadow]; c >= 0; c = _a.Next[c])
+                {
+                    if (_a.Kind[c] != (byte)NodeKind.Element)
+                    {
+                        continue;
+                    }
+
+                    TestOne(new Node(_doc, c), a);
+                    if (level < a.MaxDepth)
+                    {
+                        _levels.Push((c, level + 1));
+                    }
+                }
+            }
         }
     }
 
     private void TestOne(Node e, FocusAnchor a)
     {
+        if (_flat)
+        {
+            if (_testedStamp[e.Index] == _reach)
+            {
+                return;
+            }
+
+            _testedStamp[e.Index] = _reach;
+        }
+
         if (_affectedStamp[e.Index] != _epoch && SelectorMatcher.MatchesComplex(e, a.Selector, _prev, a.ScopeRoot) != SelectorMatcher.MatchesComplex(e, a.Selector, _cur, a.ScopeRoot))
         {
             AddAffected(e.Index);
@@ -1741,23 +1818,42 @@ public sealed class LiveDocumentStyles
     // (the rest are found by the anchors) under both states.
     private void ScanAll(RuleIndex dynamic)
     {
-        foreach (Node e in _doc.Root.DescendantElements)
+        // Shadow trees are outside the document's descendants; their elements are found by index.
+        if (_flat)
         {
-            _candidates.Clear();
-            dynamic.Collect(e, _candidates);
-            if (_candidates.Count == 0)
+            for (int i = 0; i < _a.Kind.Length && i < _styles.Length; i++)
             {
-                continue;
+                if (_a.Kind[i] == (byte)NodeKind.Element)
+                {
+                    ScanOne(new Node(_doc, i), dynamic);
+                }
             }
 
-            _oldMatches.Clear();
-            _newMatches.Clear();
-            SelectorMatcher.FilterMatching(e, _candidates, _prev, _oldMatches);
-            SelectorMatcher.FilterMatching(e, _candidates, _cur, _newMatches);
-            if (!SameMatches(_oldMatches, _newMatches))
-            {
-                AddAffected(e.Index);
-            }
+            return;
+        }
+
+        foreach (Node e in _doc.Root.DescendantElements)
+        {
+            ScanOne(e, dynamic);
+        }
+    }
+
+    private void ScanOne(Node e, RuleIndex dynamic)
+    {
+        _candidates.Clear();
+        dynamic.Collect(e, _candidates);
+        if (_candidates.Count == 0)
+        {
+            return;
+        }
+
+        _oldMatches.Clear();
+        _newMatches.Clear();
+        SelectorMatcher.FilterMatching(e, _candidates, _prev, _oldMatches);
+        SelectorMatcher.FilterMatching(e, _candidates, _cur, _newMatches);
+        if (!SameMatches(_oldMatches, _newMatches))
+        {
+            AddAffected(e.Index);
         }
     }
 

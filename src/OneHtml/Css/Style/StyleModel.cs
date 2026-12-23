@@ -38,6 +38,9 @@ internal static class PropertyIds
     public static readonly int BackgroundColor = Get("background-color");
     public static readonly int All = Get("all");
     public static readonly int UnicodeBidi = Get("unicode-bidi");
+    public static readonly int BorderSpacing = Get("border-spacing");
+    public static readonly int BorderHorizontalSpacing = Get("-webkit-border-horizontal-spacing");
+    public static readonly int BorderVerticalSpacing = Get("-webkit-border-vertical-spacing");
 
     /// <summary>The id of a property name (any ASCII case, aliases resolved to their target), or -1 for an unknown name.</summary>
     public static int Get(ReadOnlySpan<char> name) => Lookup.TryGetValue(name, out int id) ? id : -1;

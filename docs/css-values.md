@@ -15,7 +15,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   It checks the input against the pinned SHA-256, is deterministic, and records commit and date in the generated file.
   The fetch commands are in the script's header. `tools/generate-css-colors.py` does the same for the named-color
   table of CSS Color 4 (`Generated/NamedColors.g.cs`).
-- **Content.** 828 properties, of which 172 are shorthands, 64 are logical-property members (20 logical groups), and 64
+- **Content.** 830 properties, of which 173 are shorthands, 64 are logical-property members (20 logical groups), and 64
   are legacy aliases. Each entry has its name, inheritance (yes, no, "see longhands", unspecified), initial value as
   text, applies-to, percentages, computed-value text, value syntax, alias target, longhands, reset-only longhands
   and logical group. The initial value is parsed to component values on first use.
@@ -33,7 +33,9 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
     `word-wrap`.
   `PropertyTable.All.Where(p => p.InitialKind != PropertyInitialKind.Value)` lists them.
 - **Rows the extract lacks.** `tools/generate-css-properties.py` adds four rows (`OVERRIDES`): `flow-tolerance` (an alias of `fit-tolerance`),
-  `grid-lanes-direction`, `grid-lanes-pack` and the `grid-lanes` shorthand. Their sources are CSS Grid Layout 3 and the tentative
+  `grid-lanes-direction`, `grid-lanes-pack` and the `grid-lanes` shorthand. It also adds the non-standard rows browsers have: `-webkit-box-direction`,
+  `app-region` and its alias, and the halves of `border-spacing`, `-webkit-border-horizontal-spacing` and `-webkit-border-vertical-spacing`, which
+  `border-spacing` is made the shorthand of (`LONGHAND_PATCHES`). The sources of the four grid rows are CSS Grid Layout 3 and the tentative
   web-platform-tests parsing files; the generated table's header says so. Rows whose extract entry lacks an initial value or an inheritance
   (`stop-color`, `stop-opacity`, `column-width`) get it from the defining specification (`PROPERTY_PATCHES`), and the draft's
   `background-tbd` placeholder is left out.

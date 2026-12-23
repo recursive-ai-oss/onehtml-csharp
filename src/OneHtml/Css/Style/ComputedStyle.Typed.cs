@@ -574,8 +574,8 @@ public sealed partial class ComputedStyle
                 return LineWidthText("column-rule-width", null);
             case "line-height" when concreteColors:
                 return LineHeightText(Get(id));
-            case "border-spacing" when concreteColors:
-                return BorderSpacingText(Get(id));
+            case "-webkit-border-horizontal-spacing" or "-webkit-border-vertical-spacing" when concreteColors:
+                return SpacingText(Get(id));
             case "font-stretch" or "font-width" when concreteColors:
                 return StretchText(Get(id).Text.Trim());
             case "column-width" when concreteColors:

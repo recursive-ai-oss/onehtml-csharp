@@ -612,9 +612,11 @@ public sealed partial class ComputedStyle
             return false;
         }
 
+        // A declaration of border-spacing is one of each of its halves.
+        bool spacing = id == PropertyIds.BorderSpacing;
         foreach (int k in _keyIds)
         {
-            if (k == id)
+            if (k == id || (spacing && (k == PropertyIds.BorderHorizontalSpacing || k == PropertyIds.BorderVerticalSpacing)))
             {
                 return true;
             }

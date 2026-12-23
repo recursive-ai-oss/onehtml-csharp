@@ -15,6 +15,8 @@ Rows the pinned extract does not have (OVERRIDES below): CSS Grid Layout 3 (http
 container open (2.3 "TBD property"; the dense keyword is described in 4.3). Browsers and the web-platform-tests tentative
 parsing tests (css/css-grid/grid-lanes/tentative/parsing/) still use `flow-tolerance`, `grid-lanes-direction`, `grid-lanes-pack`
 and the `grid-lanes` shorthand, so those four rows are added here, each with the grammar the tests exercise.
+Browser properties with no specification are added here too, as observed in Chrome: the two halves of `border-spacing`,
+`-webkit-box-direction` and `app-region`.
 
 Usage: tools/generate-css-properties.py <path to css.json>
 
@@ -51,6 +53,9 @@ OVERRIDES = [
      "percentages": "see individual properties", "computedValue": "see individual properties",
      "longhands": ["grid-template-rows", "grid-template-columns", "grid-template-areas", "grid-lanes-direction"],
      "syntax": "[ <'grid-template-areas'> || <track-list> || <'grid-lanes-direction'> ]"},
+    # Non-standard: the two halves of border-spacing (see LONGHAND_PATCHES).
+    {"name": "-webkit-border-horizontal-spacing", "initial": "0", "inherited": "yes", "computedValue": "absolute length", "syntax": "<length [0,∞]>"},
+    {"name": "-webkit-border-vertical-spacing", "initial": "0", "inherited": "yes", "computedValue": "absolute length", "syntax": "<length [0,∞]>"},
     {"name": "-webkit-box-direction", "initial": "normal", "inherited": "no", "syntax": "normal | reverse"},
     # Non-standard (no specification): marks the draggable regions of a frameless application window. Not inherited.
     {"name": "app-region", "initial": "none", "inherited": "no", "syntax": "none | drag | no-drag"},
@@ -60,7 +65,11 @@ OVERRIDES = [
 
 # Longhand lists the pinned extract leaves out. `text-box` is a shorthand of text-box-trim and text-box-edge in CSS Inline 3
 # (https://drafts.csswg.org/css-inline-3/#text-box-shorthand) but the extract's row has no longhands.
-LONGHAND_PATCHES = {"text-box": ["text-box-trim", "text-box-edge"]}
+LONGHAND_PATCHES = {
+    "text-box": ["text-box-trim", "text-box-edge"],
+    # CSS Tables 3 has one property; Chrome 156 (black box) makes it the shorthand of the two -webkit- halves, which real style sheets set.
+    "border-spacing": ["-webkit-border-horizontal-spacing", "-webkit-border-vertical-spacing"],
+}
 
 
 # The legacy flexible box properties the Compatibility Standard (https://compat.spec.whatwg.org/) keeps for `display: -webkit-box`. The extract
@@ -200,6 +209,8 @@ def main():
 // The -webkit-box-* properties get a grammar, initial value and inheritance from the generator's PROPERTY_PATCHES (the Compatibility
 // Standard names them without defining them), and -webkit-box-direction is added to OVERRIDES.
 // app-region and its -webkit- alias are added to OVERRIDES too: a non-standard property the Chromium family uses to mark draggable regions of a frameless window.
+// -webkit-border-horizontal-spacing and -webkit-border-vertical-spacing are added to OVERRIDES as well: the non-standard longhands of
+// border-spacing, which Chrome 156 (black box) makes their shorthand.
 // stop-color, stop-opacity and column-width get an initial value and inheritance from PROPERTY_PATCHES, and the background-tbd placeholder
 // is left out.
 // text-box gets its two longhands from the generator's LONGHAND_PATCHES: CSS Inline 3 defines it as a shorthand of text-box-trim and

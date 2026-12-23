@@ -22,6 +22,7 @@ internal sealed class HiddenMap
     private readonly Chunked<int> _ariaOrigin;
     private readonly Chunked<int> _inertOrigin;
     private Rendered.RenderedFacts? _facts;
+    private bool _noscriptFollowsStyle;
 
     private HiddenMap(Document doc, Chunked<HiddenReasons> all, Chunked<HiddenReasons> own, Chunked<int> hard, Chunked<int> aria, Chunked<int> inert)
     {
@@ -49,7 +50,7 @@ internal sealed class HiddenMap
     /// </summary>
     public HiddenMap CloneFor(Document doc)
     {
-        return new HiddenMap(doc, _all.Share(), _own.Share(), _hardOrigin.Share(), _ariaOrigin.Share(), _inertOrigin.Share());
+        return new HiddenMap(doc, _all.Share(), _own.Share(), _hardOrigin.Share(), _ariaOrigin.Share(), _inertOrigin.Share()) { _noscriptFollowsStyle = _noscriptFollowsStyle };
     }
 
     /// <summary>This map for a document whose nodes were renumbered: each node keeps its result and its origins move with the numbering; new nodes have none until revisited.</summary>
@@ -57,7 +58,7 @@ internal sealed class HiddenMap
     {
         int n = doc.NodeCount;
         int Origin(int v) => v >= 0 && v < oldToNew.Length && oldToNew[v] >= 0 ? oldToNew[v] : 0;
-        return new HiddenMap(doc, _all.Remap(newToOld, n), _own.Remap(newToOld, n), _hardOrigin.Remap(newToOld, n, Origin), _ariaOrigin.Remap(newToOld, n, Origin), _inertOrigin.Remap(newToOld, n, Origin));
+        return new HiddenMap(doc, _all.Remap(newToOld, n), _own.Remap(newToOld, n), _hardOrigin.Remap(newToOld, n, Origin), _ariaOrigin.Remap(newToOld, n, Origin), _inertOrigin.Remap(newToOld, n, Origin)) { _noscriptFollowsStyle = _noscriptFollowsStyle };
     }
 
     /// <summary>
@@ -80,9 +81,9 @@ internal sealed class HiddenMap
         return all != _all[i] || own != _own[i] || hard != _hardOrigin[i] || aria != _ariaOrigin[i] || inert != _inertOrigin[i];
     }
 
-    public static HiddenMap Compute(Document doc, DocumentStyles styles, System.Threading.CancellationToken ct, Rendered.RenderedFacts? facts = null)
+    public static HiddenMap Compute(Document doc, DocumentStyles styles, System.Threading.CancellationToken ct, Rendered.RenderedFacts? facts = null, bool noscriptFollowsStyle = false)
     {
-        var map = new HiddenMap(doc);
+        var map = new HiddenMap(doc) { _noscriptFollowsStyle = noscriptFollowsStyle };
         map._facts = facts is not null && new System.Collections.Generic.HashSet<string>(facts.ComputedStyleNames, StringComparer.Ordinal).Contains("display") ? facts : null;
         // The flat tree is walked in preorder, so a parent is visited before its children. Light children that no slot took
         // (and fallback content of a slot that has assigned nodes) have no box: each such subtree is walked afterwards with a
@@ -154,7 +155,7 @@ internal sealed class HiddenMap
                 }
             }
 
-            if (n.Namespace == ElementNamespace.Html && n.LocalName == "noscript" && (own & NotRenderedMask) == 0)
+            if (!_noscriptFollowsStyle && n.Namespace == ElementNamespace.Html && n.LocalName == "noscript" && (own & NotRenderedMask) == 0)
             {
                 // HTML section 15.3.1: noscript is display: none when scripting is enabled, as it is in a browser (profile entry noscript-not-rendered).
                 own |= HiddenReasons.DisplayNone;

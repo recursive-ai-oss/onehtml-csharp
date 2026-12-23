@@ -573,6 +573,10 @@ that moved reaches what its rules match.
 
 ### Invalidation sets
 
+A rule set is gathered again after every style sheet change, so the sets are built when first needed, in two halves: those of
+classes, ids and attribute names, which take every selector, and those of `:empty`, state pseudo-classes and `:has()`, which
+take only the selectors that use one and are all a change of the tree alone asks for.
+
 For each class, id and attribute name that selectors read, the engine keeps the selectors that read it, grouped by how far
 from the element that has the feature their subjects can be. Selectors match from right to left, so the reach follows the
 combinators to the right of the compound that reads the feature:

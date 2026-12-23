@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 
@@ -111,6 +112,35 @@ public sealed class Stylesheet
             }
 
             return _namespaceKey;
+        }
+    }
+
+    private Dictionary<string, MediaQueryList>? _media;
+
+    /// <summary>
+    /// The media query list of one of this sheet's rules, parsed once for each way of writing it: the rules are gathered again after
+    /// every change to the page's style sheets or media, and parsing the queries would be a large part of that.
+    /// </summary>
+    internal MediaQueryList MediaOf(CssNode rule)
+    {
+        ComponentValueList prelude = rule.Prelude.Trimmed();
+
+        // Past the nesting limit what a query means depends on where its text stands.
+        if (Tree.NestingOverflowAt >= 0)
+        {
+            return MediaQueryList.Parse(prelude);
+        }
+
+        lock (Tree)
+        {
+            _media ??= new Dictionary<string, MediaQueryList>(StringComparer.Ordinal);
+            Dictionary<string, MediaQueryList>.AlternateLookup<ReadOnlySpan<char>> lookup = _media.GetAlternateLookup<ReadOnlySpan<char>>();
+            if (!lookup.TryGetValue(prelude.Raw, out MediaQueryList? list))
+            {
+                lookup[prelude.Raw] = list = MediaQueryList.Parse(prelude);
+            }
+
+            return list;
         }
     }
 

@@ -110,23 +110,41 @@ internal sealed class Invalidation(Reach reach, bool quirks)
 /// <summary>
 /// The invalidation sets of a rule database: for every class, id, attribute name and pseudo-class that selectors read, which
 /// selectors read it and how far from the changed element their subjects can be. Elements and pseudo-element selectors are
-/// kept apart. Built once per database; immutable afterwards apart from the lazy indexes.
+/// kept apart. A database is gathered again after every style sheet change, so the sets come in two halves, each built the first
+/// time it is asked for: those of classes, ids and attribute names, which take every selector, and those of <c>:empty</c>, state
+/// pseudo-classes and <c>:has()</c>, which only the selectors using one take and which a change of the tree alone asks for.
 /// </summary>
 internal sealed class InvalidationMap
 {
-    private readonly Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> _map = [];
+    private const SelectorDependencies TreeDeps =
+        SelectorDependencies.Has | SelectorDependencies.Empty | SelectorDependencies.FormState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState;
+
     private readonly bool _quirks;
+    private readonly RuleDatabase _db;
+    private Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>>? _names;
+    private Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>>? _tree;
 
     // The features of the selector being added, so that each (feature, reach) lists it once.
     private readonly HashSet<(FeatureKind Kind, string Name, Reach Reach)> _found = [];
 
     public InvalidationMap(RuleDatabase db)
     {
+        _db = db;
         _quirks = db.Quirks;
+    }
+
+    private Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> Build(bool names)
+    {
+        var map = new Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>>();
         var steps = new List<ReachStep>();
-        foreach (StyleRule rule in db.Rules)
+        foreach (StyleRule rule in _db.Rules)
         {
             SelectorList list = rule.Selectors!;
+            if (!names && (list.Dependencies & TreeDeps) == 0)
+            {
+                continue;
+            }
+
             for (int i = 0; i < list.Count; i++)
             {
                 _found.Clear();
@@ -141,20 +159,33 @@ internal sealed class InvalidationMap
                 bool pseudo = list.HasPseudoElement(i);
                 foreach ((FeatureKind kind, string name, Reach reach) in _found)
                 {
-                    Entry(kind, name, pseudo, reach).Selectors.Add(rs);
+                    if (names == kind is FeatureKind.Class or FeatureKind.Id or FeatureKind.Attribute)
+                    {
+                        Entry(map, kind, name, pseudo, reach).Selectors.Add(rs);
+                    }
                 }
             }
         }
+
+        return map;
     }
 
-    public IReadOnlyList<Invalidation> Get(FeatureKind kind, string name, bool pseudo) =>
-        _map.TryGetValue((kind, name, pseudo), out List<Invalidation>? l) ? l : [];
-
-    private Invalidation Entry(FeatureKind kind, string name, bool pseudo, Reach reach)
+    public IReadOnlyList<Invalidation> Get(FeatureKind kind, string name, bool pseudo)
     {
-        if (!_map.TryGetValue((kind, name, pseudo), out List<Invalidation>? l))
+        Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> map;
+        lock (_found)
         {
-            _map[(kind, name, pseudo)] = l = new List<Invalidation>(1);
+            map = kind is FeatureKind.Class or FeatureKind.Id or FeatureKind.Attribute ? _names ??= Build(names: true) : _tree ??= Build(names: false);
+        }
+
+        return map.TryGetValue((kind, name, pseudo), out List<Invalidation>? l) ? l : [];
+    }
+
+    private Invalidation Entry(Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> map, FeatureKind kind, string name, bool pseudo, Reach reach)
+    {
+        if (!map.TryGetValue((kind, name, pseudo), out List<Invalidation>? l))
+        {
+            map[(kind, name, pseudo)] = l = new List<Invalidation>(1);
         }
 
         foreach (Invalidation e in l)

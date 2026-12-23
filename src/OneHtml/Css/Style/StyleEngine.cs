@@ -56,7 +56,12 @@ internal sealed class CascadeScratch
     public readonly int[] Stamp = new int[PropertyIds.Count];
     public int Epoch;
     public readonly List<int> Touched = [];
-    public readonly Dictionary<string, Cand> Custom = new(StringComparer.Ordinal);
+
+    /// <summary>The custom properties declared for the element being cascaded; empty it with <see cref="ClearCustom"/>.</summary>
+    public Dictionary<string, Cand> Custom = new(StringComparer.Ordinal);
+
+    /// <summary>The bucket table size up to which emptying <see cref="Custom"/> is cheaper than making another one.</summary>
+    internal const int KeptCustomCapacity = 512;
 
     /// <summary>For a rule that matched through <c>::part()</c>: the host its selector matched. An <c>attr()</c> in such a rule reads the host's attribute (CSS Values 5 section 8.7).</summary>
     public readonly Dictionary<int, int> AttrHost = [];
@@ -124,6 +129,29 @@ internal sealed class CascadeScratch
     }
 
     public bool Has(int id) => Stamp[id] == Epoch;
+
+    /// <summary>
+    /// Empties <see cref="Custom"/>. Clearing a dictionary zeroes its whole bucket table, which stays as large as the largest set it ever held
+    /// (thousands of names on a root element with design tokens), so a large one that the last element barely used is dropped instead.
+    /// </summary>
+    public void ClearCustom()
+    {
+        int used = Custom.Count;
+        if (used == 0)
+        {
+            return;
+        }
+
+        int capacity = Custom.EnsureCapacity(0);
+        if (capacity > KeptCustomCapacity && used < capacity / 8)
+        {
+            Custom = new Dictionary<string, Cand>(StringComparer.Ordinal);
+        }
+        else
+        {
+            Custom.Clear();
+        }
+    }
 
     private string[] _seenNames = [];
     private string[] _sortedNames = [];
@@ -994,7 +1022,7 @@ internal sealed class StyleEngine
         }
 
         s.Touched.Clear();
-        s.Custom.Clear();
+        s.ClearCustom();
         s.Sources.Clear();
         s.AttrHost.Clear();
         s.BucketMode = -1;
@@ -1187,7 +1215,7 @@ internal sealed class StyleEngine
         }
 
         s.Touched.Clear();
-        s.Custom.Clear();
+        s.ClearCustom();
         s.Sources.Clear();
         s.BucketMode = -1;
         if (++s.RuleEpoch == int.MaxValue)

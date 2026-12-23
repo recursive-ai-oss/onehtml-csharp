@@ -43,7 +43,7 @@ public sealed partial class ComputedStyle
             return value;
         }
 
-        string? text = slot == PropertyIds.FontSize ? CssUnits.FormatNumber(FontSizePx) + "px" : InPixels(slot, value, fontMetrics: false);
+        string? text = slot == PropertyIds.FontSize ? CssUnits.FormatNumber(FontSizePx) + "px" : LineHeightLength(slot, value) ?? InPixels(slot, value, fontMetrics: false);
         return text is null
             ? value
             : new StyleValue(slot, null, CssTree.ParseComponentValueList(text).Values, CssWideKeyword.None, value.Declaration, false, text)
@@ -77,9 +77,17 @@ public sealed partial class ComputedStyle
             return Flag(slot, value, CssTree.ParseComponentValueList(px).Values, px);
         }
 
-        string? text = InPixels(slot, value, fontMetrics: true);
+        string? text = LineHeightLength(slot, value) ?? InPixels(slot, value, fontMetrics: true);
         return text is null ? Flag(slot, value, value.Tokens, null) : Flag(slot, value, CssTree.ParseComponentValueList(text).Values, text);
     }
+
+    // A line height given as a length or percentage computes to one length, whatever it is written in: lh there is not this element's own.
+    private string? LineHeightLength(int slot, StyleValue value) =>
+        slot == PropertyIds.LineHeight && LineHeightPx is var px && px >= 0
+            && CssQuantity.TryParse(value.Tokens, QuantityKinds.Number | QuantityKinds.Percentage | QuantityKinds.Length, out CssQuantity q) && q.Dimension != CssDimension.Number
+            && value.ReadsDifferentlyOnAChild(slot)
+            ? CssUnits.FormatNumber(px) + "px"
+            : null;
 
     // The value's text with its relative lengths written as this element's pixels, or null when it has none. With fontMetrics the units that come from the
     // font's own metrics are written too, from the fallback ratios.
@@ -97,12 +105,7 @@ public sealed partial class ComputedStyle
         for (int i = r.From; i < r.To; i++)
         {
             double px;
-            if (r.Kind(i) == CssTokenKind.Percentage && slot == PropertyIds.LineHeight
-                && CssQuantity.TryParse(r, i, QuantityKinds.Percentage, null, out CssQuantity percent, out _))
-            {
-                px = FontSizePx * percent.Value / 100;
-            }
-            else if (r.Kind(i) == CssTokenKind.Dimension && r.TryUnit(i, out CssUnit unit) && IsRelativeLength(unit, fontMetrics)
+            if (r.Kind(i) == CssTokenKind.Dimension && r.TryUnit(i, out CssUnit unit) && IsRelativeLength(unit, fontMetrics)
                 && CssQuantity.TryParse(r, i, QuantityKinds.Length, null, out CssQuantity q, out _))
             {
                 px = q.Resolve(ctx ??= LengthContextFor(FontSizePx));

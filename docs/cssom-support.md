@@ -106,7 +106,7 @@ viewport, Containment 3 section 4.1; with no viewport set it is 0): `font-weight
 
 - **Colors.** A system color computes to its sRGB value (`color: CanvasText` is `rgb(0, 0, 0)`, `Canvas` is `rgb(255, 255, 255)`), so the initial
   `color` reads `rgb(0, 0, 0)` as in Chrome. `ComputedStyle.Color` and `CssColor.SystemName` are unchanged; `GetComputedValue` for `color`,
-  `background-color` and `outline-color` resolves the name. The light-scheme values are the library's documented choice (`ColorMath`).
+  `background-color` and `outline-color` resolves the name. The values are Chrome 156's (the table in `css-values.md`).
 - **Font family.** The initial value of `font-family` is "depends on user agent" (CSS Fonts 4 section 2.1). `StyleContext.DefaultFontFamily` is what
   `GetComputedValue("font-family")` reads when no declaration sets it: `"Times New Roman"` (quotes included) by default, which headless Chrome on Linux reports;
   a host with other platform fonts sets its own text. `GetValue` and `FontFamily` still read as unset. Changing it makes `WithContext` build new styles.

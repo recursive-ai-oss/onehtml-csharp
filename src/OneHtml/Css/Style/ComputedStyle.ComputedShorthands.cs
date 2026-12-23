@@ -427,24 +427,12 @@ public sealed partial class ComputedStyle
         _ => keyword,
     };
 
-    // CSS Inline Layout 3 section 3.1 as getComputedStyle shows it: a number or percentage line height is the used length of this element's font
-    // size, so `1.5` on a 12px font is 12 * 1.5 = 18px; `normal` stays.
+    // CSS Inline Layout 3 section 3.1 as getComputedStyle shows it: the used length of this element's line height, so `1.5` on a 12px font is 18px, and so
+    // is `150%`, `1.5em` or a calculation of them; `normal` stays.
     private string LineHeightText(StyleValue v)
     {
-        string text = v.Text.Trim();
-        if (text.Length == 0 || text.Equals("normal", StringComparison.OrdinalIgnoreCase)
-            || !CssQuantity.TryParse(v.Tokens, QuantityKinds.Number | QuantityKinds.Percentage | QuantityKinds.Length, out CssQuantity q) || q.Calc is not null)
-        {
-            return text;
-        }
-
-        double px = q.Unit switch
-        {
-            CssUnit.Percent => FontSizePx * q.Value / 100,
-            CssUnit.None => FontSizePx * q.Value,
-            _ => q.Resolve(LengthContextFor(FontSizePx)),
-        };
-        return CssUnits.FormatNumber(px) + "px";
+        double px = LineHeightPx;
+        return px < 0 ? v.Text.Trim() : CssUnits.FormatNumber(px) + "px";
     }
 
     // The computed form of one half of border-spacing (CSS Tables 3 section 2.4). Chrome keeps whole pixels (1.123456789px is 1px), and a math

@@ -33,40 +33,62 @@ internal static class CssColorParser
         return d.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
-    // The light-scheme defaults this library uses for system colors (CSS Color 4 §6.2 leaves the values to the
-    // user agent). They are stable, documented choices.
+    // The system colors (CSS Color 4 section 6.2 leaves the values to the user agent): those of Chrome 156, read from computed styles. Highlight is the
+    // one that is translucent, see Alpha below.
     private static FrozenDictionary<string, int> BuildSystem()
     {
         var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         {
-            ["AccentColor"] = 0x3584E4, ["AccentColorText"] = 0xFFFFFF, ["ActiveText"] = 0xFF0000, ["ButtonBorder"] = 0x767676,
+            ["AccentColor"] = 0x0075FF, ["AccentColorText"] = 0xFFFFFF, ["ActiveText"] = 0xFF0000, ["ButtonBorder"] = 0x000000,
             ["ButtonFace"] = 0xEFEFEF, ["ButtonText"] = 0x000000, ["Canvas"] = 0xFFFFFF, ["CanvasText"] = 0x000000,
-            ["Field"] = 0xFFFFFF, ["FieldText"] = 0x000000, ["GrayText"] = 0x6D6D6D, ["Highlight"] = 0x3584E4,
+            ["Field"] = 0xFFFFFF, ["FieldText"] = 0x000000, ["GrayText"] = 0x808080, ["Highlight"] = 0x0041C6,
             ["HighlightText"] = 0xFFFFFF, ["LinkText"] = 0x0000EE, ["Mark"] = 0xFFFF00, ["MarkText"] = 0x000000,
-            ["SelectedItem"] = 0x3584E4, ["SelectedItemText"] = 0xFFFFFF, ["VisitedText"] = 0x551A8B,
-            // The deprecated names compute to the color of a current one (CSS Color 4 section 6.2).
-            ["ActiveBorder"] = 0x767676, ["ActiveCaption"] = 0xFFFFFF, ["AppWorkspace"] = 0xFFFFFF, ["Background"] = 0xFFFFFF,
-            ["ButtonHighlight"] = 0xEFEFEF, ["ButtonShadow"] = 0xEFEFEF, ["CaptionText"] = 0x000000, ["InactiveBorder"] = 0x767676,
-            ["InactiveCaption"] = 0xFFFFFF, ["InactiveCaptionText"] = 0x6D6D6D, ["InfoBackground"] = 0xFFFFFF, ["InfoText"] = 0x000000,
-            ["Menu"] = 0xFFFFFF, ["MenuText"] = 0x000000, ["Scrollbar"] = 0xFFFFFF, ["ThreeDDarkShadow"] = 0x767676,
-            ["ThreeDFace"] = 0xEFEFEF, ["ThreeDHighlight"] = 0x767676, ["ThreeDLightShadow"] = 0x767676, ["ThreeDShadow"] = 0x767676,
-            ["Window"] = 0xFFFFFF, ["WindowFrame"] = 0x767676, ["WindowText"] = 0x000000,
+            ["SelectedItem"] = 0x1967D2, ["SelectedItemText"] = 0xFFFFFF, ["VisitedText"] = 0x551A8B,
         };
+        AddDeprecated(d);
         return d.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
-    // The dark-scheme values of the system colors that differ from the light ones (CSS Color Adjust 1 section 2: the used color scheme picks the
-    // palette). Like the light table, a documented choice rather than a measurement of any browser.
-    private static readonly FrozenDictionary<string, int> DarkSystem = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+    // The dark-scheme values of the system colors that differ from the light ones (CSS Color Adjust 1 section 2: the used color scheme picks the palette).
+    private static FrozenDictionary<string, int> BuildDarkSystem()
     {
-        ["ButtonFace"] = 0x6B6B6B, ["ButtonText"] = 0xFFFFFF, ["Canvas"] = 0x121212, ["CanvasText"] = 0xFFFFFF,
-        ["Field"] = 0x3B3B3B, ["FieldText"] = 0xFFFFFF, ["GrayText"] = 0xA9A9A9, ["LinkText"] = 0x9E9EFF,
-        ["VisitedText"] = 0xD0ADF6, ["ActiveText"] = 0xFF9E9E, ["Window"] = 0x121212, ["WindowText"] = 0xFFFFFF,
-        ["Menu"] = 0x3B3B3B, ["MenuText"] = 0xFFFFFF, ["InfoBackground"] = 0x3B3B3B, ["InfoText"] = 0xFFFFFF,
-    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+        var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ButtonBorder"] = 0xFFFFFF, ["ButtonFace"] = 0x6B6B6B, ["ButtonText"] = 0xFFFFFF, ["Canvas"] = 0x121212, ["CanvasText"] = 0xFFFFFF,
+            ["Field"] = 0x3B3B3B, ["FieldText"] = 0xFFFFFF, ["LinkText"] = 0x9E9EFF, ["SelectedItem"] = 0x99C8FF, ["SelectedItemText"] = 0x3B3B3B,
+            ["VisitedText"] = 0xD0ADF0,
+        };
+        AddDeprecated(d);
+        return d.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    }
+
+    // Each deprecated name computes to the color of a current one (CSS Color 4 section 6.2 and its appendix on deprecated system colors).
+    private static void AddDeprecated(Dictionary<string, int> d)
+    {
+        ReadOnlySpan<(string Name, string Current)> deprecated =
+        [
+            ("ActiveBorder", "ButtonBorder"), ("ActiveCaption", "Canvas"), ("AppWorkspace", "Canvas"), ("Background", "Canvas"),
+            ("ButtonHighlight", "ButtonFace"), ("ButtonShadow", "ButtonFace"), ("CaptionText", "CanvasText"), ("InactiveBorder", "ButtonBorder"),
+            ("InactiveCaption", "Canvas"), ("InactiveCaptionText", "GrayText"), ("InfoBackground", "Canvas"), ("InfoText", "CanvasText"),
+            ("Menu", "Canvas"), ("MenuText", "CanvasText"), ("Scrollbar", "Canvas"), ("ThreeDDarkShadow", "ButtonBorder"),
+            ("ThreeDFace", "ButtonFace"), ("ThreeDHighlight", "ButtonBorder"), ("ThreeDLightShadow", "ButtonBorder"),
+            ("ThreeDShadow", "ButtonBorder"), ("Window", "Canvas"), ("WindowFrame", "ButtonBorder"), ("WindowText", "CanvasText"),
+        ];
+        foreach ((string name, string current) in deprecated)
+        {
+            if (d.TryGetValue(current, out int rgb))
+            {
+                d[name] = rgb;
+            }
+        }
+    }
+
+    private static double Alpha(string systemName) => systemName.Equals("highlight", StringComparison.OrdinalIgnoreCase) ? 0.8 : 1;
+
+    private static readonly FrozenDictionary<string, int> DarkSystem = BuildDarkSystem();
 
     private static CssColor FromRgb24(int rgb, string? system = null) =>
-        new(ColorSpace.Srgb, ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, 1, 0, true, ColorKind.Value, system);
+        new(ColorSpace.Srgb, ((rgb >> 16) & 255) / 255.0, ((rgb >> 8) & 255) / 255.0, (rgb & 255) / 255.0, system is null ? 1 : Alpha(system), 0, true, ColorKind.Value, system);
 
     public static bool TryParseAt(TokenRange r, int i, ColorParseOptions opt, int depth, out CssColor color, out int next)
     {

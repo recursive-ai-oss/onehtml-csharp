@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **A link that is no style sheet link no longer counts as a style sheet change.** Inserting, removing, moving or editing a `modulepreload`, `preload`, `icon` or other non-`stylesheet` link no longer sets `StyleImpact.StyleSheets`, so a restyle does not gather the rules again for it.
+
 ## [1.12.0] - 2026-12-23
 
 ### Added

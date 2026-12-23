@@ -217,7 +217,7 @@ internal static class MutationOracle
         {
             // A false positive is allowed only when a sheet-relevant node is involved in the change (a moved or reordered subtree holding one,
             // an edit on one, or a parent that is one); a removed list item must never set the flag.
-            bool Sheet(Dictionary<ulong, Info> m, ulong k) => k != 0 && m.TryGetValue(k, out Info? n) && (n.Kind == NodeKind.DocumentType || (n.Kind == NodeKind.Element && n.Name is "style" or "link" or "base"));
+            bool Sheet(Dictionary<ulong, Info> m, ulong k) => k != 0 && m.TryGetValue(k, out Info? n) && IsSheetInfo(n);
             bool Holds(Dictionary<ulong, Info> m, ulong k)
             {
                 var st = new Stack<ulong>();
@@ -247,13 +247,22 @@ internal static class MutationOracle
             bool involved = c.Removed.Any(r => Holds(A, r.Node.Key) || MutationGen.HoldsSheet(r.Node) || Sheet(A, r.OldParent.Key))
                 || c.Inserted.Any(r => Holds(B, r.Node.Key) || Sheet(B, r.Node.Parent.Key))
                 || c.Moved.Any(r => Holds(B, r.Node.Key) || Holds(A, r.Node.Key) || Sheet(A, r.OldParent.Key) || Sheet(B, r.Node.Parent.Key))
-                || c.Attributes.Any(r => Sheet(B, r.Element.Key))
+                || c.Attributes.Any(r => Sheet(A, r.Element.Key) || Sheet(B, r.Element.Key))
                 || c.Text.Any(r => Sheet(B, r.Node.Parent.Key));
             Assert.True(involved, label + ": StyleSheets set with no sheet-relevant node involved (" + c.Impact + ") rem " + string.Join(",", c.Removed.Select(r => r.Node.Key + (A.TryGetValue(r.Node.Key, out Info? q) ? q.Name : "?"))) + " ins " + string.Join(",", c.Inserted.Select(r => r.Node.Key + (B.TryGetValue(r.Node.Key, out Info? q) ? q.Name : "?"))) + " mov " + string.Join(",", c.Moved.Select(r => r.Node.Key + (B.TryGetValue(r.Node.Key, out Info? q) ? q.Name : "?"))));
         }
     }
 
-    /// <summary>The sheet-relevant nodes (style, link, base, doctype) with their parents, attributes and content, in document order.</summary>
+    private static bool IsSheetInfo(Info n) => n.Kind == NodeKind.DocumentType
+        || (n.Kind == NodeKind.Element && (n.Name is "style" or "base" || (n.Name == "link" && n.Attrs.Any(a => a.Local == "rel" && IsSheetRel(a.Value)))));
+
+    internal static bool IsSheetRel(string? rel)
+    {
+        string[] tokens = rel?.Split([' ', '\t', '\n', '\f', '\r'], StringSplitOptions.RemoveEmptyEntries) ?? [];
+        return tokens.Contains("stylesheet", StringComparer.OrdinalIgnoreCase) && !tokens.Contains("alternate", StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The sheet-relevant nodes (style, style sheet link, base, doctype) with their parents, attributes and content, in document order.</summary>
     private static string SheetSignature(WorkingSnapshot s, Dictionary<ulong, Info> map)
     {
         var sb = new StringBuilder();
@@ -262,7 +271,7 @@ internal static class MutationOracle
         while (stack.Count > 0)
         {
             Info n = map[stack.Pop()];
-            if (n.Kind == NodeKind.DocumentType || (n.Kind == NodeKind.Element && n.Name is "style" or "link" or "base"))
+            if (IsSheetInfo(n))
             {
                 sb.Append(n.Key).Append('<').Append(n.Parent).Append(':').Append(n.Name).Append(n.Data);
                 foreach (var at in n.Attrs)
@@ -384,7 +393,7 @@ internal sealed class MutationGen(MutableDocument doc, Random random, bool safe)
 
     private MutableNode Pick(List<MutableNode> from) => from.Count == 0 ? default : from[random.Next(from.Count)];
 
-    private static bool IsSheetNode(MutableNode n) => n.Kind == NodeKind.DocumentType || (n.Kind == NodeKind.Element && n.LocalName is "style" or "link" or "base");
+    private static bool IsSheetNode(MutableNode n) => n.Kind == NodeKind.DocumentType || (n.Kind == NodeKind.Element && (n.LocalName is "style" or "base" || (n.LocalName == "link" && MutationOracle.IsSheetRel(n.GetAttribute("rel")))));
 
     /// <summary>The nodes of released subtrees whose own subtree held a sheet-relevant node when they were released (the reference for the flag).</summary>
     [ThreadStatic]

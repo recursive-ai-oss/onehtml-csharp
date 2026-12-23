@@ -21,7 +21,12 @@ public enum StyleImpact
     /// <summary>Character data changed.</summary>
     Text = 4,
 
-    /// <summary>A <c>style</c> element or <c>link</c> was inserted, removed or moved, had its text or attributes changed, or sits in a subtree that was inserted, removed or moved.</summary>
+    /// <summary>
+    /// The style sheets may have changed: a <c>style</c> or <c>base</c> element, the doctype or a style sheet link was inserted, removed or moved (alone or
+    /// in a subtree) or had its text or attributes changed, or adopted style sheets were set. A style sheet link is an HTML <c>link</c> whose <c>rel</c> has
+    /// the token <c>stylesheet</c> and not <c>alternate</c>, before the change or after it; other links (<c>preload</c>, <c>modulepreload</c>,
+    /// <c>icon</c>, no <c>rel</c> and so on) do not set this.
+    /// </summary>
     StyleSheets = 8,
 }
 

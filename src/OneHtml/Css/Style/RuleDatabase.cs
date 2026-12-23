@@ -1246,7 +1246,7 @@ internal sealed class RuleGatherer
     private void GatherLinkElement(Stack<Frame> frames, Node e)
     {
         string? rel = e.GetAttribute("rel");
-        if (rel is null || !HasToken(rel, "stylesheet") || HasToken(rel, "alternate") || !ElementApplies(e, true))
+        if (rel is null || !IsStyleSheetRel(rel) || !ElementApplies(e, true))
         {
             return;
         }
@@ -1307,7 +1307,11 @@ internal sealed class RuleGatherer
         Run(frames, sheet, StyleOrigin.Author, e, url, null);
     }
 
-    private static bool HasToken(string list, string token)
+    // The rel values under which a link's style sheet is gathered. Change classification asks the same question, so that a link which
+    // could never supply a sheet does not count as a style sheet change.
+    internal static bool IsStyleSheetRel(ReadOnlySpan<char> rel) => HasToken(rel, "stylesheet") && !HasToken(rel, "alternate");
+
+    private static bool HasToken(ReadOnlySpan<char> list, string token)
     {
         int i = 0;
         while (i < list.Length)
@@ -1323,7 +1327,7 @@ internal sealed class RuleGatherer
                 i++;
             }
 
-            if (i - s == token.Length && string.Compare(list, s, token, 0, token.Length, StringComparison.OrdinalIgnoreCase) == 0)
+            if (i - s == token.Length && list[s..i].Equals(token, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

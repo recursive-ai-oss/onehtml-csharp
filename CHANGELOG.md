@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **`MediaQueryList.Parse(ComponentValueList)` parses a value once.** Later calls for the same values of one tree give the same list without allocating, so a renderer that reads every `@media` prelude on each build pays for each once.
+
 ## [1.12.0] - 2026-12-23
 
 ### Added

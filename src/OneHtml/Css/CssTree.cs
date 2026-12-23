@@ -102,6 +102,9 @@ public sealed class CssTree
     // every element, and elements that share a declaration share the range. It lives and dies with the tree.
     internal ConcurrentDictionary<(int From, int To), FontFamilyValue?>? FontFamilies;
 
+    // What MediaQueryList.Parse made of ranges of this tree's tokens, for the same reason: a renderer reads every @media prelude on every build.
+    internal ConcurrentDictionary<(int From, int To), MediaQueryList>? MediaLists;
+
     internal CssTree(string text, Token[] tokens, int mainCount, int[] match, int[] comments, int commentInts,
         Item[] items, int itemCount, CssParseError error, int valuesFrom, int valuesTo, int[]? groups)
     {

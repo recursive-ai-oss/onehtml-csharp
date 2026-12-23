@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 
 namespace RecursiveAI.OneHtml.Css;
 
@@ -21,12 +23,32 @@ public sealed class MediaQueryList
     public static MediaQueryList Parse(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Parse(CssTree.ParseComponentValueList(text).Values);
+        // The tree is new and goes away with this call, so there is nothing to remember on it.
+        return Parse(CssTree.ParseComponentValueList(text).Values, verify: true);
     }
 
     /// <summary>Parses a media query list from component values.</summary>
     /// <param name="values">The prelude's values.</param>
-    public static MediaQueryList Parse(ComponentValueList values) => Parse(values, verify: true);
+    /// <returns>The list. Calls for the same values of one tree give the same object, which is safe to use from any thread.</returns>
+    /// <exception cref="ArgumentException">The list is the default, uninitialized value.</exception>
+    public static MediaQueryList Parse(ComponentValueList values)
+    {
+        TokenRange r = TokenRange.Of(values).Trim();
+        ConcurrentDictionary<(int From, int To), MediaQueryList> known = LazyInitializer.EnsureInitialized(ref r.Tree.MediaLists, static () => new(1, 1))!;
+        if (!known.TryGetValue((r.From, r.To), out MediaQueryList? list))
+        {
+            list = Parse(values, verify: true);
+            if (known.Count < MaxListsPerTree)
+            {
+                list = known.GetOrAdd((r.From, r.To), list);
+            }
+        }
+
+        return list;
+    }
+
+    // A sheet has one prelude per @media rule; the bound is for a caller that slices one tree in many ways.
+    private const int MaxListsPerTree = 8192;
 
     // `verify` is off only for the re-parse that checks a query's text (see MediaQueryParser.ParseQuery).
     internal static MediaQueryList Parse(ComponentValueList values, bool verify)

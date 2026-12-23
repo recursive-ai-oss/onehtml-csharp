@@ -402,10 +402,43 @@ public sealed class SelectorMatchOptions
     };
 }
 
+/// <summary>
+/// Which elements have a match for one <c>:has()</c> argument, as bits by node index. A selector can be asked about elements of several trees
+/// of one document (a sheet used by the document and by shadow trees), and one pass marks one tree, so the trees that have been passed are kept.
+/// </summary>
+internal sealed class HasMarking(int words)
+{
+    private int _tree = -1;
+    private HashSet<int>? _more;
+
+    public ulong[] Bits { get; } = new ulong[words];
+
+    public bool Covers(int tree) => tree == _tree || (_more?.Contains(tree) ?? false);
+
+    public void Add(int tree)
+    {
+        if (_tree < 0)
+        {
+            _tree = tree;
+        }
+        else
+        {
+            (_more ??= []).Add(tree);
+        }
+    }
+
+    public void Clear()
+    {
+        Array.Clear(Bits);
+        _tree = -1;
+        _more?.Clear();
+    }
+}
+
 /// <summary>Persistent bulk state for repeated matching. Not thread-safe: callers lock around its use.</summary>
 internal sealed class SelectorBulkCache
 {
-    public Dictionary<ComplexSelector, ulong[]> HasMarks { get; } = [];
+    public Dictionary<ComplexSelector, HasMarking> HasMarks { get; } = [];
 
     /// <summary>
     /// When set, a <c>:has()</c> argument is answered by walking from the anchor until the walks have visited as many nodes as the
@@ -417,9 +450,6 @@ internal sealed class SelectorBulkCache
 
     public LogicalMemo Logical { get; } = new();
 
-    /// <summary>Selectors whose cached <c>:has()</c> marks were cleared by <see cref="InvalidateInteraction"/> and are rebuilt, into the same array, the next time they are asked.</summary>
-    public HashSet<ComplexSelector> StaleHasMarks { get; } = [];
-
     private const SelectorDependencies StateDeps =
         SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Focus | SelectorDependencies.FocusWithin | SelectorDependencies.Target | SelectorDependencies.ScriptFormState | SelectorDependencies.HostState;
 
@@ -430,12 +460,12 @@ internal sealed class SelectorBulkCache
     /// </summary>
     public void InvalidateInteraction()
     {
-        foreach (KeyValuePair<ComplexSelector, ulong[]> kv in HasMarks)
+        foreach (KeyValuePair<ComplexSelector, HasMarking> kv in HasMarks)
         {
             if ((kv.Key.Deps & StateDeps) != 0)
             {
-                Array.Clear(kv.Value);
-                StaleHasMarks.Add(kv.Key);
+                // The array is kept and filled again, tree by tree, as the trees are asked about.
+                kv.Value.Clear();
             }
         }
 

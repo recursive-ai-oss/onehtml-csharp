@@ -273,6 +273,18 @@ internal sealed class LayerTree
         return layerA < 3 && layerB < 3;
     }
 
+    /// <summary>A hash of what <see cref="SamePath"/> compares.</summary>
+    public int PathHash(int layer)
+    {
+        var hash = new HashCode();
+        for (; layer >= 3; layer = _parent[layer])
+        {
+            hash.Add(_name[layer], StringComparer.Ordinal);
+        }
+
+        return hash.ToHashCode();
+    }
+
     /// <summary>The layers of each tree in the order they were made: entry 0 those outside every shadow tree, and one per tree number.</summary>
     public void Signatures(Dictionary<int, string> into)
     {
@@ -335,7 +347,7 @@ internal sealed class StyleRule
     public DeclarationValidator? Validator;
 
     /// <summary>
-    /// True when two rules from two gathers say the same thing: origin, layer, selector text and declarations as written. A rule of a shadow
+    /// True when two rules from two gathers say the same thing: origin, layer, container conditions, namespaces, selector text and declarations as written. A rule of a shadow
     /// tree has a layer of that tree, whose path names the tree. Compares in place, so a gather keeps nothing per rule for this.
     /// </summary>
     public static bool SaysTheSame(StyleRule a, StyleRule b)
@@ -346,7 +358,9 @@ internal sealed class StyleRule
         }
 
         if (a.Origin != b.Origin || a.DeclNodes.Count != b.DeclNodes.Count || !string.Equals(a.SelectorText, b.SelectorText, StringComparison.Ordinal)
-            || !LayerTree.SamePath(a.Layers!, a.Layer, b.Layers!, b.Layer))
+            || !LayerTree.SamePath(a.Layers!, a.Layer, b.Layers!, b.Layer)
+            || !ContainerCondition.SameAs(a.Container, b.Container)
+            || (!ReferenceEquals(a.Sheet, b.Sheet) && !string.Equals(a.Sheet?.NamespaceKey, b.Sheet?.NamespaceKey, StringComparison.Ordinal)))
         {
             return false;
         }

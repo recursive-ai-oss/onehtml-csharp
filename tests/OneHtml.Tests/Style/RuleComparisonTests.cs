@@ -35,6 +35,38 @@ public class RuleComparisonTests
         Assert.True(same > 0 && different > 100, same + " " + different);
     }
 
+    [Fact]
+    public void Changed_rules_are_those_outside_a_common_order()
+    {
+        var random = new Random(12);
+        for (int round = 0; round < 500; round++)
+        {
+            StyleRule[] a = Rules(Sheet(random) + Sheet(random)), b = Rules(Sheet(random) + Sheet(random));
+            RuleChanges changes = RuleChanges.Between([.. a], [.. b]);
+
+            // What is left of the two lists is one list, so nothing that stayed changed its place.
+            Assert.Equal(a.Except(changes.Removed).Select(Written), b.Except(changes.Added).Select(Written));
+        }
+    }
+
+    [Theory]
+    [InlineData("a{top:0} p{top:0} b{top:0} s{top:0}", "i{top:0} a{top:0} p{top:0} u{top:0} b{top:0} s{top:0}", 0, 2)]
+    [InlineData("p{color:red} div{color:red} .a{color:red}", "q{color:red} p{color:red} div{color:red} .a{color:red} s{color:red}", 0, 2)]
+    [InlineData("i{color:red} p{color:red} div{color:red} .a{color:red}", "p{color:red} div{color:red} .a{color:red} i{color:red}", 1, 1)]
+    [InlineData("p{color:red}", "p{color:red} p{color:red}", 0, 1)]
+    public void Separate_insertions_count_only_what_was_inserted_and_a_moved_rule_counts(string before, string after, int removed, int added)
+    {
+        RuleChanges changes = RuleChanges.Between([.. Rules(before)], [.. Rules(after)]);
+        Assert.Equal((removed, added), (changes.Removed.Count, changes.Added.Count));
+    }
+
+    [Theory]
+    [InlineData("@container (min-width:1px){p{color:red}}", "p{color:red}")]
+    [InlineData("@container (min-width:1px){p{color:red}}", "@container (min-width:2px){p{color:red}}")]
+    [InlineData("@namespace url(http://www.w3.org/1999/xhtml); p{color:red}", "@namespace url(http://www.w3.org/2000/svg); p{color:red}")]
+    public void A_rule_under_another_condition_or_namespace_is_another_rule(string before, string after) =>
+        Assert.False(StyleRule.SaysTheSame(Rules(before).Single(), Rules(after).Single()));
+
     private static string Sheet(Random random)
     {
         var css = new StringBuilder();

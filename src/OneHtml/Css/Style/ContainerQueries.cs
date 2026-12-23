@@ -69,6 +69,22 @@ internal sealed class ContainerCondition
     public int Id;
     public ContainerCondition? Outer;
     public ContainerQuery[] Queries = [];
+
+    /// <summary>The prelude as written: what tells the conditions of two gathers apart.</summary>
+    public string Text = string.Empty;
+
+    public static bool SameAs(ContainerCondition? a, ContainerCondition? b)
+    {
+        for (; a is not null && b is not null; a = a.Outer, b = b.Outer)
+        {
+            if (!string.Equals(a.Text, b.Text, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return a is null && b is null;
+    }
 }
 
 /// <summary>What a style computation needs to answer container queries: the caller's sizes and the styles of ancestors, which are computed before their descendants.</summary>

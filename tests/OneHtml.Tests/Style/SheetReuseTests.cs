@@ -20,7 +20,7 @@ public class SheetReuseTests
     [
         "p{color:rgb(1,0,0)}", ".x{color:rgb(2,0,0)}", "div > p{color:rgb(3,0,0)}", "@layer low{.x{width:1px}}", "@layer high{.x{width:2px}}",
         "@layer high, low;", "@media (min-width:500px){p{height:3px}}", "@media print{p{height:4px}}", ".y{color:red;& p{width:5px}; height:6px}",
-        ".z{& .x{height:7px}}", "q..bad{color:red}", ".y{,& p{color:red}}", "p:unknown-thing{color:red}", "p::before{content:'b'}",
+        ".z{& .x{height:7px}}", "q..bad{color:red}", ".y{,& p{color:red}}", "p:unknown-thing{color:red}", "p::before{content:'b'}", ".x::before{content:'x';color:red}", "p.x::before{color:blue}",
         "@namespace s url(http://www.w3.org/2000/svg); s|a{color:rgb(4,0,0)}", "@supports selector(p > a){#i{margin-top:8px}}",
         ":root{--t:9px} p{margin-left:var(--t)}", ".empty{}", "@keyframes k{from{width:0}}", "p:has(.x){outline-width:2px;outline-style:solid}",
     ];
@@ -41,10 +41,13 @@ public class SheetReuseTests
         return css.ToString();
     }
 
-    [Fact]
-    public void Restyles_after_random_sheet_changes_equal_a_fresh_computation()
+    [Theory]
+    [InlineData(5, 1)]
+    [InlineData(6, 4)]
+    [InlineData(7, 4)]
+    public void Restyles_after_random_sheet_changes_equal_a_fresh_computation(int seed, int changesPerCommit)
     {
-        var random = new Random(5);
+        var random = new Random(seed);
         var files = new Dictionary<string, (byte[] Bytes, bool AsText)>(StringComparer.Ordinal);
         foreach (string url in Urls)
         {
@@ -69,10 +72,27 @@ public class SheetReuseTests
         MutableNode head = d.DocumentElement.FirstChild;
         var added = new List<MutableNode> { head.FirstChild, head.LastChild };
         var seen = State(styles);
+        var seenBefore = Before(styles);
         for (int step = 0; step < 300; step++)
         {
+            for (int change = changesPerCommit == 1 ? 0 : random.Next(changesPerCommit); change >= 0; change--)
+            {
+                Change();
+            }
+
+            DocumentCommit commit = d.Commit();
+            if (commit.Changes.IsEmpty)
+            {
+                continue;
+            }
+
+            Check(commit);
+        }
+
+        void Change()
+        {
             MutableNode target = added.Count > 0 ? added[random.Next(added.Count)] : default;
-            switch (random.Next(7))
+            switch (random.Next(changesPerCommit == 1 ? 7 : 11))
             {
                 case 0 when added.Count < 6:
                     MutableNode link = d.CreateElement("link");
@@ -113,6 +133,46 @@ public class SheetReuseTests
                     }
 
                     break;
+                // A sheet element moves: the order of its rules changes.
+                case 7 when added.Count > 0:
+                    head.InsertBefore(target, random.Next(2) == 0 ? head.FirstChild : added[random.Next(added.Count)]);
+                    break;
+                case 8 when added.Count < 6:
+                    MutableNode early = d.CreateElement("style");
+                    early.AppendChild(d.CreateTextNode(Css(random, true)));
+                    head.InsertBefore(early, head.FirstChild);
+                    added.Add(early);
+                    break;
+                case 9:
+                    MutableNode root = d.DocumentElement.LastChild.LastChild.ShadowRoot;
+                    var adopted = new List<ConstructedStyleSheet>(root.AdoptedStyleSheets);
+                    if (adopted.Count > 2 || (adopted.Count > 0 && random.Next(3) == 0))
+                    {
+                        adopted.RemoveAt(random.Next(adopted.Count));
+                    }
+                    else
+                    {
+                        adopted.Insert(random.Next(adopted.Count + 1), ConstructedStyleSheet.Create(Css(random, false)));
+                    }
+
+                    root.AdoptedStyleSheets = adopted;
+                    break;
+                case 10:
+                    MutableNode shadow = d.DocumentElement.LastChild.LastChild.ShadowRoot;
+                    MutableNode inner = shadow.FirstChild.NextSibling;
+                    if (inner.LocalName == "style" && random.Next(3) == 0)
+                    {
+                        inner.FirstChild.Remove();
+                        inner.AppendChild(d.CreateTextNode(Css(random, true)));
+                    }
+                    else
+                    {
+                        MutableNode own = d.CreateElement("style");
+                        own.AppendChild(d.CreateTextNode(Css(random, true)));
+                        shadow.InsertBefore(own, random.Next(2) == 0 ? shadow.FirstChild : shadow.LastChild);
+                    }
+
+                    break;
                 default:
                     // The resolver's answer changes, sometimes in the very array an earlier gather was given; a new sheet makes the gather happen.
                     string url = Urls[random.Next(Urls.Length)];
@@ -131,13 +191,10 @@ public class SheetReuseTests
                     added.Add(touch);
                     break;
             }
+        }
 
-            DocumentCommit commit = d.Commit();
-            if (commit.Changes.IsEmpty)
-            {
-                continue;
-            }
-
+        void Check(DocumentCommit commit)
+        {
             RestyleResult result = styles.Restyle(commit);
             styles = result.Styles;
             DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document, null, d.CreateStyleSourceOptions(commit.Snapshot, source));
@@ -157,7 +214,29 @@ public class SheetReuseTests
                 }
             }
 
+            Dictionary<MutableNode, string> nowBefore = Before(fresh);
+            Assert.Equal(nowBefore, Before(styles));
+            if (!result.FullRecompute)
+            {
+                var listed = result.PseudoElementsMayDiffer!.ToHashSet();
+                foreach ((MutableNode element, string value) in nowBefore)
+                {
+                    if (seenBefore.TryGetValue(element, out string? before) && before != value)
+                    {
+                        Assert.Contains(commit.Snapshot.ToNode(element).Index, listed);
+                    }
+                }
+            }
+
             seen = now;
+            seenBefore = nowBefore;
+        }
+
+        Dictionary<MutableNode, string> Before(DocumentStyles s)
+        {
+            WorkingSnapshot snapshot = d.Snapshot();
+            return State(s).Keys.ToDictionary(n => n, n => s.GetPseudoStyle(snapshot.ToNode(n), PseudoElementKind.Before) is { } style
+                ? style.GetPropertyValue("content") + ';' + style.GetPropertyValue("color") : string.Empty);
         }
 
         Dictionary<MutableNode, string> State(DocumentStyles s)

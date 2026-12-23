@@ -963,6 +963,43 @@ Only the cascade side of grid lanes layout is here; placing and sizing items is 
   and the empty string when the longhands cannot be written as one value (tracks on the axis the direction does not use).
   The area word count and the track count are not compared.
 
+## Legacy -webkit- names
+
+A legacy name stands for a standard property: its declarations are the standard property's, so the two compete by the usual origin, importance, layer,
+specificity and order, take the CSS-wide keywords and `var()`, work in `style=""`, `@supports` and `@keyframes`, and `GetValue` reads the property
+under either name. The list is what Chrome 156 takes (`CSS.supports`, the `style` attribute and computed values, as a black box):
+
+- the flexbox, animation, transition, transform, mask, border-radius, box-shadow, box-sizing and appearance names the CSS extract lists;
+- `-webkit-margin-start`, `-end`, `-before`, `-after` and the same for `padding`: `margin-inline-start`, `margin-inline-end`, `margin-block-start`,
+  `margin-block-end`;
+- `-webkit-border-start`, `-end`, `-before`, `-after`, each also with `-color`, `-style` and `-width`: the logical borders;
+- `-webkit-logical-width` and `-height`, also with `min-` and `max-`: `inline-size` and `block-size`;
+- `-webkit-columns`, `-webkit-column-count`, `-gap`, `-rule`, `-rule-color`, `-rule-style`, `-rule-width`, `-span`, `-width`;
+- `-webkit-clip-path`, `-font-feature-settings`, `-hyphenate-character`, `-opacity`, `-print-color-adjust`, `-shape-image-threshold`,
+  `-shape-margin`, `-shape-outside`, `-text-emphasis` and its `-color`, `-position` and `-style`, `-user-select`.
+
+Some names take their own keywords; any other value makes the declaration invalid:
+
+| Legacy name | Property | Keywords (as the property's) |
+|---|---|---|
+| `-webkit-column-break-before`, `-after` | `break-before`, `-after` | `auto`, `avoid`, `always` (`column`) |
+| `-webkit-column-break-inside` | `break-inside` | `auto`, `avoid` |
+| `-webkit-writing-mode` | `writing-mode` | `horizontal-tb`, `vertical-rl`, `vertical-lr` |
+| `-webkit-text-orientation` | `text-orientation` | `upright`, `sideways`, `sideways-right` (`sideways`), `vertical-right` (`mixed`) |
+| `-webkit-text-combine` | `text-combine-upright` | `none`, `horizontal` (`all`) |
+| `-webkit-ruby-position` | `ruby-position` | `before` (`over`), `after` (`under`) |
+| `-webkit-box-decoration-break` | `box-decoration-break` | `slice`, `clone` |
+| `-webkit-line-break` | `line-break` | `auto`, `normal`, `loose`, `strict`, `after-white-space` (`auto`) |
+
+Deviations: Chrome keeps the legacy name in its CSSOM for the names of the table above but the column breaks, and reads their computed value back in
+the legacy keywords (`-webkit-text-combine: horizontal`); here the read is the standard property's. Chrome computes `line-break: after-white-space`;
+here it is `auto`. A legacy keyword that arrives through `var()` is judged by the property's grammar.
+
+Not aliases, because Chrome has a property of their own for them that is not supported here: `-webkit-border-image`, `-webkit-box-reflect`,
+`-webkit-font-smoothing`, `-webkit-locale`, `-webkit-mask-position-x` and `-y`, `-webkit-perspective-origin-x` and `-y`,
+`-webkit-transform-origin-x`, `-y`, `-z`, `-webkit-rtl-ordering`, `-webkit-tap-highlight-color`, `-webkit-text-decorations-in-effect`,
+`-webkit-text-security`, `-webkit-user-drag` and `-webkit-user-modify`.
+
 ## Pseudo-element styles
 
 `GetPseudoStyle(element, PseudoElementKind)` returns the computed style of the `::before`, `::after`, `::marker`, `::selection`, `::spelling-error`, `::grammar-error`,

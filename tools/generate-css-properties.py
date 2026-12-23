@@ -63,6 +63,33 @@ OVERRIDES = [
 ]
 
 
+# The legacy -webkit- names Chrome 156 takes for a property of the table and the extract does not list as aliases (found by black-box
+# CSS.supports, style-attribute and computed-value probes). Each becomes a legacy name alias of its target: a row with the target's grammar
+# and longhands. A few of them take only part of the target's grammar, or other keywords: CssLegacyValues in the library.
+LEGACY_ALIASES = {
+    "-webkit-%s-%s" % (box, side): "%s-%s" % (box, logical)
+    for box in ("margin", "padding")
+    for side, logical in (("start", "inline-start"), ("end", "inline-end"), ("before", "block-start"), ("after", "block-end"))
+}
+LEGACY_ALIASES.update({
+    "-webkit-border-%s%s" % (side, part): "border-%s%s" % (logical, part)
+    for side, logical in (("start", "inline-start"), ("end", "inline-end"), ("before", "block-start"), ("after", "block-end"))
+    for part in ("", "-color", "-style", "-width")
+})
+LEGACY_ALIASES.update({
+    "-webkit-%slogical-%s" % (limit, side): "%s%s-size" % (limit, axis)
+    for limit in ("", "min-", "max-")
+    for side, axis in (("width", "inline"), ("height", "block"))
+})
+LEGACY_ALIASES.update({"-webkit-column-%s" % n: "column-%s" % n for n in ("count", "gap", "rule", "rule-color", "rule-style", "rule-width", "span", "width")})
+LEGACY_ALIASES.update({"-webkit-column-break-%s" % n: "break-%s" % n for n in ("after", "before", "inside")})
+LEGACY_ALIASES.update({"-webkit-%s" % n: n for n in (
+    "box-decoration-break", "clip-path", "columns", "font-feature-settings", "hyphenate-character", "line-break", "opacity", "print-color-adjust",
+    "ruby-position", "shape-image-threshold", "shape-margin", "shape-outside", "text-emphasis", "text-emphasis-color", "text-emphasis-position",
+    "text-emphasis-style", "text-orientation", "user-select", "writing-mode")})
+LEGACY_ALIASES["-webkit-text-combine"] = "text-combine-upright"
+
+
 # Longhand lists the pinned extract leaves out. `text-box` is a shorthand of text-box-trim and text-box-edge in CSS Inline 3
 # (https://drafts.csswg.org/css-inline-3/#text-box-shorthand) but the extract's row has no longhands.
 LONGHAND_PATCHES = {
@@ -155,6 +182,19 @@ def main():
             for k, v in PROPERTY_PATCHES[p["name"]].items():
                 assert not p.get(k), (p["name"], k)
                 p[k] = v
+    by_name = {p["name"]: p for p in props}
+    for name in sorted(LEGACY_ALIASES):
+        target = by_name[LEGACY_ALIASES[name]]
+        assert not target.get("legacyAliasOf"), name
+        row = by_name.get(name)
+        if row is None:
+            row = {"name": name}
+            props.append(row)
+        assert not row.get("legacyAliasOf"), name
+        row["legacyAliasOf"] = target["name"]
+        for key in ("syntax", "longhands", "resetLonghands"):
+            if key in target:
+                row[key] = target[key]
     assert PLACEHOLDERS <= {p["name"] for p in props}
     props = [p for p in props if p["name"] not in PLACEHOLDERS]
     props.sort(key=lambda p: p["name"])
@@ -208,6 +248,8 @@ def main():
 // tests css/css-grid/grid-lanes/tentative/parsing/ at commit ffc4686d117de150daf1287809302e3edea82dc6.
 // The -webkit-box-* properties get a grammar, initial value and inheritance from the generator's PROPERTY_PATCHES (the Compatibility
 // Standard names them without defining them), and -webkit-box-direction is added to OVERRIDES.
+// The -webkit- legacy name aliases of LEGACY_ALIASES in the generator (logical margin, padding, border and size names, the column names
+// and others) are added as Chrome 156 (black box) takes them.
 // app-region and its -webkit- alias are added to OVERRIDES too: a non-standard property the Chromium family uses to mark draggable regions of a frameless window.
 // -webkit-border-horizontal-spacing and -webkit-border-vertical-spacing are added to OVERRIDES as well: the non-standard longhands of
 // border-spacing, which Chrome 156 (black box) makes their shorthand.

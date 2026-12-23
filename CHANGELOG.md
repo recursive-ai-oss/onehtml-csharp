@@ -15,6 +15,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- **Legacy `-webkit-` property names were dropped.** `-webkit-padding-start` and the other logical margin, padding, border and size names, the column names, `-webkit-writing-mode`, `-webkit-clip-path`, `-webkit-opacity`, `-webkit-user-select` and the rest that Chrome takes now stand for their standard properties (`docs/cascade.md`, "Legacy -webkit- names").
 - **System colors differed from Chrome.** `ButtonBorder` was `rgb(118, 118, 118)` where Chrome 156 computes black, white in the dark scheme. `AccentColor`, `GrayText`, `Highlight` (now translucent), `SelectedItem`, several dark values and the deprecated names now compute as in Chrome 156 too.
 - **`lh` and `rlh` were always 1.2 times the font size.** They are now the computed `line-height` of the element and of the root element, and the parent's in `font-size` and `line-height`; 1.2 times the font size remains for `normal` (CSS Values 4 section 6.1.1).
 - `GetComputedValue("line-height")` gave a `calc()` back as written; it is now the length in pixels, and children inherit that.

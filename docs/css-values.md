@@ -15,7 +15,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   It checks the input against the pinned SHA-256, is deterministic, and records commit and date in the generated file.
   The fetch commands are in the script's header. `tools/generate-css-colors.py` does the same for the named-color
   table of CSS Color 4 (`Generated/NamedColors.g.cs`).
-- **Content.** 830 properties, of which 173 are shorthands, 64 are logical-property members (20 logical groups), and 64
+- **Content.** 890 properties, of which 180 are shorthands, 64 are logical-property members (20 logical groups), and 127
   are legacy aliases. Each entry has its name, inheritance (yes, no, "see longhands", unspecified), initial value as
   text, applies-to, percentages, computed-value text, value syntax, alias target, longhands, reset-only longhands
   and logical group. The initial value is parsed to component values on first use.
@@ -28,13 +28,13 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
     and the others the generator reports with `PropertyInitialKind.SeeLonghands`;
   - *depends on the user agent* (1): `font-family`;
   - *not defined for shorthand properties* (1): `marker`;
-  - *missing in the source* (67): the `-webkit-` aliases of the flexbox, animation, transition, transform, mask, box
-    and appearance properties, and `flow-tolerance`, `font-stretch`, `grid-column-gap`, `grid-gap`, `grid-row-gap`,
+  - *missing in the source* (127): the `-webkit-` aliases (flexbox, animation, transition, transform, mask, box and
+    appearance properties, the logical and column names), and `flow-tolerance`, `font-stretch`, `grid-column-gap`, `grid-gap`, `grid-row-gap`,
     `word-wrap`.
   `PropertyTable.All.Where(p => p.InitialKind != PropertyInitialKind.Value)` lists them.
 - **Rows the extract lacks.** `tools/generate-css-properties.py` adds four rows (`OVERRIDES`): `flow-tolerance` (an alias of `fit-tolerance`),
   `grid-lanes-direction`, `grid-lanes-pack` and the `grid-lanes` shorthand. It also adds the non-standard rows browsers have: `-webkit-box-direction`,
-  `app-region` and its alias, and the halves of `border-spacing`, `-webkit-border-horizontal-spacing` and `-webkit-border-vertical-spacing`, which
+  `app-region` and its alias, the `-webkit-` aliases Chrome takes (`LEGACY_ALIASES`, below), and the halves of `border-spacing`, `-webkit-border-horizontal-spacing` and `-webkit-border-vertical-spacing`, which
   `border-spacing` is made the shorthand of (`LONGHAND_PATCHES`). The sources of the four grid rows are CSS Grid Layout 3 and the tentative
   web-platform-tests parsing files; the generated table's header says so. Rows whose extract entry lacks an initial value or an inheritance
   (`stop-color`, `stop-opacity`, `column-width`) get it from the defining specification (`PROPERTY_PATCHES`), and the draft's
@@ -44,6 +44,9 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   `font-weight`, `font-style`, `font-family`, `outline-*`, `clip`, `clip-path`, `position` (the five keywords and `running(<custom-ident>)`, see `cascade.md`) and the offsets,
   `overflow-*`, `speak`, `speak-as`, `pointer-events`, and the grid lanes properties `grid-lanes-direction`, `grid-lanes-pack`, `fit-tolerance` and `flow-tolerance`, see `cascade.md`). Every other property keeps its value as component values.
 - **Licences.** See `THIRD-PARTY-NOTICES.md`.
+
+- **Legacy `-webkit-` aliases.** The names of `LEGACY_ALIASES` in the generator are those Chrome 156 takes for a property of the table and the
+  extract does not list as aliases; each gets its target's grammar and longhands. See `cascade.md`, "Legacy -webkit- names".
 
 ## CSS-wide keywords and shorthands
 

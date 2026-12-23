@@ -462,6 +462,11 @@ internal sealed class ParsedDeclaration
             return null;
         }
 
+        if (LegacyValues.IsRestricted(prop) && !LegacyValues.TryRewrite(prop, ref value))
+        {
+            return null;
+        }
+
         PropertyInfo info = PropertyIds.Info[id];
         if (id == PropertyIds.All)
         {

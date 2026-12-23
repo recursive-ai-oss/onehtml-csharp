@@ -111,7 +111,7 @@ static string Page(int cards)
     var sb = new StringBuilder("<!doctype html><html><head><style>").Append(css).Append("</style></head><body>");
     for (int i = 0; i < cards; i++)
     {
-        sb.Append(CultureInfo.InvariantCulture, $"<div class=\"row-{i % 12}\"><h3>title {i}</h3><p><span>a</span> <code>b</code> <a href=\"#\" class=\"btn-{i % 12}\">open</a></p><ul><li><i class=\"btn-{(i + 5) % 12}\">x</i></li></ul></div>");
+        sb.Append(CultureInfo.InvariantCulture, $"<div class=\"row-{i % 12}\" style=\"order:{i}\"><h3>title {i}</h3><p><span>a</span> <code>b</code> <a href=\"#\" class=\"btn-{i % 12}\">open</a></p><ul><li><i class=\"btn-{(i + 5) % 12}\">x</i></li></ul></div>");
     }
 
     return sb.Append("</body></html>").ToString();

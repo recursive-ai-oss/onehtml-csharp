@@ -295,6 +295,9 @@ internal sealed class StyleEngine
     // The parses of var() substitution results, which repeat from element to element.
     private readonly BoundedCache<string, CssTree> _substituted;
 
+    // Custom property sets by what they were computed from, with the context registered values were computed against.
+    private readonly BoundedCache<CustomKey, (CustomProps Result, LengthContext? Context)> _custom;
+
     [ThreadStatic]
     private static CascadeScratch? _scratch;
 
@@ -337,6 +340,7 @@ internal sealed class StyleEngine
         LengthContext baseLength = context.CreateLengthContext();
         Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength, options.ValueCacheCapacity), context);
         _substituted = new(options.ValueCacheCapacity, StringComparer.Ordinal);
+        _custom = new(options.ValueCacheCapacity);
         RuleSummary sum = db.Shared is { } shared ? shared.Summary! : new RuleSummary();
         sum = sum.Clone();
         Summarize(db.Rules, db.Shared?.Rules.Count ?? 0, sum);
@@ -2239,7 +2243,7 @@ internal sealed class StyleEngine
     private ComputedStyle Build(ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int mode)
     {
         // Custom properties first: var() in ordinary properties reads them.
-        CustomProps custom = Registry is null ? BuildCustom(parent, cNames, cVals) : BuildCustomRegistered(Registry, parent, cNames, cVals, ids, vals);
+        CustomProps custom = CustomFor(parent, ids, vals, cNames, cVals);
 
         var ownIds = new List<int>(ids.Length);
         var ownVals = new List<StyleValue>(ids.Length);
@@ -2471,6 +2475,44 @@ internal sealed class StyleEngine
 
     private static bool TypedOrChecked(int slot) => !PropertyIds.Info[slot].IsShorthand;
 
+    // Many elements have the same parent set and the same winning declarations (a universal rule, a component repeated down a list): they share one
+    // result, which also lets their children share theirs. Left out: the root, which starts from nothing; a declaration with attr(), which reads its
+    // element; and a result that read env(), whose values can change.
+    private CustomProps CustomFor(ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] names, StyleValue[] values)
+    {
+        PropertyRegistry? registry = Registry;
+        LengthContext? used = null;
+        bool shared = parent is not null && _custom.Capacity != 0 && (names.Length != 0 || registry is { NonInheriting.Length: > 0 });
+        for (int i = 0; shared && i < values.Length; i++)
+        {
+            shared = !values[i].NeedsAttrs;
+        }
+
+        if (!shared)
+        {
+            return registry is null ? BuildCustom(parent, names, values) : BuildCustomRegistered(registry, parent, names, values, ids, vals, out used);
+        }
+
+        var key = new CustomKey(parent!.Custom, names, values);
+        if (_custom.TryGet(key, out (CustomProps Result, LengthContext? Context) known) && (known.Context is null || known.Context == RegisteredContext(parent, ids, vals)))
+        {
+            return known.Result;
+        }
+
+        int reads = EnvironmentVariables.Reads;
+        CustomProps built = registry is null ? BuildCustom(parent, names, values) : BuildCustomRegistered(registry, parent, names, values, ids, vals, out used);
+        if (reads == EnvironmentVariables.Reads)
+        {
+            _custom.Set(key, (built, used));
+        }
+
+        return built;
+    }
+
+    // What a registered property's value is computed against on this element.
+    private LengthContext RegisteredContext(ComputedStyle? parent, int[] ids, StyleValue[] vals) =>
+        CustomLengthContext(parent, ids, vals) with { DarkScheme = UsedDarkFor(parent, ids, vals) };
+
     private static CustomProps BuildCustom(ComputedStyle? parent, string[] names, StyleValue[] values)
     {
         CustomProps inherited = parent?.Custom ?? CustomProps.Empty;
@@ -2526,8 +2568,10 @@ internal sealed class StyleEngine
     // starts from its initial value in every element, one that is set takes the typed computed form of its value, and a value that does not match the
     // syntax (once var() is substituted) is invalid at computed-value time, so the property behaves as unset: it keeps the inherited value if it
     // inherits and takes the initial value if not.
-    private CustomProps BuildCustomRegistered(PropertyRegistry registry, ComputedStyle? parent, string[] names, StyleValue[] values, int[] ids, StyleValue[] vals)
+    // usedContext is what registered values were computed against, or null when none needed computing.
+    private CustomProps BuildCustomRegistered(PropertyRegistry registry, ComputedStyle? parent, string[] names, StyleValue[] values, int[] ids, StyleValue[] vals, out LengthContext? usedContext)
     {
+        usedContext = null;
         CustomProps inherited = parent?.Custom ?? CustomProps.Empty;
         CustomValues cur = inherited.Values;
         var edits = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -2610,9 +2654,10 @@ internal sealed class StyleEngine
                     return text;
                 }
 
-                LengthContext lc = ctx ??= CustomLengthContext(parent, ids, vals) with { DarkScheme = UsedDarkFor(parent, ids, vals) };
+                LengthContext lc = ctx ??= RegisteredContext(parent, ids, vals);
                 return registry.Compute(r, text, in lc);
             }, name => winners.TryGetValue(name, out StyleValue? w) ? w.NewAttrScope() : null, tainted);
+            usedContext = ctx;
             foreach (string name in specified.Keys)
             {
                 if (resolved.TryGetValue(name, out string? typed))

@@ -8,7 +8,7 @@ using Xunit;
 namespace RecursiveAI.OneHtml.Tests.Style;
 
 /// <summary>
-/// Work that repeats from element to element (parsing a substituted value, computing a registered property) is remembered. The styles must be those of a
+/// Work that repeats from element to element (parsing a substituted value, computing a registered property or a whole set of custom properties) is remembered. The styles must be those of a
 /// computation that remembers nothing, whatever the cache's size and however many threads read.
 /// </summary>
 public class RepeatedValueCacheTests
@@ -19,7 +19,7 @@ public class RepeatedValueCacheTests
     [
         "1px", "2em", "3rem", "0", "7", "red", "currentcolor", "light-dark(red, blue)", "10%", "calc(1em + 2px)", "1lh", "5vw", "a b c", "", "initial", "inherit",
         "unset", "var(--a)", "var(--b, 4px)", "var(--c, var(--d))", "var(--len)", "calc(var(--num) * 1px)", "var(--col)", "var(--missing)", "var(--any) var(--a)",
-        "var(--a) !important", "env(safe-area-inset-top, 2px)", "attr(data-w px, 9px)", "attr(data-t)", "\"q\"", "rgb(1, 2, 3)", "(x [y] {z})",
+        "var(--a) !important", "env(safe-area-inset-top, 2px)", "attr(data-w px, 9px)", "attr(data-t)", "\"q\"", "rgb(1, 2, 3)", "(x [y] {z})", "dark", "2px", "2px",
     ];
 
     private static readonly string[] Properties =
@@ -55,11 +55,17 @@ public class RepeatedValueCacheTests
         int open = 0;
         for (int e = 0; e < 60; e++)
         {
-            sb.Append("<div class='k").Append(r.Next(10)).Append(" k").Append(r.Next(10)).Append('\'');
+            // Few class combinations, and a style of its own for many elements: their children are computed one by one from the same inputs.
+            int k = r.Next(3);
+            sb.Append("<div class='k").Append(k).Append(" k").Append(k + r.Next(2)).Append('\'');
             if (r.Next(4) == 0)
             {
                 sb.Append(" data-w=").Append(r.Next(3)).Append(" data-t=").Append(r.Next(2) == 0 ? "x" : "y");
                 sb.Append(" style='").Append(Pick(Custom)).Append(':').Append(Pick(Values)).Append('\'');
+            }
+            else if (r.Next(2) == 0)
+            {
+                sb.Append(" style='order:").Append(e).Append(r.Next(3) == 0 ? ";font-size:" + r.Next(10, 20) + "px" : "").Append('\'');
             }
 
             sb.Append('>');
@@ -104,6 +110,26 @@ public class RepeatedValueCacheTests
                 Assert.True(plain == cached, "seed " + seed + ", capacity " + capacity);
             }
         }
+    }
+
+    [Fact]
+    public void A_registered_length_follows_each_elements_font_size_and_color_scheme()
+    {
+        // The same parent set and the same declarations on every <i>: only what the registered values resolve against differs.
+        const string Html = "<style>@property --len { syntax: '<length>'; inherits: true; initial-value: 0px }"
+            + "@property --col { syntax: '<color>'; inherits: true; initial-value: red }"
+            + "i { --len: 2em; --col: light-dark(red, blue); color-scheme: light dark }</style>"
+            + "<b><i style='font-size:10px'></i><i style='font-size:20px'></i><i style='font-size:10px;order:1'></i><i style='color-scheme:dark;font-size:10px'></i></b>";
+        Document doc = Document.Parse(Html);
+        DocumentStyles styles = DocumentStyles.Create(doc);
+        var read = new List<string>();
+        foreach (Node e in doc.Root.QuerySelectorAll("i"))
+        {
+            ComputedStyle s = styles.GetStyle(e);
+            read.Add(s.GetPropertyValue("--len") + " " + s.GetPropertyValue("--col"));
+        }
+
+        Assert.Equal(["20px rgb(255, 0, 0)", "40px rgb(255, 0, 0)", "20px rgb(255, 0, 0)", "20px rgb(0, 0, 255)"], read);
     }
 
     [Fact]

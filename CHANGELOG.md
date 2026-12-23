@@ -17,6 +17,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Restyles cost less on pages with many rules and custom properties.** Emptying the per-element set of custom properties no longer zeroes a table sized for the largest element, sorted names are not looked up again, the `:has-slotted` selectors are found once per rule set, and comparing the rules of two gathers builds no strings. Results are unchanged.
 - **Styles with `var()` and registered properties allocate less.** A custom property that reads `var()` is no longer tokenized after substitution, and elements whose values come out the same share the parse of a substituted value and the computed form of a registered property. Results are unchanged.
 - **`TypedProperties.TryParseFontFamily` parses a value once.** Later calls for the same value give the same `FontFamilyValue` without allocating, so a renderer that asks for every element pays for each declaration once.
+- Elements with the same parent custom properties and the same winning custom declarations share one set instead of computing it again, which on pages that declare custom properties on every element saves allocation in proportion. Results are unchanged.
 
 ## [1.11.0] - 2026-12-23
 

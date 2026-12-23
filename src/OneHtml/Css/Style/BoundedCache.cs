@@ -26,6 +26,29 @@ internal sealed class BoundedCache<TKey, TValue>(int capacity, IEqualityComparer
             return;
         }
 
+        CountOne();
+    }
+
+    /// <summary>Adds the entry, or replaces the value an earlier one for the key holds.</summary>
+    public void Set(TKey key, TValue value)
+    {
+        if (Capacity == 0)
+        {
+            return;
+        }
+
+        if (_entries.TryAdd(key, value))
+        {
+            CountOne();
+        }
+        else
+        {
+            _entries[key] = value;
+        }
+    }
+
+    private void CountOne()
+    {
         if (Interlocked.Increment(ref _count) > Capacity)
         {
             Volatile.Write(ref _count, 0);

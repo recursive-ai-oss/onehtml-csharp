@@ -1257,6 +1257,7 @@ public sealed class DocumentStyles
             }
         }
 
+        RuleChanges? ruleChanges = newDb is null ? null : RuleChanges.Between(_engine.Db.Rules, newDb.Rules);
         int[]? newToOld = null;
         DocumentStyles fallback = this;
         if (oldToNew is not null)
@@ -1338,7 +1339,7 @@ public sealed class DocumentStyles
             if (newDb is not null)
             {
                 view._match.TreeMap = newRulesMap;
-                AddRuleReach(view, newDb, newToOld, pseudoAffected, cancellationToken, pseudo: true);
+                AddRuleReach(view, newDb, ruleChanges!, newToOld, pseudoAffected, cancellationToken, pseudo: true);
                 view._match.TreeMap = oldRulesMap;
             }
         }
@@ -1352,7 +1353,7 @@ public sealed class DocumentStyles
         if (newDb is not null)
         {
             view._match.TreeMap = newRulesMap;
-            AddRuleReach(view, newDb, newToOld, affected, cancellationToken);
+            AddRuleReach(view, newDb, ruleChanges!, newToOld, affected, cancellationToken);
             view._match.TreeMap = oldRulesMap;
         }
 
@@ -2279,29 +2280,15 @@ public sealed class DocumentStyles
         }
     }
 
-    /// <summary>Elements matched by a rule that exists in only one of the old and new rule sets (the rules between the common prefix and suffix, which also covers moved rules).</summary>
     private static int OldIndex(int[]? newToOld, int newIndex) => newToOld is null ? newIndex : newIndex >= 0 && newIndex < newToOld.Length ? newToOld[newIndex] : -1;
 
-    private void AddRuleReach(DocumentStyles view, RuleDatabase newDb, int[]? newToOld, HashSet<int> affected, CancellationToken ct, bool pseudo = false)
+    /// <summary>Elements matched by a rule that was removed, added or moved between the old and new rule sets (<see cref="RuleChanges"/>).</summary>
+    private void AddRuleReach(DocumentStyles view, RuleDatabase newDb, RuleChanges changes, int[]? newToOld, HashSet<int> affected, CancellationToken ct, bool pseudo = false)
     {
-        List<StyleRule> a = _engine.Db.Rules;
-        List<StyleRule> b = newDb.Rules;
-        int pre = 0;
-        while (pre < a.Count && pre < b.Count && StyleRule.SaysTheSame(a[pre], b[pre]))
-        {
-            pre++;
-        }
-
-        int suf = 0;
-        while (suf < a.Count - pre && suf < b.Count - pre && StyleRule.SaysTheSame(a[a.Count - 1 - suf], b[b.Count - 1 - suf]))
-        {
-            suf++;
-        }
-
         var oldIndex = new RuleIndex(_engine.Db.Quirks);
         var newIndex = new RuleIndex(newDb.Quirks);
-        AddRange(oldIndex, a, pre, a.Count - suf, pseudo);
-        AddRange(newIndex, b, pre, b.Count - suf, pseudo);
+        AddRules(oldIndex, changes.Removed, pseudo);
+        AddRules(newIndex, changes.Added, pseudo);
         if (oldIndex.Count == 0 && newIndex.Count == 0)
         {
             return;
@@ -2337,11 +2324,10 @@ public sealed class DocumentStyles
             }
         }
 
-        static void AddRange(RuleIndex index, List<StyleRule> rules, int from, int to, bool pseudo)
+        static void AddRules(RuleIndex index, List<StyleRule> rules, bool pseudo)
         {
-            for (int i = from; i < to; i++)
+            foreach (StyleRule r in rules)
             {
-                StyleRule r = rules[i];
                 for (int s = 0; s < r.Selectors!.Count; s++)
                 {
                     if (r.Selectors.HasPseudoElement(s) == pseudo)

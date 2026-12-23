@@ -66,6 +66,9 @@ public delegate StylesheetResource? StylesheetResolver(string absoluteUrl);
 /// <summary>Where the style sheets of a document come from, and bounds on them.</summary>
 public sealed class StyleSourceOptions
 {
+    // The most entries each cache of repeated work may hold while styles are computed; 0 turns them off, which tests compare against.
+    internal int ValueCacheCapacity { get; init; } = 4096;
+
     /// <summary>The document's URL, used as the base for relative <c>href</c>s unless a <c>base</c> element says otherwise. Without it relative URLs cannot be resolved and are reported missing.</summary>
     public string? BaseUrl { get; init; }
 

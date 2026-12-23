@@ -54,7 +54,7 @@ internal sealed partial class TreeBuilder
 
     public AccessibilityTree Run()
     {
-        _hidden = HiddenMap.Compute(_doc, _styles, _ct, _opt.Facts);
+        _hidden = HiddenMap.Compute(_doc, _styles, _ct, _opt.Facts, _opt.NoscriptFollowsStyle);
         _owns = OwnsMap.Compute(_doc, _hidden, _opt, _ct);
 
         // Roles that depend on a name (a section is a region only when named, a role=region token only when named) need
@@ -171,7 +171,7 @@ internal sealed partial class TreeBuilder
     /// </summary>
     public PageOutline RunOutline(bool headingNames)
     {
-        _hidden = HiddenMap.Compute(_doc, _styles, _ct, null);
+        _hidden = HiddenMap.Compute(_doc, _styles, _ct, null, _opt.NoscriptFollowsStyle);
         _owns = OwnsMap.Compute(_doc, _hidden, _opt, _ct);
         ComputeRolesAndNames();
         var headings = new List<OutlineHeading>();

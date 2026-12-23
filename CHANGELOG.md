@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - The `font` shorthand with a percentage size (`font: 100%/1.5 serif`) was dropped whole: the percentage was read as a `font-stretch`, which the shorthand takes only as a keyword.
+- **A link that is no style sheet link no longer counts as a style sheet change.** Inserting, removing, moving or editing a `modulepreload`, `preload`, `icon` or other non-`stylesheet` link no longer sets `StyleImpact.StyleSheets`, so a restyle does not gather the rules again for it.
 
 ## [1.12.0] - 2026-12-23
 

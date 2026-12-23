@@ -28,6 +28,9 @@ internal interface IBaseline
     bool ChildOrder(ulong parent, out ReadOnlySpan<ulong> order);
 
     bool IsBaselineChild(ulong child, ulong parent);
+
+    // Whether the node was a style sheet link then. False is also the answer when nothing was recorded because the node is unchanged.
+    bool WasSheetLink(ulong key);
 }
 
 public sealed partial class MutableDocument
@@ -81,6 +84,26 @@ public sealed partial class MutableDocument
         {
             BaseRec? r = R(child);
             return r is null || !r.HasStruct || (r.Attached && r.Parent == parent);
+        }
+
+        // A slot is not reused before the commit, so its name is still that of the recorded node even if it has been released.
+        public bool WasSheetLink(ulong key)
+        {
+            int s = (int)(uint)key;
+            if (R(key)?.Attrs is not { } attrs || !d.IsHtmlLink(s))
+            {
+                return false;
+            }
+
+            foreach (BaseAttr a in attrs)
+            {
+                if (a.Local == "rel" && RuleGatherer.IsStyleSheetRel(a.Value))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 
@@ -186,6 +209,18 @@ public sealed partial class MutableDocument
         }
 
         public bool IsBaselineChild(ulong child, ulong parent) => true;
+
+        public bool WasSheetLink(ulong key)
+        {
+            int i = e.IndexOf(key);
+            if (i < 0 || _a.Kind[i] != (byte)NodeKind.Element || _a.Ns[i] != (byte)ElementNamespace.Html)
+            {
+                return false;
+            }
+
+            var node = new Node(e.Document, i);
+            return node.LocalName == "link" && node.GetAttribute("rel") is { } rel && RuleGatherer.IsStyleSheetRel(rel);
+        }
     }
 
     // Work lists reused by every call: classification runs inside a commit and calls no user code, so nothing else can be using them. What a
@@ -293,13 +328,57 @@ public sealed partial class MutableDocument
 
     private static bool IsSurvivor(IBaseline p, MutableDocument d, ulong key, Dictionary<int, bool> memo) => key != 0 && p.Attached(key) && d.ConnectedKey(key, memo);
 
-    private bool IsSheetSlot(int s) => s >= 0 && (_kind[s] == (byte)NodeKind.DocumentType || (_kind[s] == (byte)NodeKind.Element && (_name[s] == _atomStyle || _name[s] == _atomLink || _name[s] == _atomBase)));
+    private bool IsHtmlLink(int s) => _kind[s] == (byte)NodeKind.Element && _name[s] == _atomLink && _ns[s] == (byte)ElementNamespace.Html;
 
-    private bool SubtreeHasSheet(ulong key)
+    // A node that bears on which style sheets apply, or on what they say, as it is now: a style or base element, the doctype, or a link
+    // the rule gather would take a sheet from. Other links (preload, icon and so on) do not count.
+    private bool IsSheetSlot(int s)
+    {
+        if (s < 0)
+        {
+            return false;
+        }
+
+        if (_kind[s] == (byte)NodeKind.DocumentType)
+        {
+            return true;
+        }
+
+        if (_kind[s] != (byte)NodeKind.Element)
+        {
+            return false;
+        }
+
+        if (_name[s] == _atomStyle || _name[s] == _atomBase)
+        {
+            return true;
+        }
+
+        if (!IsHtmlLink(s))
+        {
+            return false;
+        }
+
+        for (int k = 0; k < _attrCount[s]; k++)
+        {
+            AttrRec a = AttrRecAt(_attrStart[s] + k);
+            if (_names.NameOf(a.Name) == "rel" && RuleGatherer.IsStyleSheetRel(_pool.AsSpan(a.Off, a.Len)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Now or at the baseline: a link that has just stopped being a style sheet link still changes the sheets.
+    private bool IsOrWasSheet(IBaseline p, ulong key) => IsSheetSlot((int)(uint)key) || p.WasSheetLink(key);
+
+    private bool SubtreeHasSheet(IBaseline p, ulong key)
     {
         if (!Alive(key))
         {
-            return _releasedWithSheet.Contains(key);
+            return _releasedWithSheet.Contains(key) || p.WasSheetLink(key);
         }
 
         Stack<int> stack = _shStack;
@@ -308,7 +387,7 @@ public sealed partial class MutableDocument
         while (stack.Count > 0)
         {
             int s = stack.Pop();
-            if (IsSheetSlot(s))
+            if (IsSheetSlot(s) || (IsHtmlLink(s) && p.WasSheetLink(KeyOf(s))))
             {
                 return true;
             }
@@ -382,7 +461,7 @@ public sealed partial class MutableDocument
                 if (bp != 0 && !ConnectedKey(bp, memo))
                 {
                     // Not a removal root (it left a subtree that is itself gone), but a sheet that was attached in the baseline is still lost.
-                    if (sheets && SubtreeHasSheet(key))
+                    if (sheets && SubtreeHasSheet(p, key))
                     {
                         impact |= StyleImpact.StyleSheets;
                     }
@@ -393,7 +472,7 @@ public sealed partial class MutableDocument
                 removed.Add(new RemovedNode(HandleOf(key), HandleOf(bp), HandleOf(p.Prev(key)), HandleOf(p.Next(key))));
                 AddClc(bp);
                 impact |= StyleImpact.Structure;
-                if (sheets && (SubtreeHasSheet(key) || (bp != 0 && Alive(bp) && IsSheetSlot((int)(uint)bp))))
+                if (sheets && (SubtreeHasSheet(p, key) || (bp != 0 && Alive(bp) && IsSheetSlot((int)(uint)bp))))
                 {
                     impact |= StyleImpact.StyleSheets;
                 }
@@ -410,7 +489,7 @@ public sealed partial class MutableDocument
                 inserted.Add(new InsertedNode(HandleOf(key), HandleOf(pk), HandleOf(KeyOf(_prev[slot])), HandleOf(KeyOf(_next[slot]))));
                 AddClc(pk);
                 impact |= StyleImpact.Structure;
-                if (sheets && (SubtreeHasSheet(key) || IsSheetSlot(par)))
+                if (sheets && (SubtreeHasSheet(p, key) || IsSheetSlot(par)))
                 {
                     impact |= StyleImpact.StyleSheets;
                 }
@@ -426,7 +505,7 @@ public sealed partial class MutableDocument
                     AddClc(bp);
                     AddClc(np);
                     impact |= StyleImpact.Structure;
-                    if (sheets && (SubtreeHasSheet(key) || IsSheetSlot(_parent[slot]) || (bp != 0 && Alive(bp) && IsSheetSlot((int)(uint)bp))))
+                    if (sheets && (SubtreeHasSheet(p, key) || IsSheetSlot(_parent[slot]) || (bp != 0 && Alive(bp) && IsSheetSlot((int)(uint)bp))))
                     {
                         impact |= StyleImpact.StyleSheets;
                     }
@@ -499,7 +578,7 @@ public sealed partial class MutableDocument
                 any = true;
                 impact |= StyleImpact.Structure;
                 // Reordering the children of a sheet element changes the order of its text.
-                if (sheets && (SubtreeHasSheet(key) || IsSheetSlot((int)(uint)pk)))
+                if (sheets && (SubtreeHasSheet(p, key) || IsSheetSlot((int)(uint)pk)))
                 {
                     impact |= StyleImpact.StyleSheets;
                 }
@@ -535,7 +614,7 @@ public sealed partial class MutableDocument
                 MutableNode h = HandleOf(key);
                 attributes.Add(new AttributeChange(h, deltas));
                 impact |= StyleImpact.Attributes;
-                if (sheets && IsSheetSlot(slot))
+                if (sheets && IsOrWasSheet(p, key))
                 {
                     impact |= StyleImpact.StyleSheets;
                 }

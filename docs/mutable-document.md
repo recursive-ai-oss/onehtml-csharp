@@ -286,7 +286,7 @@ public readonly record struct TextChange(MutableNode Node, string Old, string Ne
     Attributes = 1,   // an element attribute changed
     Structure = 2,    // a subtree was inserted, removed or moved
     Text = 4,         // character data changed
-    StyleSheets = 8,  // a style element or link (rel, href, media, disabled, ...) was inserted, removed, moved, or had its text or attributes changed
+    StyleSheets = 8,  // a style or base element, the doctype or a style sheet link was inserted, removed, moved or edited, or sheets were adopted (see below)
 }
 ```
 
@@ -425,7 +425,7 @@ None. A source-less snapshot serializes through the plain serialization as `Writ
 - Baselines also record the neighbours of a touched node, so `Old*` siblings are exact. A same-parent reorder uses a weighted longest increasing subsequence (untouched nodes are forced into it). The parent's child order is copied the first time a pre-existing child of it is removed or moved in a transaction, so a commit is O(k + children of parents that lost or moved a pre-existing child), not strictly O(k); appends and attribute, class, text and style edits are O(k).
 - Slots are reused only after the next `Commit()`. Released and removed nodes appear in change records under the key they had when first touched. `Release` does not mark the transaction pending. Released nodes count against `MaxNodes` until the next commit.
 - `WorkingSnapshot.Contains` is true for template content nodes; they are in snapshots but not in change sets.
-- `StyleImpact.StyleSheets` also covers `base` elements and the doctype, as the editor does.
+- `StyleImpact.StyleSheets` covers `style` and `base` elements, the doctype, adopted sheets and style sheet links. A style sheet link is an HTML `link` whose `rel` has the token `stylesheet` and not `alternate` (ASCII case-insensitive), before the change or after it; this is the test the rule gather applies. Inserting, removing, moving or editing any other link (`preload`, `modulepreload`, `icon`, no `rel`, ...) is an ordinary tree or attribute change. A link's `href`, `media`, `type` and `disabled` do not enter the test: any change to a style sheet link counts.
 - `MutableDocumentOptions.MaxNames` caps distinct names. `ReplaceChildren` on a document throws `HierarchyRequest`. The depth check uses a per-node height upper bound and falls back to an exact walk (bounded) before refusing, so a refusal can be conservative for a subtree whose bound is stale.
 - Snapshot nodes have no source; the quote style of attributes is double. A template's content follows the template in snapshot order.
 - `InteractionContexts` is in `RecursiveAI.OneHtml.Mutation`; `RebaseResult` is in `RecursiveAI.OneHtml.Css`. `RestyleResult.ClearedContexts` is set by every restyle (also `WithContext`).

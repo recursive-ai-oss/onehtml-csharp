@@ -254,6 +254,9 @@ internal static class MediaQueryParser
             ["color-index"] = Num(MqValueKind.Integer, true, _ => 0),
             ["monochrome"] = Num(MqValueKind.Integer, true, f => f.ColorBits == 0 ? 8 : 0),
             ["grid"] = new() { Kind = MqValueKind.Integer, Range = false, Number = _ => 0, Min = 0, Max = 1 },
+
+            // Compatibility Standard: true wherever 3D transforms are supported, which is assumed here as in browsers.
+            ["-webkit-transform-3d"] = new() { Kind = MqValueKind.Integer, Range = false, Number = _ => 1, Min = 0, Max = 1 },
             ["orientation"] = Kw(f => f.Height >= f.Width ? "portrait" : "landscape", "portrait", "landscape"),
             ["hover"] = Kw(f => f.Hover == HoverCapability.Hover ? "hover" : "none", "none", "hover"),
             ["any-hover"] = Kw(f => f.AnyHover == HoverCapability.Hover ? "hover" : "none", "none", "hover"),

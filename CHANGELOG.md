@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - **`MediaFeatures.Scripting` can be set (Media Queries 5 `scripting`).** A host that runs scripts sets `enabled` or `initial-only`: `@media (scripting: none)` rules then stop applying and `noscript` is not displayed. The default stays `none`. It is separate from `ParseOptions.ScriptingEnabled`.
+- **The media feature `-webkit-transform-3d`** (Compatibility Standard): it takes `0` or `1`, and is true.
 
 ### Changed
 

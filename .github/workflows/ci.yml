@@ -1,41 +1,44 @@
 name: ci
 
-# Quick check on Linux x64, plus the whole build on Linux arm64 (no self-hosted arm64 machine exists). The Windows and macOS builds,
-# NativeAOT on x64, and the package check run on self-hosted test machines and report as commit statuses (`matrix/*`).
 on:
   push:
+    branches: [main, 'ci-check/**', 'release/**']
+    paths-ignore: ['**/README.md', 'docs/**']
   pull_request:
+    branches: [main, 'release/**']
+    paths-ignore: ['**/README.md', 'docs/**']
+  schedule:
+    - cron: '49 8 * * 5'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  quick:
-    name: build and test (linux-x64)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
-      DOTNET_NOLOGO: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          global-json-file: global.json
-      - name: Build
-        run: dotnet build -c Release
-      - name: Test
-        run: dotnet test -c Release --no-build
+# On main every commit gets its own run: a release needs a finished run on exactly the tagged commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-  linux-arm64:
-    name: linux-arm64
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: win-x64, os: windows-latest, rid: win-x64 }
+          - { name: linux-x64, os: ubuntu-latest, rid: linux-x64 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, rid: linux-arm64 }
+          - { name: osx-arm64, os: macos-latest, rid: osx-arm64 }
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
@@ -44,8 +47,13 @@ jobs:
       - name: Test
         run: dotnet test -c Release --no-build
       - name: NativeAOT publish (trim and AOT warnings are errors)
-        run: dotnet publish tests/OneHtml.AotSmoke -r linux-arm64 -c Release -o aot-out
+        run: dotnet publish tests/OneHtml.AotSmoke -r ${{ matrix.rid }} -c Release -o aot-out
       - name: Run the published smoke app
-        run: ./aot-out/OneHtml.AotSmoke
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then ./aot-out/OneHtml.AotSmoke.exe; else ./aot-out/OneHtml.AotSmoke; fi
       - name: Pack
         run: dotnet pack -c Release --no-build -o pack
+      - name: Inspect the packages
+        if: matrix.rid == 'linux-x64'
+        run: python3 tools/check-packages.py pack

@@ -325,8 +325,6 @@ internal sealed class Exclusions
 /// <summary>Computes and shares element styles for one document, rule database and media state.</summary>
 internal sealed partial class StyleEngine
 {
-    private const int MaxInlineRules = 1 << 16;
-
     // The parses of var() substitution results, which repeat from element to element.
     private readonly BoundedCache<string, CssTree> _substituted;
 
@@ -341,10 +339,12 @@ internal sealed partial class StyleEngine
 
     private static readonly StyleValue?[] NoInherited = new StyleValue?[PropertyIds.InheritedIds.Length];
 
-    // Shared computed styles by key hash; a hash's styles form a chain through CacheNext. Reads take no lock: a chain is published whole
-    // (CacheNext is set before the entry is) and never changes once published, so a read sees a complete chain or the older one.
-    private readonly ConcurrentDictionary<int, ComputedStyle> _cache = [];
-    private readonly ConcurrentDictionary<string, StyleRule?> _inlineRules = new(StringComparer.Ordinal);
+    private readonly SharedStyles _styles;
+
+    // The rules of style attributes and presentational hints by their text, held for as long as an element or a style uses one (a style's
+    // values refer back to their rule), so elements written alike share a style. Texts that give no rule are remembered apart.
+    private readonly WeakCache<string, StyleRule> _inlineRules = new(StringComparer.Ordinal);
+    private readonly BoundedCache<string, bool> _noRule = new(1024, StringComparer.Ordinal);
     private readonly CssParseOptions _parse;
     private readonly DeclarationValidator? _validator;
     // Shared with the engines this one follows or is followed by, so ids stay unique among styles kept across a change of rules.
@@ -384,6 +384,7 @@ internal sealed partial class StyleEngine
         _substituted = carry ? earlier!._substituted : new(options.ValueCacheCapacity, StringComparer.Ordinal);
         _computedValues = carry ? earlier!._computedValues : new(options.ValueCacheCapacity);
         _custom = new(options.ValueCacheCapacity);
+        _styles = new(options.ValueCacheCapacity);
         _winners = new(options.ValueCacheCapacity);
         Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength, _computedValues), context);
         RuleSummary sum = db.Shared is { } shared ? shared.Summary! : new RuleSummary();
@@ -592,7 +593,7 @@ internal sealed partial class StyleEngine
     /// <summary>What the rules read of an element's place among its siblings.</summary>
     internal StructureNeeds StructureNeeds { get; }
 
-    public int StyleCount => _cache.Count;
+    public int StyleCount => _styles.Published;
 
     public int NextStyleId() => Interlocked.Increment(ref _styleCounter.Value);
 
@@ -969,9 +970,14 @@ internal sealed partial class StyleEngine
     private StyleRule? InlineRule(string text, DeclarationKind kind, bool strict = false)
     {
         string key = (kind == DeclarationKind.InlineStyle ? "s" : strict ? "v" : "h") + text;
-        if (_inlineRules.TryGetValue(key, out StyleRule? cached))
+        if (_inlineRules.TryGet(key, out StyleRule cached))
         {
             return cached;
+        }
+
+        if (_noRule.TryGet(key, out _))
+        {
+            return null;
         }
 
         StyleRule? rule = null;
@@ -1009,12 +1015,13 @@ internal sealed partial class StyleEngine
             rule = null;
         }
 
-        if (_inlineRules.Count < MaxInlineRules)
+        if (rule is null)
         {
-            _inlineRules[key] = rule;
+            _noRule.Add(key, true);
+            return null;
         }
 
-        return rule;
+        return _inlineRules.GetOrAdd(key, rule);
     }
 
     // The table of the document asked about last: an engine nearly always serves one document, and looking it up in the weak table
@@ -1923,24 +1930,26 @@ internal sealed partial class StyleEngine
 
     // A value made for an element: the element's attribute values are part of what the style is a function of, so values are interned by them and elements
     // that read the same attribute values still share one style.
-    private readonly ConcurrentDictionary<(StyleValue, string), StyleValue> _attrBound = new();
+    // They are held weakly: the styles that use one keep it, and an attribute that keeps changing leaves none behind.
+    private readonly WeakCache<(StyleValue, string), StyleValue> _attrBound = new();
 
     // The common value reads one attribute (the user-agent sheet's `size` is one): it is looked up by the attribute's text as a span, so a restyle that
     // finds the value already bound allocates nothing. Values that read several attributes, or an attribute that holds an attr() of its own, take the
     // signature string.
     private sealed class SingleAttrBinds
     {
-        public readonly ConcurrentDictionary<string, StyleValue> ByValue = new(StringComparer.Ordinal);
+        public readonly WeakCache<string, StyleValue> ByValue = new(StringComparer.Ordinal);
         public StyleValue? Absent;
     }
 
-    private readonly ConcurrentDictionary<StyleValue, SingleAttrBinds> _attrBoundSingle = new();
+    // Weak in the value too: one from a style attribute goes with its rule.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<StyleValue, SingleAttrBinds> _attrBoundSingle = [];
 
     private StyleValue BindAttrs(Node el, StyleValue v)
     {
         if (v.AttrNames is { Length: 1 } one)
         {
-            SingleAttrBinds binds = _attrBoundSingle.GetOrAdd(v, static _ => new SingleAttrBinds());
+            SingleAttrBinds binds = _attrBoundSingle.GetValue(v, static _ => new SingleAttrBinds());
             if (!el.TryGetAttributeValue(one[0], out ReadOnlySpan<char> text))
             {
                 return binds.Absent ??= v.ForElement(el);
@@ -1948,17 +1957,17 @@ internal sealed partial class StyleEngine
 
             if (!text.Contains("attr(", StringComparison.OrdinalIgnoreCase))
             {
-                var lookup = binds.ByValue.GetAlternateLookup<ReadOnlySpan<char>>();
-                if (lookup.TryGetValue(text, out StyleValue? hit))
+                if (binds.ByValue.TryGetAlternate(text, out StyleValue hit))
                 {
                     return hit;
                 }
 
-                return binds.ByValue.GetOrAdd(text.ToString(), static (_, a) => a.v.ForElement(a.el), (v, el));
+                return binds.ByValue.GetOrAdd(text.ToString(), v.ForElement(el));
             }
         }
 
-        return _attrBound.GetOrAdd((v, AttrSignature(el, v)), static (k, e) => k.Item1.ForElement(e), el);
+        (StyleValue, string) key = (v, AttrSignature(el, v));
+        return _attrBound.TryGet(key, out StyleValue bound) ? bound : _attrBound.GetOrAdd(key, v.ForElement(el));
     }
 
     // The attribute values an attr() in the value can read, as one string: the named attributes (the lengths keep one value from running into the next), or
@@ -2148,15 +2157,9 @@ internal sealed partial class StyleEngine
         int animScope = AnimationScopeOf(el, s);
         int hash = KeyHash(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), customHash) ^ unchecked(animScope * -1640531535);
 
-        if (_cache.TryGetValue(hash, out ComputedStyle? head))
+        if (_styles.Find(hash, parent, ids.AsSpan(0, n), vals.AsSpan(0, n), cNames, cVals, animScope) is { } shared)
         {
-            for (ComputedStyle? c = head; c is not null; c = c.CacheNext)
-            {
-                if (c.KeyMatches(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), cNames, cVals, animScope))
-                {
-                    return c;
-                }
-            }
+            return shared;
         }
 
         int[] keyIds = ids.AsSpan(0, n).ToArray();
@@ -2178,39 +2181,7 @@ internal sealed partial class StyleEngine
             return built;
         }
 
-        return Publish(hash, built, parent, keyIds, keyVals, keyNames, keyCVals, animScope);
-    }
-
-    // Adds a built style to its hash's chain, or returns the equal one another thread published first.
-    private ComputedStyle Publish(int hash, ComputedStyle built, ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int animScope)
-    {
-        while (true)
-        {
-            if (!_cache.TryGetValue(hash, out ComputedStyle? chain))
-            {
-                built.CacheNext = null;
-                if (_cache.TryAdd(hash, built))
-                {
-                    return built;
-                }
-
-                continue;
-            }
-
-            for (ComputedStyle? c = chain; c is not null; c = c.CacheNext)
-            {
-                if (c.KeyMatches(parent, ids, vals, cNames, cVals, animScope))
-                {
-                    return c;
-                }
-            }
-
-            built.CacheNext = chain;
-            if (_cache.TryUpdate(hash, built, chain))
-            {
-                return built;
-            }
-        }
+        return _styles.Publish(hash, built, parent, keyIds, keyVals, keyNames, keyCVals, animScope);
     }
 
     private static readonly int AnimationNameId = PropertyIds.Get("animation-name");
@@ -2318,15 +2289,9 @@ internal sealed partial class StyleEngine
 
         old.GetKey(out int[] ids, out StyleValue[] vals, out string[] cNames, out StyleValue[] cVals);
         int hash = KeyHash(parent, ids, vals, HashOfCustom(cVals)) ^ unchecked(old.AnimationScope * -1640531535);
-        if (_cache.TryGetValue(hash, out ComputedStyle? head))
+        if (_styles.Find(hash, parent, ids, vals, cNames, cVals, old.AnimationScope) is { } shared)
         {
-            for (ComputedStyle? c = head; c is not null; c = c.CacheNext)
-            {
-                if (c.KeyMatches(parent, ids, vals, cNames, cVals, old.AnimationScope))
-                {
-                    return c;
-                }
-            }
+            return shared;
         }
 
         ComputedStyle built = BuildWithEnvironment(options, parent, ids, vals, cNames, cVals, HashOfCustom(cVals), old.Mode);
@@ -2342,7 +2307,7 @@ internal sealed partial class StyleEngine
             return built;
         }
 
-        return Publish(hash, built, parent, ids, vals, cNames, cVals, old.AnimationScope);
+        return _styles.Publish(hash, built, parent, ids, vals, cNames, cVals, old.AnimationScope);
     }
 
     // Ordinal sort of the first n names, moving <c>order</c> with them, without the delegate that Array.Sort with a comparer allocates (a shell sort: no recursion, no buffer).

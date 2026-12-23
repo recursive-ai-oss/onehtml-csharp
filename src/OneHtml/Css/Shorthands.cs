@@ -1058,7 +1058,8 @@ public static partial class Shorthands
             {
                 slots[weight] = new Slot { From = i, To = next };
             }
-            else if (!slots.ContainsKey(stretch) && ((r.Kind(i) == CssTokenKind.Ident && ValueKinds.In(FontStretches, r.Name(i, out _))) || r.Kind(i) == CssTokenKind.Percentage))
+            // CSS Fonts 4 section 2.7 takes only the <font-width-css3> keywords here: a percentage is the size.
+            else if (!slots.ContainsKey(stretch) && r.Kind(i) == CssTokenKind.Ident && ValueKinds.In(FontStretches, r.Name(i, out _)))
             {
                 slots[stretch] = new Slot { From = i, To = next };
             }

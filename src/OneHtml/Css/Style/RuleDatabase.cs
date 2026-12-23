@@ -184,7 +184,8 @@ internal sealed class RuleIndex
     {
         if (!d.TryGetValue(k, out List<RuleSel>? l))
         {
-            d[k] = l = [];
+            // Most keys (the class names of a utility or component sheet) hold one selector.
+            d[k] = l = new List<RuleSel>(1);
         }
 
         return l;

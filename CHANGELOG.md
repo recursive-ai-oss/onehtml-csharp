@@ -18,7 +18,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Styles with `var()` and registered properties allocate less.** A custom property that reads `var()` is no longer tokenized after substitution, and elements whose values come out the same share the parse of a substituted value and the computed form of a registered property, which stay with the styles through style sheet changes. Results are unchanged.
 - **`TypedProperties.TryParseFontFamily` parses a value once.** Later calls for the same value give the same `FontFamilyValue` without allocating, so a renderer that asks for every element pays for each declaration once.
 - Elements with the same parent custom properties and the same winning custom declarations share one set instead of computing it again, which on pages that declare custom properties on every element saves allocation in proportion. Results are unchanged.
+- **Several style sheet changes before one restyle cost about what each costs alone.** Every rule between two changes, for example a sheet added at the start of `head` and one at its end, was matched against every element.
 - `GetPseudoStyle` answers a `::scroll-button()` that only the user-agent sheet styles without matching, also when shadow trees have scoped rules (`:host`, `::part()`) that do not name it.
+
+### Fixed
+
+- A `:has()` rule of a sheet used by the document and by a shadow tree (or by several shadow trees: an adopted sheet, or one linked in each) could match in only one of them.
+- A restyle after a style sheet change missed elements when a rule differed only in its `@container` condition or its sheet's `@namespace` declarations.
 
 ## [1.11.0] - 2026-12-23
 

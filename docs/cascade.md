@@ -566,13 +566,20 @@ live.ApplyFormState([FormStateChange.Checked(box, true), FormStateChange.Disable
   index of each old node, or -1 if it was removed. Added, removed and moved nodes are then found by comparing the trees,
   so the caller does not list them. Without it the new document must have the same node indices, parents and kinds.
 - `StyleChange.SheetsChanged`: a `<style>` text, a linked sheet or a `<link>` changed. The sheets are gathered again;
-  the elements matched by the rules between the common prefix and suffix of the old and new rule lists are restyled.
+  the elements matched by the rules that were removed, added or moved are restyled (see changed rules below).
 
 An element is recomputed when it is listed, new, moved, or next to an added or removed node (siblings and parents, when a
 sibling, position or `:empty` selector exists, and the descendants of those siblings when such a selector reads a position
 or sibling and then reaches below, as `li:last-child a` does), when a selector that reads a changed class, id or attribute
 matches it differently in the old and the new document (see the invalidation sets below), when a changed rule matches it,
 or when its parent's style object changed and the values differ. Everything else keeps its style object.
+
+**Changed rules.** Two rules are the same rule when they have the same origin, layer, `@container` conditions, `@namespace`
+declarations, selector text and declarations as written. The rules that stayed are a longest common subsequence of the old and
+new rule lists (the *k*-th occurrence of a rule in one list paired with the *k*-th in the other); they are in the same order
+before and after, so an element that matches no other rule cascades what it did. The rest were removed, added or moved.
+Several separate insertions, removals and edits in one restyle therefore reach what each of them reaches alone, and a sheet
+that moved reaches what its rules match.
 
 ### Invalidation sets
 
@@ -641,8 +648,8 @@ equals `DocumentStyles.Create` on the new document with the same context and opt
   empty name list. Added, removed and moved nodes are left to the restyle's own tree comparison.
 - `SheetsChanged` is set when a sheet update of the batch has edits, when a `style`, `link` or `base` element or a doctype
   was added, removed or changed, or when the text of a `style` element changed. Narrowing a sheet change is the restyle's
-  own: it gathers the sheets again and restyles the elements matched by the rules between the common prefix and suffix of the
-  old and new rule lists (the rules of the `StylesheetChangeSet`, found by comparison).
+  own: it gathers the sheets again and restyles the elements matched by the rules that differ between the old and new rule
+  lists (the rules of the `StylesheetChangeSet`, found by comparison).
 - A linked sheet the batch edited is served from its new text: the new resolver returns it for `LinkedStylesheet.Url`
   (which must be the absolute URL the cascade asks for) and delegates every other URL to the resolver the styles were made
   with. The old styles keep the old sheet.

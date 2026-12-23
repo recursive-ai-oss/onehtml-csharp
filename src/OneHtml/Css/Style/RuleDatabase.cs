@@ -1915,7 +1915,7 @@ internal sealed class RuleGatherer
         }
 
         f.SawNonImport = true;
-        var cond = new ContainerCondition { Id = _db.NextConditionId(), Outer = f.Container, Queries = queries };
+        var cond = new ContainerCondition { Id = _db.NextConditionId(), Outer = f.Container, Queries = queries, Text = n.Prelude.Trimmed().Raw.ToString() };
         _db.HasContainerRules = true;
         PushGroup(frames, f, n, f.Layer, cond);
     }

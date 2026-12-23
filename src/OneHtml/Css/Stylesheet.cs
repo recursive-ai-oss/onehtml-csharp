@@ -89,6 +89,31 @@ public sealed class Stylesheet
         Location = location;
     }
 
+    private string? _namespaceKey;
+
+    /// <summary>The sheet's <c>@namespace</c> declarations as one string: the same selector text means something else under other declarations.</summary>
+    internal string NamespaceKey
+    {
+        get
+        {
+            if (_namespaceKey is null)
+            {
+                var key = new System.Text.StringBuilder();
+                foreach (CssNode n in Rules)
+                {
+                    if (n.Kind == CssNodeKind.AtRule && n.AtRuleKind == AtRuleKind.Namespace && n.AsNamespace() is { } rule && rule.Uri is not null)
+                    {
+                        key.Append(rule.Prefix).Append('\0').Append(rule.Uri).Append('\0');
+                    }
+                }
+
+                _namespaceKey = key.ToString();
+            }
+
+            return _namespaceKey;
+        }
+    }
+
     /// <summary>The parse.</summary>
     public CssTree Tree { get; }
 

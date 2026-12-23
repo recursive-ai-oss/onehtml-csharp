@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **A restyle after a style sheet change parses only what changed.** Linked, imported and host-supplied sheets whose content is as before keep their parsed form, selectors and declaration lists; before, every one was parsed again at every such restyle. The resolver is still asked, and a sheet is reused only for the same URL, encoding labels, parse limits and content. A `StylesheetResource` made from bytes is copied, so writing to the array later is seen. Adding a small `<style>` beside 4 MB of linked CSS allocates 60 MB where it allocated 280 MB.
 - **Restyles cost less on pages with many rules and custom properties.** Emptying the per-element set of custom properties no longer zeroes a table sized for the largest element, sorted names are not looked up again, the `:has-slotted` selectors are found once per rule set, and comparing the rules of two gathers builds no strings. Results are unchanged.
 - **Styles with `var()` and registered properties allocate less.** A custom property that reads `var()` is no longer tokenized after substitution, and elements whose values come out the same share the parse of a substituted value and the computed form of a registered property. Results are unchanged.
+- **`TypedProperties.TryParseFontFamily` parses a value once.** Later calls for the same value give the same `FontFamilyValue` without allocating, so a renderer that asks for every element pays for each declaration once.
 
 ## [1.11.0] - 2026-12-23
 

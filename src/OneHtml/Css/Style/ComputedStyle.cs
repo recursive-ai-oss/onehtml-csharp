@@ -729,7 +729,12 @@ public sealed partial class ComputedStyle
         return null;
     }
 
-    /// <summary>A cheaper <see cref="ValueEquals"/> for styles built by different engines: compares the stored values and the custom properties, which cover everything that differs between two styles.</summary>
+    /// <summary>
+    /// Whether this style, built by another engine or again, can give way to <paramref name="other"/>, built under the same parent style: the two
+    /// answer every read alike, and go on doing so when they are kept. Equal value text is not enough for that. An <c>em</c>, <c>%</c>, <c>bolder</c>,
+    /// <c>currentcolor</c> or <c>light-dark()</c> an element declares resolves otherwise than the same text it inherits, and a kept style is rebuilt
+    /// under a new parent from the declarations it was built from, so those have to say the same as well.
+    /// </summary>
     internal bool FastValueEquals(ComputedStyle other)
     {
         if (ReferenceEquals(this, other))
@@ -737,7 +742,9 @@ public sealed partial class ComputedStyle
             return true;
         }
 
-        if (_mode != other._mode || _ownIds.Length != other._ownIds.Length)
+        if (_mode != other._mode || _ownIds.Length != other._ownIds.Length || AnimationScope != other.AnimationScope
+            || !SameContainer(_container, other._container) || !SameDeclared(_keyIds, _keyVals, other._keyIds, other._keyVals)
+            || !SameDeclared(_keyCNames, _keyCVals, other._keyCNames, other._keyCVals))
         {
             return false;
         }
@@ -763,6 +770,40 @@ public sealed partial class ComputedStyle
             }
         }
 
-        return ReferenceEquals(_custom, other._custom) || _custom.Values.SameAs(other._custom.Values);
+        return ReferenceEquals(_custom, other._custom) || (_custom.Values.SameAs(other._custom.Values) && SameNames(_custom.Tainted, other._custom.Tainted));
     }
+
+    // The winning declarations of two cascades: the same properties, each written the same way by the same kind of rule.
+    private static bool SameDeclared<T>(T[] ids, StyleValue[] values, T[] otherIds, StyleValue[] otherValues)
+        where T : IEquatable<T>
+    {
+        if (!ids.AsSpan().SequenceEqual(otherIds))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < values.Length; i++)
+        {
+            StyleValue a = values[i], b = otherValues[i];
+            if (!ReferenceEquals(a, b)
+                && (a.PropertyId != b.PropertyId || a.Keyword != b.Keyword || a.Pending != b.Pending || a.RolledBackFrom?.Keyword != b.RolledBackFrom?.Keyword
+                    || a.Source?.Origin != b.Source?.Origin || a.Source?.IsImportant != b.Source?.IsImportant || Written(a) != Written(b)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        // A shorthand that waits for var() holds its text in the declaration.
+        static string Written(StyleValue v) =>
+            v.Pending && v.Declaration is { ShorthandName: { } shorthand } d ? shorthand + ":" + d.FullValue.Raw.ToString() : v.Text;
+    }
+
+    private static bool SameContainer(ContainerBox? a, ContainerBox? b) =>
+        ReferenceEquals(a, b) || (a is not null && b is not null && a.HasWidth == b.HasWidth && a.HasHeight == b.HasHeight
+            && a.Width.Equals(b.Width) && a.Height.Equals(b.Height));
+
+    private static bool SameNames(HashSet<string>? a, HashSet<string>? b) =>
+        ReferenceEquals(a, b) || (a is not null && b is not null && a.SetEquals(b));
 }

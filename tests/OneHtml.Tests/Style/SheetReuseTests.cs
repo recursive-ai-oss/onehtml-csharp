@@ -21,9 +21,13 @@ public class SheetReuseTests
         "p{color:rgb(1,0,0)}", ".x{color:rgb(2,0,0)}", "div > p{color:rgb(3,0,0)}", "@layer low{.x{width:1px}}", "@layer high{.x{width:2px}}",
         "@layer high, low;", "@media (min-width:500px){p{height:3px}}", "@media print{p{height:4px}}", ".y{color:red;& p{width:5px}; height:6px}",
         ".z{& .x{height:7px}}", "q..bad{color:red}", ".y{,& p{color:red}}", "p:unknown-thing{color:red}", "p::before{content:'b'}", ".x::before{content:'x';color:red}", "p.x::before{color:blue}",
+        ":first-child{font-size:1.5em}", "div{font-size:1.5em}", "p{font-size:120%;letter-spacing:.1em}", "a{font-weight:bolder}", "body{font-weight:bolder;color:rgb(5,0,0)}",
+        ".x{color:inherit}", "p{color:rgb(5,0,0)}", ".y{line-height:1.5em;text-indent:inherit}", "a{margin-top:inherit}",
         "@namespace s url(http://www.w3.org/2000/svg); s|a{color:rgb(4,0,0)}", "@supports selector(p > a){#i{margin-top:8px}}",
         ":root{--t:9px} p{margin-left:var(--t)}", ".empty{}", "@keyframes k{from{width:0}}", "p:has(.x){outline-width:2px;outline-style:solid}",
     ];
+
+    private static readonly string[] Resolved = ["font-size", "font-weight", "color", "line-height", "letter-spacing", "text-indent", "margin-top"];
 
     private static string Css(Random random, bool imports)
     {
@@ -268,7 +272,7 @@ public class SheetReuseTests
                 }
 
                 ComputedStyle style = s.GetStyle(snapshot.ToNode(n));
-                values[n] = string.Join(';', Properties.Select(style.GetPropertyValue));
+                values[n] = string.Join(';', Properties.Select(style.GetPropertyValue)) + ";" + string.Join(';', Resolved.Select(p => style.GetComputedValue(p) + "/" + style.GetSpecified(p)));
             }
 
             return values;

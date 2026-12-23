@@ -26,6 +26,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A restyle or a change of media could keep a style that reads the same but resolves differently: an element that stopped declaring `font-size:1.5em` and now inherits the same text kept the size it had computed from its own declaration (and likewise `%`, `larger` and `bolder`, and what inherits from it).
 - A `:has()` rule of a sheet used by the document and by a shadow tree (or by several shadow trees: an adopted sheet, or one linked in each) could match in only one of them.
 - A restyle after a style sheet change missed elements when a rule differed only in its `@container` condition or its sheet's `@namespace` declarations.
 

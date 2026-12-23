@@ -22,6 +22,8 @@ public class MediaChangeTests
         "p:has(.x){outline-style:solid;outline-width:1cqw}", "@layer low{.x{width:1px}}", "@media (min-width:800px){@layer high{.x{width:2px}}}",
         "@media (min-width:750px){@keyframes k{to{width:1px}}}", "@media (min-width:650px){@property --q{syntax:'<length>';inherits:true;initial-value:2px}}",
         "@media (max-width:1000px){@import 'a.css';}", "@container (width > 50px){p{margin-right:2px}}", "svg{fill:red}",
+        ":first-child{font-size:1.5em}", "div{font-size:1.5em}", "@media (max-width:800px){p{font-size:1.5em}}", "@media (max-width:900px){b{font-weight:bolder}}",
+        "@media (min-width:700px){p{font-size:120%}}", "@media (max-width:1000px){.x{color:inherit}}", "@media (min-width:600px){p{--g:3vw}}",
         ".y{font-size:attr(data-w vw)}", ".z{--w:attr(data-w vh)}", ".z p{font-size:var(--w)}", "#i{font-size:attr(data-w type(<length>))}",
         ".x b{font-size:calc(env(x, 2vw) * 2)}", ".y p{background:url(/img/*.png);font-size:3vw}", ".z b{background:url(it's.png);font-size:3vh}",
         "div p{content:'x\n;font-size:2vw}", ".x p{font-size:1\\76 w}", ".y{color-scheme:attr(data-s type(<custom-ident>+))}", ".z{color-scheme:env(s, light dark)}",
@@ -39,6 +41,8 @@ public class MediaChangeTests
     ];
 
     private static readonly string[] Properties = ["color", "width", "height", "margin-top", "margin-left", "margin-right", "outline-width", "font-size", "--q", "--g"];
+
+    private static readonly string[] Resolved = ["font-size", "font-weight", "color", "line-height", "letter-spacing", "margin-top", "background-color"];
 
     private static string Css(Random random)
     {
@@ -199,6 +203,11 @@ public class MediaChangeTests
             foreach (string property in Properties)
             {
                 to.Append(style.GetPropertyValue(property)).Append(';');
+            }
+
+            foreach (string property in Resolved)
+            {
+                to.Append(style.GetComputedValue(property)).Append(';').Append(style.GetSpecified(property)).Append(';');
             }
 
             // What is resolved from the viewport and the scheme when it is read.

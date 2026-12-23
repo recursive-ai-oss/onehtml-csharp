@@ -538,6 +538,16 @@ public sealed class AccessibilityOptions
     /// </summary>
     public int LazyBuildThreshold { get; init; } = 8192;
 
+    /// <summary>
+    /// Whether <c>noscript</c> follows its computed style like any other element, for a host that shows the page with scripting off. Default
+    /// <see langword="false"/>: it is left out of the tree whatever its style, as in a browser that runs scripts (profile entry
+    /// <c>noscript-not-rendered</c>). With <see langword="true"/> it is hidden only when its style or another reason hides it: the user-agent
+    /// sheet still hides it under <see cref="Css.MediaFeatures.Scripting"/> <c>enabled</c> or <c>initial-only</c> (the default, <c>none</c>,
+    /// does not). Parse with <see cref="ParseOptions.ScriptingEnabled"/> <see langword="false"/>, its default, to have the content as elements;
+    /// with scripting enabled the parser makes it one text node of markup.
+    /// </summary>
+    public bool NoscriptFollowsStyle { get; init; }
+
     internal AccessibilityOptions WithFacts(RenderedFacts? facts) => new()
     {
         LazyBuildThreshold = LazyBuildThreshold,
@@ -546,6 +556,7 @@ public sealed class AccessibilityOptions
         MaxNameLength = MaxNameLength,
         MaxIdReferences = MaxIdReferences,
         MaxOwnsWork = MaxOwnsWork,
+        NoscriptFollowsStyle = NoscriptFollowsStyle,
         Facts = facts,
     };
 }

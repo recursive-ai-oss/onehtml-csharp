@@ -224,6 +224,9 @@ public readonly struct SubstitutionResult
 /// </summary>
 public static class VarSubstitution
 {
+    // Longer results are parsed each time, which bounds what a cache of parses holds.
+    internal const int MaxCachedTextLength = 1024;
+
     /// <summary>True when the value contains a <c>var()</c> or <c>env()</c> function at any depth: both stand for text that is known only at computed-value time (CSS Variables 1 section 3, CSS Environment Variables 1 section 3).</summary>
     /// <param name="value">A declaration's value.</param>
     public static bool ContainsVar(ComponentValueList value)
@@ -517,7 +520,7 @@ public static class VarSubstitution
 
                 // A property that is declared again no longer holds what it inherited: it is tainted only if its own value is.
                 tainted?.Remove(names[node]);
-                SubstitutionResult res = Substitute(specified[names[node]], lookup, limits, attrsOf?.Invoke(names[node]), tainted);
+                SubstitutionResult res = Substitute(specified[names[node]], lookup, limits, attrsOf?.Invoke(names[node]), tainted, textOnly: true);
                 if (res.IsValid)
                 {
                     string? text = typer is null ? res.Text : typer(names[node], res.Text);
@@ -555,7 +558,11 @@ public static class VarSubstitution
     /// As the public overload; with <paramref name="attrs"/> the value's <c>attr()</c> functions are substituted too, read from the element it names, in the same pass
     /// as <c>var()</c> (CSS Values 5 section 8.7: both are arbitrary substitution functions). Without it an <c>attr()</c> stays as written.
     /// </summary>
-    internal static SubstitutionResult Substitute(ComponentValueList value, IReadOnlyDictionary<string, string> customProperties, VarLimits? limits, AttrScope? attrs, HashSet<string>? tainted = null)
+    /// <remarks>
+    /// <paramref name="textOnly"/> leaves the result without component values, for callers that read only its text. <paramref name="trees"/> holds the parses of
+    /// results by their text; a parse is immutable, so elements whose values come out the same share one.
+    /// </remarks>
+    internal static SubstitutionResult Substitute(ComponentValueList value, IReadOnlyDictionary<string, string> customProperties, VarLimits? limits, AttrScope? attrs, HashSet<string>? tainted = null, bool textOnly = false, BoundedCache<string, CssTree>? trees = null)
     {
         limits ??= VarLimits.Default;
         TokenRange top = TokenRange.Of(value);
@@ -688,14 +695,23 @@ public static class VarSubstitution
         }
 
         string result = sb.ToString();
-        CssTree tree;
-        try
+        // The emitter keeps the text within the output limit, which is also all that could make this parse fail.
+        CssTree? tree = null;
+        if (!textOnly && (trees is null || !trees.TryGet(result, out tree)))
         {
-            tree = CssTree.ParseComponentValueList(result, new CssParseOptions { MaxInputLength = Math.Max(limits.MaxOutputLength, 1), MaxTokens = limits.MaxOutputLength + 1 });
-        }
-        catch (CssLimitExceededException)
-        {
-            return Fail(SubstitutionStatus.LimitExceeded);
+            try
+            {
+                tree = CssTree.ParseComponentValueList(result, new CssParseOptions { MaxInputLength = Math.Max(limits.MaxOutputLength, 1), MaxTokens = limits.MaxOutputLength + 1 });
+            }
+            catch (CssLimitExceededException)
+            {
+                return Fail(SubstitutionStatus.LimitExceeded);
+            }
+
+            if (result.Length <= MaxCachedTextLength)
+            {
+                trees?.Add(result, tree);
+            }
         }
 
         string trimmedResult = result.Trim(' ', '\t', '\n', '\r', '\f');
@@ -790,7 +806,7 @@ public static class VarSubstitution
                         SubstitutionResult n;
                         try
                         {
-                            n = Substitute(CssTree.ParseComponentValueList(value, new CssParseOptions { MaxInputLength = Math.Max(limits.MaxOutputLength, 1), MaxTokens = limits.MaxOutputLength + 1 }).Values, props, limits, attrs);
+                            n = Substitute(CssTree.ParseComponentValueList(value, new CssParseOptions { MaxInputLength = Math.Max(limits.MaxOutputLength, 1), MaxTokens = limits.MaxOutputLength + 1 }).Values, props, limits, attrs, textOnly: true);
                         }
                         catch (CssLimitExceededException)
                         {

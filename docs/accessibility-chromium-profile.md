@@ -534,7 +534,7 @@ The entries below belong to the accessibility tree (`docs/accessibility-tree.md`
 ## `noscript-not-rendered`
 
 - **Topic:** noscript
-- **Choice:** noscript is not rendered (display: none), as HTML section 15.3.1 says when scripting is enabled.
+- **Choice:** noscript is not rendered (display: none), as HTML section 15.3.1 says when scripting is enabled. A host that shows the page with scripting off can set `AccessibilityOptions.NoscriptFollowsStyle`, and noscript is then hidden only by its style or another reason.
 - **Matches:** Chrome 156 lists noscript elements in body as ignored with the reason notRendered (corpus page 00c499). Hiding it adds 1,611 Chrome-only nodes and 235 name mismatches to the sample compared with leaving it visible; the cause is not traced.
 - **Evidence:** **observed in Chrome output**
 

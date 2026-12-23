@@ -11,8 +11,9 @@ internal sealed class PropertyRegistry
 
     private readonly Dictionary<string, string?> _initial = new(StringComparer.Ordinal);
 
-    private PropertyRegistry(Dictionary<string, RegisteredProperty> byName, in LengthContext context)
+    private PropertyRegistry(Dictionary<string, RegisteredProperty> byName, in LengthContext context, BoundedCache<(string, string, LengthContext), string?> computed)
     {
+        _computed = computed;
         _byName = byName;
         All = [.. byName.Values];
         Array.Sort(All, static (a, b) => string.CompareOrdinal(a.Name, b.Name));
@@ -41,6 +42,30 @@ internal sealed class PropertyRegistry
     /// <summary>The registrations that do not inherit, ordered by name.</summary>
     public RegisteredProperty[] NonInheriting { get; }
 
+    // A page sets the same few values on element after element; computing one tokenizes its text.
+    private readonly BoundedCache<(string Syntax, string Text, LengthContext Context), string?> _computed;
+
+    /// <summary>
+    /// <see cref="RegisteredProperty.Compute"/>, remembered by the syntax, the text and everything in <paramref name="context"/>, on which alone it
+    /// depends, so one cache serves any set of registrations.
+    /// </summary>
+    public string? Compute(RegisteredProperty property, string text, in LengthContext context)
+    {
+        if (property.IsUniversal || text.Length > VarSubstitution.MaxCachedTextLength)
+        {
+            return property.Compute(text, in context);
+        }
+
+        (string, string, LengthContext) key = (property.Syntax, text, context);
+        if (!_computed.TryGet(key, out string? computed))
+        {
+            computed = property.Compute(text, in context);
+            _computed.Add(key, computed);
+        }
+
+        return computed;
+    }
+
     private readonly ConcurrentDictionary<StyleValue, bool> _accepted = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
@@ -67,7 +92,7 @@ internal sealed class PropertyRegistry
     public bool TryGet(string name, out RegisteredProperty? property) => _byName.TryGetValue(name, out property);
 
     /// <summary>The registry for these registrations, or null when there are none.</summary>
-    public static PropertyRegistry? Create(IReadOnlyList<RegisteredProperty> fromContext, Dictionary<string, RegisteredProperty> fromSheets, in LengthContext context)
+    public static PropertyRegistry? Create(IReadOnlyList<RegisteredProperty> fromContext, Dictionary<string, RegisteredProperty> fromSheets, in LengthContext context, BoundedCache<(string, string, LengthContext), string?> computed)
     {
         if (fromContext.Count == 0 && fromSheets.Count == 0)
         {
@@ -80,6 +105,6 @@ internal sealed class PropertyRegistry
             d[p.Name] = p;
         }
 
-        return new PropertyRegistry(d, in context);
+        return new PropertyRegistry(d, in context, computed);
     }
 }

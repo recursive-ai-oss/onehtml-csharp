@@ -225,6 +225,7 @@ public sealed partial class MutableDocument
             MaxSheets = o.MaxSheets,
             MaxRules = o.MaxRules,
             MaxLayers = o.MaxLayers,
+            ValueCacheCapacity = o.ValueCacheCapacity,
             DeclarationValidator = o.DeclarationValidator,
             ElementSheets = elementSheets ?? (ownEver ? null : o.ElementSheets),
             DocumentAdoptedStyleSheets = document,

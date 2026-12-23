@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 
 namespace RecursiveAI.OneHtml.Css;
 
@@ -836,9 +838,12 @@ public static class TypedProperties
         return true;
     }
 
+    // A sheet has few different lists; the bound is for a caller that slices one tree in many ways.
+    private const int MaxFontFamiliesPerTree = 1024;
+
     /// <summary>Parses <c>font-family</c>: a comma-separated list of quoted names, unquoted name runs (their identifiers joined by single spaces) and generic keywords.</summary>
     /// <param name="value">The value.</param>
-    /// <param name="result">The families.</param>
+    /// <param name="result">The families. Calls for the same value give the same object, which is safe to use from any thread.</param>
     public static bool TryParseFontFamily(ComponentValueList value, out FontFamilyValue? result)
     {
         result = null;
@@ -848,6 +853,21 @@ public static class TypedProperties
             return false;
         }
 
+        ConcurrentDictionary<(int From, int To), FontFamilyValue?> known = LazyInitializer.EnsureInitialized(ref r.Tree.FontFamilies, static () => new(1, 1))!;
+        if (!known.TryGetValue((r.From, r.To), out result))
+        {
+            result = ParseFontFamily(r);
+            if (known.Count < MaxFontFamiliesPerTree)
+            {
+                known.TryAdd((r.From, r.To), result);
+            }
+        }
+
+        return result is not null;
+    }
+
+    private static FontFamilyValue? ParseFontFamily(TokenRange r)
+    {
         var names = new List<string>();
         var generic = new List<bool>();
         int start = r.From;
@@ -860,14 +880,14 @@ public static class TypedProperties
                 TokenRange part = r.Sub(start, i).Trim();
                 if (part.IsEmpty)
                 {
-                    return false;
+                    return null;
                 }
 
                 if (part.Kind(part.From) == CssTokenKind.QuotedString)
                 {
                     if (part.Next(part.From) != part.To)
                     {
-                        return false;
+                        return null;
                     }
 
                     names.Add(part.StringValue(part.From));
@@ -881,7 +901,7 @@ public static class TypedProperties
                     {
                         if (part.Kind(j) != CssTokenKind.Ident)
                         {
-                            return false;
+                            return null;
                         }
 
                         words.Add(part.IdentString(j));
@@ -890,12 +910,12 @@ public static class TypedProperties
 
                     if (words.Count == 1 && CssWideKeywords.FromName(words[0]) != CssWideKeyword.None)
                     {
-                        return false;
+                        return null;
                     }
 
                     if (words.Count == 1 && words[0].Equals("default", StringComparison.OrdinalIgnoreCase))
                     {
-                        return false;
+                        return null;
                     }
 
                     string joined = string.Join(' ', words);
@@ -917,8 +937,7 @@ public static class TypedProperties
             i = r.Next(i);
         }
 
-        result = new FontFamilyValue(names.ToArray(), generic.ToArray());
-        return true;
+        return new FontFamilyValue(names.ToArray(), generic.ToArray());
     }
 
     /// <summary>Parses <c>background-image</c> into one <see cref="ImageKind"/> per layer.</summary>

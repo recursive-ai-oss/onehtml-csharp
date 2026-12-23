@@ -2574,21 +2574,7 @@ public sealed class DocumentStyles
     // compared old against new, so only the elements whose match changed are restyled.
     private void AddHasSlottedReach(DocumentStyles view, int[]? newToOld, HashSet<int> affected, CancellationToken ct)
     {
-        var slotted = new Invalidation(Reach.Everything, _engine.Db.Quirks);
-        foreach (StyleRule r in _engine.Db.Rules)
-        {
-            if (r.Selectors is not null && r.SelectorText.Contains("has-slotted", StringComparison.OrdinalIgnoreCase))
-            {
-                for (int i = 0; i < r.Selectors.Count; i++)
-                {
-                    if (!r.Selectors.HasPseudoElement(i))
-                    {
-                        slotted.Selectors.Add(new RuleSel(r, i, r.Selectors.GetSpecificity(i)));
-                    }
-                }
-            }
-        }
-
+        Invalidation slotted = _engine.Db.HasSlotted;
         if (slotted.Selectors.Count > 0)
         {
             var plan = new InvalidationPlan();

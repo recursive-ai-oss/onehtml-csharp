@@ -669,6 +669,45 @@ internal sealed class RuleDatabase
             }
         }
     }
+
+    private Invalidation? _hasSlotted;
+
+    /// <summary>
+    /// The element selectors that name <c>:has-slotted</c>, which a change of slot assignment can make match differently anywhere. Found on
+    /// the first restyle that asks, so later ones do not read every rule's selector again.
+    /// </summary>
+    public Invalidation HasSlotted
+    {
+        get
+        {
+            lock (this)
+            {
+                if (_hasSlotted is null)
+                {
+                    var found = new Invalidation(Reach.Everything, Quirks);
+                    foreach (StyleRule r in Rules)
+                    {
+                        if (r.Selectors is null || !r.SelectorText.Contains("has-slotted", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        for (int i = 0; i < r.Selectors.Count; i++)
+                        {
+                            if (!r.Selectors.HasPseudoElement(i))
+                            {
+                                found.Selectors.Add(new RuleSel(r, i, r.Selectors.GetSpecificity(i)));
+                            }
+                        }
+                    }
+
+                    _hasSlotted = found;
+                }
+
+                return _hasSlotted;
+            }
+        }
+    }
 }
 
 /// <summary>Gathers and flattens the style sources of a document (CSS Cascade 5 §2, §6; CSS Nesting 1; HTML 4.2.6 and 4.6.7).</summary>

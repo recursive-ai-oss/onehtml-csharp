@@ -148,6 +148,8 @@ public sealed partial class MutableDocument
         }
     }
 
+    internal void ParserCheckValue(int length) => CheckValue(length);
+
     internal int ParserCreateData(NodeKind kind, int nameAtom, ReadOnlySpan<char> data)
     {
         CheckValue(data.Length);
@@ -219,9 +221,8 @@ public sealed partial class MutableDocument
         }
     }
 
-    // DOM 4.10 "replace data" with offset = length and count = 0: how "insert a character" adds to an existing text node.
-    // The data is extended in place when it is the last thing in the pool, so a long text that arrives in many small
-    // pieces costs time in proportion to its length, not to its length times the number of pieces.
+    // DOM 4.10 "replace data" with offset = length and count = 0: how flushed parser text joins an existing text node. Live
+    // ranges need no adjustment, since no offset lies past the old end.
     internal void ParserAppendText(int slot, ReadOnlySpan<char> data)
     {
         int oldLen = _dataLen[slot];
@@ -229,25 +230,11 @@ public sealed partial class MutableDocument
         if (MoOn)
         {
             MoPrecheck();
-            MoQueueCharacterData(slot, DataOf(slot));
+            MoQueueCharacterData(slot);
         }
 
         TouchText(slot);
-        int off = PoolAdd(data);
-        if (off == _dataOff[slot] + oldLen)
-        {
-            _dataLen[slot] = oldLen + data.Length;
-        }
-        else
-        {
-            string whole = string.Concat(_pool.AsSpan(_dataOff[slot], oldLen), data);
-            PoolKill(data.Length);
-            int moved = PoolAdd(whole);
-            PoolKill(oldLen);
-            _dataOff[slot] = moved;
-            _dataLen[slot] = whole.Length;
-        }
-
+        PoolAppend(slot, data);
         _dirty = true;
         _treeVersion++;
     }

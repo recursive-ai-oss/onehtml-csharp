@@ -860,7 +860,7 @@ public sealed partial class MutableDocument
         {
             // DOM 4.10 "replace data" queues its record even when the data is unchanged.
             MoPrecheck();
-            MoQueueCharacterData(slot, DataOf(slot));
+            MoQueueCharacterData(slot);
         }
 
         if (_pool.AsSpan(_dataOff[slot], _dataLen[slot]).SequenceEqual(data))
@@ -1202,8 +1202,9 @@ public sealed partial class MutableDocument
             ? new string(_pool, _aOff[i], _aLen[i])
             : null;
         bool hooked = _hooks is not null;
+        // Hooks always get the old value; a mutation record makes it from the pool only for an observer that asked.
         string? oldValue = null;
-        if (i >= 0 && (hooked || MoOn))
+        if (i >= 0 && hooked)
         {
             oldValue = new string(_pool, _aOff[i], _aLen[i]);
         }
@@ -1213,7 +1214,7 @@ public sealed partial class MutableDocument
         {
             // DOM 4.9 "change"/"append an attribute" queue the record before the value changes, and also when it stays the same.
             MoPrecheck();
-            MoQueueAttribute(e, ns, n, oldValue, nsUri);
+            MoQueueAttribute(e, ns, n, oldValue, nsUri, i >= 0 ? _aOff[i] : -1, i >= 0 ? _aLen[i] : 0);
         }
 
         if (i >= 0)
@@ -1330,7 +1331,7 @@ public sealed partial class MutableDocument
         if (MoOn)
         {
             MoPrecheck();
-            MoQueueAttribute(e, row.Ns, _names.NameOf(row.Name), new string(_pool, row.Off, row.Len), nsUri);
+            MoQueueAttribute(e, row.Ns, _names.NameOf(row.Name), null, nsUri, row.Off, row.Len);
         }
 
         TouchAttrs(e);

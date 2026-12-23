@@ -232,7 +232,9 @@ public sealed partial class MutableDocument
         _ => null,
     };
 
-    private void MoQueue(MutationRecordType type, int target, string? name, AttributeNamespace ns, string? oldValue, List<int>? added, List<int>? removed, int previous, int next, MutableNode[]? removedHandles = null, string? attributeNamespaceUri = null)
+    // An old value that is still in the character pool is given as a range (oldOffset, oldLength) and becomes a string only
+    // when an interested observer asked for it: copying a long value for nobody would cost its length at every change.
+    private void MoQueue(MutationRecordType type, int target, string? name, AttributeNamespace ns, string? oldValue, List<int>? added, List<int>? removed, int previous, int next, MutableNode[]? removedHandles = null, string? attributeNamespaceUri = null, int oldOffset = -1, int oldLength = 0)
     {
         if (_moRegs is null)
         {
@@ -266,6 +268,11 @@ public sealed partial class MutableDocument
 
                 if ((type == MutationRecordType.Attributes && reg.Options.AttributeOldValue) || (type == MutationRecordType.CharacterData && reg.Options.CharacterDataOldValue))
                 {
+                    if (oldValue is null && oldOffset >= 0)
+                    {
+                        oldValue = new string(_pool, oldOffset, oldLength);
+                    }
+
                     interested[at] = (reg.Observer, oldValue);
                 }
             }
@@ -305,11 +312,12 @@ public sealed partial class MutableDocument
     private void MoQueueChildList(int parent, List<int>? added, List<int>? removed, int previous, int next, MutableNode[]? removedHandles = null) =>
         MoQueue(MutationRecordType.ChildList, parent, null, AttributeNamespace.None, null, added, removed, previous, next, removedHandles);
 
-    private void MoQueueCharacterData(int slot, string oldValue) =>
-        MoQueue(MutationRecordType.CharacterData, slot, null, AttributeNamespace.None, oldValue, null, null, -1, -1);
+    // Call before the data changes.
+    private void MoQueueCharacterData(int slot) =>
+        MoQueue(MutationRecordType.CharacterData, slot, null, AttributeNamespace.None, null, null, null, -1, -1, oldOffset: _dataOff[slot], oldLength: _dataLen[slot]);
 
-    private void MoQueueAttribute(int element, AttributeNamespace ns, string name, string? oldValue, string? nsUri = null) =>
-        MoQueue(MutationRecordType.Attributes, element, name, ns, oldValue, null, null, -1, -1, null, nsUri);
+    private void MoQueueAttribute(int element, AttributeNamespace ns, string name, string? oldValue, string? nsUri = null, int oldOffset = -1, int oldLength = 0) =>
+        MoQueue(MutationRecordType.Attributes, element, name, ns, oldValue, null, null, -1, -1, null, nsUri, oldOffset, oldLength);
 
     // DOM 4.2.3 "remove" steps, from the point a node leaves its parent: the removing steps, transient registered observers, the record
     // unless suppressed, then the children changed steps.

@@ -22,6 +22,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and
   what they are made of are shared only while in use.
+- Elements that compute alike share a style also when a value of theirs was adjusted: the `display` of positioned elements inside SVG, and an
+  `attr()` that gives a CSS-wide keyword.
 - `AccessibilityTree.Update` no longer keeps an old name when a change outside an element gives its `::before` or `::after` other text, or
   sets it apart as a block.
 - **Legacy `-webkit-` property names were dropped.** `-webkit-padding-start` and the other logical margin, padding, border and size names, the column names, `-webkit-writing-mode`, `-webkit-clip-path`, `-webkit-opacity`, `-webkit-user-select` and the rest that Chrome takes now stand for their standard properties (`docs/cascade.md`, "Legacy -webkit- names").

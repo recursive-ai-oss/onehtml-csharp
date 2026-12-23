@@ -2022,7 +2022,7 @@ internal sealed partial class StyleEngine
     // A winning value that is one attr() and substitutes to a CSS-wide keyword stands for that keyword (CSS Values 5 section 8.7.1 substitutes tokens, and a
     // keyword in a declaration's place is the keyword), so it takes part in the cascade as one: revert and revert-layer roll back to the declarations below it.
     // Only values that need nothing but attributes are read here; one that needs a custom property is substituted when the style is built.
-    private static void AttrKeywords(Node el, CascadeScratch s)
+    private void AttrKeywords(Node el, CascadeScratch s)
     {
         for (int i = 0; i < s.Touched.Count; i++)
         {
@@ -2030,7 +2030,7 @@ internal sealed partial class StyleEngine
             Cand c = s.Best[id];
             if (c.V!.NeedsAttrs && AttrKeyword(AttrOwner(el, s, c.Rule), c.V) is { } keyword)
             {
-                c.V = c.V.WithKeyword(keyword);
+                c.V = WithKeyword(c.V, keyword);
                 s.Best[id] = c;
             }
         }
@@ -2054,10 +2054,21 @@ internal sealed partial class StyleEngine
             Cand c = s.Custom[name];
             if (AttrKeyword(AttrOwner(el, s, c.Rule), c.V!) is { } keyword)
             {
-                c.V = c.V!.WithKeyword(keyword);
+                c.V = WithKeyword(c.V!, keyword);
                 s.Custom[name] = c;
             }
         }
+    }
+
+    // One copy of a declared value for each keyword its attr() has given, since a style is shared by the values it was built from. Weak in the
+    // declared value: the copies go with the declaration.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<StyleValue, StyleValue?[]> _keyworded = [];
+
+    private StyleValue WithKeyword(StyleValue v, CssWideKeyword keyword)
+    {
+        StyleValue?[] copies = _keyworded.GetValue(v, static _ => new StyleValue?[(int)CssWideKeyword.RevertRule + 1]);
+        ref StyleValue? copy = ref copies[(int)keyword];
+        return Volatile.Read(ref copy) ?? Interlocked.CompareExchange(ref copy, v.WithKeyword(keyword), null) ?? copy!;
     }
 
     private static CssWideKeyword? AttrKeyword(Node el, StyleValue v)
@@ -2188,6 +2199,10 @@ internal sealed partial class StyleEngine
     private static readonly int PositionId = PropertyIds.Get("position");
     private static readonly int DisplayId = PropertyIds.Get("display");
 
+    // The blockified values, one object for each, since a style is shared by the values it was built from. There are only as many as there are
+    // block-level display values, and they refer to nothing of a document.
+    private static readonly ConcurrentDictionary<DisplayValue, StyleValue> Blockified = new();
+
     // The display value an absolutely positioned or floated box computes to (CSS Display 3 section 2.7), or null when it already is block-level.
     private static StyleValue? BlockifiedDisplay(StyleValue? current)
     {
@@ -2200,10 +2215,7 @@ internal sealed partial class StyleEngine
                 return null;
             }
 
-            if (!DisplayValue.TryParse(CssTree.ParseComponentValueList("inline").Values.Trimmed(), out d))
-            {
-                return null;
-            }
+            d = new DisplayValue(DisplayKind.Box, DisplayOutside.Inline, DisplayInside.Flow, false, null);
         }
 
         if (!(d.Kind == DisplayKind.Box && d.Outside != DisplayOutside.Block || d.Kind == DisplayKind.Internal))
@@ -2211,7 +2223,8 @@ internal sealed partial class StyleEngine
             return null;
         }
 
-        return new StyleValue(DisplayId, null, CssTree.ParseComponentValueList(d.Blockified().ToCss()).Values.Trimmed(), CssWideKeyword.None, null, false, null);
+        return Blockified.GetOrAdd(d.Blockified(), static value =>
+            new StyleValue(DisplayId, null, CssTree.ParseComponentValueList(value.ToCss()).Values.Trimmed(), CssWideKeyword.None, null, false, null));
     }
 
     // The svg element whose parent is not an SVG element: the root of an SVG fragment inside HTML (or the document element of an SVG document).

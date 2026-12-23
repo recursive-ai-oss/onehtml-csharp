@@ -29,7 +29,7 @@ public sealed class PatchedUpdateTests
         return sb.ToString();
     }
 
-    private sealed class Run
+    internal sealed class Run
     {
         public MutableDocument Doc = null!;
         public WorkingSnapshot Snap = null!;

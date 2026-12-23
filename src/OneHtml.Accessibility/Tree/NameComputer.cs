@@ -1179,21 +1179,14 @@ internal sealed class NameComputer
 
     private void AppendPseudo(Node el, PseudoElementKind kind)
     {
-        ComputedStyle? ps = _styles.HasGeneratedContent(el, kind) ? _styles.GetPseudoStyle(el, kind) : null;
-        if (ps is null || !ps.Display.IsRendered)
+        if (TextBox(_styles, el, kind) is not { } ps)
         {
             return;
         }
 
-        ContentValue? content = ps.Content;
-        if (content is null || content.IsNone || content.IsNormal)
-        {
-            return;
-        }
-
-        IReadOnlyList<ContentItem> items = content.HasAlternativeText ? content.AlternativeText : content.Items;
+        ContentValue content = ps.Content!;
         var sb = new StringBuilder();
-        foreach (ContentItem item in items)
+        foreach (ContentItem item in TextItems(content))
         {
             switch (item.Kind)
             {
@@ -1217,8 +1210,7 @@ internal sealed class NameComputer
             }
         }
 
-        bool inline = ps.Display.Kind == DisplayKind.Contents || (ps.Display.Kind == DisplayKind.Box && ps.Display.Outside == DisplayOutside.Inline && ps.Display.Inside == DisplayInside.Flow);
-        if (!inline || content.HasAlternativeText)
+        if (SetsApart(ps))
         {
             _sb.Append(' ').Append(sb).Append(' ');
         }
@@ -1226,6 +1218,22 @@ internal sealed class NameComputer
         {
             _sb.Append(sb);
         }
+    }
+
+    // The three below are all a name reads of a pseudo-element, and are what an update compares to tell whether a name may have changed.
+    internal static ComputedStyle? TextBox(DocumentStyles styles, Node el, PseudoElementKind kind)
+    {
+        ComputedStyle? ps = styles.HasGeneratedContent(el, kind) ? styles.GetPseudoStyle(el, kind) : null;
+        return ps is { Display.IsRendered: true, Content: { IsNone: false, IsNormal: false } } ? ps : null;
+    }
+
+    internal static IReadOnlyList<ContentItem> TextItems(ContentValue content) => content.HasAlternativeText ? content.AlternativeText : content.Items;
+
+    // Text that is not plain inline content, or is alternative text, is separated from what surrounds it by spaces.
+    internal static bool SetsApart(ComputedStyle ps)
+    {
+        bool inline = ps.Display.Kind == DisplayKind.Contents || (ps.Display.Kind == DisplayKind.Box && ps.Display.Outside == DisplayOutside.Inline && ps.Display.Inside == DisplayInside.Flow);
+        return !inline || ps.Content!.HasAlternativeText;
     }
 
     private void DoTitle(Frame f)

@@ -471,6 +471,11 @@ public static partial class Shorthands
             return ValueKinds.LengthPercentage(r, i, allowAuto: true);
         }
 
+        if (shorthand == "border-spacing")
+        {
+            return ValueKinds.Length(r, i, nonNegative: true);
+        }
+
         if (shorthand.StartsWith("padding", StringComparison.Ordinal))
         {
             return ValueKinds.LengthPercentage(r, i, nonNegative: true);

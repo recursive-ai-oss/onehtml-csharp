@@ -15,7 +15,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   It checks the input against the pinned SHA-256, is deterministic, and records commit and date in the generated file.
   The fetch commands are in the script's header. `tools/generate-css-colors.py` does the same for the named-color
   table of CSS Color 4 (`Generated/NamedColors.g.cs`).
-- **Content.** 828 properties, of which 172 are shorthands, 64 are logical-property members (20 logical groups), and 64
+- **Content.** 830 properties, of which 173 are shorthands, 64 are logical-property members (20 logical groups), and 64
   are legacy aliases. Each entry has its name, inheritance (yes, no, "see longhands", unspecified), initial value as
   text, applies-to, percentages, computed-value text, value syntax, alias target, longhands, reset-only longhands
   and logical group. The initial value is parsed to component values on first use.
@@ -33,7 +33,9 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
     `word-wrap`.
   `PropertyTable.All.Where(p => p.InitialKind != PropertyInitialKind.Value)` lists them.
 - **Rows the extract lacks.** `tools/generate-css-properties.py` adds four rows (`OVERRIDES`): `flow-tolerance` (an alias of `fit-tolerance`),
-  `grid-lanes-direction`, `grid-lanes-pack` and the `grid-lanes` shorthand. Their sources are CSS Grid Layout 3 and the tentative
+  `grid-lanes-direction`, `grid-lanes-pack` and the `grid-lanes` shorthand. It also adds the non-standard rows browsers have: `-webkit-box-direction`,
+  `app-region` and its alias, and the halves of `border-spacing`, `-webkit-border-horizontal-spacing` and `-webkit-border-vertical-spacing`, which
+  `border-spacing` is made the shorthand of (`LONGHAND_PATCHES`). The sources of the four grid rows are CSS Grid Layout 3 and the tentative
   web-platform-tests parsing files; the generated table's header says so. Rows whose extract entry lacks an initial value or an inheritance
   (`stop-color`, `stop-opacity`, `column-width`) get it from the defining specification (`PROPERTY_PATCHES`), and the draft's
   `background-tbd` placeholder is left out.
@@ -178,6 +180,11 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   and `-webkit-device-pixel-ratio`, with its `-webkit-min-device-pixel-ratio` and `-webkit-max-device-pixel-ratio` forms (Compatibility Standard
   section 2.1.1; the value is a `<number>`, and the canonical text keeps the vendor spelling), and
   `-webkit-transform-3d` (Compatibility Standard; `0` or `1`, no `min-`/`max-` forms; it is true, and the unprefixed `transform-3d` is unknown). Other names, and values outside a feature's grammar, are unknown.
+- A length in a feature value is resolved against the initial values (Media Queries 4 section 1.3): `em`, `rem` and the other font-relative units use
+  the 16px initial font size, whatever the document's styles say. Viewport units (`vw`, `vh`, `vi`, `vb`, `vmin`, `vmax` and their `s`, `l` and `d`
+  forms) use the width and height the query is evaluated with, all three forms alike, with a horizontal writing mode; container units, which have no
+  container here, are the same as the small viewport's. They are resolved at each evaluation, so one parsed `MediaQueryList` answers for any viewport.
+  The canonical text keeps the value as written.
 - `overflow-inline` is `scroll` on screen and `none` in print (Media Queries 4 section 6.2: paged media have no inline overflow); `overflow-block` is `paged` in print.
 - `@container` queries are parsed as at-rules and are not evaluated (they need layout).
 

@@ -237,6 +237,7 @@ internal sealed class MqFeature
     public string? PlainWord;
     public int PrefixKind;        // 0 none, -1 min, +1 max
     public bool IsPlain;
+    public CssQuantity[]? ViewportValues;   // the plain value, or one per comparison, when any of them has a viewport unit
 }
 
 internal sealed class MqDescriptor
@@ -799,7 +800,7 @@ internal static class MediaQueryParser
                 }
             }
 
-            if (!ParseValue(inner, parts[2].From, parts[2].To, desc, lc, out double num, out string? word, out string text))
+            if (!ParseValue(inner, parts[2].From, parts[2].To, desc, lc, out double num, out string? word, out string text, out CssQuantity value))
             {
                 return General();
             }
@@ -810,6 +811,11 @@ internal static class MediaQueryParser
             f.PrefixKind = prefix;
             f.PlainValue = num;
             f.PlainWord = word;
+            if (ReadsViewport(inner, parts[2].From, parts[2].To))
+            {
+                f.ViewportValues = [value];
+            }
+
             string shown = spelledPrefix.Length > 0 ? spelledPrefix + baseName[8..] : (prefix < 0 ? "min-" : prefix > 0 ? "max-" : string.Empty) + baseName;
             return new MqNode { Kind = MqKind.Feature, Feature = f, Text = "(" + shown + ": " + text + ")" };
         }
@@ -826,7 +832,7 @@ internal static class MediaQueryParser
             string name = nameLeft ? left : right;
             MqDescriptor desc = table[name];
             int vp = nameLeft ? 2 : 0;
-            if (!ParseValue(inner, parts[vp].From, parts[vp].To, desc, lc, out double num, out _, out string text))
+            if (!ParseValue(inner, parts[vp].From, parts[vp].To, desc, lc, out double num, out _, out string text, out CssQuantity value))
             {
                 return General();
             }
@@ -837,6 +843,11 @@ internal static class MediaQueryParser
             f.Name = name;
             f.Descriptor = desc;
             f.Comparisons.Add((flipped, num, null));
+            if (ReadsViewport(inner, parts[vp].From, parts[vp].To))
+            {
+                f.ViewportValues = [value];
+            }
+
             string textOut = nameLeft ? "(" + name + " " + op + " " + text + ")" : "(" + text + " " + op + " " + name + ")";
             return new MqNode { Kind = MqKind.Feature, Feature = f, Text = textOut };
         }
@@ -853,7 +864,8 @@ internal static class MediaQueryParser
                 return General();
             }
 
-            if (!ParseValue(inner, parts[0].From, parts[0].To, dm, lc, out double a, out _, out string ta) || !ParseValue(inner, parts[4].From, parts[4].To, dm, lc, out double b, out _, out string tb))
+            if (!ParseValue(inner, parts[0].From, parts[0].To, dm, lc, out double a, out _, out string ta, out CssQuantity qa)
+                || !ParseValue(inner, parts[4].From, parts[4].To, dm, lc, out double b, out _, out string tb, out CssQuantity qb))
             {
                 return General();
             }
@@ -863,15 +875,36 @@ internal static class MediaQueryParser
             f.Descriptor = dm;
             f.Comparisons.Add((Flip(o1), a, null));
             f.Comparisons.Add((o2, b, null));
+            if (ReadsViewport(inner, parts[0].From, parts[0].To) || ReadsViewport(inner, parts[4].From, parts[4].To))
+            {
+                f.ViewportValues = [qa, qb];
+            }
+
             return new MqNode { Kind = MqKind.Feature, Feature = f, Text = "(" + ta + " " + o1 + " " + mid + " " + o2 + " " + tb + ")" };
         }
 
         return General();
     }
 
-    private static bool ParseValue(TokenRange inner, int from, int to, MqDescriptor d, in LengthContext lc, out double number, out string? word, out string text)
+    // True when a value has a viewport unit, or a container unit, which is the small viewport's where there is no container. A query list is parsed
+    // once and asked about many viewports, so such a value is resolved when the query is evaluated.
+    private static bool ReadsViewport(TokenRange inner, int from, int to)
+    {
+        for (int i = from; i < to; i++)
+        {
+            if (inner.Kind(i) == CssTokenKind.Dimension && inner.TryUnit(i, out CssUnit unit) && (CssUnits.IsViewportRelative(unit) || CssUnits.IsContainerRelative(unit)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ParseValue(TokenRange inner, int from, int to, MqDescriptor d, in LengthContext lc, out double number, out string? word, out string text, out CssQuantity quantity)
     {
         number = 0;
+        quantity = default;
         word = null;
         text = string.Empty;
         TokenRange v = inner.Sub(from, to).Trim();
@@ -950,6 +983,7 @@ internal static class MediaQueryParser
 
                 number = q.Resolve(lc);
                 text = q.ToCss();
+                quantity = q;
                 return true;
             }
 
@@ -966,9 +1000,10 @@ internal static class MediaQueryParser
                     return false;
                 }
 
-                // Relative units in media queries use the initial values (16px font, the viewport of the context); a container query passes its container's.
+                // Relative units in media queries use the initial values (Media Queries 4 section 1.3); a container query passes its container's.
                 number = q.Resolve(lc);
                 text = q.ToCss();
+                quantity = q;
                 return number >= d.Min && number <= d.Max;
             }
         }
@@ -1041,7 +1076,18 @@ internal static class MediaQueryParser
             };
         }
 
-        return d.Kind == MqValueKind.Keyword ? EvalWord(f, d.Word(m)) : EvalNumber(f, d.Number(m));
+        if (d.Kind == MqValueKind.Keyword)
+        {
+            return EvalWord(f, d.Word(m));
+        }
+
+        if (f.ViewportValues is null)
+        {
+            return EvalNumber(f, d.Number(m));
+        }
+
+        LengthContext viewport = LengthContext.Default with { ViewportWidth = m.Width, ViewportHeight = m.Height };
+        return EvalNumber(f, d.Number(m), f.ViewportValues, in viewport);
     }
 
     // A keyword feature against its current value; shared with container queries, whose values come from the query container.
@@ -1061,8 +1107,11 @@ internal static class MediaQueryParser
         return cur == f.PlainWord ? Tri.True : Tri.False;
     }
 
-    // A numeric feature against its current value.
-    internal static Tri EvalNumber(MqFeature f, double v)
+    // A numeric feature against its current value. What the query was written against is as resolved when it was parsed (a container query's length
+    // context is known then); EvalFeature resolves a media query's viewport lengths again.
+    internal static Tri EvalNumber(MqFeature f, double v) => EvalNumber(f, v, null, default);
+
+    private static Tri EvalNumber(MqFeature f, double v, CssQuantity[]? written, in LengthContext lc)
     {
         if (f.IsBoolean)
         {
@@ -1071,17 +1120,24 @@ internal static class MediaQueryParser
 
         if (f.IsPlain)
         {
+            double plain = written is null ? f.PlainValue : written[0].Resolve(in lc);
             bool ok = f.PrefixKind switch
             {
-                < 0 => v >= f.PlainValue,
-                > 0 => v <= f.PlainValue,
-                _ => v == f.PlainValue || (double.IsPositiveInfinity(v) && double.IsPositiveInfinity(f.PlainValue)),
+                < 0 => v >= plain,
+                > 0 => v <= plain,
+                _ => v == plain || (double.IsPositiveInfinity(v) && double.IsPositiveInfinity(plain)),
             };
             return ok ? Tri.True : Tri.False;
         }
 
-        foreach ((string op, double val, _) in f.Comparisons)
+        for (int i = 0; i < f.Comparisons.Count; i++)
         {
+            (string op, double val, _) = f.Comparisons[i];
+            if (written is not null)
+            {
+                val = written[i].Resolve(in lc);
+            }
+
             bool ok = op switch
             {
                 "<" => v < val,

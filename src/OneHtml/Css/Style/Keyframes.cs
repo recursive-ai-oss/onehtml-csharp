@@ -551,6 +551,11 @@ internal static class KeyframeResolver
         var order = Enumerable.Range(0, frames.Count).OrderBy(i => frames[i].Offset).ThenBy(i => i).ToList();
         var sorted = order.Select(i => frames[i]).ToList();
 
+        foreach ((double _, Block b, string _) in sorted)
+        {
+            JoinBorderSpacing(b.Values);
+        }
+
         var animated = new SortedSet<int>();
         var animatedCustom = new SortedSet<string>(StringComparer.Ordinal);
         foreach ((double _, Block b, string _) in sorted)
@@ -656,6 +661,20 @@ internal static class KeyframeResolver
                 }
             }
         }
+    }
+
+    // Keyframes list border-spacing under its own name when a block gives both halves it is the shorthand of; a block with one half lists that half.
+    private static void JoinBorderSpacing(Dictionary<int, KeyframeValue> values)
+    {
+        if (!values.TryGetValue(PropertyIds.BorderHorizontalSpacing, out KeyframeValue h) || !values.TryGetValue(PropertyIds.BorderVerticalSpacing, out KeyframeValue v))
+        {
+            return;
+        }
+
+        string text = string.Equals(h.Value, v.Value, StringComparison.Ordinal) ? h.Value : h.Value + " " + v.Value;
+        values.Remove(PropertyIds.BorderHorizontalSpacing);
+        values.Remove(PropertyIds.BorderVerticalSpacing);
+        values[PropertyIds.BorderSpacing] = new KeyframeValue("border-spacing", text, h.InvalidAtComputedValueTime);
     }
 
     // A list in a keyframe is not coordinated with the animations: Chrome takes its first item for every animation.

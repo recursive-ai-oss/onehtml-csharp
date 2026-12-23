@@ -288,7 +288,7 @@ internal sealed class Exclusions
 }
 
 /// <summary>Computes and shares element styles for one document, rule database and media state.</summary>
-internal sealed class StyleEngine
+internal sealed partial class StyleEngine
 {
     private const int MaxInlineRules = 1 << 16;
 
@@ -2307,11 +2307,13 @@ internal sealed class StyleEngine
         Dictionary<ParsedDeclaration, ShorthandExpansion?>? expansions = null;
         int declared = 0;
         bool usesContainerUnits = false;
+        bool spacing = false;
 
         for (int i = 0; i < ids.Length; i++)
         {
             int slot = ids[i];
             StyleValue v = vals[i];
+            spacing |= slot == PropertyIds.BorderHorizontalSpacing || slot == PropertyIds.BorderVerticalSpacing;
             bool isInherited = PropertyIds.Inherited[slot];
             StyleValue? resolved = ResolveValue(slot, v, parent, custom, ref expansions);
             usesContainerUnits |= resolved is not null && resolved.UsesContainerUnits;
@@ -2351,6 +2353,11 @@ internal sealed class StyleEngine
                 ownIds.Add(slot);
                 ownVals.Add(resolved);
             }
+        }
+
+        if (spacing)
+        {
+            ComposeBorderSpacing(ref inherited, parentInherited);
         }
 
         var style = new ComputedStyle(this, parent, [.. ownIds], [.. ownVals], inherited ?? parentInherited, custom, mode);

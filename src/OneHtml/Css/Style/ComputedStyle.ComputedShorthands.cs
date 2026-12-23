@@ -22,6 +22,8 @@ public sealed partial class ComputedStyle
             case "margin-block" or "margin-inline" or "padding-block" or "padding-inline" or "inset-block" or "inset-inline" or "scroll-margin-block"
                 or "scroll-margin-inline" or "scroll-padding-block" or "scroll-padding-inline":
                 return Pair2(Read(name + "-start"), Read(name + "-end"));
+            case "border-spacing":
+                return Pair2(Read("-webkit-border-horizontal-spacing"), Read("-webkit-border-vertical-spacing"));
             case "gap" or "grid-gap":
                 return Pair2(Read("row-gap"), Read("column-gap"));
             case "overscroll-behavior":
@@ -445,35 +447,22 @@ public sealed partial class ComputedStyle
         return CssUnits.FormatNumber(px) + "px";
     }
 
-    // Two lengths, or one when both are equal: the computed form of border-spacing (CSS Tables 3 section 2.4: horizontal then vertical).
-    private string BorderSpacingText(StyleValue v)
+    // The computed form of one half of border-spacing (CSS Tables 3 section 2.4). Chrome keeps whole pixels (1.123456789px is 1px), and a math
+    // function that comes out negative is 0.
+    private string SpacingText(StyleValue v)
     {
-        string[] words = v.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length is < 1 or > 2)
+        ComponentValueList list = v.Tokens.Trimmed();
+        if (v.IsInitial)
+        {
+            return "0px";
+        }
+
+        if (!CssQuantity.TryParse(list, QuantityKinds.Length | QuantityKinds.UnitlessZeroLength, out CssQuantity q) || q.IsPercentage)
         {
             return v.Text;
         }
 
-        var px = new string[words.Length];
-        for (int i = 0; i < words.Length; i++)
-        {
-            if (words[i] == "0")
-            {
-                px[i] = "0px";
-                continue;
-            }
-
-            ComponentValueList list = CssTree.ParseComponentValueList(words[i]).Values;
-            if (!CssQuantity.TryParse(list, QuantityKinds.Length, out CssQuantity q) || q.IsPercentage)
-            {
-                return v.Text;
-            }
-
-            // Chrome keeps whole pixels of the spacing (1.123456789px is 1px).
-            px[i] = CssUnits.FormatNumber(Math.Floor(q.Resolve(LengthContextFor(FontSizePx)))) + "px";
-        }
-
-        return px.Length == 1 ? px[0] : Pair2(px[0], px[1]);
+        return CssUnits.FormatNumber(Math.Max(0, Math.Floor(q.Resolve(LengthContextFor(FontSizePx))))) + "px";
     }
 
     // Splits a value at the spaces outside parentheses and strings.

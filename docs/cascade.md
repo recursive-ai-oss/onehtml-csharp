@@ -883,7 +883,13 @@ rendered `div` in an 800x600 viewport, or on a `display:none` one where a box wo
   Its longhands (`background-repeat`, `-attachment`, `-origin`, `-clip`, `-size`, `-position-x`, `-position-y`) have one value per image layer; a position keyword is a
   percentage (`left` is `0%`), an edge offset is `calc(100% - 10px)` from the far edge, `repeat no-repeat` is `repeat-x`, and a lone size term gets `auto`. `box-shadow` and
   `text-shadow` write the color first and every length (`rgb(0, 0, 0) 1px 2px 0px 0px`, `inset` last); `aspect-ratio` always writes both terms.
-- **Other forms:** an `outline-offset` and a `border-spacing` are whole pixels (truncated toward zero, at least 1px for a non-zero offset), `column-width` and
+- **`border-spacing`** is, as in Chrome 156, the shorthand of the non-standard `-webkit-border-horizontal-spacing` and `-webkit-border-vertical-spacing`,
+  which are what cascades (each inherited, initial value `0`, a non-negative length; no unitless number, percentage or second value). The declarations of
+  the three compete half by half, by the usual origin, importance, layer, specificity and order. `GetValue` and `GetPropertyValue` also give the pair under
+  the name `border-spacing` (one length when both are written alike), `IsDeclared("border-spacing")` is true when either half is declared, and resolved
+  keyframes list the pair under that name when a block has both. The computed form of each half is whole pixels, a negative math result 0px; the computed
+  form of `border-spacing` is one length when the two are equal. The `cellspacing` attribute is not mapped (see the presentational hints above).
+- **Other forms:** an `outline-offset` is whole pixels (truncated toward zero, at least 1px for a non-zero offset), `column-width` and
   `column-rule-width` are lengths in px, `text-decoration-line` lists its keywords in the order `underline overline line-through blink`, and `caret-color`,
   `accent-color`, `fill`, `stroke`, `scrollbar-color`, `flood-color`, `stop-color` and `lighting-color` are computed colors.
 

@@ -100,7 +100,7 @@ public class PseudoCarryTests
             Markup(r, body, 0, shadow);
         }
 
-        string part = shadow ? "::part(p)::after{content:attr(data-k);font-size:2em} div::part(p):hover::before{content:'ph'}" : "";
+        string part = shadow ? ":host(:hover)::before{content:'n'} :host(:popover-open), :host(:focus)::after{content:'n'} ::part(p)::after{content:attr(data-k);font-size:2em} div::part(p):hover::before{content:'ph'}" : "";
         return MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Sheet(r) + part + "</style></head><body>" + body + "</body></html>");
     }
 

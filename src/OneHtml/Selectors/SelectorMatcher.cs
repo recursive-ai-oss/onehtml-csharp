@@ -788,6 +788,12 @@ internal static class SelectorMatcher
 
     private static bool HasRequiredParts(ref MatchCtx c, Compound k, int el)
     {
+        // :host and :host-context() match a shadow host and nothing else, in every state.
+        if (k.HasHostForm && !new Node(c.Doc, el).IsShadowHost)
+        {
+            return false;
+        }
+
         foreach (Simple part in k.Parts)
         {
             if (part.Kind is SimpleKind.Type or SimpleKind.Id or SimpleKind.Class or SimpleKind.Attribute && !MatchSimple(ref c, part, el))

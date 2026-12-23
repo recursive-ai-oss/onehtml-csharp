@@ -360,6 +360,18 @@ internal sealed class RuleDatabase
     /// <summary>The parsed text of each <c>style</c> element, so equal texts are parsed once, also by the gather after this one.</summary>
     public readonly Dictionary<string, Stylesheet> ParsedSheets = new(StringComparer.Ordinal);
 
+    /// <summary>The parsed sheets this gather got as resources (linked, imported and host-supplied ones), kept for the gather after it.</summary>
+    public readonly Dictionary<SheetResourceKey, (SheetResourceKey Key, Stylesheet Sheet)> ParsedResources = [];
+
+    /// <summary>
+    /// The selectors of this gather's style rules that no entry of <see cref="Rules"/> records: those of dropped rules and of rules without
+    /// declarations of their own. The gather after this one takes the others from <see cref="Rules"/>.
+    /// </summary>
+    public readonly Dictionary<CssNode, ParsedPrelude> UnlistedPreludes = [];
+
+    /// <summary>The parse limits the sheets were parsed under; a gather with other limits reuses none of them.</summary>
+    public (int Input, int Tokens, int Depth) ParseLimits;
+
     /// <summary>The layer names of each tree (0 is the document and the sheets outside every tree), for telling whether a tree's layer order changed.</summary>
     public readonly Dictionary<int, string> LayerSignatures = [];
 
@@ -653,9 +665,6 @@ internal sealed class RuleDatabase
     public readonly Dictionary<string, RuleIndex> PseudoIndex = new(StringComparer.Ordinal);
     public bool Quirks;
 
-    /// <summary>Every rule identified by what it says, for comparing two gathers.</summary>
-    public string[] Signatures = [];
-
     private InvalidationMap? _invalidation;
 
     /// <summary>What a change of a class, id, attribute or state can make match differently. Built on the first restyle that asks.</summary>
@@ -666,6 +675,45 @@ internal sealed class RuleDatabase
             lock (this)
             {
                 return _invalidation ??= new InvalidationMap(this);
+            }
+        }
+    }
+
+    private Invalidation? _hasSlotted;
+
+    /// <summary>
+    /// The element selectors that name <c>:has-slotted</c>, which a change of slot assignment can make match differently anywhere. Found on
+    /// the first restyle that asks, so later ones do not read every rule's selector again.
+    /// </summary>
+    public Invalidation HasSlotted
+    {
+        get
+        {
+            lock (this)
+            {
+                if (_hasSlotted is null)
+                {
+                    var found = new Invalidation(Reach.Everything, Quirks);
+                    foreach (StyleRule r in Rules)
+                    {
+                        if (r.Selectors is null || !r.SelectorText.Contains("has-slotted", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        for (int i = 0; i < r.Selectors.Count; i++)
+                        {
+                            if (!r.Selectors.HasPseudoElement(i))
+                            {
+                                found.Selectors.Add(new RuleSel(r, i, r.Selectors.GetSpecificity(i)));
+                            }
+                        }
+                    }
+
+                    _hasSlotted = found;
+                }
+
+                return _hasSlotted;
             }
         }
     }
@@ -683,6 +731,7 @@ internal sealed class RuleGatherer
     private readonly RuleDatabase _db = new();
     private readonly CssParseOptions _parse;
     private readonly Dictionary<string, Stylesheet> _fetched = new(StringComparer.Ordinal);
+    private readonly Stack<List<CssNode>> _spareRuns = new();
     private readonly SupportsOptions _supports;
     private string? _baseUrl;
     private int _sheetCount;
@@ -757,15 +806,20 @@ internal sealed class RuleGatherer
     }
 
     private readonly Dictionary<int, int> _carriedIds = [];
-    private Dictionary<string, Stylesheet>? _parsedBefore;
+    private RuleDatabase? _before;
+    private EarlierRules? _earlierRules;
 
     /// <summary>
     /// Makes this gather follow an earlier one of the same document: a shadow tree that is still there keeps its number, and a
-    /// style text seen then is not parsed again. <paramref name="oldToNew"/> maps the earlier document's node indices; null when they are the same.
+    /// sheet with the same content as then is not parsed again, nor are its selectors. <paramref name="oldToNew"/> maps the earlier document's node indices; null when they are the same.
     /// </summary>
     public RuleGatherer Follow(RuleDatabase earlier, int[]? oldToNew)
     {
-        _parsedBefore = earlier.ParsedSheets;
+        if (earlier.ParseLimits == ParseLimits)
+        {
+            _before = earlier;
+        }
+
         _db.NextTreeId = earlier.NextTreeId;
         foreach ((int root, int id) in earlier.TreeIds)
         {
@@ -779,9 +833,13 @@ internal sealed class RuleGatherer
         return this;
     }
 
+    private (int, int, int) ParseLimits => (_parse.MaxInputLength, _parse.MaxTokens, _parse.MaxNestingDepth);
+
     public RuleDatabase Build()
     {
         _db.Quirks = _doc.Mode == QuirksMode.Quirks;
+        _db.ParseLimits = ParseLimits;
+        _earlierRules = _before is not null && _before.Quirks == _db.Quirks ? new EarlierRules(_before) : null;
         _baseUrl = ResolveBase();
         var frames = new Stack<Frame>();
 
@@ -1209,7 +1267,7 @@ internal sealed class RuleGatherer
 
     private Stylesheet ParseText(string text)
     {
-        if (_db.ParsedSheets.TryGetValue(text, out Stylesheet? sheet) || (_parsedBefore?.TryGetValue(text, out sheet) ?? false))
+        if (_db.ParsedSheets.TryGetValue(text, out Stylesheet? sheet) || (_before?.ParsedSheets.TryGetValue(text, out sheet) ?? false))
         {
             return _db.ParsedSheets[text] = sheet!;
         }
@@ -1217,9 +1275,23 @@ internal sealed class RuleGatherer
         return _db.ParsedSheets[text] = Stylesheet.Parse(text, null, _parse, _ct);
     }
 
-    private Stylesheet ParseResource(StylesheetResource res, string? url, string? charsetHint) => res.Text is not null
-        ? Stylesheet.Parse(res.Text, url, _parse, _ct)
-        : Stylesheet.Parse(res.Bytes!, WhatwgCssEncodingProvider.Instance, res.ProtocolEncodingLabel, charsetHint, url, _parse, _ct);
+    private Stylesheet ParseResource(StylesheetResource res, string? url, string? charsetHint)
+    {
+        var key = new SheetResourceKey(res, url, charsetHint);
+        if (_db.ParsedResources.TryGetValue(key, out (SheetResourceKey Key, Stylesheet Sheet) parsed) || (_before?.ParsedResources.TryGetValue(key, out parsed) ?? false))
+        {
+            _db.ParsedResources[parsed.Key] = parsed;
+            return parsed.Sheet;
+        }
+
+        // Parsed from the copy that is kept, so a write to the caller's array cannot separate the key from the sheet.
+        SheetResourceKey owned = key.Owned();
+        Stylesheet sheet = owned.Text is not null
+            ? Stylesheet.Parse(owned.Text, url, _parse, _ct)
+            : Stylesheet.Parse(owned.Bytes!, WhatwgCssEncodingProvider.Instance, owned.Label, owned.Hint, url, _parse, _ct);
+        _db.ParsedResources[owned] = (owned, sheet);
+        return sheet;
+    }
 
     private Stylesheet? Fetch(string url, string? charsetHint)
     {
@@ -1237,9 +1309,7 @@ internal sealed class RuleGatherer
 
         try
         {
-            Stylesheet sheet = res.Text is not null
-                ? Stylesheet.Parse(res.Text, url, _parse, _ct)
-                : Stylesheet.Parse(res.Bytes!, WhatwgCssEncodingProvider.Instance, res.ProtocolEncodingLabel, charsetHint, url, _parse, _ct);
+            Stylesheet sheet = ParseResource(res, url, charsetHint);
             _fetched[url] = sheet;
             return sheet;
         }
@@ -1304,7 +1374,7 @@ internal sealed class RuleGatherer
                 case CssNodeKind.Declaration:
                     if (f.ParentText is not null)
                     {
-                        (f.Run ??= []).Add(n);
+                        (f.Run ??= _spareRuns.Count > 0 ? _spareRuns.Pop() : []).Add(n);
                     }
 
                     break;
@@ -1328,7 +1398,13 @@ internal sealed class RuleGatherer
     {
         if (f.Run is { Count: > 0 } run && f.ParentList is not null)
         {
-            AddRule(f.Sheet, f.ParentRule, f.ParentList, f.ParentText!, f.Layer, run, f.Container);
+            List<CssNode>? earlier = _earlierRules?.SameDeclarations(f.ParentRule, run);
+            AddRule(f.Sheet, f.ParentRule, f.ParentList, f.ParentText!, f.Layer, earlier ?? run, f.Container);
+            if (earlier is not null)
+            {
+                run.Clear();
+                _spareRuns.Push(run);
+            }
         }
 
         f.Run = null;
@@ -1376,12 +1452,26 @@ internal sealed class RuleGatherer
 
     private bool StyleRuleNode(Stack<Frame> frames, Frame f, CssNode n)
     {
-        if (!TryParseSelectors(f, n, out SelectorList? list))
+        ParsedPrelude parsed = default;
+        if (_earlierRules is null || !_earlierRules.TryGetPrelude(n, out parsed))
         {
+            parsed = ParsePrelude(f, n);
+        }
+
+        SelectorList? list = parsed.List;
+        if (list is null)
+        {
+            _db.UnlistedPreludes[n] = parsed;
+            Report(StyleDiagnosticKind.InvalidSelector, parsed.Error!);
             return false;
         }
 
-        string text = list!.ToString();
+        string text = parsed.Text!;
+        if (!HasDeclaration(n))
+        {
+            _db.UnlistedPreludes[n] = parsed;
+        }
+
         var body = new Frame
         {
             Kind = FrameKind.Body,
@@ -1397,16 +1487,27 @@ internal sealed class RuleGatherer
         return true;
     }
 
-    private bool TryParseSelectors(Frame f, CssNode n, out SelectorList? list)
+    private static bool HasDeclaration(CssNode rule)
     {
-        list = null;
+        foreach (CssNode child in rule.Children)
+        {
+            if (child.Kind == CssNodeKind.Declaration)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static ParsedPrelude ParsePrelude(Frame f, CssNode n)
+    {
         ComponentValueList prelude = n.Prelude.Trimmed();
         try
         {
             if (f.ParentText is null && prelude.Raw.IndexOf('&') < 0)
             {
-                list = SelectorList.Parse(prelude, f.Sheet.Selectors);
-                return true;
+                return Parsed(SelectorList.Parse(prelude, f.Sheet.Selectors));
             }
 
             // Every item of a nested selector list must hold a selector; `{ color: red }` inside a rule has an empty prelude and is invalid
@@ -1415,26 +1516,24 @@ internal sealed class RuleGatherer
             {
                 if (item.AsSpan().Trim().IsEmpty)
                 {
-                    Report(StyleDiagnosticKind.InvalidSelector, "A nested rule has an empty selector, so the rule is dropped.");
-                    return false;
+                    return new ParsedPrelude(null, null, "A nested rule has an empty selector, so the rule is dropped.");
                 }
             }
 
             string? text = NestSelectors(prelude, f.ParentText);
             if (text is null)
             {
-                Report(StyleDiagnosticKind.InvalidSelector, "A nested selector is too long.");
-                return false;
+                return new ParsedPrelude(null, null, "A nested selector is too long.");
             }
 
-            list = SelectorList.Parse(text, f.Sheet.Selectors);
-            return true;
+            return Parsed(SelectorList.Parse(text, f.Sheet.Selectors));
         }
         catch (SelectorSyntaxException)
         {
-            Report(StyleDiagnosticKind.InvalidSelector, "The rule's selector \"" + Truncate(prelude.Raw.ToString()) + "\" is invalid, so the rule is dropped.");
-            return false;
+            return new ParsedPrelude(null, null, "The rule's selector \"" + Truncate(prelude.Raw.ToString()) + "\" is invalid, so the rule is dropped.");
         }
+
+        static ParsedPrelude Parsed(SelectorList list) => new(list, list.ToString(), null);
     }
 
     private static string Truncate(string s) => s.Length <= 80 ? s : s[..80] + "...";
@@ -1958,10 +2057,8 @@ internal sealed class RuleGatherer
         var dynamic = new RuleIndex(_db.Quirks, sh?.DynamicIndex);
         var nested = new RuleIndex(_db.Quirks, sh?.NestedReachIndex);
         List<FocusAnchor>? focusAnchors = sh is null ? [] : [.. sh.FocusAnchors!];
-        var sigs = new string[_db.Rules.Count];
         if (sh is not null)
         {
-            sh.Signatures.CopyTo(sigs, 0);
             _db.StateNestedReach = sh.StateNestedReach;
             _db.PseudoElementDynamic = sh.PseudoElementDynamic;
             _db.PseudoAnyDynamic = sh.PseudoAnyDynamic;
@@ -2086,7 +2183,6 @@ internal sealed class RuleGatherer
                 }
             }
 
-            sigs[r.Id] = Signature(r, _db.Layers.PathOf(r.Layer));
         }
 
         _db.Index = all;
@@ -2101,7 +2197,6 @@ internal sealed class RuleGatherer
 
         _db.FocusAnchorIndex = anchorIndex;
         _db.HasSidewaysFocus = (sh?.HasSidewaysFocus ?? false) || focusAnchors.Exists(a => a.HasSideways);
-        _db.Signatures = sigs;
         _db.Layers.Signatures(_db.LayerSignatures);
     }
 
@@ -2257,19 +2352,6 @@ internal sealed class RuleGatherer
         }
 
         return key;
-    }
-
-    // A rule of a shadow tree always has a layer of that tree, whose path names the tree.
-    private static string Signature(StyleRule r, string layer)
-    {
-        var sb = new StringBuilder();
-        sb.Append((int)r.Origin).Append('|').Append(layer).Append('|').Append(r.SelectorText).Append('|');
-        foreach (CssNode d in r.DeclNodes)
-        {
-            sb.Append(d.Raw).Append(';');
-        }
-
-        return sb.ToString();
     }
 }
 

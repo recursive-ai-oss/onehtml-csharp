@@ -63,7 +63,9 @@ void Run(string kind, int count, bool report)
                 target = body;
                 break;
             case "attribute":
-                card.SetAttribute("data-state", "x" + random.Next(50).ToString(CultureInfo.InvariantCulture));
+                // Never the value it already has: that would make an empty commit, which has nothing to restyle.
+                string state = "x" + random.Next(50).ToString(CultureInfo.InvariantCulture);
+                card.SetAttribute("data-state", card.GetAttribute("data-state") == state ? state + "b" : state);
                 break;
             case "text":
                 target = card.FirstChild.NextSibling;

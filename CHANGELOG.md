@@ -7,10 +7,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - **`MediaFeatures.Scripting` can be set (Media Queries 5 `scripting`).** A host that runs scripts sets `enabled` or `initial-only`: `@media (scripting: none)` rules then stop applying and `noscript` is not displayed. The default stays `none`. It is separate from `ParseOptions.ScriptingEnabled`.
+- **The media feature `-webkit-transform-3d`** (Compatibility Standard): it takes `0` or `1`, and is true.
 
 ### Changed
 
 - Parser text added to a live document costs time and memory in proportion to its length. With a `MutationObserver` active, each word, line or character reference copied the whole text so far (6 GB allocated for a 120 KB script block of short lines), and so did text moved before a table. The incremental parser now holds consecutive characters as pending text, as the HTML Standard says, so an observer gets one record for a run where it got one for each piece; attribute and character data old values are copied only for observers that ask for them.
+- **A restyle after a style sheet change parses only what changed.** Linked, imported and host-supplied sheets whose content is as before keep their parsed form, selectors and declaration lists; before, every one was parsed again at every such restyle. The resolver is still asked, and a sheet is reused only for the same URL, encoding labels, parse limits and content. A `StylesheetResource` made from bytes is copied, so writing to the array later is seen. Adding a small `<style>` beside 4 MB of linked CSS allocates 60 MB where it allocated 280 MB.
+- **Restyles cost less on pages with many rules and custom properties.** Emptying the per-element set of custom properties no longer zeroes a table sized for the largest element, sorted names are not looked up again, the `:has-slotted` selectors are found once per rule set, and comparing the rules of two gathers builds no strings. Results are unchanged.
 
 ## [1.11.0] - 2026-12-23
 

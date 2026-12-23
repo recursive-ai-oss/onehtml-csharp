@@ -140,7 +140,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   in `SystemName`; `ToCss()` prints the keyword.
 - Gamut mapping to sRGB (`ToSrgb`) is the CSS Gamut Mapping algorithm in OKLCH with the JND of 0.02.
 - **Not implemented:** `alpha()`, `color-layers()`, single-operand
-  `color-mix()`, `color-mix()` with 0% weights, and the specified-value serialization of `color-mix()`, relative colors
+  `color-mix()`, `color-mix()` with weights that add up to 0% (such a function does not parse; a single 0% weight does), and the specified-value serialization of `color-mix()`, relative colors
   and math functions inside colors (for a color that does not depend on `currentcolor`, `ToCss()` returns the resolved color; `lab(calc(0.5) ...)` prints the number). A
   font-relative or container length inside a color calculation does not parse, because the color parser has no length
   context.
@@ -176,7 +176,8 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   color-gamut prefers-color-scheme prefers-reduced-motion prefers-reduced-transparency prefers-reduced-data
   prefers-contrast forced-colors scripting display-mode dynamic-range video-dynamic-range inverted-colors nav-controls`
   and `-webkit-device-pixel-ratio`, with its `-webkit-min-device-pixel-ratio` and `-webkit-max-device-pixel-ratio` forms (Compatibility Standard
-  section 2.1.1; the value is a `<number>`, and the canonical text keeps the vendor spelling). Other names, and values outside a feature's grammar, are unknown.
+  section 2.1.1; the value is a `<number>`, and the canonical text keeps the vendor spelling), and
+  `-webkit-transform-3d` (Compatibility Standard; `0` or `1`, no `min-`/`max-` forms; it is true, and the unprefixed `transform-3d` is unknown). Other names, and values outside a feature's grammar, are unknown.
 - `overflow-inline` is `scroll` on screen and `none` in print (Media Queries 4 section 6.2: paged media have no inline overflow); `overflow-block` is `paged` in print.
 - `@container` queries are parsed as at-rules and are not evaluated (they need layout).
 

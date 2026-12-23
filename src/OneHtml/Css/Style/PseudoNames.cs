@@ -209,6 +209,31 @@ internal static class PseudoNames
         options?.State?.FormState is { } f && (f.GetPopoverOpen(element) is true || f.GetModal(element) is true);
 
     public static long Key(int elementIndex, PseudoElementKind kind) => ((long)elementIndex << 6) | (long)kind;
+
+    /// <summary>
+    /// False for the kinds whose style a later view computes for itself: it hangs on more than the element (the highlight or the generated box
+    /// above it) or on state the host sets per box.
+    /// </summary>
+    public static bool CarriesOver(PseudoElementKind kind) => !IsHighlight(kind) && !IsScrollButton(kind)
+        && kind is not (PseudoElementKind.BeforeMarker or PseudoElementKind.AfterMarker or PseudoElementKind.SliderThumb or PseudoElementKind.SliderFill
+            or PseudoElementKind.ColumnScrollMarker or PseudoElementKind.ColumnScrollMarkerGroup);
+
+    /// <summary>
+    /// True when rules of a shadow tree can reach the element (CSS Scoping 1 and CSS Shadow Parts 1): it is in one, hosts one, or is a child of
+    /// a host. Such a rule reads more than the document rules do.
+    /// </summary>
+    public static bool InShadowScope(Document document, int index)
+    {
+        if (!document.Shadow.HasRoots)
+        {
+            return false;
+        }
+
+        Arena a = document.Arena;
+        int parent = a.Parent[index];
+        return a.Kind[Node.RootIndex(a, index)] == (byte)NodeKind.ShadowRoot || new Node(document, index).IsShadowHost
+            || (parent >= 0 && a.Kind[parent] == (byte)NodeKind.Element && new Node(document, parent).IsShadowHost);
+    }
 }
 
 /// <summary>

@@ -1195,7 +1195,7 @@ internal sealed class StyleEngine
     /// <summary>
     /// True when no rule can give an element a style for this generated box, so the answer is null whatever the element: no rule names it, or
     /// it is a <c>::scroll-button()</c> that only the user-agent sheet styles, which never gives one a box of its own (see
-    /// <see cref="ComputePseudo"/>). Decided once per kind from the rule set, not per element.
+    /// <see cref="ComputePseudo(Node, string, ComputedStyle, SelectorMatchOptions?, bool, ComputedStyle?, bool)"/>). Decided once per kind from the rule set, not per element.
     /// </summary>
     public bool NoRuleStyles(PseudoElementKind kind)
     {
@@ -1208,8 +1208,21 @@ internal sealed class StyleEngine
     /// of the rules whose selector ends in that pseudo-element and whose rest matches the element, inheriting from the
     /// element's own style (CSS Pseudo-Elements 4 section 3). Returns null when no rule applies.
     /// </summary>
-    public ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight = false, ComputedStyle? highlightParent = null, bool force = false)
+    public ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight = false, ComputedStyle? highlightParent = null, bool force = false) =>
+        ComputePseudo(el, pseudo, elementStyle, options, highlight, highlightParent, force, out _);
+
+    // What makes a pseudo-element's style depend on more than the rules, the document and the element's own style.
+    private const SelectorDependencies ContextDeps = SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Focus | SelectorDependencies.FocusWithin
+        | SelectorDependencies.Target | SelectorDependencies.ScriptFormState | SelectorDependencies.HostState | SelectorDependencies.CustomState | SelectorDependencies.LangOrDir;
+
+    /// <summary>
+    /// As above. <paramref name="contextual"/> says whether the answer, a style or none, can be different for the same element and element style:
+    /// a rule that could match reads interaction, form or custom element state or sits in a container query, shadow tree rules can reach the
+    /// element, or the style reads container units or <c>env()</c>.
+    /// </summary>
+    public ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight, ComputedStyle? highlightParent, bool force, out bool contextual)
     {
+        contextual = false;
         // With force the style exists even when no rule styles this pseudo-element anywhere: the default highlight style of a name no rule uses.
         if (!Db.PseudoIndex.TryGetValue(pseudo, out RuleIndex? index) && !force)
         {
@@ -1227,6 +1240,7 @@ internal sealed class StyleEngine
         s.AttrHost.Clear();
         index?.Collect(el, s.Buckets);
         bool scopedPseudo = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
+        contextual = PseudoNames.InShadowScope(el.Document!, el.Index) || ReadsContext(s.Buckets, PseudoNames.ScrollButtonKindOf(pseudo) >= 0);
         if (s.Buckets.Count == 0 && !inherits && !scopedPseudo)
         {
             return null;
@@ -1343,7 +1357,26 @@ internal sealed class StyleEngine
         AttrKeywords(el, s);
         ResolveRollbacks(s, mode);
         s.Touched.Sort();
-        return Finish(el, s, elementStyle, mode);
+        ComputedStyle built = Finish(el, s, elementStyle, mode);
+        contextual |= built.UsesContainerUnits || built.UsesEnvironment;
+        return built;
+    }
+
+    private static bool ReadsContext(List<List<RuleSel>> candidates, bool scrollButton)
+    {
+        foreach (List<RuleSel> bucket in candidates)
+        {
+            foreach (RuleSel m in bucket)
+            {
+                // The user-agent rule for a disabled scroll button reads the host's disabled set, which its caches follow per button.
+                if (m.Rule.Container is not null || ((m.Rule.Selectors!.Items[m.Sel].Deps & ContextDeps) != 0 && !(scrollButton && m.Rule.Origin == StyleOrigin.UserAgent)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

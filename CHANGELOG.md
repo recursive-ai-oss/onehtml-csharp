@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - **`MediaQueryList.Parse(ComponentValueList)` parses a value once.** Later calls for the same values of one tree give the same list without allocating, so a renderer that reads every `@media` prelude on each build pays for each once.
+- **Pseudo-element styles carry over from view to view.** The views `Restyle` and `WithContext` make, and `LiveDocumentStyles.Rebase`, no longer cascade `::before`, `::after` and the others again for elements nothing changed for. Elements that a rule with a state pseudo-class or a container query can reach for that pseudo-element, and elements in or beside a shadow tree, are computed again as before. Live styles keep the boxes that no state can change across state changes.
 
 ## [1.12.0] - 2026-12-23
 

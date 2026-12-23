@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using RecursiveAI.OneHtml.Mutation;
 using System.Collections.Generic;
+using System.Numerics;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Selectors;
 
@@ -213,7 +214,7 @@ public sealed class LiveDocumentStyles
     [ThreadStatic]
     private static List<int>? t_chain;
 
-    private readonly record struct PseudoSlot(ComputedStyle? Style, ComputedStyle? Origin, ComputedStyle? HighlightParent, int Version, int ButtonStamp);
+    private readonly record struct PseudoSlot(ComputedStyle? Style, ComputedStyle? Origin, ComputedStyle? HighlightParent, int Version, int ButtonStamp, bool Contextual);
 
     // The scroll buttons the host says are disabled (keys of PseudoNames.Key), and, per button whose state ever changed, the number of the change. A cached
     // button style is current only while its number is the one it was built under, so a change rebuilds exactly the buttons it moved.
@@ -326,6 +327,77 @@ public sealed class LiveDocumentStyles
             _depth[i] = _flat ? FlatDepthOf(i) : (p >= 0 && _a.Kind[p] == (byte)NodeKind.Element ? _depth[p] + 1 : 0);
             _styles[i] = snapshot.StyleOf(i);
         }
+
+        // Boxes the snapshot already knows that no state can change.
+        foreach ((long key, ComputedStyle style) in snapshot.CarriedPseudoStyles.Present)
+        {
+            _pseudo[key] = new PseudoSlot(style, _styles[key >> 6], null, _stateVersion, 0, false);
+        }
+
+        foreach (long key in snapshot.CarriedPseudoStyles.Absent)
+        {
+            SetAbsentBit(key, _styles[key >> 6]!);
+        }
+    }
+
+    // The boxes of the live styles of the snapshot before that no state can change, for the elements the restyle leaves alone.
+    private void CarryPseudoStyles(LiveDocumentStyles previous, RestyleResult restyle, int[] oldToNew)
+    {
+        if (restyle.FullRecompute || !ReferenceEquals(previous._engine, _engine))
+        {
+            return;
+        }
+
+        var distrust = new HashSet<int>(restyle.RestyledElements);
+        distrust.UnionWith(restyle.PseudoElementsMayDiffer ?? []);
+
+        // The new index of an element whose entries can move over: it is not listed and its own style is the object it was.
+        int Target(long key)
+        {
+            int old = (int)(key >> 6);
+            int now = old < oldToNew.Length ? oldToNew[old] : -1;
+            return now >= 0 && !distrust.Contains(now) && ReferenceEquals(_styles[now], previous._styles[old]) && !PseudoNames.InShadowScope(_doc, now) ? now : -1;
+        }
+
+        lock (previous._pseudoGate)
+        {
+            foreach ((long key, PseudoSlot slot) in previous._pseudo)
+            {
+                var kind = (PseudoElementKind)(key & 63);
+                if (slot.Contextual || slot.HighlightParent is not null || slot.ButtonStamp != 0 || !PseudoNames.CarriesOver(kind))
+                {
+                    continue;
+                }
+
+                int now = Target(key);
+                if (now >= 0 && ReferenceEquals(slot.Origin, _styles[now]))
+                {
+                    _pseudo[PseudoNames.Key(now, kind)] = slot with { Version = _stateVersion };
+                }
+            }
+
+            for (int k = 0; k < previous._absentBits.Length; k++)
+            {
+                long[]? words = previous._absentBits[k];
+                if (words is null || !PseudoNames.CarriesOver((PseudoElementKind)k))
+                {
+                    continue;
+                }
+
+                for (int w = 0; w < words.Length; w++)
+                {
+                    for (ulong bits = (ulong)words[w]; bits != 0; bits &= bits - 1)
+                    {
+                        long key = PseudoNames.Key((w << 6) + BitOperations.TrailingZeroCount(bits), (PseudoElementKind)k);
+                        int now = Target(key);
+                        if (now >= 0 && previous.AbsentBitSet(key, previous._styles[key >> 6]!))
+                        {
+                            SetAbsentBit(PseudoNames.Key(now, (PseudoElementKind)k), _styles[now]!);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -424,7 +496,9 @@ public sealed class LiveDocumentStyles
             styles = styles.WithContext(have with { Environment = old.Environment, Focus = focus, FocusSource = focus.IsNull ? have.FocusSource : old.FocusSource, Hover = hover, Active = active, Target = target, TargetCurrent = targetCurrent, TargetCurrentSet = NodeSet.From(currentSet), DisabledScrollButtons = buttons, FormState = form }, cancellationToken);
         }
 
-        return new RebaseResult(Create(styles), cleared);
+        LiveDocumentStyles live = Create(styles);
+        live.CarryPseudoStyles(previous, restyle, oldToNew);
+        return new RebaseResult(live, cleared);
     }
 
     /// <summary>The document.</summary>
@@ -777,8 +851,8 @@ public sealed class LiveDocumentStyles
             return cached;
         }
 
-        ComputedStyle? built = _engine.ComputePseudo(element, name, origin, _cur);
-        Store(key, built, origin, null);
+        ComputedStyle? built = _engine.ComputePseudo(element, name, origin, _cur, false, null, false, out bool contextual);
+        Store(key, built, origin, null, contextual);
         return built;
     }
 
@@ -810,16 +884,16 @@ public sealed class LiveDocumentStyles
         {
             if (_scrollbars.TryGetValue(key, out PseudoSlot slot)
                 && ReferenceEquals(slot.Origin, origin)
-                && (!_engine.Db.PseudoAnyDynamic || slot.Version == _stateVersion))
+                && (!slot.Contextual || slot.Version == _stateVersion))
             {
                 return slot.Style;
             }
         }
 
-        ComputedStyle? built = _engine.ComputePseudo(element, PseudoNames.Of(kind), origin, _cur.ForScrollbar(state));
+        ComputedStyle? built = _engine.ComputePseudo(element, PseudoNames.Of(kind), origin, _cur.ForScrollbar(state), false, null, false, out bool contextual);
         lock (_pseudoGate)
         {
-            _scrollbars[key] = new PseudoSlot(built, origin, null, _stateVersion, 0);
+            _scrollbars[key] = new PseudoSlot(built, origin, null, _stateVersion, 0, contextual);
         }
 
         return built;
@@ -828,11 +902,10 @@ public sealed class LiveDocumentStyles
     private int ButtonStampOf(long key) => _buttonStamps.Count > 0 && _buttonStamps.TryGetValue(key, out int stamp) ? stamp : 0;
 
     // "No style" for a generated box is by far the commonest answer, so it is kept as one bit per element and kind, valid while the element's own
-    // style object is the one it was found under (a different object clears the element's bits) and, when rules read interaction state, while
-    // the state version is unchanged. A key with a button stamp, a highlight parent or a derived origin keeps a full slot.
+    // style object is the one it was found under (a different object clears the element's bits). A key with a button stamp, a highlight parent or a
+    // derived origin, and an answer the state can change, keeps a full slot.
     private long[]?[] _absentBits = new long[]?[64];
     private ComputedStyle?[] _absentOrigin = [];
-    private int _absentVersion;
 
     private bool UsesAbsentBit(long key, ComputedStyle origin, ComputedStyle? highlightParent)
     {
@@ -843,22 +916,6 @@ public sealed class LiveDocumentStyles
 
         long idx = key >> 6;
         return idx < _styles.Length && ReferenceEquals(_styles[idx], origin) && ButtonStampOf(key) == 0;
-    }
-
-    private void SyncAbsentVersion()
-    {
-        if (_engine.Db.PseudoAnyDynamic && _absentVersion != _stateVersion)
-        {
-            foreach (long[]? words in _absentBits)
-            {
-                if (words is not null)
-                {
-                    Array.Clear(words);
-                }
-            }
-
-            _absentVersion = _stateVersion;
-        }
     }
 
     private bool AbsentBitSet(long key, ComputedStyle origin)
@@ -918,7 +975,6 @@ public sealed class LiveDocumentStyles
     {
         lock (_pseudoGate)
         {
-            SyncAbsentVersion();
             bool bit = UsesAbsentBit(key, origin, highlightParent);
             if (bit && AbsentBitSet(key, origin))
             {
@@ -930,7 +986,7 @@ public sealed class LiveDocumentStyles
                 && ReferenceEquals(slot.Origin, origin)
                 && ReferenceEquals(slot.HighlightParent, highlightParent)
                 && slot.ButtonStamp == ButtonStampOf(key)
-                && (!_engine.Db.PseudoAnyDynamic || slot.Version == _stateVersion))
+                && (!slot.Contextual || slot.Version == _stateVersion))
             {
                 style = slot.Style;
                 return true;
@@ -941,12 +997,11 @@ public sealed class LiveDocumentStyles
         return false;
     }
 
-    private void Store(long key, ComputedStyle? style, ComputedStyle origin, ComputedStyle? highlightParent)
+    private void Store(long key, ComputedStyle? style, ComputedStyle origin, ComputedStyle? highlightParent, bool contextual)
     {
         lock (_pseudoGate)
         {
-            SyncAbsentVersion();
-            if (style is null && UsesAbsentBit(key, origin, highlightParent))
+            if (style is null && !contextual && UsesAbsentBit(key, origin, highlightParent))
             {
                 SetAbsentBit(key, origin);
                 _pseudo.Remove(key);
@@ -954,7 +1009,7 @@ public sealed class LiveDocumentStyles
             }
 
             ClearAbsentBit(key);
-            _pseudo[key] = new PseudoSlot(style, origin, highlightParent, _stateVersion, ButtonStampOf(key));
+            _pseudo[key] = new PseudoSlot(style, origin, highlightParent, _stateVersion, ButtonStampOf(key), contextual);
         }
     }
 
@@ -979,8 +1034,8 @@ public sealed class LiveDocumentStyles
             long key = PseudoNames.Key(idx, kind);
             if (!TryCached(key, origin, parent, out ComputedStyle? own))
             {
-                own = _engine.ComputePseudo(new Node(_doc, idx), name, origin, _cur, true, parent);
-                Store(key, own, origin, parent);
+                own = _engine.ComputePseudo(new Node(_doc, idx), name, origin, _cur, true, parent, false, out bool contextual);
+                Store(key, own, origin, parent, contextual);
             }
 
             parent = own;
@@ -1027,10 +1082,10 @@ public sealed class LiveDocumentStyles
             long key = long.MinValue | ((long)idx << 16) | ((long)id << 1);
             if (id < 0 || !TryCached(key, origin, parent, out ComputedStyle? own))
             {
-                own = _engine.ComputePseudo(new Node(_doc, idx), indexName, origin, _cur, true, parent);
+                own = _engine.ComputePseudo(new Node(_doc, idx), indexName, origin, _cur, true, parent, false, out bool contextual);
                 if (id >= 0)
                 {
-                    Store(key, own, origin, parent);
+                    Store(key, own, origin, parent, contextual);
                 }
             }
 
@@ -1050,10 +1105,10 @@ public sealed class LiveDocumentStyles
             return cached!;
         }
 
-        ComputedStyle made = _engine.ComputePseudo(element, indexName, self, _cur, true, null, true)!;
+        ComputedStyle made = _engine.ComputePseudo(element, indexName, self, _cur, true, null, true, out bool reads)!;
         if (id >= 0)
         {
-            Store(defaultKey, made, self, null);
+            Store(defaultKey, made, self, null, reads);
         }
 
         return made;

@@ -34,6 +34,8 @@ public sealed class AccessibilityTreeTests
     [Theory]
     [InlineData("<div id=t style='display:none'>x</div>", HiddenReasons.DisplayNone)]
     [InlineData("<div id=t hidden>x</div>", HiddenReasons.HiddenAttribute)]
+    [InlineData("<table><tbody><tr id=t hidden><td>x</table>", HiddenReasons.HiddenAttribute)]
+    [InlineData("<table><thead id=t hidden><tr><td>x</table>", HiddenReasons.HiddenAttribute)]
     [InlineData("<div></div><template id=t><p>x</p></template>", HiddenReasons.Template)]
     [InlineData("<div id=t style='content-visibility:hidden'><p id=u>x</p></div>", HiddenReasons.None)]
     public void Hidden_reason_of_the_element(string html, HiddenReasons expected)

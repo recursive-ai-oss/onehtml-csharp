@@ -1130,12 +1130,14 @@ internal sealed class StyleEngine
         }
     }
 
-    // The rule index of each generated-box kind, looked up once instead of by name on every element. The set of names only grows while
-    // rules are gathered, so the table is rebuilt when the count of names differs from the one it was built for.
+    // The rule index of each generated-box kind, looked up once instead of by name on every element. An engine is made only for a database
+    // that is completely gathered, and nothing writes PseudoIndex or ScopedPseudoRules afterwards, so the table is built once.
     private sealed class KindRules
     {
-        public int Names;
         public readonly RuleIndex?[] Index = new RuleIndex?[(int)PseudoElementKind.WebkitResizer + 1];
+
+        /// <summary>For each <c>::scroll-button()</c> kind, whether a rule of a shadow tree that styles an element of another tree names it.</summary>
+        public readonly bool[] Scoped = new bool[(int)PseudoElementKind.WebkitResizer + 1];
     }
 
     private KindRules? _kindRules;
@@ -1143,12 +1145,20 @@ internal sealed class StyleEngine
     private RuleIndex? PseudoRulesOf(PseudoElementKind kind)
     {
         KindRules? k = Volatile.Read(ref _kindRules);
-        if (k is null || k.Names != Db.PseudoIndex.Count)
+        if (k is null)
         {
-            k = new KindRules { Names = Db.PseudoIndex.Count };
+            k = new KindRules();
             for (int i = 0; i < k.Index.Length; i++)
             {
-                Db.PseudoIndex.TryGetValue(PseudoNames.Of((PseudoElementKind)i), out k.Index[i]);
+                string name = PseudoNames.Of((PseudoElementKind)i);
+                Db.PseudoIndex.TryGetValue(name, out k.Index[i]);
+                if (PseudoNames.IsScrollButton((PseudoElementKind)i))
+                {
+                    foreach ((int _, string pseudo) in Db.ScopedPseudoRules.Keys)
+                    {
+                        k.Scoped[i] |= pseudo == name;
+                    }
+                }
             }
 
             Volatile.Write(ref _kindRules, k);
@@ -1172,7 +1182,7 @@ internal sealed class StyleEngine
     public bool NoRuleStyles(PseudoElementKind kind)
     {
         RuleIndex? index = PseudoRulesOf(kind);
-        return index is null || (PseudoNames.IsScrollButton(kind) && !index.HasOwnSelectors && !Db.HasScopedRules);
+        return index is null || (PseudoNames.IsScrollButton(kind) && !index.HasOwnSelectors && !Volatile.Read(ref _kindRules)!.Scoped[(int)kind]);
     }
 
     /// <summary>

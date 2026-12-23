@@ -82,7 +82,8 @@ internal enum ReachStep : byte
 internal sealed class Invalidation(Reach reach, bool quirks)
 {
     public readonly Reach Reach = reach;
-    public readonly List<RuleSel> Selectors = [];
+    // Most features (a class name read by one rule) have one selector.
+    public readonly List<RuleSel> Selectors = new(1);
     private RuleIndex? _index;
 
     /// <summary>The selectors keyed by their subject compound, so that only elements that could match one are compared. Built on first use.</summary>
@@ -153,7 +154,7 @@ internal sealed class InvalidationMap
     {
         if (!_map.TryGetValue((kind, name, pseudo), out List<Invalidation>? l))
         {
-            _map[(kind, name, pseudo)] = l = [];
+            _map[(kind, name, pseudo)] = l = new List<Invalidation>(1);
         }
 
         foreach (Invalidation e in l)
@@ -188,20 +189,33 @@ internal sealed class InvalidationMap
         Reach? fixedReach = s.HasHostForm || scoped ? Reach.Host : anywhere ? Reach.Everything : wide;
         for (int i = 0; i < s.Compounds.Length; i++)
         {
-            List<ReachStep> steps = [];
+            Reach followed = default;
             for (int j = i; j < s.Combs.Length; j++)
             {
-                steps.Add(StepOf(s.Combs[j]));
+                followed = followed.Then(StepOf(s.Combs[j]));
             }
 
-            steps.AddRange(after);
-            Reach reach = fixedReach ?? Follow(default, steps);
+            Reach reach = fixedReach ?? Follow(followed, after);
+
+            // The path as a list is only needed by a selector with arguments of its own.
+            List<ReachStep>? steps = null;
             foreach (Simple part in s.Compounds[i].Parts)
             {
                 Add(part, reach);
                 if (part.Sub is null)
                 {
                     continue;
+                }
+
+                if (steps is null)
+                {
+                    steps = [];
+                    for (int j = i; j < s.Combs.Length; j++)
+                    {
+                        steps.Add(StepOf(s.Combs[j]));
+                    }
+
+                    steps.AddRange(after);
                 }
 
                 if (part.Kind == SimpleKind.Logical && part.Logical == LogicalKind.Has)

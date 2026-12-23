@@ -381,7 +381,7 @@ internal sealed class ColorContrastRule : AriaRule
     // A generated box with string content that has a visible character (CSS Generated Content 3: only strings are text this rule reads).
     private static ComputedStyle? Generated(CheckContext context, Node element, PseudoElementKind kind)
     {
-        if (context.Styles.GetPseudoStyle(element, kind) is not { } ps || ps.Content is not { IsNone: false, IsNormal: false } content)
+        if (!context.Styles.HasGeneratedContent(element, kind) || context.Styles.GetPseudoStyle(element, kind) is not { } ps || ps.Content is not { IsNone: false, IsNormal: false } content)
         {
             return null;
         }

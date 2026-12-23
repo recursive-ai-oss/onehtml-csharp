@@ -140,7 +140,7 @@ internal sealed class CounterResolver
         Apply(style, level, live, implicitListItem: true);
 
         // ::before is the element's first child, so its own counter properties apply inside the element's scope.
-        ComputedStyle? before = _styles.GetPseudoStyle(e, PseudoElementKind.Before);
+        ComputedStyle? before = BoxStyle(e, PseudoElementKind.Before);
         if (before is not null && HasBox(before))
         {
             Apply(before, e.Index, live, implicitListItem: false);
@@ -155,7 +155,7 @@ internal sealed class CounterResolver
     private void Leave(Node e, List<Counter> live, Dictionary<long, Dictionary<string, List<int>>> result)
     {
         // ::after is the element's last child; the counters its children made are still in scope for it.
-        ComputedStyle? after = _styles.GetPseudoStyle(e, PseudoElementKind.After);
+        ComputedStyle? after = BoxStyle(e, PseudoElementKind.After);
         if (after is not null && HasBox(after))
         {
             Apply(after, e.Index, live, implicitListItem: false);
@@ -172,6 +172,9 @@ internal sealed class CounterResolver
             live.RemoveAt(live.Count - 1);
         }
     }
+
+    // The style of a generated box that has content; an element without one has its style left uncomputed.
+    private ComputedStyle? BoxStyle(Node e, PseudoElementKind kind) => _styles.HasGeneratedContent(e, kind) ? _styles.GetPseudoStyle(e, kind) : null;
 
     private static bool HasBox(ComputedStyle ps) =>
         ps.Display.IsRendered && ps.Content is { IsNone: false, IsNormal: false };

@@ -66,7 +66,7 @@ public class RestyleRetentionTests
         DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
         foreach (Node e in commit.Snapshot.Document.Root.DescendantElements)
         {
-            Assert.Null(result.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+            Assert.Null(result.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
         }
 
         return result.Styles;

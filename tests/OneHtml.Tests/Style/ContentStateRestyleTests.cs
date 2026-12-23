@@ -70,7 +70,7 @@ form:invalid{color:red} fieldset:invalid{width:1px} :default{height:2px} :indete
         DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
         foreach (Node e in commit.Snapshot.Document.Root.DescendantElements)
         {
-            string? diff = result.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e));
+            string? diff = result.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e));
             Assert.True(diff is null, $"<{e.LocalName}> #{e.Index} differs in {diff}");
         }
     }

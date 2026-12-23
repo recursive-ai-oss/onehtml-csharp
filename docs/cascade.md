@@ -106,14 +106,31 @@ normal and important levels"; element-attached styles roll back only themselves)
 rule. After a rollback the cascade is evaluated again until a non-rollback winner remains; nothing left means unset.
 
 **Explicit `inherit`** (on a shorthand, on every longhand it covers, reset-only ones included: CSS Fonts 4 §2.8 for `font`) takes the parent's *computed* value (Cascade 4 §7.2), not the parent's specified tokens read again in the child's context. Where the
-parent's value holds a length in a font-relative unit (`em`, `ex`, `ch`, `ic`, `cap`, `lh` and their root forms) or a container unit (`cq*`), alone or inside
+parent's value holds a length in a font-relative unit (`em`, `ex`, `ch`, `ic`, `cap`, `lh` and their root forms), a container unit (`cq*`) or a viewport unit, or a percentage of `line-height`, alone or inside
 `calc()`, `min()`, `max()` or `clamp()`, the inherited value has those lengths written as the pixels the parent resolved them to (`calc(1em + 10%)` under a
-10px parent is `calc(10% + 10px)`), so `outline-width: inherit` under `font-size: 10px; outline-width: 1em` is 10px on a child whose own font size is 5px. The font size itself is the parent's computed pixels, because its own `em`, percentages and keywords resolve against the parent's size, not the size of the element that inherits it. Percentages, `currentcolor`
+10px parent is `calc(10% + 10px)`), so `outline-width: inherit` under `font-size: 10px; outline-width: 1em` is 10px on a child whose own font size is 5px. The font size itself is the parent's computed pixels, because its own `em`, percentages and keywords resolve against the parent's size, not the size of the element that inherits it. Other percentages, `currentcolor`
 (a colour that computes to the keyword and is resolved against the child's `color`), other colours and keywords stay as written. This holds for properties that do not
 inherit and for those that do (`text-indent: 2em` read through `inherit`), for shorthands (`outline: inherit`, `gap: inherit`), for a value that came from `var()`
 (the parent's substituted text), through a registered custom property (its computed typed value is substituted), and when a `revert-layer` or `revert-rule` rolls the
 cascade back to an `inherit` declaration. The value is flagged `StyleValue.IsInherited`. `unset` on a property that does not inherit is the initial value and `initial` is the
 initial value; neither reads the parent. Live restyle runs the same code: a changed parent style restyles its children, which build their values from it again.
+
+**Inherited values are computed values** (Cascade 5 §7.1, CSS Values 4 §6). The same holds when nothing says `inherit`: for a property that inherits and has no
+declaration that wins, or `unset`, `revert`, `revert-layer` or `revert-rule` ending there, the child has the length the parent computed, at any depth, in
+`GetComputedValue` and in the value's tokens alike. The element that declares the value keeps the written text.
+
+- Written as the parent's pixels: `em`, `rem`, `lh`, `rlh`, viewport and container units, also inside math functions and values of several parts
+  (`text-shadow`, `border-spacing`); percentages of `line-height`; and a `font-size` given as such a length, a percentage, `larger`, `smaller` or `math`.
+  `letter-spacing: 1em` under `font-size: 10px` is 10px on a child of any font size.
+- Kept as written: a number `line-height` (the number is what inherits), percentages that refer to layout (`text-indent: 10%`), absolute-size keywords, and
+  `ex`, `ch`, `cap`, `ic` and their root forms, which need the metrics of a real font that only a renderer has (`GetComputedValue` resolves them against the
+  reading element with the fallback ratios). A `font-size` that mixes one of them with a relative unit is written in pixels, from those ratios.
+- Registered custom properties already inherit computed values; unregistered ones inherit their text, and a property that reads one through `var()` on the
+  inheriting element resolves it there.
+- `zoom` is not applied. `StyleValue.IsInherited` stays true only for an explicit `inherit`, and `IsDeclared` false for a child that only inherits.
+- Pseudo-elements, highlight styles (also for properties that highlights inherit although elements do not) and shadow trees and slots follow the same rule.
+
+Elements whose declarations hold none of these share their inherited values with their children as before.
 
 **Custom properties** cascade like any property, then resolve per element: `var()` inside custom properties is
 substituted, cycles and references to invalid properties make the property guaranteed-invalid (it is absent, and does not
@@ -734,7 +751,7 @@ There is no layout, so the caller measures the containers and hands the sizes in
 - **Features.** `width`, `height`, `inline-size`, `block-size`, `aspect-ratio`, `orientation`, as plain, `min-`/`max-` and range forms. `em`/`rem` and `var()` in a size value resolve against the container, per container.
 - **`style()` queries** compare custom properties with `and`/`or`/`not` and `var()`. Registered properties compare by computed value. Other properties are unknown.
 - **Style range queries** (`style(--x > 10px)`, `style(10 < --n <= 20)`, `style(1em > 1px)`) follow CSS Conditional 5 `<style-range>`: one or two comparisons (`<`, `<=`, `>`, `>=`, `=`; with two they point the same way and none is `=`). A side is a custom property name, which stands for its computed value, or a value in which `var()`, `env()` and `attr()` are substituted against the query container. A side must come out as one number, percentage or dimension; `calc()` is evaluated with the container's font for `em` and the like, and a calculation that holds a percentage does not resolve. Both sides compare as numbers in the canonical unit of their type (`3turn > 3deg`, `3s > 3ms`, `3dppx > 96dpi`). Sides of different types do not compare, so the range is false, except that the number `0` is a zero length beside a length (`0 = 0px` is true, `0 = 0deg` is false). `attr(name type(<length>))` (also `<number>`, `<percentage>`, `<length-percentage>`, `<angle>`, `<time>`, `<frequency>`, `<resolution>`) and `attr(name unit)` read the container's attribute as a typed value; without either the attribute is a string and is no quantity. A missing attribute takes the fallback, and without one the side is invalid. A side that is invalid or absent (an unset custom property, `--x + 1`, `calc(--x + 1)`) makes the range **false, not unknown**, so `not style(--absent > 3px)` is true; Chrome 156 gives the same answers. A malformed range (three comparisons, mixed directions, an empty side) is a general-enclosed block: unknown.
-- **Units.** `cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax` use the nearest container eligible for that axis, falling back to the small viewport unit per axis. A style that uses them is not shared in the style table. A length inherited as text (for example a `font-size` given in `cqw`) is resolved again at the inheriting element, where the spec inherits the computed value.
+- **Units.** `cqw`, `cqh`, `cqi`, `cqb`, `cqmin`, `cqmax` use the nearest container eligible for that axis, falling back to the small viewport unit per axis. A style that uses them is not shared in the style table. An inherited length in these units is the pixels the declaring element resolved it to (see "Inherited values are computed values").
 
 ## `position-visibility`
 

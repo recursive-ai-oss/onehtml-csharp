@@ -298,7 +298,7 @@ public class StyleEquivalenceTests
     {
         foreach (Node e in expected.Document.Root.DescendantElements)
         {
-            string? diff = actual.GetStyle(e).FirstDifference(expected.GetStyle(e));
+            string? diff = actual.GetStyle(e).FirstComputedDifference(expected.GetStyle(e));
             Assert.True(diff is null, what + ": <" + e.LocalName + "> #" + e.Index.ToString(CultureInfo.InvariantCulture) + " differs in " + diff);
         }
     }

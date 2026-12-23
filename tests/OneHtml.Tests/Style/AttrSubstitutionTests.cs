@@ -263,7 +263,7 @@ public class AttrSubstitutionTests
         DocumentStyles fresh = DocumentStyles.Create(nd);
         foreach (Node e in nd.Root.DescendantElements)
         {
-            Assert.Null(rr.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+            Assert.Null(rr.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
         }
 
         // Removing the attribute takes the fallback.
@@ -294,7 +294,7 @@ public class AttrSubstitutionTests
             DocumentStyles fresh = DocumentStyles.Create(c.Snapshot.Document);
             foreach (Node e in c.Snapshot.Document.Root.DescendantElements)
             {
-                Assert.Null(rb.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+                Assert.Null(rb.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
             }
 
             Node t = c.Snapshot.Document.GetElementById("t");

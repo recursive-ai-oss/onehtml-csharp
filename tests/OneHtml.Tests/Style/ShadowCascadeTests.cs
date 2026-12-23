@@ -88,7 +88,7 @@ public class ShadowRestyleTests
     {
         foreach (Node e in expected.Document.Root.DescendantElements)
         {
-            Assert.True(actual.GetStyle(e).FirstDifference(expected.GetStyle(e)) is null, what + " <" + e.LocalName + "> #" + e.Index);
+            Assert.True(actual.GetStyle(e).FirstComputedDifference(expected.GetStyle(e)) is null, what + " <" + e.LocalName + "> #" + e.Index);
         }
 
         foreach (Node host in expected.Document.Root.DescendantElements)
@@ -101,7 +101,7 @@ public class ShadowRestyleTests
 
             foreach (Node e in root.DescendantElements)
             {
-                Assert.True(actual.GetStyle(e).FirstDifference(expected.GetStyle(e)) is null, what + " (in root) <" + e.LocalName + "> #" + e.Index);
+                Assert.True(actual.GetStyle(e).FirstComputedDifference(expected.GetStyle(e)) is null, what + " (in root) <" + e.LocalName + "> #" + e.Index);
             }
         }
     }
@@ -409,7 +409,7 @@ public class ShadowRestyleTests
             Assert.True(live.ChangedElementCount < 12, "changed " + live.ChangedElementCount);
             foreach (Node e in doc.Root.DescendantElements.Concat(doc.GetElementById("h").ShadowRoot.DescendantElements))
             {
-                Assert.True(live.GetStyle(e).FirstDifference(fresh.GetStyle(e)) is null, "live hover " + id + " <" + e.LocalName + ">");
+                Assert.True(live.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)) is null, "live hover " + id + " <" + e.LocalName + ">");
             }
         }
     }
@@ -474,7 +474,7 @@ public class ShadowRestyleTests
             DocumentStyles fresh = DocumentStyles.Create(doc, new StyleContext { Hover = hover, Focus = focus, Active = active });
             foreach (Node e in ids.Concat(doc.Root.DescendantElements))
             {
-                Assert.True(live.GetStyle(e).FirstDifference(fresh.GetStyle(e)) is null, "seed " + seed + " step " + step + " <" + e.LocalName + " " + e.GetAttribute("id") + ">");
+                Assert.True(live.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)) is null, "seed " + seed + " step " + step + " <" + e.LocalName + " " + e.GetAttribute("id") + ">");
             }
         }
     }

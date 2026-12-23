@@ -69,7 +69,7 @@ public class SheetLinkChangeTests
         DocumentStyles fresh = DocumentStyles.Create(_snapshot.Document, options: _doc.CreateStyleSourceOptions(_snapshot, Options));
         foreach (Node e in _snapshot.Document.Root.DescendantElements)
         {
-            Assert.True(_styles.GetStyle(e).FirstDifference(fresh.GetStyle(e)) is null, "<" + e.LocalName + "> #" + e.Index);
+            Assert.True(_styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)) is null, "<" + e.LocalName + "> #" + e.Index);
         }
 
         _resolved = before;

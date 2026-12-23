@@ -218,14 +218,14 @@ public class FormStateTests
         Assert.NotEmpty(overlay.ChangedElements);
         foreach (Node e in doc.Root.DescendantElements)
         {
-            Assert.Null(overlay.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+            Assert.Null(overlay.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
         }
 
         // Back to no form state: equal to the plain styles again.
         DocumentStyles back = overlay.WithContext(StyleContext.Default);
         foreach (Node e in doc.Root.DescendantElements)
         {
-            Assert.Null(back.GetStyle(e).FirstDifference(start.GetStyle(e)));
+            Assert.Null(back.GetStyle(e).FirstComputedDifference(start.GetStyle(e)));
         }
     }
 
@@ -252,9 +252,9 @@ public class FormStateTests
             Assert.Equal(changed.Count, live.ChangedElementCount);
             foreach (Node e in elements)
             {
-                Assert.Null(live.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
-                Assert.Null(live.GetStyle(e).FirstDifference(overlay.GetStyle(e)));
-                if (previous.GetStyle(e).FirstDifference(fresh.GetStyle(e)) is not null)
+                Assert.Null(live.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
+                Assert.Null(live.GetStyle(e).FirstComputedDifference(overlay.GetStyle(e)));
+                if (previous.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)) is not null)
                 {
                     Assert.Contains(e.Index, changed);
                 }

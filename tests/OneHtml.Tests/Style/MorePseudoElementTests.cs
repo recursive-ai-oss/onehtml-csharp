@@ -160,7 +160,7 @@ public class MorePseudoElementTests
             Assert.Equal(a is null, b is null);
             if (a is not null)
             {
-                Assert.Null(a.FirstDifference(b!));
+                Assert.Null(a.FirstComputedDifference(b!));
             }
         }
     }

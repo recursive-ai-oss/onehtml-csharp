@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using RecursiveAI.OneHtml.Tests;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
 using Xunit;
@@ -116,7 +117,7 @@ public sealed class IncrementalUpdateTests
                     DocumentStyles fresh2 = DocumentStyles.Create(doc, ctx);
                     foreach (Node e in doc.Root.DescendantElements)
                     {
-                        if (fresh2.GetStyle(e).FirstDifference(next.Styles.GetStyle(e)) is { } d2)
+                        if (fresh2.GetStyle(e).FirstComputedDifference(next.Styles.GetStyle(e)) is { } d2)
                         {
                             t.Failures.Add($"{name} seed={seed} step={step}: OVERLAY style differs from fresh at <{e.LocalName}> #{e.Index}: {d2}");
                             break;
@@ -167,7 +168,7 @@ public sealed class IncrementalUpdateTests
                 DocumentStyles fresh = DocumentStyles.Create(result.Document!, restyle.Styles.Context);
                 foreach (Node e in result.Document!.Root.DescendantElements)
                 {
-                    if (fresh.GetStyle(e).FirstDifference(restyle.Styles.GetStyle(e)) is { } diff)
+                    if (fresh.GetStyle(e).FirstComputedDifference(restyle.Styles.GetStyle(e)) is { } diff)
                     {
                         t.Failures.Add($"{name} seed={seed} step={step}: RESTYLE differs from fresh at <{e.LocalName}> #{e.Index}: {diff}");
                         break;

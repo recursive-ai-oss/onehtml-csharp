@@ -155,7 +155,7 @@ public class CascadeTests
         DocumentStyles full = DocumentStyles.Create(doc, ctx);
         foreach (Node e in doc.Root.DescendantElements)
         {
-            Assert.Null(overlay.GetStyle(e).FirstDifference(full.GetStyle(e)));
+            Assert.Null(overlay.GetStyle(e).FirstComputedDifference(full.GetStyle(e)));
         }
 
         Assert.Equal("red", overlay.GetStyle(doc.GetElementById("a")).GetPropertyValue("color"));

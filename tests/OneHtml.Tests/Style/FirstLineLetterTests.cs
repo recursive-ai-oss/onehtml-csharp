@@ -52,6 +52,6 @@ public class FirstLineLetterTests
         LiveDocumentStyles live = LiveDocumentStyles.Create(st);
         ComputedStyle a = st.GetPseudoStyle(doc.GetElementById("a"), PseudoElementKind.FirstLine)!;
         ComputedStyle b = live.GetPseudoStyle(doc.GetElementById("a"), PseudoElementKind.FirstLine)!;
-        Assert.Null(a.FirstDifference(b));
+        Assert.Null(a.FirstComputedDifference(b));
     }
 }

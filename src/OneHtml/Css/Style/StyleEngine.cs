@@ -1347,7 +1347,7 @@ internal sealed partial class StyleEngine
             {
                 if (highlightParent is not null && s.Stamp[id] != s.Epoch && highlightParent.Get(id) is { IsInitial: false } inheritedValue)
                 {
-                    Offer(s, new Cand { V = inheritedValue });
+                    Offer(s, new Cand { V = FromHighlightParent(highlightParent, id, inheritedValue) });
                 }
             }
         }
@@ -1361,6 +1361,31 @@ internal sealed partial class StyleEngine
         contextual |= built.UsesContainerUnits || built.UsesEnvironment;
         return built;
     }
+
+    // A highlight inherits computed values too. For a property that inherits anyway the parent's table for children holds them; for the others the value is
+    // made here, once per distinct text, so that styles built from it can still be shared.
+    private StyleValue FromHighlightParent(ComputedStyle parent, int id, StyleValue value)
+    {
+        if (PropertyIds.InheritedSlot[id] is var slot && slot >= 0)
+        {
+            return parent.InheritedByChildren[slot] ?? value;
+        }
+
+        StyleValue finished = parent.Finished(id, value);
+        if (ReferenceEquals(finished, value))
+        {
+            return value;
+        }
+
+        if (!_highlightLengths.TryGet((value, finished.Text), out StyleValue? known))
+        {
+            _highlightLengths.Add((value, finished.Text), known = finished);
+        }
+
+        return known;
+    }
+
+    private readonly BoundedCache<(StyleValue From, string Text), StyleValue> _highlightLengths = new(1024);
 
     private static bool ReadsContext(Node el, List<List<RuleSel>> candidates, SelectorMatchOptions? options, bool scrollButton)
     {
@@ -2303,11 +2328,12 @@ internal sealed partial class StyleEngine
         var ownIds = new List<int>(ids.Length);
         var ownVals = new List<StyleValue>(ids.Length);
         StyleValue?[]? inherited = null;
-        StyleValue?[] parentInherited = parent?.InheritedValues ?? NoInherited;
+        StyleValue?[] parentInherited = parent?.InheritedByChildren ?? NoInherited;
         Dictionary<ParsedDeclaration, ShorthandExpansion?>? expansions = null;
         int declared = 0;
         bool usesContainerUnits = false;
         bool spacing = false;
+        bool relative = false;
 
         for (int i = 0; i < ids.Length; i++)
         {
@@ -2347,6 +2373,7 @@ internal sealed partial class StyleEngine
             if (isInherited)
             {
                 SetInherited(ref inherited, parentInherited, slot, resolved);
+                relative |= resolved.ReadsDifferentlyOnAChild(slot);
             }
             else if (!resolved.IsInitial)
             {
@@ -2364,6 +2391,11 @@ internal sealed partial class StyleEngine
         style.SetKey(ids, vals, cNames, cVals);
         style.Declared = declared;
         style.UsesContainerUnits = usesContainerUnits;
+        if (relative)
+        {
+            style.HasRelativeLengths();
+        }
+
         return style;
     }
 

@@ -12,7 +12,7 @@ public class StyleTextEditRestyleTests
     {
         foreach (Node e in fresh.Document.Root.DescendantElements)
         {
-            Assert.True(actual.GetStyle(e).FirstDifference(fresh.GetStyle(e)) is null, "<" + e.LocalName + "> differs in " + actual.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+            Assert.True(actual.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)) is null, "<" + e.LocalName + "> differs in " + actual.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
         }
     }
 

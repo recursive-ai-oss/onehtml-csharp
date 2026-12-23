@@ -95,7 +95,7 @@ public class InvalidationRestyleTests
             foreach (MutableNode n in Elements(doc))
             {
                 Node e = commit.Snapshot.ToNode(n);
-                string? diff = result.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e));
+                string? diff = result.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e));
                 ComputedStyle? mine = result.Styles.GetPseudoStyle(e, PseudoElementKind.Before);
                 ComputedStyle? theirs = fresh.GetPseudoStyle(e, PseudoElementKind.Before);
                 bool missed = previous.TryGetValue(n, out ComputedStyle? was) && !Same(was, theirs) && !listed.Contains(e.Index);
@@ -113,7 +113,7 @@ public class InvalidationRestyleTests
     private static string Rule(string property, List<string> selectors) =>
         property.StartsWith("--r", StringComparison.Ordinal) && int.TryParse(property.AsSpan(3), out int i) ? property + " = " + selectors[i] : property;
 
-    private static bool Same(ComputedStyle? a, ComputedStyle? b) => a is null || b is null ? a is null && b is null : a.FirstDifference(b) is null;
+    private static bool Same(ComputedStyle? a, ComputedStyle? b) => a is null || b is null ? a is null && b is null : a.FirstComputedDifference(b) is null;
 
     private static string Compound(Random r, int depth)
     {

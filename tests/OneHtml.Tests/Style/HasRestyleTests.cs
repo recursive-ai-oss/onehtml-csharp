@@ -172,7 +172,7 @@ public class HasRestyleTests
         DocumentStyles fresh = DocumentStyles.Create(res.Styles.Document);
         foreach (Node e in fresh.Document.Root.DescendantElements)
         {
-            string? diff = res.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e));
+            string? diff = res.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e));
             Assert.True(diff is null, $"{tag}: <{e.LocalName}> #{e.Index.ToString(CultureInfo.InvariantCulture)} differs in {diff}: {res.Styles.Document.Source.Text}");
         }
     }

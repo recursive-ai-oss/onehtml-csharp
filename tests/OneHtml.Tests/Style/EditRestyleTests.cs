@@ -330,7 +330,7 @@ public class EditRestyleTests
         {
             ComputedStyle a = actual.GetStyle(e);
             ComputedStyle b = expected.GetStyle(e);
-            string? diff = a.FirstDifference(b);
+            string? diff = a.FirstComputedDifference(b);
             Assert.True(diff is null, what + ": <" + e.LocalName + "> #" + e.Index.ToString(CultureInfo.InvariantCulture) + " differs in " + diff);
             foreach (string p in typed)
             {

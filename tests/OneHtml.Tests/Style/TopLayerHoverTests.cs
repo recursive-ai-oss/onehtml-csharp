@@ -73,7 +73,7 @@ public sealed class TopLayerHoverTests
                     string offset = live.GetStyle(e).GetPropertyValue("outline-offset");
                     Assert.True(hover.Split(' ').Contains(label) == (offset is "3px" or "5px"), $"{where}: {label} hover, outline-offset {offset}");
                     Assert.True(active.Split(' ').Contains(label) == (offset == "5px"), $"{where}: {label} active, outline-offset {offset}");
-                    Assert.Null(live.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+                    Assert.Null(live.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
                 }
 
                 checkedProbes++;

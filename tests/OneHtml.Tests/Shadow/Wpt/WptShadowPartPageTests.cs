@@ -102,7 +102,7 @@ public class WptShadowPartPageTests
                 Node e = _snap.Document.GetNode(i);
                 if (e.Kind == NodeKind.Element)
                 {
-                    string? diff = _styles.GetStyle(e).FirstDifference(full.GetStyle(e));
+                    string? diff = _styles.GetStyle(e).FirstComputedDifference(full.GetStyle(e));
                     Assert.True(diff is null, "live restyle differs from a fresh one for <" + e.LocalName + "> #" + i + " in " + diff);
                 }
             }

@@ -81,7 +81,7 @@ public class ComponentRestyleTests
             {
                 Node e = commit.Snapshot.ToNode(n);
                 ComputedStyle mine = result.Styles.GetStyle(e), theirs = fresh.GetStyle(e);
-                string? diff = mine.FirstDifference(theirs);
+                string? diff = mine.FirstComputedDifference(theirs);
                 Assert.True(diff is null, $"{what}: <{e.LocalName} class='{e.GetAttribute("class")}'> #{e.Index} differs in {diff}");
                 Assert.Equal(fresh.GetAnimationKeyframes(theirs).Count(k => k is not null), result.Styles.GetAnimationKeyframes(mine).Count(k => k is not null));
             }
@@ -262,7 +262,7 @@ public class ComponentRestyleTests
         DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
         foreach (Node e in DocumentStyles.AllElements(commit.Snapshot.Document))
         {
-            Assert.Null(result.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+            Assert.Null(result.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
         }
     }
 

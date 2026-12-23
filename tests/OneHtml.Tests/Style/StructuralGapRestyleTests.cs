@@ -228,7 +228,7 @@ public class StructuralGapRestyleTests
                 DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
                 foreach (Node e in commit.Snapshot.Document.Root.DescendantElements)
                 {
-                    string? diff = rr.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e));
+                    string? diff = rr.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e));
                     Assert.True(diff is null, $"seed {seed} step {step}: <{e.LocalName}> #{e.Index} differs in {diff}\n{html}\n{commit.Snapshot.Document.Source.Text}");
                 }
 

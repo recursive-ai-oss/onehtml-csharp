@@ -294,7 +294,7 @@ public class MoveBeforeTests
             foreach (MutableNode n in nodes.Concat(parents))
             {
                 Node s = commit.Snapshot.ToNode(n);
-                Assert.Null(styles.GetStyle(s).FirstDifference(fresh.GetStyle(s)));
+                Assert.Null(styles.GetStyle(s).FirstComputedDifference(fresh.GetStyle(s)));
             }
         }
     }

@@ -259,7 +259,20 @@ internal sealed class LayerTree
         return string.Join('.', parts);
     }
 
-    /// <summary>A signature of the structure for comparing two gathers: layer paths in rank order.</summary>
+    /// <summary>True when two layers, each of its own tree, have the same <see cref="PathOf"/> name by name; builds no string.</summary>
+    public static bool SamePath(LayerTree a, int layerA, LayerTree b, int layerB)
+    {
+        for (; layerA >= 3 && layerB >= 3; layerA = a._parent[layerA], layerB = b._parent[layerB])
+        {
+            if (!string.Equals(a._name[layerA], b._name[layerB], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return layerA < 3 && layerB < 3;
+    }
+
     /// <summary>The layers of each tree in the order they were made: entry 0 those outside every shadow tree, and one per tree number.</summary>
     public void Signatures(Dictionary<int, string> into)
     {
@@ -320,6 +333,34 @@ internal sealed class StyleRule
     /// </summary>
     public int ContextRank;
     public DeclarationValidator? Validator;
+
+    /// <summary>
+    /// True when two rules from two gathers say the same thing: origin, layer, selector text and declarations as written. A rule of a shadow
+    /// tree has a layer of that tree, whose path names the tree. Compares in place, so a gather keeps nothing per rule for this.
+    /// </summary>
+    public static bool SaysTheSame(StyleRule a, StyleRule b)
+    {
+        if (ReferenceEquals(a, b))
+        {
+            return true;
+        }
+
+        if (a.Origin != b.Origin || a.DeclNodes.Count != b.DeclNodes.Count || !string.Equals(a.SelectorText, b.SelectorText, StringComparison.Ordinal)
+            || !LayerTree.SamePath(a.Layers!, a.Layer, b.Layers!, b.Layer))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.DeclNodes.Count; i++)
+        {
+            if (!a.DeclNodes[i].Raw.SequenceEqual(b.DeclNodes[i].Raw))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>The declarations, validated and expanded to longhands; built on first use.</summary>
     public ParsedDeclaration[] Parsed

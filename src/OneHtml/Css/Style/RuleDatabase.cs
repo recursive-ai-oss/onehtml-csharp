@@ -653,9 +653,6 @@ internal sealed class RuleDatabase
     public readonly Dictionary<string, RuleIndex> PseudoIndex = new(StringComparer.Ordinal);
     public bool Quirks;
 
-    /// <summary>Every rule identified by what it says, for comparing two gathers.</summary>
-    public string[] Signatures = [];
-
     private InvalidationMap? _invalidation;
 
     /// <summary>What a change of a class, id, attribute or state can make match differently. Built on the first restyle that asks.</summary>
@@ -1997,10 +1994,8 @@ internal sealed class RuleGatherer
         var dynamic = new RuleIndex(_db.Quirks, sh?.DynamicIndex);
         var nested = new RuleIndex(_db.Quirks, sh?.NestedReachIndex);
         List<FocusAnchor>? focusAnchors = sh is null ? [] : [.. sh.FocusAnchors!];
-        var sigs = new string[_db.Rules.Count];
         if (sh is not null)
         {
-            sh.Signatures.CopyTo(sigs, 0);
             _db.StateNestedReach = sh.StateNestedReach;
             _db.PseudoElementDynamic = sh.PseudoElementDynamic;
             _db.PseudoAnyDynamic = sh.PseudoAnyDynamic;
@@ -2125,7 +2120,6 @@ internal sealed class RuleGatherer
                 }
             }
 
-            sigs[r.Id] = Signature(r, _db.Layers.PathOf(r.Layer));
         }
 
         _db.Index = all;
@@ -2140,7 +2134,6 @@ internal sealed class RuleGatherer
 
         _db.FocusAnchorIndex = anchorIndex;
         _db.HasSidewaysFocus = (sh?.HasSidewaysFocus ?? false) || focusAnchors.Exists(a => a.HasSideways);
-        _db.Signatures = sigs;
         _db.Layers.Signatures(_db.LayerSignatures);
     }
 
@@ -2296,19 +2289,6 @@ internal sealed class RuleGatherer
         }
 
         return key;
-    }
-
-    // A rule of a shadow tree always has a layer of that tree, whose path names the tree.
-    private static string Signature(StyleRule r, string layer)
-    {
-        var sb = new StringBuilder();
-        sb.Append((int)r.Origin).Append('|').Append(layer).Append('|').Append(r.SelectorText).Append('|');
-        foreach (CssNode d in r.DeclNodes)
-        {
-            sb.Append(d.Raw).Append(';');
-        }
-
-        return sb.ToString();
     }
 }
 

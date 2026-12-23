@@ -2284,24 +2284,24 @@ public sealed class DocumentStyles
 
     private void AddRuleReach(DocumentStyles view, RuleDatabase newDb, int[]? newToOld, HashSet<int> affected, CancellationToken ct, bool pseudo = false)
     {
-        string[] a = _engine.Db.Signatures;
-        string[] b = newDb.Signatures;
+        List<StyleRule> a = _engine.Db.Rules;
+        List<StyleRule> b = newDb.Rules;
         int pre = 0;
-        while (pre < a.Length && pre < b.Length && a[pre] == b[pre])
+        while (pre < a.Count && pre < b.Count && StyleRule.SaysTheSame(a[pre], b[pre]))
         {
             pre++;
         }
 
         int suf = 0;
-        while (suf < a.Length - pre && suf < b.Length - pre && a[a.Length - 1 - suf] == b[b.Length - 1 - suf])
+        while (suf < a.Count - pre && suf < b.Count - pre && StyleRule.SaysTheSame(a[a.Count - 1 - suf], b[b.Count - 1 - suf]))
         {
             suf++;
         }
 
         var oldIndex = new RuleIndex(_engine.Db.Quirks);
         var newIndex = new RuleIndex(newDb.Quirks);
-        AddRange(oldIndex, _engine.Db.Rules, pre, a.Length - suf, pseudo);
-        AddRange(newIndex, newDb.Rules, pre, b.Length - suf, pseudo);
+        AddRange(oldIndex, a, pre, a.Count - suf, pseudo);
+        AddRange(newIndex, b, pre, b.Count - suf, pseudo);
         if (oldIndex.Count == 0 && newIndex.Count == 0)
         {
             return;
@@ -2490,8 +2490,6 @@ public sealed class DocumentStyles
 
         var oldM = new List<RuleSel>();
         var newM = new List<RuleSel>();
-        string[] oldSigs = _engine.Db.Signatures;
-        string[] newSigs = view._engine.Db.Signatures;
         int count = 0;
         foreach (Node e in dynamicOnly ? ScopedCandidates() : AllElements(view._doc))
         {
@@ -2516,7 +2514,7 @@ public sealed class DocumentStyles
             bool same = oldM.Count == newM.Count;
             for (int i = 0; same && i < oldM.Count; i++)
             {
-                same = oldM[i].Sel == newM[i].Sel && (ReferenceEquals(oldM[i].Rule, newM[i].Rule) || (oldSigs[oldM[i].Rule.Id] == newSigs[newM[i].Rule.Id] && oldM[i].Rule.SelectorText == newM[i].Rule.SelectorText));
+                same = oldM[i].Sel == newM[i].Sel && StyleRule.SaysTheSame(oldM[i].Rule, newM[i].Rule);
             }
 
             if (!same)

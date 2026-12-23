@@ -278,6 +278,12 @@ public sealed partial class ComputedStyle
             }
         }
 
+        // Styles whose custom declarations come from the same rules hold the same arrays.
+        if (cNames == _keyCNames.AsSpan() && cVals == _keyCVals.AsSpan())
+        {
+            return true;
+        }
+
         for (int i = 0; i < cNames.Length; i++)
         {
             if (!string.Equals(_keyCNames[i], cNames[i], StringComparison.Ordinal) || !ReferenceEquals(_keyCVals[i], cVals[i]))

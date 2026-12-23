@@ -338,6 +338,11 @@ public sealed class LiveDocumentStyles
         {
             SetAbsentBit(key, _styles[key >> 6]!);
         }
+
+        foreach (long key in snapshot.CarriedPseudoStyles.Boxless)
+        {
+            _boxless.MarkBoxless(key);
+        }
     }
 
     // The boxes of the live styles of the snapshot before that no state can change, for the elements the restyle leaves alone.
@@ -357,6 +362,15 @@ public sealed class LiveDocumentStyles
             int old = (int)(key >> 6);
             int now = old < oldToNew.Length ? oldToNew[old] : -1;
             return now >= 0 && !distrust.Contains(now) && ReferenceEquals(_styles[now], previous._styles[old]) && !PseudoNames.InShadowScope(_doc, now) ? now : -1;
+        }
+
+        foreach (long key in previous._boxless.Boxless)
+        {
+            int now = Target(key);
+            if (now >= 0)
+            {
+                _boxless.MarkBoxless(PseudoNames.Key(now, (PseudoElementKind)(key & 63)));
+            }
         }
 
         lock (previous._pseudoGate)
@@ -854,6 +868,69 @@ public sealed class LiveDocumentStyles
         ComputedStyle? built = _engine.ComputePseudo(element, name, origin, _cur, false, null, false, out bool contextual);
         Store(key, built, origin, null, contextual);
         return built;
+    }
+
+    // "No box" answers found without computing a style (see HasGeneratedContent). They follow from which rules match alone, so the ones no
+    // state can change are kept for good, and the others for the state they were found under.
+    private readonly PseudoStyleCache _boxless = new();
+    private readonly Dictionary<long, int> _boxlessUnderState = [];
+
+    /// <summary>
+    /// Whether the element generates a <c>::before</c> or <c>::after</c> box under the current state, as
+    /// <see cref="DocumentStyles.HasGeneratedContent"/> says. Safe to call from several threads between state changes.
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="kind"><see cref="PseudoElementKind.Before"/> or <see cref="PseudoElementKind.After"/>.</param>
+    /// <exception cref="ArgumentException">The node is not an element of this document.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The kind is neither <c>::before</c> nor <c>::after</c>.</exception>
+    public bool HasGeneratedContent(Node element, PseudoElementKind kind)
+    {
+        ComputedStyle style = GetStyle(element);
+        PseudoNames.CheckGenerated(kind);
+        if (_engine.NoRuleStyles(kind))
+        {
+            return false;
+        }
+
+        long key = PseudoNames.Key(element.Index, kind);
+        if (TryCached(key, style, null, out ComputedStyle? cached))
+        {
+            return PseudoNames.MakesBox(cached);
+        }
+
+        if (_boxless.IsBoxless(key))
+        {
+            return false;
+        }
+
+        lock (_pseudoGate)
+        {
+            if (_boxlessUnderState.TryGetValue(key, out int version) && version == _stateVersion)
+            {
+                return false;
+            }
+        }
+
+        ComputedStyle? built = _engine.ComputeGeneratedBox(element, PseudoNames.Of(kind), style, _cur, out bool contextual, out bool boxless);
+        if (!boxless)
+        {
+            Store(key, built, style, null, contextual);
+            return PseudoNames.MakesBox(built);
+        }
+
+        if (!contextual)
+        {
+            _boxless.MarkBoxless(key);
+        }
+        else
+        {
+            lock (_pseudoGate)
+            {
+                _boxlessUnderState[key] = _stateVersion;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

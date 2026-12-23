@@ -77,6 +77,14 @@ internal sealed class CascadeScratch
     public int RuleEpoch;
     public StyleEngine? Owner;
 
+    /// <summary>The custom properties of the element being cascaded when already known from the rules that declare them; <see cref="Custom"/> then stays empty.</summary>
+    public CustomWinners? Winners;
+
+    /// <summary>Whether to remember the custom properties found for the element being cascaded, under <see cref="WinnersHash"/>.</summary>
+    public bool RememberWinners;
+
+    public int WinnersHash;
+
     /// <summary>The options of the cascade being run: its container queries read sizes and ancestor styles through them.</summary>
     public SelectorMatchOptions? Options;
 
@@ -347,6 +355,7 @@ internal sealed partial class StyleEngine
         _substituted = carry ? earlier!._substituted : new(options.ValueCacheCapacity, StringComparer.Ordinal);
         _computedValues = carry ? earlier!._computedValues : new(options.ValueCacheCapacity);
         _custom = new(options.ValueCacheCapacity);
+        _winners = new(options.ValueCacheCapacity);
         Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength, _computedValues), context);
         RuleSummary sum = db.Shared is { } shared ? shared.Summary! : new RuleSummary();
         sum = sum.Clone();
@@ -1093,14 +1102,24 @@ internal sealed partial class StyleEngine
             s.Sources.Add((ir, 0));
         }
 
-        // 1. Offer every declaration to its property.
+        // 1. Offer every declaration to its property. The custom ones are left out when the rules that declare them have been cascaded before.
+        FindWinners(s, overrides is null);
+        bool known = s.Winners is not null;
         foreach ((StyleRule rule, long spec) in s.Sources)
         {
+            if (known && (rule.Contents & RuleContents.Standard) == 0)
+            {
+                continue;
+            }
+
             foreach (ParsedDeclaration d in rule.Parsed)
             {
                 foreach (StyleValue v in d.Values)
                 {
-                    Offer(s, MakeCand(s, rule, spec, d, v));
+                    if (!known || v.CustomName is null)
+                    {
+                        Offer(s, MakeCand(s, rule, spec, d, v));
+                    }
                 }
             }
         }
@@ -1220,9 +1239,21 @@ internal sealed partial class StyleEngine
     /// a rule that could match reads interaction, form or custom element state or sits in a container query, shadow tree rules can reach the
     /// element, or the style reads container units or <c>env()</c>.
     /// </summary>
-    public ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight, ComputedStyle? highlightParent, bool force, out bool contextual)
+    public ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight, ComputedStyle? highlightParent, bool force, out bool contextual) =>
+        ComputePseudo(el, pseudo, elementStyle, options, highlight, highlightParent, force, false, out contextual, out _);
+
+    /// <summary>
+    /// The style of a <c>::before</c> or <c>::after</c> that may generate a box. When no matching rule declares <c>content</c> it is <c>normal</c>
+    /// (the property does not inherit), so no style is computed: <paramref name="boxless"/> is set and null returned. That answer depends on the
+    /// matching alone, so <paramref name="contextual"/> speaks for it as it does for a style.
+    /// </summary>
+    public ComputedStyle? ComputeGeneratedBox(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, out bool contextual, out bool boxless) =>
+        ComputePseudo(el, pseudo, elementStyle, options, false, null, false, true, out contextual, out boxless);
+
+    private ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight, ComputedStyle? highlightParent, bool force, bool boxOnly, out bool contextual, out bool boxless)
     {
         contextual = false;
+        boxless = false;
         // With force the style exists even when no rule styles this pseudo-element anywhere: the default highlight style of a name no rule uses.
         if (!Db.PseudoIndex.TryGetValue(pseudo, out RuleIndex? index) && !force)
         {
@@ -1278,6 +1309,12 @@ internal sealed partial class StyleEngine
             return null;
         }
 
+        if (boxOnly && !s.Matched.Exists(static m => (m.Rule.Contents & RuleContents.Content) != 0))
+        {
+            boxless = true;
+            return null;
+        }
+
         if (++s.Epoch == int.MaxValue)
         {
             Array.Clear(s.Stamp);
@@ -1325,13 +1362,21 @@ internal sealed partial class StyleEngine
             }
         }
 
+        // Highlights and formatted parts drop declarations of their own, so they are not looked up by rules.
+        FindWinners(s, !highlight && formatted == 0);
+        bool known = s.Winners is not null;
         foreach ((StyleRule rule, long spec) in s.Sources)
         {
+            if (known && (rule.Contents & RuleContents.Standard) == 0)
+            {
+                continue;
+            }
+
             foreach (ParsedDeclaration d in rule.Parsed)
             {
                 foreach (StyleValue v in d.Values)
                 {
-                    if ((!highlight || HighlightProperties.Applies(v)) && (formatted == 0 || FormattedPartProperties.Applies(v, formatted == 2)))
+                    if ((!known || v.CustomName is null) && (!highlight || HighlightProperties.Applies(v)) && (formatted == 0 || FormattedPartProperties.Applies(v, formatted == 2)))
                     {
                         Offer(s, MakeCand(s, rule, spec, d, v));
                     }
@@ -2063,31 +2108,19 @@ internal sealed partial class StyleEngine
             }
         }
 
-        int cn = s.Custom.Count;
-        if (cn > 0)
-        {
-            if (s.KeyCNames.Length < cn)
-            {
-                s.KeyCNames = new string[cn * 2];
-                s.KeyCVals = new StyleValue[cn * 2];
-            }
-
-            s.SortCustomNames();
-            for (int i = 0; i < cn; i++)
-            {
-                (StyleValue cv, StyleRule? rule) = s.SortedCustom(i);
-                s.KeyCVals[i] = cv.NeedsAttrs && cv.AttrElement.IsNull ? BindAttrs(AttrOwner(el, s, rule), cv) : cv;
-            }
-        }
+        CustomWinners? winners = s.Winners ?? SortWinners(el, s);
+        ReadOnlySpan<string> cNames = winners is null ? s.KeyCNames.AsSpan(0, s.Custom.Count) : winners.Names;
+        ReadOnlySpan<StyleValue> cVals = winners is null ? s.KeyCVals.AsSpan(0, s.Custom.Count) : winners.Values;
+        int customHash = winners?.ValuesHash ?? HashOfCustom(cVals);
 
         int animScope = AnimationScopeOf(el, s);
-        int hash = KeyHash(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), s.KeyCNames.AsSpan(0, cn), s.KeyCVals.AsSpan(0, cn)) ^ unchecked(animScope * -1640531535);
+        int hash = KeyHash(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), customHash) ^ unchecked(animScope * -1640531535);
 
         if (_cache.TryGetValue(hash, out ComputedStyle? head))
         {
             for (ComputedStyle? c = head; c is not null; c = c.CacheNext)
             {
-                if (c.KeyMatches(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), s.KeyCNames.AsSpan(0, cn), s.KeyCVals.AsSpan(0, cn), animScope))
+                if (c.KeyMatches(parent, ids.AsSpan(0, n), vals.AsSpan(0, n), cNames, cVals, animScope))
                 {
                     return c;
                 }
@@ -2096,9 +2129,9 @@ internal sealed partial class StyleEngine
 
         int[] keyIds = ids.AsSpan(0, n).ToArray();
         StyleValue[] keyVals = vals.AsSpan(0, n).ToArray();
-        string[] cNames = cn == 0 ? [] : s.KeyCNames.AsSpan(0, cn).ToArray();
-        StyleValue[] cVals = cn == 0 ? [] : s.KeyCVals.AsSpan(0, cn).ToArray();
-        ComputedStyle built = BuildWithEnvironment(s.Options, parent, keyIds, keyVals, cNames, cVals, mode);
+        string[] keyNames = winners?.Names ?? (cNames.IsEmpty ? [] : cNames.ToArray());
+        StyleValue[] keyCVals = winners?.Values ?? (cVals.IsEmpty ? [] : cVals.ToArray());
+        ComputedStyle built = BuildWithEnvironment(s.Options, parent, keyIds, keyVals, keyNames, keyCVals, customHash, mode);
         built.AnimationScope = animScope;
         if (built.UsesContainerUnits)
         {
@@ -2113,7 +2146,7 @@ internal sealed partial class StyleEngine
             return built;
         }
 
-        return Publish(hash, built, parent, keyIds, keyVals, cNames, cVals, animScope);
+        return Publish(hash, built, parent, keyIds, keyVals, keyNames, keyCVals, animScope);
     }
 
     // Adds a built style to its hash's chain, or returns the equal one another thread published first.
@@ -2215,7 +2248,7 @@ internal sealed partial class StyleEngine
         return a.Kind[r] == (byte)NodeKind.ShadowRoot ? Db.TreeIds.GetValueOrDefault(KeyOf(el.Document!, r), -1) : -1;
     }
 
-    private static int KeyHash(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, ReadOnlySpan<string> cNames, ReadOnlySpan<StyleValue> cVals)
+    private static int KeyHash(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, int customHash)
     {
         int hash = parent?.Id ?? 0;
         for (int i = 0; i < ids.Length; i++)
@@ -2223,10 +2256,16 @@ internal sealed partial class StyleEngine
             hash = HashCode.Combine(hash, ids[i], RuntimeHelpers.GetHashCode(vals[i]));
         }
 
-        // A custom property's value object is its declaration's, so it stands for the name too; KeyMatches compares both.
-        for (int i = 0; i < cVals.Length; i++)
+        return HashCode.Combine(hash, customHash);
+    }
+
+    // A custom property's value object is its declaration's, so it stands for the name too; KeyMatches compares both.
+    private static int HashOfCustom(ReadOnlySpan<StyleValue> values)
+    {
+        int hash = 0;
+        foreach (StyleValue v in values)
         {
-            hash = HashCode.Combine(hash, RuntimeHelpers.GetHashCode(cVals[i]));
+            hash = HashCode.Combine(hash, RuntimeHelpers.GetHashCode(v));
         }
 
         return hash;
@@ -2246,7 +2285,7 @@ internal sealed partial class StyleEngine
         }
 
         old.GetKey(out int[] ids, out StyleValue[] vals, out string[] cNames, out StyleValue[] cVals);
-        int hash = KeyHash(parent, ids, vals, cNames, cVals) ^ unchecked(old.AnimationScope * -1640531535);
+        int hash = KeyHash(parent, ids, vals, HashOfCustom(cVals)) ^ unchecked(old.AnimationScope * -1640531535);
         if (_cache.TryGetValue(hash, out ComputedStyle? head))
         {
             for (ComputedStyle? c = head; c is not null; c = c.CacheNext)
@@ -2258,7 +2297,7 @@ internal sealed partial class StyleEngine
             }
         }
 
-        ComputedStyle built = BuildWithEnvironment(options, parent, ids, vals, cNames, cVals, old.Mode);
+        ComputedStyle built = BuildWithEnvironment(options, parent, ids, vals, cNames, cVals, HashOfCustom(cVals), old.Mode);
         built.AnimationScope = old.AnimationScope;
         if (built.UsesEnvironment)
         {
@@ -2297,14 +2336,14 @@ internal sealed partial class StyleEngine
     private bool _environmentUsed;
 
     // Builds with the context's environment values in reach of env(), and marks the style when a substitution read one.
-    private ComputedStyle BuildWithEnvironment(SelectorMatchOptions? options, ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int mode)
+    private ComputedStyle BuildWithEnvironment(SelectorMatchOptions? options, ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int customHash, int mode)
     {
         EnvironmentValues? previous = EnvironmentVariables.Enter(options?.Environment);
         int reads = EnvironmentVariables.Reads;
         ComputedStyle built;
         try
         {
-            built = Build(parent, ids, vals, cNames, cVals, mode);
+            built = Build(parent, ids, vals, cNames, cVals, customHash, mode);
         }
         finally
         {
@@ -2320,10 +2359,10 @@ internal sealed partial class StyleEngine
         return built;
     }
 
-    private ComputedStyle Build(ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int mode)
+    private ComputedStyle Build(ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int customHash, int mode)
     {
         // Custom properties first: var() in ordinary properties reads them.
-        CustomProps custom = CustomFor(parent, ids, vals, cNames, cVals);
+        CustomProps custom = CustomFor(parent, ids, vals, cNames, cVals, customHash);
 
         var ownIds = new List<int>(ids.Length);
         var ownVals = new List<StyleValue>(ids.Length);
@@ -2572,7 +2611,7 @@ internal sealed partial class StyleEngine
     // Many elements have the same parent set and the same winning declarations (a universal rule, a component repeated down a list): they share one
     // result, which also lets their children share theirs. Left out: the root, which starts from nothing; a declaration with attr(), which reads its
     // element; and a result that read env(), whose values can change.
-    private CustomProps CustomFor(ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] names, StyleValue[] values)
+    private CustomProps CustomFor(ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] names, StyleValue[] values, int valuesHash)
     {
         PropertyRegistry? registry = Registry;
         LengthContext? used = null;
@@ -2587,7 +2626,7 @@ internal sealed partial class StyleEngine
             return registry is null ? BuildCustom(parent, names, values) : BuildCustomRegistered(registry, parent, names, values, ids, vals, out used);
         }
 
-        var key = new CustomKey(parent!.Custom, names, values);
+        var key = new CustomKey(parent!.Custom, names, values, valuesHash);
         if (_custom.TryGet(key, out (CustomProps Result, LengthContext? Context) known) && (known.Context is null || known.Context == RegisteredContext(parent, ids, vals)))
         {
             return known.Result;

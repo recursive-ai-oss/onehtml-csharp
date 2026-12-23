@@ -695,6 +695,11 @@ bool pseudoOk = counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementBy
     && counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementById("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.GrammarError)?.GetPropertyValue("color") == "blue"
     && counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementById("d"), RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollButtonNext)?.GetPropertyValue("color") == "red"
     && counterPseudoStyles.GetPseudoStyle(counterPseudoDoc.GetElementById("d"), RecursiveAI.OneHtml.Css.PseudoElementKind.ScrollMarkerGroup) is not null;
+var boxDoc = RecursiveAI.OneHtml.Document.Parse("<!DOCTYPE html><style>*,::before{--a:1;--b:2;--c:3;--d:4;--e:5;--f:6;--g:7;--h:8} p::before{content:'x'} i::before{color:red}</style><p>a</p><i>b</i>");
+var boxStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(boxDoc);
+bool boxOk = boxStyles.HasGeneratedContent(boxDoc.Root.QuerySelector("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.Before)
+    && !boxStyles.HasGeneratedContent(boxDoc.Root.QuerySelector("i"), RecursiveAI.OneHtml.Css.PseudoElementKind.Before)
+    && RecursiveAI.OneHtml.Css.LiveDocumentStyles.Create(boxStyles).HasGeneratedContent(boxDoc.Root.QuerySelector("p"), RecursiveAI.OneHtml.Css.PseudoElementKind.Before);
 bool hasSlottedOk = counterPseudoStyles.GetStyle(counterPseudoDoc.GetElementById("host").ShadowRoot.GetElementById("s")).GetPropertyValue("background-color") == "green"
     && RecursiveAI.OneHtml.Selectors.SelectorList.Parse(":has-slotted(.a)").ToString() == ":has-slotted(.a)";
 Console.WriteLine($"counterStyle={counterOk} newPseudo={pseudoOk} hasSlotted={hasSlottedOk}");
@@ -746,7 +751,7 @@ bool standIn = u100Root.AdoptedStyleSheets.Count == 1 && u100Root.AdoptedStyleSh
 u100Doc.CompleteAdoptedSheet("k", RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("i { color: red; }"));
 bool completed = u100Root.AdoptedStyleSheets[0].PendingKey is null && u100Root.AdoptedStyleSheets[0].Text == "i { color: red; }";
 Console.WriteLine($"adoptedSpecifiers={standIn && completed}");
-bool counterPseudoOk = scrollMarkerOk && counterOk && pseudoOk && hasSlottedOk && standIn && completed;
+bool counterPseudoOk = scrollMarkerOk && counterOk && pseudoOk && hasSlottedOk && standIn && completed && boxOk;
 
 // Conformance asks: trusted slotchange, a customized built-in made by its constructor, the namespace URI of attributeChanged, template-content
 // hierarchy checks and :focus on a shadow host.

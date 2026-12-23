@@ -42,7 +42,8 @@ Gathered in this order, each with an origin and a position in the cascade order:
    context state),
    `border`, `cellpadding`, `cellspacing`, `valign`, list `type`, `hr` attributes, `frame`/`rules`. SVG elements have their own
    hints, see "SVG presentation attributes" below.
-4. **Author sheets** in document order: `<style>` elements and `<link rel=stylesheet>` (bytes from
+4. **Author sheets** (kept between restyles: a sheet whose URL, encoding labels, parse limits and content are unchanged is not
+   parsed again, nor are its selectors; the resolver is still asked each time the rules are gathered) in document order: `<style>` elements and `<link rel=stylesheet>` (bytes from
    `StyleSourceOptions.Resolver`, keyed by absolute URL: the document URL from `BaseUrl`, changed by the first `<base href>`).
    A `media` attribute that does not match the context's media, `disabled`, a non-CSS `type` and `rel=alternate` sheets
    are skipped. A sheet the resolver does not return is reported as a `MissingStylesheet` diagnostic and contributes

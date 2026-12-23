@@ -644,10 +644,11 @@ A rule set depends on the media features only through the answers to its media q
 attributes) and, for the user-agent sheet, `scripting` and forced colors. While those answer as before the rules are kept as
 they are and the resolver is not asked; otherwise the sheets are gathered again and compared as after a sheet change.
 
-Beyond the queries, computed styles read the viewport's width and height (viewport and container length units, and `attr()`
-with a `type()`) and the preferred color scheme (by elements whose `color-scheme` names both schemes or comes from `var()`).
+Beyond the queries, computed styles read the viewport's width and height (viewport and container length units, and any
+`attr()` or `env()`, which can stand for one) and the preferred color scheme (by elements whose `color-scheme` names both
+schemes or has a function).
 The elements recomputed are those matched by a removed or added rule, those matched by a rule or carrying a `style` or SVG
-attribute that reads what changed, and what inheritance carries below them. The test is of the written text and can only err
+attribute that reads what changed, and what inheritance carries below them. The test reads the tokens the cascade reads and can only err
 towards recomputing. `ChangedElements` lists the elements whose style object was replaced; pseudo-element, scrollbar and
 highlight styles are computed again by every view and are not listed.
 

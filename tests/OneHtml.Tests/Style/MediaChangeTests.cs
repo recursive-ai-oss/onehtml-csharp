@@ -22,10 +22,21 @@ public class MediaChangeTests
         "p:has(.x){outline-style:solid;outline-width:1cqw}", "@layer low{.x{width:1px}}", "@media (min-width:800px){@layer high{.x{width:2px}}}",
         "@media (min-width:750px){@keyframes k{to{width:1px}}}", "@media (min-width:650px){@property --q{syntax:'<length>';inherits:true;initial-value:2px}}",
         "@media (max-width:1000px){@import 'a.css';}", "@container (width > 50px){p{margin-right:2px}}", "svg{fill:red}",
+        ".y{font-size:attr(data-w vw)}", ".z{--w:attr(data-w vh)}", ".z p{font-size:var(--w)}", "#i{font-size:attr(data-w type(<length>))}",
+        ".x b{font-size:calc(env(x, 2vw) * 2)}", ".y p{background:url(/img/*.png);font-size:3vw}", ".z b{background:url(it's.png);font-size:3vh}",
+        "div p{content:'x\n;font-size:2vw}", ".x p{font-size:1\\76 w}", ".y{color-scheme:attr(data-s type(<custom-ident>+))}", ".z{color-scheme:env(s, light dark)}",
+        ":root{--g:3vw;--s:light dark}", ".x{color-scheme:var(--s);color:light-dark(red,blue)}",
     ];
 
     // Rarer ones: each makes a change of size or scheme recompute everything.
     private static readonly string[] Everywhere = ["@keyframes v{to{width:2vw}}", ":host{width:3vw}", "::slotted(p){color:light-dark(red,blue);color-scheme:light dark}"];
+
+    // Style attributes, with what a scan of the text could take for a comment or a string.
+    private static readonly string[] Own =
+    [
+        "font-size:12px", "font-size:5vw", "font-size:attr(data-w vw)", "background:url(/img/*.png);font-size:5vw", "background:url(it's.png);font-size:5vw",
+        "content:'x\n;font-size:5vw", "color-scheme:light dark;color:canvastext",
+    ];
 
     private static readonly string[] Properties = ["color", "width", "height", "margin-top", "margin-left", "margin-right", "outline-width", "font-size", "--q", "--g"];
 
@@ -67,7 +78,7 @@ public class MediaChangeTests
             };
             Document document = Document.Parse(
                 "<!doctype html><link rel=stylesheet href=l.css media='(min-width:550px)'><style>" + Css(random) + "</style><style media='(max-height:800px)'>" + Css(random) + "</style>"
-                + "<div class=x><p id=i class=z>a<b class=x>b</b></p></div><div class=y><p>c</p></div><div class=z><p class=x style='width:" + (random.Next(2) == 0 ? "3vw" : "3px") + "'>d</p></div>"
+                + "<div class=x><p id=i class=z data-w=" + (2 + random.Next(3)) + ">a<b class=x>b</b></p></div><div class=y data-w=3 data-s='light dark' style=\"" + Own[random.Next(Own.Length)] + "\"><p>c</p></div><div class=z><p class=x style='width:" + (random.Next(2) == 0 ? "3vw" : "3px") + "'>d</p></div>"
                 + "<svg width=" + (random.Next(2) == 0 ? "2vw" : "2") + "><g class=x></g></svg>"
                 + (round % 3 == 0 ? "<div class=y><template shadowrootmode=open><style>" + Css(random) + "</style><p class=z><b class=x>s</b></p><slot></slot></template><p class=x>l</p></div>" : string.Empty));
             var context = new StyleContext();
@@ -110,16 +121,50 @@ public class MediaChangeTests
         Assert.Equal([p[1].Index, p[2].Index], after.ChangedElements);
     }
 
+    // The computed text of a width stays 5vw, so what was resolved is compared: the font size and the color.
+    [Theory]
+    [InlineData("<style>#t{font-size:attr(data-w vw)}</style><div id=t data-w=5>")]
+    [InlineData("<div id=t data-w=5 style='font-size:attr(data-w vw)'>")]
+    [InlineData("<style>#t{--w:attr(data-w vw);font-size:var(--w)}</style><div id=t data-w=5>")]
+    [InlineData("<style>#t{font-size:attr(data-w type(<length>))}</style><div id=t data-w=5vh>")]
+    [InlineData("<style>#t{font-size:calc(env(x, 5vw) * 2)}</style><div id=t>")]
+    [InlineData("<div id=t style='background:url(/img/*.png);font-size:5vw'>")]
+    [InlineData("<div id=t style=\"background:url(it's.png);font-size:5vw\">")]
+    [InlineData("<div id=t style=\"content:'x\n;font-size:5vw\">")]
+    [InlineData("<style>@keyframes k{to{width:1px}} #t{font-size:1e1vw}</style><div id=t>")]
+    [InlineData("<svg><g font-size='5vw'><rect id=t /></g></svg>")]
+    [InlineData("<style>:root{color-scheme:light dark}#t{color:light-dark(red,blue)}</style><div id=t>")]
+    [InlineData("<style>#t{color-scheme:attr(data-s type(<custom-ident>+));color:light-dark(red,blue)}</style><div id=t data-s='light dark'>")]
+    [InlineData("<style>#t{color-scheme:env(s, light dark);color:light-dark(red,blue)}</style><div id=t>")]
+    [InlineData("<div id=t style='color-scheme:var(--s, light dark);color:canvastext'>")]
+    public void What_reads_the_viewport_or_the_scheme_is_computed_again(string html)
+    {
+        Document document = Document.Parse("<!doctype html>" + html);
+        DocumentStyles before = DocumentStyles.Create(document);
+        before.ComputeAll(TestContext.Current.CancellationToken);
+        Node t = document.DocumentElement.QuerySelector("#t");
+        foreach (MediaFeatures media in new[] { MediaFeatures.Default with { Width = 500, Height = 333 }, MediaFeatures.Default with { ColorScheme = PrefersColorScheme.Dark } })
+        {
+            StyleContext context = StyleContext.Default.WithMedia(media);
+            ComputedStyle view = before.WithContext(context, TestContext.Current.CancellationToken).GetStyle(t);
+            ComputedStyle fresh = DocumentStyles.Create(document, context).GetStyle(t);
+            Assert.Equal((fresh.FontSizePx, fresh.Color.ToString()), (view.FontSizePx, view.Color.ToString()));
+        }
+    }
+
     [Theory]
     [InlineData("10vw", true)]
     [InlineData("calc(1px + .5SVMIN)", true)]
     [InlineData("1e3cqi", true)]
+    [InlineData("attr(data-w vw)", true)]
+    [InlineData("env(x)", true)]
+    [InlineData("url(/img/*.png) 5vw", true)]
     [InlineData("attr(data-w type(<length>))", true)]
     [InlineData("1\\76 w", true)]
     [InlineData("url(a.png) 10px '2vw \\201C' /* 3vh */", false)]
     [InlineData("var(--x2v) 1px 2s 3deg", false)]
     public void Lengths_that_read_the_viewport_are_found(string value, bool expected) =>
-        Assert.Equal(expected, MediaDependencies.ReadsSize("width:" + value));
+        Assert.Equal(expected, MediaDependencies.ReadsSize(value));
 
     private static string Read(DocumentStyles styles)
     {

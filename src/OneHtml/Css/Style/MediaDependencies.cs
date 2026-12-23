@@ -7,7 +7,8 @@ namespace RecursiveAI.OneHtml.Css;
 /// <summary>
 /// What the computed styles of a rule set read of the media features other than through media queries: the viewport's size, by
 /// viewport (and container) lengths, and the preferred color scheme, by elements whose <c>color-scheme</c> leaves the choice to it.
-/// The tests are of the written text and may say yes too often, never too seldom.
+/// The tests read the tokens the cascade reads and may say yes too often, never too seldom: a value can only come by a viewport unit that
+/// is written as one, or through a function that brings in text from elsewhere.
 /// </summary>
 internal sealed class MediaDependencies
 {
@@ -35,8 +36,8 @@ internal sealed class MediaDependencies
             bool size = false, scheme = false;
             foreach (CssNode d in r.DeclNodes)
             {
-                size |= ReadsSize(d.Raw);
-                scheme |= ReadsScheme(d.Raw);
+                size |= ReadsSize(d);
+                scheme |= ReadsScheme(d);
             }
 
             for (ContainerCondition? c = r.Container; c is not null; c = c.Outer)
@@ -75,8 +76,14 @@ internal sealed class MediaDependencies
 
         foreach (KeyframeEntry entry in db.KeyframeEntries)
         {
-            found.SizeEverywhere |= ReadsSize(entry.Node.Raw);
-            found.SchemeEverywhere |= ReadsScheme(entry.Node.Raw);
+            foreach (CssNode frame in entry.Node.Children)
+            {
+                foreach (CssNode d in frame.Declarations)
+                {
+                    found.SizeEverywhere |= ReadsSize(d);
+                    found.SchemeEverywhere |= ReadsScheme(d);
+                }
+            }
         }
 
         foreach (RegisteredProperty p in db.PropertyRules.Values)
@@ -88,92 +95,80 @@ internal sealed class MediaDependencies
     }
 
     /// <summary>
-    /// True when the text has a number with a viewport or container unit, an <c>attr()</c> that names a type (the attribute may then
-    /// hold such a length), or an escape outside a string, which could spell either.
+    /// True when the value has a dimension with a viewport or container unit, or an <c>attr()</c> or <c>env()</c>, which can stand for one
+    /// (an attribute or an environment variable holds any text, and <c>attr()</c> also takes a unit as an argument).
     /// </summary>
-    public static bool ReadsSize(ReadOnlySpan<char> css)
+    public static bool ReadsSize(CssNode declaration) => ReadsSize(TokenRange.Of(declaration.Value));
+
+    /// <summary>As <see cref="ReadsSize(CssNode)"/>, for a value or a condition held as text.</summary>
+    public static bool ReadsSize(string text)
     {
-        for (int i = 0; i < css.Length; i++)
+        try
         {
-            char c = css[i];
-            if (c is '"' or '\'')
+            return ReadsSize(TokenRange.Parse(text));
+        }
+        catch (CssLimitExceededException)
+        {
+            return true;
+        }
+    }
+
+    // Every token, those inside blocks and functions too.
+    private static bool ReadsSize(TokenRange tokens)
+    {
+        for (int i = tokens.From; i < tokens.To; i++)
+        {
+            switch (tokens.Kind(i))
             {
-                for (i++; i < css.Length && css[i] != c; i++)
-                {
-                    if (css[i] == '\\')
+                case CssTokenKind.Dimension:
+                    if (CssUnits.TryParse(tokens.TokenAt(i).Value, out CssUnit unit) && (CssUnits.IsViewportRelative(unit) || CssUnits.IsContainerRelative(unit)))
                     {
-                        i++;
+                        return true;
                     }
-                }
+
+                    break;
+                case CssTokenKind.Function:
+                    string name = tokens.TokenAt(i).Value;
+                    if (name.Equals("attr", StringComparison.OrdinalIgnoreCase) || name.Equals("env", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    break;
             }
-            else if (c == '/' && i + 1 < css.Length && css[i + 1] == '*')
-            {
-                int end = css[(i + 2)..].IndexOf("*/", StringComparison.Ordinal);
-                i = end < 0 ? css.Length : i + end + 3;
-            }
-            else if (c == '\\')
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// True for a <c>color-scheme</c> declaration that names both schemes, or has any function (<c>var()</c>, <c>attr()</c>, <c>env()</c>,
+    /// <c>if()</c>), which takes its value from elsewhere.
+    /// </summary>
+    public static bool ReadsScheme(CssNode declaration)
+    {
+        if (!declaration.Name.Equals("color-scheme", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        TokenRange tokens = TokenRange.Of(declaration.Value);
+        bool light = false, dark = false;
+        for (int i = tokens.From; i < tokens.To; i++)
+        {
+            if (tokens.Kind(i) == CssTokenKind.Function)
             {
                 return true;
             }
-            else if (char.IsAsciiDigit(c))
+
+            if (tokens.Kind(i) == CssTokenKind.Ident)
             {
-                int from = i + 1;
-                while (from < css.Length && char.IsAsciiDigit(css[from]))
-                {
-                    from++;
-                }
-
-                int to = from;
-                while (to < css.Length && char.IsAsciiLetter(css[to]))
-                {
-                    to++;
-                }
-
-                if (IsSizeUnit(css[from..to]))
-                {
-                    return true;
-                }
-
-                i = to - 1;
+                string word = tokens.TokenAt(i).Value;
+                light |= word.Equals("light", StringComparison.OrdinalIgnoreCase);
+                dark |= word.Equals("dark", StringComparison.OrdinalIgnoreCase);
             }
         }
 
-        return css.Contains("attr(", StringComparison.OrdinalIgnoreCase) && css.Contains("type(", StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>True for a <c>color-scheme</c> declaration that names both schemes or takes its value from elsewhere, and for any escape, which could spell one.</summary>
-    public static bool ReadsScheme(ReadOnlySpan<char> declarations) =>
-        declarations.Contains('\\')
-        || (declarations.Contains("color-scheme", StringComparison.OrdinalIgnoreCase)
-            && (declarations.Contains("var(", StringComparison.OrdinalIgnoreCase)
-                || (declarations.Contains("light", StringComparison.OrdinalIgnoreCase) && declarations.Contains("dark", StringComparison.OrdinalIgnoreCase))));
-
-    private static bool IsSizeUnit(ReadOnlySpan<char> unit)
-    {
-        if (unit.Length is >= 3 and <= 5 && (unit[0] | 0x20) == 'c' && (unit[1] | 0x20) == 'q')
-        {
-            unit = unit[2..];
-        }
-        else
-        {
-            if (unit.Length > 2 && (unit[0] | 0x20) is 's' or 'l' or 'd')
-            {
-                unit = unit[1..];
-            }
-
-            if (unit.Length < 2 || (unit[0] | 0x20) != 'v')
-            {
-                return false;
-            }
-
-            unit = unit[1..];
-        }
-
-        return unit.Length switch
-        {
-            1 => (unit[0] | 0x20) is 'w' or 'h' or 'i' or 'b',
-            3 => unit.Equals("min", StringComparison.OrdinalIgnoreCase) || unit.Equals("max", StringComparison.OrdinalIgnoreCase),
-            _ => false,
-        };
+        return light && dark;
     }
 }

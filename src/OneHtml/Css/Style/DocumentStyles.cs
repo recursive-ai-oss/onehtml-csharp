@@ -947,20 +947,9 @@ public sealed class DocumentStyles
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
-            bool own = false;
-            if (e.Namespace == ElementNamespace.Svg)
-            {
-                // Presentation attributes are CSS values.
-                foreach (Attr a in e.Attributes)
-                {
-                    own |= (resized && MediaDependencies.ReadsSize(a.Value)) || (recolored && a.QualifiedName == "color-scheme");
-                }
-            }
-
-            if (!own && e.TryGetAttributeValue("style", out ReadOnlySpan<char> style))
-            {
-                own = (resized && MediaDependencies.ReadsSize(style)) || (recolored && MediaDependencies.ReadsScheme(style));
-            }
+            // The element's own declarations: those its attributes give it (presentational hints) and its style attribute.
+            (StyleRule? hints, StyleRule? inline) = view._engine.OwnRules(e);
+            bool own = Reads(hints, resized, recolored) || Reads(inline, resized, recolored);
 
             if (!own && index.Count > 0)
             {
@@ -973,6 +962,22 @@ public sealed class DocumentStyles
                 into.Add(e.Index);
             }
         }
+    }
+
+    private static bool Reads(StyleRule? rule, bool resized, bool recolored)
+    {
+        if (rule is not null)
+        {
+            foreach (CssNode d in rule.DeclNodes)
+            {
+                if ((resized && MediaDependencies.ReadsSize(d)) || (recolored && MediaDependencies.ReadsScheme(d)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // A container whose size was added, removed or changed can change which rules apply to its descendants (container queries) and what their cq units

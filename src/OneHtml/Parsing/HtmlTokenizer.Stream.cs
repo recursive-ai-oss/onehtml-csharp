@@ -12,6 +12,62 @@ public sealed partial class HtmlTokenizer
     private int[] _insertion = [];
     private int _insertionCount;
 
+    // Where the unread input stops being text a script wrote. Written text only ever goes in front of what is left of the
+    // page source, so the buffer from _pos is written text up to here and page source after it.
+    private int _writtenEnd;
+
+    // Line and column (both from 0) in the page source of the source character at _countedTo, the first one not yet
+    // counted. Counting happens when a position is asked for and before read text leaves the buffer, so the source
+    // is not kept. _countedTo is never before _writtenEnd, so written text is never counted.
+    private int _countedTo;
+    private int _line;
+    private int _column;
+
+    /// <summary>False when all input comes from a script (a document opened by <c>document.open</c>), which has no positions.</summary>
+    internal bool HasPageSource { get; init; } = true;
+
+    /// <summary>
+    /// The line and column in the page source (both from 1, the column in UTF-16 code units) of the character at
+    /// <paramref name="textStart"/>, for the current token starting at <paramref name="tokenStart"/>; false when a script
+    /// wrote the token's start. Calls must not go back in the source.
+    /// </summary>
+    internal bool TryGetPagePosition(int tokenStart, int textStart, out int line, out int column)
+    {
+        line = column = 0;
+        if (!HasPageSource || tokenStart < _writtenEnd)
+        {
+            return false;
+        }
+
+        CountTo(textStart);
+        line = _line + 1;
+        column = _column + 1;
+        return true;
+    }
+
+    // Counts the lines of the page source up to the buffer index `end`. Newlines are already line feeds here.
+    private void CountTo(int end)
+    {
+        if (end <= _countedTo || !HasPageSource)
+        {
+            return;
+        }
+
+        ReadOnlySpan<char> span = _sbuf.AsSpan(_countedTo, end - _countedTo);
+        int last = span.LastIndexOf('\n');
+        if (last < 0)
+        {
+            _column += span.Length;
+        }
+        else
+        {
+            _line += span[..(last + 1)].Count('\n');
+            _column = span.Length - last - 1;
+        }
+
+        _countedTo = end;
+    }
+
     private ReadOnlySpan<char> Text => _text is not null ? _text : new ReadOnlySpan<char>(_sbuf, 0, _slen);
 
     private int TextLength => _text is not null ? _text.Length : _slen;
@@ -47,6 +103,7 @@ public sealed partial class HtmlTokenizer
     internal void Discard()
     {
         _pos = _slen = _sphys = 0;
+        _writtenEnd = _countedTo = 0;
         _insertionCount = 0;
         _backoffUntil = 0;
         _final = true;
@@ -105,6 +162,9 @@ public sealed partial class HtmlTokenizer
         }
 
         int shift = _pos;
+        CountTo(shift);
+        _writtenEnd = Math.Max(0, _writtenEnd - shift);
+        _countedTo = Math.Max(0, _countedTo - shift);
         Array.Copy(buf, shift, target, 0, live);
         for (int i = 0; i < _insertionCount; i++)
         {
@@ -155,10 +215,14 @@ public sealed partial class HtmlTokenizer
 
         ChargeInput(k);
         char[] buf = _sbuf!;
+
+        // The new text may take the place of source already read.
+        CountTo(_pos);
         if (_pos >= k)
         {
             Array.Copy(buf, _pos, buf, _pos - k, _slen - _pos);
             text.CopyTo(buf.AsSpan(_slen - k));
+            _writtenEnd = Math.Max(_writtenEnd, _slen);
             _pos -= k;
             _backoffUntil = 0;
             return;
@@ -185,6 +249,8 @@ public sealed partial class HtmlTokenizer
             _insertion[i] += delta;
         }
 
+        _writtenEnd = _writtenEnd > _slen ? _writtenEnd + delta : f + pending + k;
+        _countedTo = Math.Max(_countedTo + delta, _writtenEnd);
         _pos = f;
         _slen = f + pending + k;
         _sphys = _slen + rest;

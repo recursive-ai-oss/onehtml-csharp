@@ -141,7 +141,7 @@ public sealed class IncrementalParser
         _limits = _options.Limits ?? ParseLimits.Default;
         _scriptCreated = scriptCreated;
         _doc = document ?? MutableDocument.CreateForParser(_options.DocumentOptions ?? new MutableDocumentOptions { MaxValueLength = _limits.MaxInputLength, FragmentLimits = _limits }, _options.ScriptingEnabled);
-        _tz = new HtmlTokenizer(_limits);
+        _tz = new HtmlTokenizer(_limits) { HasPageSource = !scriptCreated };
         var parse = new ParseOptions { ScriptingEnabled = _options.ScriptingEnabled, DeclarativeShadowRoots = _options.DeclarativeShadowRoots, Limits = _limits };
         _tb = new TreeBuilder(_doc, _tz, parse, _limits)
         {

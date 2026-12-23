@@ -26,6 +26,10 @@ internal sealed partial class TreeBuilder
     private ulong[] _liveKeys = [];
     private readonly Dictionary<ulong, int>? _idOfKey;
     private int _scriptReady = -1;
+
+    // The script element about to be made in the working document, and where its text starts in the page source.
+    private int _scriptElement = -1;
+    private SourcePosition _scriptPosition;
     private bool _metaEncodingTentative;
 
     // HTML 13.2.6.1 "pending text": consecutive characters are held here and go into the tree as one insertion or one
@@ -149,6 +153,12 @@ internal sealed partial class TreeBuilder
                         int row = start + i;
                         doc.ParserAddAttribute(slot, (AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), _a.AName[row], AttrValue(row));
                     }
+                }
+
+                if (id == _scriptElement)
+                {
+                    doc.ParserSetScriptPosition(slot, _scriptPosition);
+                    _scriptElement = -1;
                 }
 
                 int content = _a.Aux[id];

@@ -228,6 +228,7 @@ public sealed partial class MutableDocument
     // The steps after the copy exists: the old nodes are freed, the old attribute nodes die, and the hooks and custom element reactions run.
     private void FinishAdoption(MutableDocument src, int srcRoot, List<(int Old, int New)> pairs, List<(int Old, int New)> attrPairs)
     {
+        TakeScriptPositions(src, pairs);
         // Keep the handles of the old nodes (their keys are what a runtime has stored) before the slots are freed.
         var oldHandles = new MutableNode[pairs.Count];
         for (int i = 0; i < pairs.Count; i++)
@@ -463,6 +464,7 @@ public sealed partial class MutableDocument
 
     private void FinishAdoptionOfRoots(MutableDocument src, List<(int Old, int New)> roots, List<(int Old, int New)> pairs, List<(int Old, int New)> attrPairs)
     {
+        TakeScriptPositions(src, pairs);
         // One adoption for all roots: hooks see the nodes in tree order, then every old subtree is freed.
         var oldHandles = new MutableNode[pairs.Count];
         for (int i = 0; i < pairs.Count; i++)

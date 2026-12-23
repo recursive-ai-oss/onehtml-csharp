@@ -80,6 +80,17 @@ Cost: a token that is still incomplete is read again when more input arrives. Fo
 - A declarative shadow root (`<template shadowrootmode>`) is attached to the host when the template start tag is read, as in the batch parser, and what follows is inserted into the root. The root's slot assignment is the document's.
 - A node the host released while the parser still has it open makes the next call throw `DomException(StaleNode)`.
 
+## Script positions
+
+`MutableNode.ScriptTextPosition` gives the line and column in the page source where a parser-inserted script's text starts, for the error positions of HTML "report an exception". The standard does not define how positions are counted; this is what the library does.
+
+- **Which scripts:** HTML and SVG `script` elements the parser inserts, including those in templates and declarative shadow roots. It can be read from the moment the element is inserted.
+- **What is counted:** the decoded page source after newline normalization, so CR LF, a lone CR and a lone LF are each one line break. Lines and columns start at 1; the column counts UTF-16 code units. A byte order mark the decoder removed is not counted (one given to `Feed(chars)` is a character of the text). Text written by `document.write` is not part of the page source and moves nothing. How the input was split makes no difference, and after `EncodingChange` the new parse gives the positions of its own decoding.
+- **Where it points:** just after the `>` of the start tag. For an HTML script that is the first character of the text; an SVG script's content is markup, so a `<![CDATA[` there comes before the script text.
+- **No position** (`null`): a script whose start tag begins in written text, also when the rest came from the page; every script of a document opened by `document.open`; scripts made, cloned or imported by script, parsed as a fragment, or in a document made from a `Document`.
+- **Changes:** the position belongs to the element. It stays when the element is moved, removed, or adopted into another document. It stays when the text is changed: it does not follow the text, so a host applies it to the source text it takes when it prepares the element at `ScriptReady`.
+- **Cost:** the parser counts lines as it discards read input and keeps one entry per script; the source is not kept.
+
 ## 6. Differences from `Document.Parse`
 
 - Not built: source ranges, parse errors, fragment parsing, the lossless writer (a working document has no source).

@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- The `font` shorthand with a percentage size (`font: 100%/1.5 serif`) was dropped whole: the percentage was read as a `font-stretch`, which the shorthand takes only as a keyword.
+
 ## [1.12.0] - 2026-12-23
 
 ### Added

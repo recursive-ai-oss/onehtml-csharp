@@ -178,6 +178,11 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   and `-webkit-device-pixel-ratio`, with its `-webkit-min-device-pixel-ratio` and `-webkit-max-device-pixel-ratio` forms (Compatibility Standard
   section 2.1.1; the value is a `<number>`, and the canonical text keeps the vendor spelling), and
   `-webkit-transform-3d` (Compatibility Standard; `0` or `1`, no `min-`/`max-` forms; it is true, and the unprefixed `transform-3d` is unknown). Other names, and values outside a feature's grammar, are unknown.
+- A length in a feature value is resolved against the initial values (Media Queries 4 section 1.3): `em`, `rem` and the other font-relative units use
+  the 16px initial font size, whatever the document's styles say. Viewport units (`vw`, `vh`, `vi`, `vb`, `vmin`, `vmax` and their `s`, `l` and `d`
+  forms) use the width and height the query is evaluated with, all three forms alike, with a horizontal writing mode; container units, which have no
+  container here, are the same as the small viewport's. They are resolved at each evaluation, so one parsed `MediaQueryList` answers for any viewport.
+  The canonical text keeps the value as written.
 - `overflow-inline` is `scroll` on screen and `none` in print (Media Queries 4 section 6.2: paged media have no inline overflow); `overflow-block` is `paged` in print.
 - `@container` queries are parsed as at-rules and are not evaluated (they need layout).
 

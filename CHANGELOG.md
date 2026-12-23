@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-23
+
 ### Added
 
 - **Chrome's parts of form controls:** `PseudoElementKind.WebkitColorSwatchWrapper`, `WebkitColorSwatch`, `WebkitInnerSpinButton` and `WebkitSearchCancelButton`, with Chrome's default styles; the swatch's `background-color` is the input's value. `::-webkit-file-upload-button` is `::file-selector-button`.

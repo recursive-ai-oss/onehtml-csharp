@@ -15,7 +15,8 @@ public sealed class ParseOptions
     /// <summary>
     /// Whether scripting counts as enabled for the parser (the "scripting flag"). It decides how <c>noscript</c> is
     /// parsed: as raw text when enabled, as markup when disabled. The library never runs script; the default is
-    /// <see langword="false"/>, which keeps the content of <c>noscript</c> in the tree.
+    /// <see langword="false"/>, which keeps the content of <c>noscript</c> in the tree. What <c>@media (scripting)</c>
+    /// answers is set separately, by <see cref="Css.MediaFeatures.Scripting"/>.
     /// </summary>
     public bool ScriptingEnabled { get; init; }
 

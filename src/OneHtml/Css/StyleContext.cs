@@ -150,8 +150,20 @@ public sealed record MediaFeatures
     /// <summary>Bits per color component (<c>color</c>); 8 by default, 0 for a monochrome device.</summary>
     public int ColorBits { get; init; } = 8;
 
-    /// <summary><c>scripting</c>: always <c>none</c>, because the library never runs script (it says so in <see cref="Scripting"/>).</summary>
-    public string Scripting { get; } = "none";
+    /// <summary><c>scripting</c> (Media Queries 5): <c>none</c> (the default, because the library runs no script), <c>initial-only</c> or <c>enabled</c>.
+    /// A host that runs scripts sets it, so that <c>(scripting: none)</c> rules stop applying.</summary>
+    /// <remarks>
+    /// <c>(scripting)</c> alone is true for <c>initial-only</c> and <c>enabled</c>, so both also get the user-agent rule that hides <c>noscript</c>.
+    /// The keyword is matched ASCII case-insensitively and reads back in lowercase; any other value, null included, is taken as <c>none</c>.
+    /// This affects style only: how <c>noscript</c> content is parsed is <see cref="ParseOptions.ScriptingEnabled"/>, which is set separately.
+    /// </remarks>
+    public string Scripting
+    {
+        get => _scripting;
+        init => _scripting = value?.AsciiLower() switch { "enabled" => "enabled", "initial-only" => "initial-only", _ => "none" };
+    }
+
+    private readonly string _scripting = "none";
 }
 
 /// <summary>How the focused element received focus; it decides <c>:focus-visible</c> (HTML 4.16.3 and Selectors 4 §10.3).</summary>

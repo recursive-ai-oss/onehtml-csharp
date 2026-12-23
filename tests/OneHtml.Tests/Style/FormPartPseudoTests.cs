@@ -42,11 +42,11 @@ public class FormPartPseudoTests
         Assert.Equal(expected, Read("", kind, property));
 
     [Fact]
-    public void The_color_input_itself_has_Chromes_size_until_an_author_says_auto()
+    public void The_color_input_itself_has_only_an_authors_size()
     {
-        (Document doc, DocumentStyles styles) = Load("#u{height:auto}", "<input type=color id=t><input type=color id=u>");
-        Assert.Equal(("50px", "27px"), (styles.GetStyle(doc.GetElementById("t")).GetComputedValue("width"), styles.GetStyle(doc.GetElementById("t")).GetComputedValue("height")));
-        Assert.Equal("auto", styles.GetStyle(doc.GetElementById("u")).GetComputedValue("height"));
+        (Document doc, DocumentStyles styles) = Load("#u{height:30px}", "<input type=color id=t><input type=color id=u>");
+        Assert.Equal(("auto", "auto"), (styles.GetStyle(doc.GetElementById("t")).GetComputedValue("width"), styles.GetStyle(doc.GetElementById("t")).GetComputedValue("height")));
+        Assert.Equal("30px", styles.GetStyle(doc.GetElementById("u")).GetComputedValue("height"));
     }
 
     [Theory]

@@ -1154,8 +1154,8 @@ Chrome's `-webkit-` pseudo-elements for parts of these controls; they have no st
 | `WebkitInnerSpinButton` | `::-webkit-inner-spin-button` | `input type=number` | `display: block; appearance: auto; align-self: stretch; flex-shrink: 0; width: 15px; min-width: 15px; opacity: 0; pointer-events: none; cursor: default` |
 | `WebkitSearchCancelButton` | `::-webkit-search-cancel-button` | `input type=search` | `display: block; appearance: auto; flex-shrink: 0; width: 9px; height: 9px; margin-inline: 1px 3px; opacity: 0; pointer-events: none; user-select: none !important; cursor: default` |
 
-- The swatch inherits from the wrapper, which inherits from the input. The `input` itself is `50px` by `27px`; an author's `height: auto`
-  leaves the height to the parts.
+- The swatch inherits from the wrapper, which inherits from the input. The `input` itself has no size in the user-agent
+  sheet, where Chrome gives it `50px` by `27px`: like the inner size of other controls, that is the renderer's, which can then tell an author's size from the default.
 - Two things come from the control's value, as if written in the part's own `style` attribute, so they beat normal author declarations and lose to
   `!important` ones: the swatch's `background-color` (the value read as any CSS color without its alpha, else black) and, while a search field is
   empty, the cancel button's `opacity: 0; pointer-events: none`. The value is the one in `FormStateOverrides`, else the `value` attribute.

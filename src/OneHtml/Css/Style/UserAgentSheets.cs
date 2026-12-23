@@ -34,7 +34,7 @@ internal static class UserAgentSheets
         input:is([type=button i], [type=submit i], [type=reset i]), button { background-color: rgb(239, 239, 239); border: 2px outset rgb(0, 0, 0); padding: 1px 6px; text-align: center; }
         input:is([type=button i], [type=submit i], [type=reset i]) { white-space: pre; }
         input:is([type=button i], [type=submit i], [type=reset i], [type=color i]) { overflow: clip; }
-        input[type=color i] { width: 50px; height: 27px; background-color: rgb(239, 239, 239); border: 1px solid rgb(0, 0, 0); padding: 1px 2px; }
+        input[type=color i] { background-color: rgb(239, 239, 239); border: 1px solid rgb(0, 0, 0); padding: 1px 2px; }
         input[type=checkbox i] { margin: 3px 3px 3px 4px; }
         input[type=radio i] { margin: 3px 3px 0 5px; border-top-left-radius: 50%; border-top-right-radius: 50%; border-bottom-right-radius: 50%; border-bottom-left-radius: 50%; }
         input[type=range i] { background-color: rgb(255, 255, 255); color: rgb(157, 150, 142); margin: 2px; }

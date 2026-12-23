@@ -314,6 +314,17 @@ internal sealed class LayerTree
 }
 
 /// <summary>One style rule, or one run of declarations of a rule with nested rules, or an element's inline style or hints: the unit the cascade orders.</summary>
+/// <summary>The kinds of declaration a rule holds (<see cref="StyleRule.Contents"/>).</summary>
+[Flags]
+internal enum RuleContents
+{
+    Known = 1,
+    Standard = 2,
+    Custom = 4,
+    CustomAttr = 8,
+    Content = 16,
+}
+
 internal sealed class StyleRule
 {
     private ParsedDeclaration[]? _parsed;
@@ -379,6 +390,41 @@ internal sealed class StyleRule
 
         return true;
     }
+
+    private int _contents;
+
+    /// <summary>What <see cref="Parsed"/> declares, so that a cascade can tell without reading it; found on first use.</summary>
+    public RuleContents Contents
+    {
+        get
+        {
+            int known = Volatile.Read(ref _contents);
+            if (known == 0)
+            {
+                var found = RuleContents.Known;
+                foreach (ParsedDeclaration d in Parsed)
+                {
+                    foreach (StyleValue v in d.Values)
+                    {
+                        if (v.CustomName is null)
+                        {
+                            found |= v.PropertyId == ContentId ? RuleContents.Standard | RuleContents.Content : RuleContents.Standard;
+                        }
+                        else
+                        {
+                            found |= v.NeedsAttrs ? RuleContents.Custom | RuleContents.CustomAttr : RuleContents.Custom;
+                                                    }
+                    }
+                }
+
+                Volatile.Write(ref _contents, known = (int)found);
+            }
+
+            return (RuleContents)known;
+        }
+    }
+
+    private static readonly int ContentId = PropertyIds.Get("content");
 
     /// <summary>The declarations, validated and expanded to longhands; built on first use.</summary>
     public ParsedDeclaration[] Parsed

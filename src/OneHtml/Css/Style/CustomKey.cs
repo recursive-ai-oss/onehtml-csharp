@@ -14,19 +14,12 @@ internal readonly struct CustomKey : IEquatable<CustomKey>
     private readonly StyleValue[] _values;
     private readonly int _hash;
 
-    public CustomKey(CustomProps inherited, string[] names, StyleValue[] values)
+    public CustomKey(CustomProps inherited, string[] names, StyleValue[] values, int valuesHash)
     {
         _inherited = inherited;
         _names = names;
         _values = values;
-        var hash = new HashCode();
-        hash.Add(RuntimeHelpers.GetHashCode(inherited));
-        foreach (StyleValue v in values)
-        {
-            hash.Add(RuntimeHelpers.GetHashCode(v));
-        }
-
-        _hash = hash.ToHashCode();
+        _hash = HashCode.Combine(RuntimeHelpers.GetHashCode(inherited), valuesHash);
     }
 
     public bool Equals(CustomKey other)
@@ -34,6 +27,11 @@ internal readonly struct CustomKey : IEquatable<CustomKey>
         if (_hash != other._hash || !ReferenceEquals(_inherited, other._inherited) || _values.Length != other._values.Length)
         {
             return false;
+        }
+
+        if (ReferenceEquals(_values, other._values) && ReferenceEquals(_names, other._names))
+        {
+            return true;
         }
 
         for (int i = 0; i < _values.Length; i++)

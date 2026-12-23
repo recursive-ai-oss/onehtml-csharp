@@ -613,6 +613,58 @@ public sealed class DocumentStyles
 
     private PseudoStyleCache LocalPseudo() => LazyInitializer.EnsureInitialized(ref _pseudoLocal)!;
 
+    /// <summary>
+    /// Whether the element generates a <c>::before</c> or <c>::after</c> box: whether <see cref="GetPseudoStyle(Node, PseudoElementKind)"/> gives a
+    /// style whose <see cref="ComputedStyle.Content"/> is neither <c>normal</c> nor <c>none</c>. When no matching rule declares <c>content</c>
+    /// the answer is found without computing that style, so ask this before asking for the style: most pages match many elements with
+    /// <c>*, ::before, ::after</c> and give few of them a box. When the answer is true the style is computed and kept, and asking for it next is a
+    /// look-up.
+    /// <para>
+    /// Only <c>content</c> decides. A box counts even when its own or its element's <c>display</c> is <c>none</c>, when the content is an empty
+    /// string, and on elements that a renderer draws without their generated boxes (replaced elements, form controls); those are the
+    /// renderer's to leave out. A value that reads as <c>normal</c> once <c>var()</c>, <c>inherit</c> or <c>revert</c> are applied is no box.
+    /// </para>
+    /// </summary>
+    /// <param name="element">An element of <see cref="Document"/>.</param>
+    /// <param name="kind"><see cref="PseudoElementKind.Before"/> or <see cref="PseudoElementKind.After"/>.</param>
+    /// <exception cref="ArgumentException">The node is not an element of this document.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The kind is neither <c>::before</c> nor <c>::after</c>.</exception>
+    public bool HasGeneratedContent(Node element, PseudoElementKind kind)
+    {
+        if (element.IsNull || !ReferenceEquals(element.Document, _doc) || !element.IsElement)
+        {
+            throw new ArgumentException("The node is not an element of this document.", nameof(element));
+        }
+
+        PseudoNames.CheckGenerated(kind);
+        if (_engine.NoRuleStyles(kind))
+        {
+            return false;
+        }
+
+        long key = PseudoNames.Key(element.Index, kind);
+        PseudoStyleCache? own = Volatile.Read(ref _pseudoLocal);
+        if (_pseudo.TryGetValue(key, out ComputedStyle? style) || (own is not null && own.TryGetValue(key, out style)))
+        {
+            return PseudoNames.MakesBox(style);
+        }
+
+        if (_pseudo.IsBoxless(key) || (own is not null && own.IsBoxless(key)))
+        {
+            return false;
+        }
+
+        ComputedStyle? built = _engine.ComputeGeneratedBox(element, PseudoNames.Of(kind), StyleOf(element.Index), _match, out bool contextual, out bool boxless);
+        PseudoStyleCache cache = contextual ? LocalPseudo() : _pseudo;
+        if (boxless)
+        {
+            cache.MarkBoxless(key);
+            return false;
+        }
+
+        return PseudoNames.MakesBox(cache.GetOrAdd(key, built));
+    }
+
     // For live styles, which start from what this view holds.
     internal PseudoStyleCache CarriedPseudoStyles => _pseudo;
 

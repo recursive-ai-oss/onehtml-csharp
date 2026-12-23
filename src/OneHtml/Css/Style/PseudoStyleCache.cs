@@ -9,13 +9,21 @@ namespace RecursiveAI.OneHtml.Css;
 /// <summary>
 /// The computed styles of generated boxes and highlights, keyed by <see cref="PseudoNames.Key"/>. Most elements have no style for most
 /// pseudo-elements, and a page asks about every kind of every element, so the answer "none" is held as one bit per element and kind
-/// instead of a dictionary entry. Present styles stay in a dictionary. Safe for concurrent use.
+/// instead of a dictionary entry. Present styles stay in a dictionary. A second set of bits holds the answer "no box" for generated boxes
+/// whose style was never computed. Safe for concurrent use.
 /// </summary>
 internal sealed class PseudoStyleCache
 {
     private const int KindCount = 64;
     private readonly ConcurrentDictionary<long, ComputedStyle> _present = new();
     private readonly long[]?[] _absent = new long[]?[KindCount];
+    private readonly long[]?[] _boxless = new long[]?[KindCount];
+
+    /// <summary>Whether the key was recorded as generating no box, its style not computed.</summary>
+    public bool IsBoxless(long key) => IsSet(_boxless, key);
+
+    /// <summary>Records that the key generates no box. It says nothing about the style, so <see cref="TryGetValue"/> does not answer for it.</summary>
+    public void MarkBoxless(long key) => Set(_boxless, key);
 
     /// <summary>Looks up a key; true when a style or a recorded absence is held, with a null style for the absence.</summary>
     public bool TryGetValue(long key, out ComputedStyle? style)
@@ -27,7 +35,7 @@ internal sealed class PseudoStyleCache
         }
 
         style = null;
-        return IsAbsent(key);
+        return IsSet(_absent, key);
     }
 
     /// <summary>Stores a style (or an absence for null) unless one is already held, and returns what is held.</summary>
@@ -43,7 +51,7 @@ internal sealed class PseudoStyleCache
             return held;
         }
 
-        MarkAbsent(key);
+        Set(_absent, key);
         return null;
     }
 
@@ -88,85 +96,92 @@ internal sealed class PseudoStyleCache
             }
         }
 
-        for (int kind = 0; kind < KindCount; kind++)
-        {
-            long[]? words = Volatile.Read(ref _absent[kind]);
-            if (words is null)
-            {
-                continue;
-            }
+        CarryBits(_absent, carried._absent);
+        CarryBits(_boxless, carried._boxless);
+        return carried;
 
-            if (oldToNew is null && keep is null)
+        void CarryBits(long[]?[] from, long[]?[] to)
+        {
+            for (int kind = 0; kind < KindCount; kind++)
             {
-                long[] copy = (long[])words.Clone();
-                for (int w = Math.Min(copy.Length, dropped.Length) - 1; w >= 0; w--)
+                long[]? words = Volatile.Read(ref from[kind]);
+                if (words is null)
                 {
-                    copy[w] &= ~dropped[w];
+                    continue;
                 }
 
-                carried._absent[kind] = copy;
-                continue;
-            }
-
-            for (int w = 0; w < words.Length; w++)
-            {
-                for (ulong bits = (ulong)Volatile.Read(ref words[w]); bits != 0; bits &= bits - 1)
+                if (oldToNew is null && keep is null)
                 {
-                    long element = ((long)w << 6) + BitOperations.TrailingZeroCount(bits);
-                    if (Stays(ref element))
+                    long[] copy = (long[])words.Clone();
+                    for (int w = Math.Min(copy.Length, dropped.Length) - 1; w >= 0; w--)
                     {
-                        carried.MarkAbsent((element << 6) | (uint)kind);
+                        copy[w] &= ~dropped[w];
+                    }
+
+                    to[kind] = copy;
+                    continue;
+                }
+
+                for (int w = 0; w < words.Length; w++)
+                {
+                    for (ulong bits = (ulong)Volatile.Read(ref words[w]); bits != 0; bits &= bits - 1)
+                    {
+                        long element = ((long)w << 6) + BitOperations.TrailingZeroCount(bits);
+                        if (Stays(ref element))
+                        {
+                            Set(to, (element << 6) | (uint)kind);
+                        }
                     }
                 }
             }
         }
-
-        return carried;
     }
 
     /// <summary>The styles held, by key.</summary>
     public IEnumerable<KeyValuePair<long, ComputedStyle>> Present => _present;
 
     /// <summary>The keys held as having no style.</summary>
-    public IEnumerable<long> Absent
+    public IEnumerable<long> Absent => KeysOf(_absent);
+
+    /// <summary>The keys held as generating no box.</summary>
+    public IEnumerable<long> Boxless => KeysOf(_boxless);
+
+    private static IEnumerable<long> KeysOf(long[]?[] sets)
     {
-        get
+        for (int kind = 0; kind < KindCount; kind++)
         {
-            for (int kind = 0; kind < KindCount; kind++)
+            long[]? words = Volatile.Read(ref sets[kind]);
+            for (int w = 0; words is not null && w < words.Length; w++)
             {
-                long[]? words = Volatile.Read(ref _absent[kind]);
-                for (int w = 0; words is not null && w < words.Length; w++)
+                for (ulong bits = (ulong)Volatile.Read(ref words[w]); bits != 0; bits &= bits - 1)
                 {
-                    for (ulong bits = (ulong)Volatile.Read(ref words[w]); bits != 0; bits &= bits - 1)
-                    {
-                        yield return ((((long)w << 6) + BitOperations.TrailingZeroCount(bits)) << 6) | (uint)kind;
-                    }
+                    yield return ((((long)w << 6) + BitOperations.TrailingZeroCount(bits)) << 6) | (uint)kind;
                 }
             }
         }
     }
 
-    private bool IsAbsent(long key)
+    private static bool IsSet(long[]?[] sets, long key)
     {
-        long[]? words = Volatile.Read(ref _absent[(int)(key & (KindCount - 1))]);
+        long[]? words = Volatile.Read(ref sets[(int)(key & (KindCount - 1))]);
         long element = key >> 6;
         long w = element >> 6;
         return words is not null && w < words.Length && (Volatile.Read(ref words[w]) & (1L << (int)(element & 63))) != 0;
     }
 
-    private void MarkAbsent(long key)
+    private static void Set(long[]?[] sets, long key)
     {
         int kind = (int)(key & (KindCount - 1));
         long element = key >> 6;
         int w = checked((int)(element >> 6));
         while (true)
         {
-            long[]? words = Volatile.Read(ref _absent[kind]);
+            long[]? words = Volatile.Read(ref sets[kind]);
             if (words is not null && w < words.Length)
             {
                 Interlocked.Or(ref words[w], 1L << (int)(element & 63));
                 // A concurrent grow may have copied the array before the bit landed; check the array now current holds it.
-                if (ReferenceEquals(Volatile.Read(ref _absent[kind]), words))
+                if (ReferenceEquals(Volatile.Read(ref sets[kind]), words))
                 {
                     return;
                 }
@@ -177,7 +192,7 @@ internal sealed class PseudoStyleCache
             int size = Math.Max(w + 1, words is null ? 16 : words.Length * 2);
             var bigger = new long[size];
             words?.CopyTo(bigger, 0);
-            Interlocked.CompareExchange(ref _absent[kind], bigger, words);
+            Interlocked.CompareExchange(ref sets[kind], bigger, words);
         }
     }
 }

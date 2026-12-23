@@ -410,6 +410,10 @@ properties, by the parent's set and the winning declarations. The first two stay
 scheme. Each cache holds a few thousand entries at most and is emptied when full. Separately, a parsed style sheet or
 value remembers the `font-family` lists read from it. None of this changes a computed value.
 
+**Custom properties of the same rules.** The custom properties an element or pseudo-element is given follow from which rules declare
+them and at what specificity. That result is kept and used again, so a framework's hundred declarations on `*, ::before, ::after` are
+not ranked and sorted for every element. Declarations that read `attr()` and values the caller supplies are cascaded every time.
+
 ## The style table
 
 Styles are immutable and shared. The key of a style is the parent style object plus the identities of the winning
@@ -469,7 +473,15 @@ does not count: a class can arrive on an ancestor, or the element can move under
 container's size does.
 Nothing is carried when the style sheets are gathered again, the media features, registered properties or default font change, or the
 restyle recomputes everything. Highlights, markers of generated boxes, slider thumbs and fills, column scroll markers and scroll buttons
-are always computed by the view asked. What is read is the same either way.
+are always computed by the view asked. What is read is the same either way. The "no box" answers of `HasGeneratedContent` that were
+found without computing a style are carried on the same terms.
+
+**Whether there is a generated box.** `HasGeneratedContent(element, kind)`, on `DocumentStyles` and `LiveDocumentStyles`, takes
+`::before` or `::after` and is true exactly when `GetPseudoStyle` gives a style whose `content` is neither `normal` nor `none`.
+Only `content` decides (CSS Pseudo-Elements 4 section 4.1): `display: none` on the element or the box, an empty string, and elements a
+renderer draws without generated boxes are left to the caller. `content` does not inherit, so when no matching rule declares it (or
+`all`), the answer is no and no style is computed; otherwise the style is computed and kept, and `GetPseudoStyle` then reads it
+without matching again.
 
 When only the focused element differs, the matching is bounded instead of run over the page. Each compound of a rule that reads
 focus is an anchor; a selector's match can change only where an anchor compound matches differently, and from there only

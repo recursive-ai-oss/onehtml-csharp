@@ -217,6 +217,17 @@ internal static class PseudoNames
     public static bool InTopLayer(Node element, SelectorMatchOptions? options) =>
         options?.State?.FormState is { } f && (f.GetPopoverOpen(element) is true || f.GetModal(element) is true);
 
+    /// <summary>Whether a <c>::before</c> or <c>::after</c> with this style, or none, has a box (CSS Pseudo-Elements 4 section 4.1).</summary>
+    public static bool MakesBox(ComputedStyle? style) => style?.Content is { IsNone: false, IsNormal: false };
+
+    public static void CheckGenerated(PseudoElementKind kind)
+    {
+        if (kind is not (PseudoElementKind.Before or PseudoElementKind.After))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Only ::before and ::after are asked about.");
+        }
+    }
+
     public static long Key(int elementIndex, PseudoElementKind kind) => ((long)elementIndex << 6) | (long)kind;
 
     /// <summary>

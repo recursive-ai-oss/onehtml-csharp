@@ -22,20 +22,25 @@ internal readonly record struct FocusAnchor(ComplexSelector Selector, Compound C
 /// <summary>Rules bucketed by the id, class or type of their rightmost compound (the usual right-to-left cascade index).</summary>
 internal sealed class RuleIndex
 {
-    private readonly Dictionary<string, List<RuleSel>> _byId = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<RuleSel>> _byClass = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<RuleSel>> _byTag = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<RuleSel>> _byAttribute = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<RuleSel>> _byId;
+    private readonly Dictionary<string, List<RuleSel>> _byClass;
+    private readonly Dictionary<string, List<RuleSel>> _byTag;
+    private readonly Dictionary<string, List<RuleSel>> _byAttribute;
     private readonly List<RuleSel> _generic = [];
     private readonly bool _quirks;
 
     // Rules shared by every document (the user-agent sheet's), consulted first so candidates stay in rule order.
     private readonly RuleIndex? _base;
 
-    public RuleIndex(bool quirks, RuleIndex? shared = null)
+    // "like" is the index this one replaces, if any: its sizes are the ones to start with.
+    public RuleIndex(bool quirks, RuleIndex? shared = null, RuleIndex? like = null)
     {
         _quirks = quirks;
         _base = shared;
+        _byId = new(like?._byId.Count ?? 0, StringComparer.Ordinal);
+        _byClass = new(like?._byClass.Count ?? 0, StringComparer.Ordinal);
+        _byTag = new(like?._byTag.Count ?? 0, StringComparer.Ordinal);
+        _byAttribute = new(like?._byAttribute.Count ?? 0, StringComparer.Ordinal);
     }
 
     public int Count => OwnCount + (_base?.Count ?? 0);
@@ -410,6 +415,36 @@ internal sealed class RuleDatabase
 
     /// <summary>Every <c>@keyframes</c> rule that applies, in document order.</summary>
     public readonly List<KeyframeEntry> KeyframeEntries = [];
+
+    /// <summary>Each media query list the gather asked, once, with its answer.</summary>
+    public readonly Dictionary<MediaQueryList, bool> MediaAnswers = [];
+
+    /// <summary>What chose the user-agent rules.</summary>
+    public (bool Scripting, bool ForcedColors) UserAgentMedia;
+
+    private MediaDependencies? _mediaDependencies;
+
+    /// <summary>What the styles read of the media features besides the queries. Found on the first change of media.</summary>
+    public MediaDependencies MediaDependencies => _mediaDependencies ??= MediaDependencies.Of(this);
+
+    /// <summary>True when a gather under these features would take the same rules: every query it asked answers as it did.</summary>
+    public bool AnswersAlike(MediaFeatures media)
+    {
+        if (UserAgentMedia != (media.Scripting != "none", media.ForcedColors))
+        {
+            return false;
+        }
+
+        foreach ((MediaQueryList query, bool answer) in MediaAnswers)
+        {
+            if (query.Matches(media) != answer)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>The registrations of valid <c>@property</c> rules by name; of several rules for one name, the last.</summary>
     public readonly Dictionary<string, RegisteredProperty> PropertyRules = new(StringComparer.Ordinal);
@@ -804,7 +839,26 @@ internal sealed class RuleGatherer
 
         /// <summary>The condition of the innermost enclosing <c>@container</c> rule.</summary>
         public ContainerCondition? Container;
+
+        // A gather opens a frame for every style rule, so a finished one is used again.
+        public void Clear()
+        {
+            Kind = default;
+            Children = default;
+            Sheet = null!;
+            Layer = 0;
+            ParentText = null;
+            ParentList = null;
+            ParentRule = default;
+            Run = null;
+            SawNonImport = false;
+            Container = null;
+        }
     }
+
+    private readonly Stack<Frame> _spareFrames = new();
+
+    private Frame TakeFrame() => _spareFrames.TryPop(out Frame? spare) ? spare : new Frame();
 
     private readonly Dictionary<int, int> _carriedIds = [];
     private RuleDatabase? _before;
@@ -840,8 +894,10 @@ internal sealed class RuleGatherer
     {
         _db.Quirks = _doc.Mode == QuirksMode.Quirks;
         _db.ParseLimits = ParseLimits;
+        _db.UserAgentMedia = (_ctx.Media.Scripting != "none", _ctx.Media.ForcedColors);
         _earlierRules = _before is not null && _before.Quirks == _db.Quirks ? new EarlierRules(_before) : null;
         _baseUrl = ResolveBase();
+        _db.Rules.EnsureCapacity(_before?.Rules.Count ?? 0);
         var frames = new Stack<Frame>();
 
         if (_opts.IncludeUserAgentSheet)
@@ -925,6 +981,16 @@ internal sealed class RuleGatherer
         }
 
         return documentUrl;
+    }
+
+    private bool Applies(MediaQueryList query)
+    {
+        if (!_db.MediaAnswers.TryGetValue(query, out bool answer))
+        {
+            _db.MediaAnswers[query] = answer = query.Matches(_ctx.Media);
+        }
+
+        return answer;
     }
 
     private static string? ResolveUrl(string? baseUrl, string href)
@@ -1107,7 +1173,7 @@ internal sealed class RuleGatherer
                 continue;
             }
 
-            if (cs.Media is { Length: > 0 } media && !MediaQueryList.Parse(media).Matches(_ctx.Media))
+            if (cs.Media is { Length: > 0 } media && !Applies(MediaQueryList.Parse(media)))
             {
                 continue;
             }
@@ -1141,7 +1207,7 @@ internal sealed class RuleGatherer
             return false;
         }
 
-        if (e.GetAttribute("media") is { } media && !MediaQueryList.Parse(media).Matches(_ctx.Media))
+        if (e.GetAttribute("media") is { } media && !Applies(MediaQueryList.Parse(media)))
         {
             return false;
         }
@@ -1349,7 +1415,12 @@ internal sealed class RuleGatherer
             sc.Selectors = new SelectorParseOptions { Namespaces = ns };
         }
 
-        frames.Push(new Frame { Kind = FrameKind.Sheet, Children = sheet.Rules.GetEnumerator(), Sheet = sc, Layer = layer });
+        Frame frame = TakeFrame();
+        frame.Kind = FrameKind.Sheet;
+        frame.Children = sheet.Rules.GetEnumerator();
+        frame.Sheet = sc;
+        frame.Layer = layer;
+        frames.Push(frame);
     }
 
     private void Drain(Stack<Frame> frames)
@@ -1360,7 +1431,8 @@ internal sealed class RuleGatherer
             if (!f.Children.MoveNext())
             {
                 Flush(f);
-                frames.Pop();
+                frames.Pop().Clear();
+                _spareFrames.Push(f);
                 continue;
             }
 
@@ -1473,17 +1545,15 @@ internal sealed class RuleGatherer
             _db.UnlistedPreludes[n] = parsed;
         }
 
-        var body = new Frame
-        {
-            Kind = FrameKind.Body,
-            Children = n.Children.GetEnumerator(),
-            Sheet = f.Sheet,
-            Layer = f.Layer,
-            ParentText = text,
-            ParentList = list,
-            ParentRule = n,
-            Container = f.Container,
-        };
+        Frame body = TakeFrame();
+        body.Kind = FrameKind.Body;
+        body.Children = n.Children.GetEnumerator();
+        body.Sheet = f.Sheet;
+        body.Layer = f.Layer;
+        body.ParentText = text;
+        body.ParentList = list;
+        body.ParentRule = n;
+        body.Container = f.Container;
         frames.Push(body);
         return true;
     }
@@ -1710,7 +1780,7 @@ internal sealed class RuleGatherer
             case AtRuleKind.Media:
                 // A rule without its block is invalid and dropped, which leaves the @import prelude open; the same for every at-rule below.
                 f.SawNonImport |= n.HasBlock;
-                if (n.HasBlock && MediaQueryList.Parse(n.Prelude.Trimmed()).Matches(_ctx.Media))
+                if (n.HasBlock && Applies(f.Sheet.Sheet.MediaOf(n)))
                 {
                     PushGroup(frames, f, n, f.Layer);
                 }
@@ -1886,17 +1956,16 @@ internal sealed class RuleGatherer
     private void PushGroup(Stack<Frame> frames, Frame f, CssNode n, int layer, ContainerCondition? container = null)
     {
         Flush(f);
-        frames.Push(new Frame
-        {
-            Kind = FrameKind.Group,
-            Children = n.Children.GetEnumerator(),
-            Sheet = f.Sheet,
-            Layer = layer,
-            ParentText = f.ParentText,
-            ParentList = f.ParentList,
-            ParentRule = f.ParentRule,
-            Container = container ?? f.Container,
-        });
+        Frame group = TakeFrame();
+        group.Kind = FrameKind.Group;
+        group.Children = n.Children.GetEnumerator();
+        group.Sheet = f.Sheet;
+        group.Layer = layer;
+        group.ParentText = f.ParentText;
+        group.ParentList = f.ParentList;
+        group.ParentRule = f.ParentRule;
+        group.Container = container ?? f.Container;
+        frames.Push(group);
     }
 
     // CSS Conditional 5 §5.4: `@container <container-condition>#`. A rule with an invalid condition is dropped. The rules inside apply to the elements
@@ -1992,7 +2061,7 @@ internal sealed class RuleGatherer
             }
         }
 
-        if (!ir.MediaRange.IsEmpty && !MediaQueryList.Parse(ir.MediaText).Matches(_ctx.Media))
+        if (!ir.MediaRange.IsEmpty && !Applies(MediaQueryList.Parse(ir.MediaText)))
         {
             return;
         }
@@ -2054,8 +2123,8 @@ internal sealed class RuleGatherer
     {
         RuleDatabase? sh = _db.Shared;
         int first = sh?.Rules.Count ?? 0;
-        var all = new RuleIndex(_db.Quirks, sh?.Index);
-        var dynamic = new RuleIndex(_db.Quirks, sh?.DynamicIndex);
+        var all = new RuleIndex(_db.Quirks, sh?.Index, _before?.Index);
+        var dynamic = new RuleIndex(_db.Quirks, sh?.DynamicIndex, _before?.DynamicIndex);
         var nested = new RuleIndex(_db.Quirks, sh?.NestedReachIndex);
         List<FocusAnchor>? focusAnchors = sh is null ? [] : [.. sh.FocusAnchors!];
         if (sh is not null)

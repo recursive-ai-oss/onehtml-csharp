@@ -1039,6 +1039,9 @@ internal sealed class StyleEngine
         return t.Hints[i];
     }
 
+    /// <summary>The declarations an element brings itself: its presentational hints and its style attribute.</summary>
+    internal (StyleRule? Hints, StyleRule? Style) OwnRules(Node el) => (HintRule(el), StyleAttributeRule(el));
+
     private StyleRule? StyleAttributeRule(Node el)
     {
         InlineRules t = InlineFor(el.Document!);

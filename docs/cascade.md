@@ -583,6 +583,10 @@ that moved reaches what its rules match.
 
 ### Invalidation sets
 
+A rule set is gathered again after every style sheet change, so the sets are built when first needed, in two halves: those of
+classes, ids and attribute names, which take every selector, and those of `:empty`, state pseudo-classes and `:has()`, which
+take only the selectors that use one and are all a change of the tree alone asks for.
+
 For each class, id and attribute name that selectors read, the engine keeps the selectors that read it, grouped by how far
 from the element that has the feature their subjects can be. Selectors match from right to left, so the reach follows the
 combinators to the right of the compound that reads the feature:
@@ -632,6 +636,25 @@ is still there, each host is in the same tree and the trees keep their order, th
 roots are noted. Otherwise the sheets are gathered again: each shadow tree keeps a number of its own across restyles (styles remember
 it for tree-scoped `@keyframes`, CSS Scoping 1 section 3.5) and equal `style` texts are not parsed again. Either way the elements
 restyled are those the change reaches, as in any document.
+
+### A change of media features
+
+`styles.WithContext(context)` under other `Media` equals `DocumentStyles.Create` under that context. No sheet is parsed again.
+A rule set depends on the media features only through the answers to its media queries (`@media`, `@import` and the `media`
+attributes) and, for the user-agent sheet, `scripting` and forced colors. While those answer as before the rules are kept as
+they are and the resolver is not asked; otherwise the sheets are gathered again and compared as after a sheet change.
+
+Beyond the queries, computed styles read the viewport's width and height (viewport and container length units, and any
+`attr()` or `env()`, which can stand for one) and the preferred color scheme (by elements whose `color-scheme` names both
+schemes or has a function).
+The elements recomputed are those matched by a removed or added rule, those matched by a rule or carrying a `style` or SVG
+attribute that reads what changed, and what inheritance carries below them. The test reads the tokens the cascade reads and can only err
+towards recomputing. `ChangedElements` lists the elements whose style object was replaced; pseudo-element, scrollbar and
+highlight styles are computed again by every view and are not listed.
+
+Everything is recomputed, over the kept parses, when registered properties, the default font or the layer order change, when
+the interaction or form state changes at the same time, or when the size or scheme that changed is read by a `@keyframes`
+rule, a registered initial value or a `:host`, `::slotted()` or `::part()` rule.
 
 ### From an edit result
 

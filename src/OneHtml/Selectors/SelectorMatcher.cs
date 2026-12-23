@@ -51,7 +51,8 @@ internal ref struct MatchCtx
     public int Steps;
     public bool UseMemo;
     public HashSet<(int Selector, int Compound, int Element)>? Failed;
-    public Dictionary<ComplexSelector, HasMarking>? HasMarks;
+    public Dictionary<ComplexSelector, ulong[]>? HasMarks;
+    public HashSet<ComplexSelector>? StaleHasMarks;
 
     /// <summary>See <see cref="SelectorBulkCache.HasWalked"/>.</summary>
     public Dictionary<ComplexSelector, int>? HasWalked;
@@ -246,6 +247,7 @@ internal static class SelectorMatcher
         {
             c.HasMarks = cache.HasMarks;
             c.HasWalked = cache.HasWalked;
+            c.StaleHasMarks = cache.StaleHasMarks;
             c.NthCaches = cache.Nth;
             c.LogicalMemo = cache.Logical;
         }
@@ -1943,12 +1945,8 @@ internal static class SelectorMatcher
             {
                 // One pass over the tree marks every element that has a match; each :has() test is then a bit lookup,
                 // so a deep tree costs linear time rather than a subtree walk per element.
-                Dictionary<ComplexSelector, HasMarking> all = c.HasMarks ??= [];
-
-                // A selector shared by several trees is asked about each of them, and the anchor of a :host() or ::part() rule
-                // is in another tree than the element the match started from.
-                int tree = c.Doc.Shadow.HasRoots ? Node.RootIndex(a, anchor) : c.TreeRoot;
-                if (!all.TryGetValue(rel, out HasMarking? marking) || !marking.Covers(tree))
+                Dictionary<ComplexSelector, ulong[]> all = c.HasMarks ??= [];
+                if (!all.TryGetValue(rel, out ulong[]? marks))
                 {
                     if (c.HasWalked is { } walked && walked.GetValueOrDefault(rel) is int before && before < a.Count)
                     {
@@ -1957,16 +1955,16 @@ internal static class SelectorMatcher
                         return found;
                     }
 
-                    if (marking is null)
-                    {
-                        all[rel] = marking = new HasMarking((a.Count >> 6) + 1);
-                    }
-
-                    BuildHasMarks(ref c, rel, k, marking.Bits, tree);
-                    marking.Add(tree);
+                    marks = BuildHasMarks(ref c, rel, k, null);
+                    all[rel] = marks;
+                }
+                else if (c.StaleHasMarks is { Count: > 0 } stale && stale.Remove(rel))
+                {
+                    // Cleared after an interaction-state change: fill the same array again.
+                    BuildHasMarks(ref c, rel, k, marks);
                 }
 
-                return (marking.Bits[anchor >> 6] & (1UL << (anchor & 63))) != 0;
+                return (marks[anchor >> 6] & (1UL << (anchor & 63))) != 0;
             }
 
             return WalkRelative(ref c, rel.Leading, k, anchor, ref visited);
@@ -2095,8 +2093,29 @@ internal static class SelectorMatcher
         return -1;
     }
 
-    // Marks the elements of one tree; the bits of other trees of the arena stay as they are.
-    private static void BuildHasMarks(ref MatchCtx c, ComplexSelector rel, Compound k, ulong[] marks, int tree)
+    private static ulong[] BuildHasMarks(ref MatchCtx c, ComplexSelector rel, Compound k, ulong[]? reuse)
+    {
+        Arena a = c.A;
+        ulong[] marks = reuse ?? new ulong[(a.Count >> 6) + 1];
+        MarkTree(ref c, rel, k, c.TreeRoot, marks);
+
+        // The marks are kept for the selector, which may serve every tree of the document: a sheet used by the document and by shadow trees,
+        // or a :host() or ::part() rule, whose anchor is in another tree than the element the match started from.
+        if (c.Doc.Shadow.HasRoots)
+        {
+            for (int root = 0; root < a.Count; root++)
+            {
+                if (root != c.TreeRoot && (root == 0 || (a.Kind[root] == (byte)NodeKind.ShadowRoot && a.Aux[root] >= 0)))
+                {
+                    MarkTree(ref c, rel, k, root, marks);
+                }
+            }
+        }
+
+        return marks;
+    }
+
+    private static void MarkTree(ref MatchCtx c, ComplexSelector rel, Compound k, int tree, ulong[] marks)
     {
         Arena a = c.A;
         for (int x = Node.NextPreorder(a, tree, tree); x >= 0; x = Node.NextPreorder(a, x, tree))

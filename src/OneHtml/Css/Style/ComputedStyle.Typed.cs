@@ -252,6 +252,12 @@ public sealed partial class ComputedStyle
 
     internal LengthContext LengthContextFor(double fontSizePx)
     {
+        LengthContext context = ContextWithoutLineHeight(fontSizePx);
+        return context with { LineHeight = InContext(LineHeightPx), RootLineHeight = InContext(Root.LineHeightPx) };
+    }
+
+    private LengthContext ContextWithoutLineHeight(double fontSizePx)
+    {
         ComputedStyle root = Root;
         return WithContainer(Basis.BaseLength with
         {
@@ -301,6 +307,11 @@ public sealed partial class ComputedStyle
                             RootFontSize = st.Parent is null ? 16 : st.Root._fontSize is var r && !double.IsNaN(r) ? r : 16,
                             VerticalWritingMode = (st._mode >> 1) != 0,
                         });
+                        if (v.UsesLineHeightUnit)
+                        {
+                            ctx = st.WithParentLineHeights(ctx);
+                        }
+
                         px = fs.ResolvePx(in ctx);
                     }
                     else

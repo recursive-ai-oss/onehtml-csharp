@@ -290,6 +290,33 @@ public sealed class StyleValue
     private int _usesContainerUnits;
 
     private int _readsDifferently;
+    private int _usesLineHeightUnit;
+
+    /// <summary>True when the value has a length in <c>lh</c> or <c>rlh</c>.</summary>
+    internal bool UsesLineHeightUnit
+    {
+        get
+        {
+            int u = System.Threading.Volatile.Read(ref _usesLineHeightUnit);
+            if (u == 0)
+            {
+                u = 2;
+                TokenRange r = TokenRange.Of(Tokens);
+                for (int i = r.From; i < r.To; i++)
+                {
+                    if (r.Kind(i) == CssTokenKind.Dimension && r.TryUnit(i, out CssUnit unit) && unit is CssUnit.Lh or CssUnit.Rlh)
+                    {
+                        u = 1;
+                        break;
+                    }
+                }
+
+                System.Threading.Volatile.Write(ref _usesLineHeightUnit, u);
+            }
+
+            return u == 1;
+        }
+    }
 
     /// <summary>
     /// True when a child that inherits this text would compute another value from it: a relative length, or a percentage or relative keyword of

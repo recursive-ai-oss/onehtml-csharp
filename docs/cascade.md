@@ -132,6 +132,12 @@ declaration that wins, or `unset`, `revert`, `revert-layer` or `revert-rule` end
 
 Elements whose declarations hold none of these share their inherited values with their children as before.
 
+**`line-height`, `lh` and `rlh`** (CSS Values 4 §6.1.1). The computed line height is a number's multiple of the element's font size, or the pixels of a
+length, percentage or calculation; `GetComputedValue("line-height")` gives that in pixels, or `normal`. `lh` is the computed line height of the element
+and `rlh` that of the root element. In `font-size` and `line-height` themselves both are the parent's (`rlh` the root's), and on the root element those of
+the initial values. A `normal` line height depends on the metrics of the font, which only a renderer has; 1.2 times the font size stands for it.
+A change of `line-height` restyles what inherits from the element, so `lh` and `rlh` lengths below it follow.
+
 **Custom properties** cascade like any property, then resolve per element: `var()` inside custom properties is
 substituted, cycles and references to invalid properties make the property guaranteed-invalid (it is absent, and does not
 fall back to the inherited value), and the results inherit. For other properties `var()` is substituted when the style is
@@ -916,7 +922,7 @@ Deliberate differences from Chrome 156, kept for the specification or because th
 - `font-family` names of several words are not quoted (CSSOM "serialize a family name"; the WPT `font-family-computed` test expects it); Chrome quotes them, so
   `font` differs there too.
 - `color-mix()` in `lab`, `oklab`, `lch`, `oklch`, `display-p3` and `xyz` and relative colors agree to about the fifth significant digit; Chrome converts with
-  single-precision matrices. Deprecated and accent system colors give the library's palette, not the platform's.
+  single-precision matrices. Accent and highlight system colors are those of Chrome on Linux, not the platform's.
 - Chrome clamps `font-size` to 10000px and to a 6px minimum for relative sizes (`0.1em`), turns `transform` into a `matrix()`, `rotate` and `scale` into degrees and
   numbers, writes `url()` as an absolute quoted address, drops `to bottom` from a gradient, and gives `none` for `text-shadow` with four lengths; none of that is done.
 - Not yet built from longhands: `grid`, `grid-template`, `offset`, `mask`, `place-*` with `legacy` or `last baseline`, `text-emphasis` (its shorthand is not

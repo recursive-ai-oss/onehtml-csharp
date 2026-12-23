@@ -649,15 +649,19 @@ public sealed partial class ComputedStyle
             id = physical;
         }
 
-        for (int i = 0; i < _keyIds.Length; i++)
+        // border-spacing inherits as written when both of its halves do.
+        if (id == PropertyIds.BorderSpacing)
         {
-            if (_keyIds[i] == id)
-            {
-                return _keyVals[i].Keyword == CssWideKeyword.Inherit;
-            }
+            return Inherits(PropertyIds.BorderHorizontalSpacing) && Inherits(PropertyIds.BorderVerticalSpacing);
         }
 
-        return false;
+        return Inherits(id);
+
+        bool Inherits(int which)
+        {
+            int i = Array.IndexOf(_keyIds, which);
+            return i >= 0 && _keyVals[i].Keyword == CssWideKeyword.Inherit;
+        }
     }
 
     /// <summary>The computed value of a custom property (after <c>var()</c> substitution), or false when it is unset or guaranteed-invalid.</summary>

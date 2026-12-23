@@ -2793,23 +2793,60 @@ internal sealed partial class StyleEngine
             rootPx = r.FontSizePx;
         }
 
+        // In font-size and line-height, lh and rlh are the parent's (CSS Values 4 section 6.1.1).
+        double parentLine = parent is null ? 1.2 * 16 : parent.LineHeightPx is var pl && pl >= 0 ? ComputedStyle.InContext(pl) : 1.2 * parentPx;
+        double rootLine = 1.2 * rootPx;
+        if (parent is not null)
+        {
+            ComputedStyle r = parent;
+            while (r.Parent is not null)
+            {
+                r = r.Parent;
+            }
+
+            rootLine = r.LineHeightPx is var rl && rl >= 0 ? ComputedStyle.InContext(rl) : rootLine;
+        }
+
         double px = parentPx;
+        StyleValue? line = parent?.InheritedByChildren[PropertyIds.InheritedSlot[PropertyIds.LineHeight]];
+        bool ownLine = false;
         for (int i = 0; i < ids.Length; i++)
         {
+            if (ids[i] == PropertyIds.LineHeight)
+            {
+                StyleValue declared = vals[i];
+                if (declared.Keyword == CssWideKeyword.Initial)
+                {
+                    line = null;
+                }
+                else if (declared.Keyword == CssWideKeyword.None && !VarSubstitution.ContainsVar(declared.Tokens))
+                {
+                    line = declared;
+                    ownLine = true;
+                }
+            }
+
             if (ids[i] == PropertyIds.FontSize)
             {
                 StyleValue v = vals[i];
                 if (v.Keyword == CssWideKeyword.None && !VarSubstitution.ContainsVar(v.Tokens) && TypedProperties.TryParseFontSize(v.Tokens, out FontSizeValue? fs) && fs is not null)
                 {
-                    LengthContext ctx0 = BaseLength with { FontSize = parentPx, RootFontSize = parent is null ? 16 : rootPx };
+                    LengthContext ctx0 = BaseLength with { FontSize = parentPx, RootFontSize = parent is null ? 16 : rootPx, LineHeight = parentLine, RootLineHeight = rootLine };
                     px = fs.ResolvePx(in ctx0);
                 }
-
-                break;
             }
         }
 
-        return BaseLength with { FontSize = px, RootFontSize = parent is null ? px : rootPx };
+        LengthContext context = BaseLength with { FontSize = px, RootFontSize = parent is null ? px : rootPx };
+        double own = -1;
+        if (line is not null)
+        {
+            // Only the element's own declaration can be in lh: what it inherits is already pixels.
+            LengthContext of = ownLine ? context with { LineHeight = parentLine, RootLineHeight = rootLine } : context;
+            own = ComputedStyle.LineHeightOf(line, px, in of);
+        }
+
+        return context with { LineHeight = ComputedStyle.InContext(own), RootLineHeight = parent is null ? ComputedStyle.InContext(own) : rootLine };
     }
 }
 
@@ -2905,13 +2942,7 @@ internal sealed class StyleBasis(LengthContext baseLength, PropertyRegistry? reg
 
             if (ctx is null)
             {
-                ComputedStyle root = style;
-                while (root.Parent is not null)
-                {
-                    root = root.Parent;
-                }
-
-                ctx = BaseLength with { FontSize = style.FontSizePx, RootFontSize = root.FontSizePx, DarkScheme = style.UsedDarkScheme };
+                ctx = style.LengthContextFor(style.FontSizePx) with { DarkScheme = style.UsedDarkScheme };
             }
 
             return r.Compute(text, ctx.Value);

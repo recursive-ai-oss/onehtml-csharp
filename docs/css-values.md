@@ -138,8 +138,24 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
 - **Powerless hues.** Converting into `hsl`, `hwb`, `lch` or `oklch` marks the hue missing when the source chroma is
   at most 0.0015 (lab, lch) or 0.000004 (oklab, oklch), the converted saturation is under 0.001%, or whiteness plus
   blackness is within 0.002% of 100%. An authored color already in the mix space keeps its hue.
-- System colors take fixed light-scheme sRGB values (dark with `ColorParseOptions.DarkScheme`) and keep their keyword
-  in `SystemName`; `ToCss()` prints the keyword.
+- System colors take fixed sRGB values, those Chrome 156 computes on Linux in each color scheme (dark with `ColorParseOptions.DarkScheme`), and keep
+  their keyword in `SystemName`; `ToCss()` prints the keyword. A deprecated name has the value of the current color it stands for (CSS Color 4
+  section 6.2).
+
+  | Color | Light | Dark | Deprecated names |
+  |---|---|---|---|
+  | `Canvas` | `#fff` | `#121212` | `ActiveCaption`, `AppWorkspace`, `Background`, `InactiveCaption`, `InfoBackground`, `Menu`, `Scrollbar`, `Window` |
+  | `CanvasText` | `#000` | `#fff` | `CaptionText`, `InfoText`, `MenuText`, `WindowText` |
+  | `ButtonBorder` | `#000` | `#fff` | `ActiveBorder`, `InactiveBorder`, `ThreeDDarkShadow`, `ThreeDHighlight`, `ThreeDLightShadow`, `ThreeDShadow`, `WindowFrame` |
+  | `ButtonFace` | `#efefef` | `#6b6b6b` | `ButtonHighlight`, `ButtonShadow`, `ThreeDFace` |
+  | `ButtonText` | `#000` | `#fff` | |
+  | `Field`, `FieldText` | `#fff`, `#000` | `#3b3b3b`, `#fff` | |
+  | `GrayText` | `#808080` | `#808080` | `InactiveCaptionText` |
+  | `LinkText`, `VisitedText`, `ActiveText` | `#00e`, `#551a8b`, `#f00` | `#9e9eff`, `#d0adf0`, `#f00` | |
+  | `Highlight`, `HighlightText` | `#0041c6` at 80%, `#fff` | the same | |
+  | `SelectedItem`, `SelectedItemText` | `#1967d2`, `#fff` | `#99c8ff`, `#3b3b3b` | |
+  | `AccentColor`, `AccentColorText` | `#0075ff`, `#fff` | the same | |
+  | `Mark`, `MarkText` | `#ff0`, `#000` | the same | |
 - Gamut mapping to sRGB (`ToSrgb`) is the CSS Gamut Mapping algorithm in OKLCH with the JND of 0.02.
 - **Not implemented:** `alpha()`, `color-layers()`, single-operand
   `color-mix()`, `color-mix()` with weights that add up to 0% (such a function does not parse; a single 0% weight does), and the specified-value serialization of `color-mix()`, relative colors

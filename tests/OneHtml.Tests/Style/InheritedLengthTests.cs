@@ -21,7 +21,7 @@ public class InheritedLengthTests
     [InlineData("text-indent:10%", "text-indent", "10%", "10%")]
     [InlineData("line-height:1.5em", "line-height", "15px", "15px")]
     [InlineData("line-height:150%", "line-height", "15px", "15px")]
-    [InlineData("line-height:calc(150% + 1px)", "line-height", "16px", "calc(15px + 1px)")]
+    [InlineData("line-height:calc(150% + 1px)", "line-height", "16px", "16px")]
     [InlineData("line-height:1.5", "line-height", "60px", "1.5")]
     [InlineData("letter-spacing:2rem", "letter-spacing", "32px", "32px")]
     [InlineData("letter-spacing:1lh", "letter-spacing", "12px", "12px")]

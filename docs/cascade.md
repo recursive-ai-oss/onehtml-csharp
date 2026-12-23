@@ -1121,6 +1121,31 @@ CSS Pseudo-Elements 4 section 5 (`::-webkit-file-upload-button` is not an alias)
 `input` whose type is File (ASCII case-insensitive); there it is a regular pseudo-element that inherits from the input, with the user-agent rule
 (`align-content: center`) and every author rule that ends in `::file-selector-button`, also through `::part()`. A floated or hidden button is layout's.
 
+### The parts of the color, number and search inputs
+
+Chrome's `-webkit-` pseudo-elements for parts of these controls; they have no standard form. Each is null on any other element.
+
+| `PseudoElementKind` | Pseudo-element | Element | User-agent style (Chrome 156 computed values) |
+|---|---|---|---|
+| `WebkitColorSwatchWrapper` | `::-webkit-color-swatch-wrapper` | `input type=color` | `display: flex; box-sizing: border-box; width: 100%; height: 100%; padding: 4px 2px` |
+| `WebkitColorSwatch` | `::-webkit-color-swatch` | `input type=color` | `display: block; flex: 1; border: 1px solid rgb(119, 119, 119); color-scheme: light only` |
+| `WebkitInnerSpinButton` | `::-webkit-inner-spin-button` | `input type=number` | `display: block; appearance: auto; align-self: stretch; flex-shrink: 0; width: 15px; min-width: 15px; opacity: 0; pointer-events: none; cursor: default` |
+| `WebkitSearchCancelButton` | `::-webkit-search-cancel-button` | `input type=search` | `display: block; appearance: auto; flex-shrink: 0; width: 9px; height: 9px; margin-inline: 1px 3px; opacity: 0; pointer-events: none; user-select: none !important; cursor: default` |
+
+- The swatch inherits from the wrapper, which inherits from the input. The `input` itself is `50px` by `27px`; an author's `height: auto`
+  leaves the height to the parts.
+- Two things come from the control's value, as if written in the part's own `style` attribute, so they beat normal author declarations and lose to
+  `!important` ones: the swatch's `background-color` (the value read as any CSS color without its alpha, else black) and, while a search field is
+  empty, the cancel button's `opacity: 0; pointer-events: none`. The value is the one in `FormStateOverrides`, else the `value` attribute.
+- When a spin or cancel button is visible (hover, focus) is the host's to decide, as is the arrow or cross it draws.
+- Selectors: the specificity of a pseudo-element; `:hover`, `:active`, `:focus`, `:focus-visible`, `:focus-within` and `:is()`, `:not()`,
+  `:where()` of these may follow and are parsed, but a rule with a state after the part is not applied (no hit testing, as for the slider parts).
+  `:target`, other pseudo-classes and pseudo-elements after them are invalid.
+- `::-webkit-file-upload-button` is `::file-selector-button`.
+- Not served, though Chrome has them: the date and time fields (`::-webkit-datetime-edit` and its parts, `::-webkit-date-and-time-value`),
+  `::-webkit-calendar-picker-indicator`, `::-webkit-textfield-decoration-container`, `::-webkit-slider-container`,
+  `::-webkit-progress-inner-element`, `-bar`, `-value` and `::-webkit-meter-inner-element`.
+
 ### `::scroll-button()` and `::scroll-marker-group`
 
 CSS Overflow 5. `::scroll-button(<direction> | *)` takes `up`, `down`, `left`, `right`, `block-start`, `block-end`, `inline-start`, `inline-end`, `prev` or `next` (ASCII

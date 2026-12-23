@@ -25,6 +25,10 @@ internal static class PseudoNames
         PseudoElementKind.GrammarError => "grammar-error",
         PseudoElementKind.FileSelectorButton => "file-selector-button",
         PseudoElementKind.DetailsContent => "details-content",
+        PseudoElementKind.WebkitColorSwatchWrapper => "-webkit-color-swatch-wrapper",
+        PseudoElementKind.WebkitColorSwatch => "-webkit-color-swatch",
+        PseudoElementKind.WebkitInnerSpinButton => "-webkit-inner-spin-button",
+        PseudoElementKind.WebkitSearchCancelButton => "-webkit-search-cancel-button",
         PseudoElementKind.Backdrop => "backdrop",
         PseudoElementKind.BeforeMarker => "before::marker",
         PseudoElementKind.AfterMarker => "after::marker",
@@ -184,6 +188,8 @@ internal static class PseudoNames
     {
         "before" or "after" or "marker" or "selection" or "placeholder" or "slider-thumb" or "slider-track" or "slider-fill" or "first-line" or "first-letter"
             or "scroll-marker-group" or "scroll-marker" or "column" or "spelling-error" or "grammar-error" or "target-text" or "file-selector-button" or "details-content" or "backdrop" => selectorName,
+        "-webkit-color-swatch-wrapper" or "-webkit-color-swatch" or "-webkit-inner-spin-button" or "-webkit-search-cancel-button" => selectorName,
+        "-webkit-file-upload-button" => "file-selector-button",
         "-webkit-input-placeholder" => "placeholder",
         "-webkit-slider-thumb" or "-moz-range-thumb" => "slider-thumb",
         "-webkit-slider-runnable-track" or "-moz-range-track" => "slider-track",
@@ -201,6 +207,9 @@ internal static class PseudoNames
         PseudoElementKind.SliderTrack or PseudoElementKind.SliderFill => !ElementState.HasRangeBox(element) && !ElementState.IsMeter(element),
         PseudoElementKind.FileSelectorButton => ElementState.GetInputType(element) != InputType.File,
         PseudoElementKind.DetailsContent => !ElementState.IsDetails(element),
+        PseudoElementKind.WebkitColorSwatchWrapper or PseudoElementKind.WebkitColorSwatch => ElementState.GetInputType(element) != InputType.Color,
+        PseudoElementKind.WebkitInnerSpinButton => ElementState.GetInputType(element) != InputType.Number,
+        PseudoElementKind.WebkitSearchCancelButton => ElementState.GetInputType(element) != InputType.Search,
         _ => false,
     };
 
@@ -216,7 +225,7 @@ internal static class PseudoNames
     /// </summary>
     public static bool CarriesOver(PseudoElementKind kind) => !IsHighlight(kind) && !IsScrollButton(kind)
         && kind is not (PseudoElementKind.BeforeMarker or PseudoElementKind.AfterMarker or PseudoElementKind.SliderThumb or PseudoElementKind.SliderFill
-            or PseudoElementKind.ColumnScrollMarker or PseudoElementKind.ColumnScrollMarkerGroup);
+            or PseudoElementKind.WebkitColorSwatch or PseudoElementKind.ColumnScrollMarker or PseudoElementKind.ColumnScrollMarkerGroup);
 
     /// <summary>
     /// True when rules of a shadow tree can reach the element (CSS Scoping 1 and CSS Shadow Parts 1): it is in one, hosts one, or is a child of

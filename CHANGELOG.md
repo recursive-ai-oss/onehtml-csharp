@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **Chrome's parts of form controls:** `PseudoElementKind.WebkitColorSwatchWrapper`, `WebkitColorSwatch`, `WebkitInnerSpinButton` and `WebkitSearchCancelButton`, with Chrome's default styles; the swatch's `background-color` is the input's value. `::-webkit-file-upload-button` is `::file-selector-button`. A color input is `50px` by `27px` in the user-agent sheet.
 - `MutableNode.ScriptTextPosition` (a `SourcePosition` line and column): where the text of a script the incremental parser inserted starts in the page source, so a host can report error positions in inline scripts without keeping the input.
 
 ### Changed

@@ -34,7 +34,7 @@ internal static class UserAgentSheets
         input:is([type=button i], [type=submit i], [type=reset i]), button { background-color: rgb(239, 239, 239); border: 2px outset rgb(0, 0, 0); padding: 1px 6px; text-align: center; }
         input:is([type=button i], [type=submit i], [type=reset i]) { white-space: pre; }
         input:is([type=button i], [type=submit i], [type=reset i], [type=color i]) { overflow: clip; }
-        input[type=color i] { background-color: rgb(239, 239, 239); border: 1px solid rgb(0, 0, 0); padding: 1px 2px; }
+        input[type=color i] { width: 50px; height: 27px; background-color: rgb(239, 239, 239); border: 1px solid rgb(0, 0, 0); padding: 1px 2px; }
         input[type=checkbox i] { margin: 3px 3px 3px 4px; }
         input[type=radio i] { margin: 3px 3px 0 5px; border-top-left-radius: 50%; border-top-right-radius: 50%; border-bottom-right-radius: 50%; border-bottom-left-radius: 50%; }
         input[type=range i] { background-color: rgb(255, 255, 255); color: rgb(157, 150, 142); margin: 2px; }
@@ -99,6 +99,12 @@ internal static class UserAgentSheets
         input[placeholder]::placeholder, textarea[placeholder]::placeholder { color: #757575; display: block !important; pointer-events: none !important; }
         input[placeholder]::placeholder { line-height: normal !important; }
         input[placeholder]:not(:placeholder-shown)::placeholder, textarea[placeholder]:not(:placeholder-shown)::placeholder { display: none !important; }
+
+        /* The parts of the color, number and search inputs, as the computed style of Chrome 156 shows them. */
+        input[type=color i]::-webkit-color-swatch-wrapper { display: flex; box-sizing: border-box; width: 100%; height: 100%; padding: 4px 2px; }
+        input[type=color i]::-webkit-color-swatch { display: block; flex: 1; border: 1px solid rgb(119, 119, 119); color-scheme: light only; }
+        input[type=number i]::-webkit-inner-spin-button { display: block; appearance: auto; align-self: stretch; flex-shrink: 0; width: 15px; min-width: 15px; opacity: 0; pointer-events: none; cursor: default; }
+        input[type=search i]::-webkit-search-cancel-button { display: block; appearance: auto; flex-shrink: 0; width: 9px; height: 9px; margin-inline: 1px 3px; opacity: 0; pointer-events: none; user-select: none !important; cursor: default; }
 
         input[type=range i]::slider-track { display: block; box-sizing: border-box; flex-grow: 1; flex-basis: 0%; align-self: center; appearance: none; unicode-bidi: isolate; }
         input[type=range i]::slider-thumb { display: block; box-sizing: border-box; appearance: auto; unicode-bidi: isolate; }

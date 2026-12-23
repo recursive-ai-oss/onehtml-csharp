@@ -435,6 +435,19 @@ change. It matches the index of rules that read dynamic pseudo-classes (`Hover`,
 whose matches differ, parents before children, then the descendants whose inherited values changed. A media change rebuilds
 the base.
 
+**Pseudo-element styles carry over.** A view made by `Restyle` or `WithContext`, and the live styles made by `Rebase`, start with the
+pseudo-element styles (and the answers "none") already found that cannot differ, instead of cascading them again. An answer is carried only
+when no rule that could match the element for that pseudo-element reads interaction, form, custom element, language or direction state or
+sits in a container query, the style reads no container units or `env()`, and the element is not in a shadow tree, a shadow host or a
+child of one. It is left behind when the element's own style was replaced, or `RestyleResult.PseudoElementsMayDiffer` names the element.
+A rule "could match" when the element itself has the type, id, classes, attributes and shadow host that the selector's last compound
+requires (for `:is()` and `:where()` there, that one argument's last compound does). What the selector requires of ancestors and siblings
+does not count: a class can arrive on an ancestor, or the element can move under one, without any match changing until a state or a
+container's size does.
+Nothing is carried when the style sheets are gathered again, the media features, registered properties or default font change, or the
+restyle recomputes everything. Highlights, markers of generated boxes, slider thumbs and fills, column scroll markers and scroll buttons
+are always computed by the view asked. What is read is the same either way.
+
 When only the focused element differs, the matching is bounded instead of run over the page. Each compound of a rule that reads
 focus is an anchor; a selector's match can change only where an anchor compound matches differently, and from there only
 along the rest of the selector. The anchor compounds that can change are those of the old and new focused element and, for

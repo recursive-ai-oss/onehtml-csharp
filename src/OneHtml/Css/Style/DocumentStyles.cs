@@ -223,7 +223,9 @@ public sealed class DocumentStyles
 
     // ChangedElements of a view whose overlay has been merged with the ones below it.
     private int[]? _changed;
-    private readonly PseudoStyleCache _pseudo = new();
+    // Pseudo-element styles that a derived view can start with (see CarryPseudoStyles), and those only this view can use.
+    private PseudoStyleCache _pseudo = new();
+    private PseudoStyleCache? _pseudoLocal;
 
     // Scrollbar boxes asked for with a state; the stateless ones are in _pseudo.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(long, ScrollbarState), ComputedStyle?> _scrollbars = new();
@@ -559,15 +561,16 @@ public sealed class DocumentStyles
 
         string name = PseudoNames.Of(kind);
         long key = PseudoNames.Key(element.Index, kind);
-        if (_pseudo.TryGetValue(key, out ComputedStyle? cached))
+        if (_pseudo.TryGetValue(key, out ComputedStyle? cached) || (Volatile.Read(ref _pseudoLocal) is { } own && own.TryGetValue(key, out cached)))
         {
             return cached;
         }
 
         ComputedStyle? built;
+        bool contextual = true;
         if (PseudoNames.IsHighlight(kind))
         {
-            built = _engine.ComputeHighlight(element, kind, StyleOf, _pseudo, _match);
+            built = _engine.ComputeHighlight(element, kind, StyleOf, LocalPseudo(), _match);
         }
         else
         {
@@ -580,11 +583,16 @@ public sealed class DocumentStyles
                     : kind is PseudoElementKind.ColumnScrollMarker or PseudoElementKind.ColumnScrollMarkerGroup
                         ? GetPseudoStyle(element, PseudoElementKind.Column) ?? StyleOf(element.Index)
                         : StyleOf(element.Index);
-            built = parent is null ? null : _engine.ComputePseudo(element, name, parent, _match);
+            built = parent is null ? null : _engine.ComputePseudo(element, name, parent, _match, false, null, false, out contextual);
         }
 
-        return _pseudo.GetOrAdd(key, built);
+        return (!contextual && PseudoNames.CarriesOver(kind) ? _pseudo : LocalPseudo()).GetOrAdd(key, built);
     }
+
+    private PseudoStyleCache LocalPseudo() => LazyInitializer.EnsureInitialized(ref _pseudoLocal)!;
+
+    // For live styles, which start from what this view holds.
+    internal PseudoStyleCache CarriedPseudoStyles => _pseudo;
 
     /// <summary>
     /// The computed style of one box of an element's custom scrollbar (the <c>::-webkit-scrollbar</c> family and <c>::-webkit-resizer</c>; non-standard,
@@ -842,6 +850,9 @@ public sealed class DocumentStyles
 
         // An env() style is rebuilt as a new object whether or not its values moved, so a change of environment compares by value.
         view.RunWorklist(affected, environmentChanged, cancellationToken);
+
+        // With every element style the same object, the two views share what they know; otherwise the copy leaves the replaced ones behind.
+        view._pseudo = view._overlay!.Count == 0 ? _pseudo : _pseudo.Carry(null, view._overlay.Keys, null);
         return view;
     }
 
@@ -1530,6 +1541,13 @@ public sealed class DocumentStyles
         }
 
         view.Flatten(changed);
+
+        // A gather makes a new engine: the rules may differ. Without one, only the listed elements can have other pseudo-element styles.
+        if (ReferenceEquals(engine, _engine))
+        {
+            view._pseudo = _pseudo.Carry(oldToNew, pseudoAffected is null ? changed : pseudoList, newDocument.Shadow.HasRoots ? i => !PseudoNames.InShadowScope(newDocument, i) : null);
+        }
+
         return new RestyleResult(view, changed, false, pseudoList);
     }
 

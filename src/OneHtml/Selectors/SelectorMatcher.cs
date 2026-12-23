@@ -750,6 +750,56 @@ internal static class SelectorMatcher
         return k == (byte)NodeKind.ShadowRoot && p == c.ScopeRoot ? c.HostEl : -1;
     }
 
+    /// <summary>
+    /// False when <paramref name="s"/> cannot match <paramref name="element"/> in any state and wherever the element is put: its last compound
+    /// requires a type, id, class, attribute or shadow host that the element itself does not have (inside <c>:is()</c> and <c>:where()</c>
+    /// too: the last compound of one argument must be able to match). True says nothing. What the selector requires of other elements is not
+    /// looked at, since an ancestor or sibling can gain it without any match changing until a state does. Recursion follows the selector's
+    /// nesting, which its limits bound.
+    /// </summary>
+    internal static bool SubjectCouldMatch(Node element, ComplexSelector s, SelectorMatchOptions? options)
+    {
+        MatchCtx c = Create(element, options, false);
+        return HasRequiredParts(ref c, s.Compounds[^1], element.Index);
+    }
+
+    private static bool HasRequiredParts(ref MatchCtx c, Compound k, int el)
+    {
+        // :host and :host-context() match a shadow host and nothing else, in every state.
+        if (k.HasHostForm && !new Node(c.Doc, el).IsShadowHost)
+        {
+            return false;
+        }
+
+        foreach (Simple part in k.Parts)
+        {
+            if (part.Kind is SimpleKind.Type or SimpleKind.Id or SimpleKind.Class or SimpleKind.Attribute && !MatchSimple(ref c, part, el))
+            {
+                return false;
+            }
+
+            if (part is { Kind: SimpleKind.Logical, Logical: LogicalKind.Is or LogicalKind.Where, Sub: { } alternatives } && !CouldMatchAny(ref c, alternatives, el))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool CouldMatchAny(ref MatchCtx c, SelectorList list, int el)
+    {
+        foreach (ComplexSelector s in list.Items)
+        {
+            if (HasRequiredParts(ref c, s.Compounds[^1], el))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool Try(ref MatchCtx c, ComplexSelector s, int i, int el)
     {
         (int, int, int) key = (s.Id, i, el);

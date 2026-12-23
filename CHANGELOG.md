@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `MutableNode.ScriptTextPosition` (a `SourcePosition` line and column): where the text of a script the incremental parser inserted starts in the page source, so a host can report error positions in inline scripts without keeping the input.
+
 ### Changed
 
 - **`MediaQueryList.Parse(ComponentValueList)` parses a value once.** Later calls for the same values of one tree give the same list without allocating, so a renderer that reads every `@media` prelude on each build pays for each once.

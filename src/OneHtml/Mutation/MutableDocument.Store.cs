@@ -850,6 +850,7 @@ public sealed partial class MutableDocument
         _aux[s] = -1;
         _owner[s] = -1;
         _idIndexes?.Remove(s);
+        _scriptPositions?.Remove(s);
         _liveEpoch++;
         _structVersion++;
     }

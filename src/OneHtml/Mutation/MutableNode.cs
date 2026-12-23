@@ -106,6 +106,24 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
     public string TextContent => D.TextContentOf(S);
 
     /// <summary>
+    /// For an HTML or SVG <c>script</c> element that <see cref="Parsing.IncrementalParser"/> inserted from the page source:
+    /// the line and column, both starting at 1, of the first character after its start tag, which is where an HTML script's
+    /// text starts. A host adds them to the positions it gets inside the script's text to report errors in the page.
+    /// </summary>
+    /// <value>
+    /// <see langword="null"/> for every other node: an element that is not a script, a script whose start tag
+    /// <c>document.write</c> wrote (all of them in a document opened by <c>document.open</c>), one made, cloned or imported
+    /// by a script, one parsed as a fragment (<c>innerHTML</c>) and one in a document made from a parsed
+    /// <see cref="Document"/>.
+    /// </value>
+    /// <remarks>
+    /// The position is that of the start tag in the source and does not change: not when the element is moved or
+    /// adopted (<c>AdoptNode</c> returns a new handle that has it), and not when its text is changed, so it describes the
+    /// text the parser gave the element.
+    /// </remarks>
+    public SourcePosition? ScriptTextPosition => D.ScriptTextPositionOf(S);
+
+    /// <summary>
     /// The node's custom element registry (<c>Element.customElementRegistry</c>, <c>ShadowRoot.customElementRegistry</c>, <c>Document.customElementRegistry</c>):
     /// the document's global registry unless one was given or the registry is null. Null for a node that has none (text, comments, fragments).
     /// </summary>

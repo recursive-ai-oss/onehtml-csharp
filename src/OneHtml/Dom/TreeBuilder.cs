@@ -951,6 +951,13 @@ internal sealed partial class TreeBuilder
         }
 
         int e = CreateElement(ref t, ns, name, adjust);
+        if (_doc is not null && name == N.Script && ns is Html or Svg && _tz.TryGetPagePosition(_tz.Start, _tz.End, out int line, out int column))
+        {
+            // The working node takes it when it is made, before it is linked, so insertion hooks can read it.
+            _scriptElement = e;
+            _scriptPosition = new Mutation.SourcePosition(line, column);
+        }
+
         Place(-1, out int parent, out int before, out bool fostered);
         if (_doc is not null && _doc.ParserCeActive)
         {

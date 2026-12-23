@@ -148,6 +148,31 @@ public sealed partial class MutableDocument
         }
     }
 
+    // Parser-inserted script elements only; scripts are few, so a table rather than a column.
+    private Dictionary<int, SourcePosition>? _scriptPositions;
+
+    internal void ParserSetScriptPosition(int s, SourcePosition position) => (_scriptPositions ??= [])[s] = position;
+
+    internal SourcePosition? ScriptTextPositionOf(int s) =>
+        _scriptPositions is not null && _scriptPositions.TryGetValue(s, out SourcePosition p) ? p : null;
+
+    // Adoption copies the node into another document's store; the position goes with it (cloning and importing do not).
+    private void TakeScriptPositions(MutableDocument src, List<(int Old, int New)> pairs)
+    {
+        if (src._scriptPositions is null)
+        {
+            return;
+        }
+
+        foreach ((int old, int nw) in pairs)
+        {
+            if (src.ScriptTextPositionOf(old) is { } position)
+            {
+                ParserSetScriptPosition(nw, position);
+            }
+        }
+    }
+
     internal void ParserCheckValue(int length) => CheckValue(length);
 
     internal int ParserCreateData(NodeKind kind, int nameAtom, ReadOnlySpan<char> data)

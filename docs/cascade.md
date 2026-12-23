@@ -440,6 +440,10 @@ pseudo-element styles (and the answers "none") already found that cannot differ,
 when no rule that could match the element for that pseudo-element reads interaction, form, custom element, language or direction state or
 sits in a container query, the style reads no container units or `env()`, and the element is not in a shadow tree, a shadow host or a
 child of one. It is left behind when the element's own style was replaced, or `RestyleResult.PseudoElementsMayDiffer` names the element.
+A rule "could match" when the element itself has the type, id, classes, attributes and shadow host that the selector's last compound
+requires (for `:is()` and `:where()` there, that one argument's last compound does). What the selector requires of ancestors and siblings
+does not count: a class can arrive on an ancestor, or the element can move under one, without any match changing until a state or a
+container's size does.
 Nothing is carried when the style sheets are gathered again, the media features, registered properties or default font change, or the
 restyle recomputes everything. Highlights, markers of generated boxes, slider thumbs and fills, column scroll markers and scroll buttons
 are always computed by the view asked. What is read is the same either way.

@@ -751,39 +751,16 @@ internal static class SelectorMatcher
     }
 
     /// <summary>
-    /// False when <paramref name="s"/> cannot match <paramref name="element"/> in any state: a type, id, class or attribute it requires of the
-    /// element, or of an ancestor through descendant and child combinators, is not there (inside <c>:is()</c> and <c>:where()</c> too: one
-    /// argument must be able to match). True says nothing. Recursion follows the selector's nesting, which its limits bound.
+    /// False when <paramref name="s"/> cannot match <paramref name="element"/> in any state and wherever the element is put: its last compound
+    /// requires a type, id, class, attribute or shadow host that the element itself does not have (inside <c>:is()</c> and <c>:where()</c>
+    /// too: the last compound of one argument must be able to match). True says nothing. What the selector requires of other elements is not
+    /// looked at, since an ancestor or sibling can gain it without any match changing until a state does. Recursion follows the selector's
+    /// nesting, which its limits bound.
     /// </summary>
-    internal static bool CouldMatchInSomeState(Node element, ComplexSelector s, SelectorMatchOptions? options)
+    internal static bool SubjectCouldMatch(Node element, ComplexSelector s, SelectorMatchOptions? options)
     {
         MatchCtx c = Create(element, options, false);
-        return CouldMatch(ref c, s, element.Index);
-    }
-
-    private static bool CouldMatch(ref MatchCtx c, ComplexSelector s, int el)
-    {
-        for (int k = s.Compounds.Length - 1; ;)
-        {
-            if (HasRequiredParts(ref c, s.Compounds[k], el))
-            {
-                // A sibling combinator ends the walk: what lies left of it is not looked for.
-                if (--k < 0 || s.Combs[k] is not (Combinator.Descendant or Combinator.Child))
-                {
-                    return true;
-                }
-            }
-            else if (k == s.Compounds.Length - 1)
-            {
-                return false;
-            }
-
-            el = c.A.Parent[el];
-            if (el < 0 || c.A.Kind[el] != (byte)NodeKind.Element)
-            {
-                return false;
-            }
-        }
+        return HasRequiredParts(ref c, s.Compounds[^1], element.Index);
     }
 
     private static bool HasRequiredParts(ref MatchCtx c, Compound k, int el)
@@ -814,7 +791,7 @@ internal static class SelectorMatcher
     {
         foreach (ComplexSelector s in list.Items)
         {
-            if (CouldMatch(ref c, s, el))
+            if (HasRequiredParts(ref c, s.Compounds[^1], el))
             {
                 return true;
             }

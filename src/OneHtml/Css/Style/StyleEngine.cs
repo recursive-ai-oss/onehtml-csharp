@@ -1371,7 +1371,7 @@ internal sealed class StyleEngine
                 // The user-agent rule for a disabled scroll button reads the host's disabled set, which its caches follow per button.
                 ComplexSelector selector = m.Rule.Selectors!.Items[m.Sel];
                 if ((m.Rule.Container is not null || ((selector.Deps & ContextDeps) != 0 && !(scrollButton && m.Rule.Origin == StyleOrigin.UserAgent)))
-                    && SelectorMatcher.CouldMatchInSomeState(el, selector, options))
+                    && SelectorMatcher.SubjectCouldMatch(el, selector, options))
                 {
                     return true;
                 }

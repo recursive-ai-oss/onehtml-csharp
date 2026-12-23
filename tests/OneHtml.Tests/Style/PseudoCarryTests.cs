@@ -431,6 +431,205 @@ public class PseudoCarryTests
         Assert.NotNull(restyled.GetPseudoStyle(Italic(restyled.Document), PseudoElementKind.After));
     }
 
+    [Theory]
+    [InlineData(".x:hover i::after{content:'h'}", "class", "x", "o")]
+    [InlineData(".x:hover > i::after{content:'h'}", "class", "x", "d")]
+    [InlineData("#x:hover i::after{content:'h'}", "id", "x", "d")]
+    [InlineData("[data-x]:hover i::after{content:'h'}", "data-x", "1", "d")]
+    [InlineData(":is(.x:hover, .x:focus) i::after{content:'h'}", "class", "x", "d")]
+    [InlineData("i.x:hover::after{content:'h'}", "class", "x", "i")]
+    [InlineData("i:is(.x:hover, .x:focus)::after{content:'h'}", "class", "x", "i")]
+    public void A_part_that_a_state_rule_was_missing_can_arrive_before_the_state_does(string css, string name, string value, string on)
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><style>" + css + "</style><div data-e=o><div data-e=d><i data-e=i>x</i></div></div>");
+        WorkingSnapshot before = doc.Snapshot();
+        DocumentStyles styles = DocumentStyles.Create(before.Document);
+        Node Find(Document d, string e) => Elements(d).Single(n => n.GetAttribute("data-e") == e);
+        Assert.Null(styles.GetPseudoStyle(Find(styles.Document, "i"), PseudoElementKind.After));
+        LiveDocumentStyles live = LiveDocumentStyles.Create(styles);
+        Assert.Null(live.GetPseudoStyle(Find(live.Document, "i"), PseudoElementKind.After));
+
+        MutableNode target = Body(doc).Single(n => n.GetAttribute("data-e") == on);
+        target.SetAttribute(name, value);
+        DocumentCommit commit = doc.Commit();
+        WorkingSnapshot after = commit.Snapshot;
+        RestyleResult result = styles.Restyle(commit);
+        LiveDocumentStyles rebased = LiveDocumentStyles.Rebase(live, live.ToSnapshot().Restyle(commit), before, after).Styles;
+        Node italic = Find(result.Styles.Document, "i");
+        Assert.Null(result.Styles.GetPseudoStyle(italic, PseudoElementKind.After));
+        Assert.Null(rebased.GetPseudoStyle(Find(rebased.Document, "i"), PseudoElementKind.After));
+
+        Assert.NotNull(result.Styles.WithContext(result.Styles.Context.WithHover(italic)).GetPseudoStyle(italic, PseudoElementKind.After));
+        rebased.ApplyState(ElementStateChange.Hover(Find(rebased.Document, "i")));
+        Assert.NotNull(rebased.GetPseudoStyle(Find(rebased.Document, "i"), PseudoElementKind.After));
+    }
+
+    // The part arrives by moving the element, or its parent, under an ancestor that has it.
+    [Theory]
+    [InlineData(".x:hover i::after{content:'h'}", "i")]
+    [InlineData(".x:hover i::after{content:'h'}", "d")]
+    [InlineData(".x:hover > i::after{content:'h'}", "i")]
+    [InlineData(".x:focus-within i::after{content:'h'}", "d")]
+    public void An_element_can_move_under_what_a_state_rule_requires(string css, string moved)
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><style>" + css + "</style><div data-e=d><i data-e=i tabindex=0>x</i></div><div class=x data-e=o></div>");
+        WorkingSnapshot before = doc.Snapshot();
+        DocumentStyles styles = DocumentStyles.Create(before.Document);
+        Node Find(Document d, string e) => Elements(d).Single(n => n.GetAttribute("data-e") == e);
+        Assert.Null(styles.GetPseudoStyle(Find(styles.Document, "i"), PseudoElementKind.After));
+        LiveDocumentStyles live = LiveDocumentStyles.Create(styles);
+        Assert.Null(live.GetPseudoStyle(Find(live.Document, "i"), PseudoElementKind.After));
+
+        List<MutableNode> body = Body(doc);
+        body.Single(n => n.GetAttribute("data-e") == "o").InsertBefore(body.Single(n => n.GetAttribute("data-e") == moved), default);
+        DocumentCommit commit = doc.Commit();
+        WorkingSnapshot after = commit.Snapshot;
+        DocumentStyles restyled = styles.Restyle(commit).Styles;
+        LiveDocumentStyles rebased = LiveDocumentStyles.Rebase(live, live.ToSnapshot().Restyle(commit), before, after).Styles;
+        Node italic = Find(restyled.Document, "i");
+        Assert.Null(restyled.GetPseudoStyle(italic, PseudoElementKind.After));
+        Assert.Null(rebased.GetPseudoStyle(Find(rebased.Document, "i"), PseudoElementKind.After));
+
+        StyleContext on = restyled.Context.WithHover(italic).WithFocus(italic);
+        Assert.NotNull(restyled.WithContext(on).GetPseudoStyle(italic, PseudoElementKind.After));
+        Node italicLive = Find(rebased.Document, "i");
+        rebased.ApplyState(ElementStateChange.Hover(italicLive).WithFocus(italicLive));
+        Assert.NotNull(rebased.GetPseudoStyle(italicLive, PseudoElementKind.After));
+    }
+
+    // The same for a rule in a container query: the part arrives while the query is false, and only then does the container grow.
+    [Theory]
+    [InlineData(".x i::after{content:'h'}", "o")]
+    [InlineData(".x > i::after{content:'h'}", "d")]
+    [InlineData("i.x::after{content:'h'}", "i")]
+    public void A_part_that_a_container_rule_was_missing_can_arrive_before_the_size_does(string rule, string on)
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><style>.q{container-type:inline-size} @container (min-width:200px){" + rule + "}</style>"
+            + "<div class=q data-e=q><div data-e=o><div data-e=d><i data-e=i>x</i></div></div></div>");
+        WorkingSnapshot before = doc.Snapshot();
+        Node Find(Document d, string e) => Elements(d).Single(n => n.GetAttribute("data-e") == e);
+        StyleContext Sized(StyleContext c, Document d, double width) =>
+            c.WithContainerSizes(ContainerSizes.Create([new KeyValuePair<Node, ContainerSize>(Find(d, "q"), new ContainerSize(width, 10))]));
+        DocumentStyles styles = DocumentStyles.Create(before.Document, Sized(StyleContext.Default, before.Document, 100));
+        Assert.Null(styles.GetPseudoStyle(Find(styles.Document, "i"), PseudoElementKind.After));
+        LiveDocumentStyles live = LiveDocumentStyles.Create(styles);
+        Assert.Null(live.GetPseudoStyle(Find(live.Document, "i"), PseudoElementKind.After));
+
+        Body(doc).Single(n => n.GetAttribute("data-e") == on).SetAttribute("class", "x");
+        DocumentCommit commit = doc.Commit();
+        WorkingSnapshot after = commit.Snapshot;
+        DocumentStyles restyled = styles.Restyle(commit).Styles;
+        LiveDocumentStyles rebased = LiveDocumentStyles.Rebase(live, live.ToSnapshot().Restyle(commit), before, after).Styles;
+        Assert.Null(restyled.GetPseudoStyle(Find(restyled.Document, "i"), PseudoElementKind.After));
+        Assert.Null(rebased.GetPseudoStyle(Find(rebased.Document, "i"), PseudoElementKind.After));
+
+        DocumentStyles grown = restyled.WithContext(Sized(restyled.Context, restyled.Document, 300));
+        Assert.NotNull(grown.GetPseudoStyle(Find(grown.Document, "i"), PseudoElementKind.After));
+        LiveDocumentStyles grownLive = LiveDocumentStyles.Create(rebased.ToSnapshot().WithContext(Sized(rebased.GetContext(), rebased.Document, 300)));
+        Assert.NotNull(grownLive.GetPseudoStyle(Find(grownLive.Document, "i"), PseudoElementKind.After));
+    }
+
+    // One or two state or container rules and nothing else, so that few boxes are held back for another rule's sake. Boxes are read, then a
+    // class arrives or an element moves, then a state or a size: the order in which an answer taken over wrongly would show.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Sparse_state_rules_after_parts_arrive_read_what_a_fresh_document_reads(bool useLive)
+    {
+        string[] ancestors = [".a ", ".b > ", ".c ", ".a .b ", ":is(.a, .b) ", ".d + * ", "[data-k] "];
+        string[] states = [":hover ", ":focus-within ", ":active ", ""];
+        string[] subjects = ["i", "i.c", "span", ".d"];
+        for (int seed = 0; seed < 300; seed++)
+        {
+            var r = new Random(seed);
+            var css = new StringBuilder(".q{container-type:inline-size}");
+            for (int i = r.Next(2); i >= 0; i--)
+            {
+                string state = Pick(r, states);
+                string lead = Pick(r, ancestors).TrimEnd(' ', '>', '+', '*');
+                string rule = lead + state + (state.Length == 0 ? " " : "") + Pick(r, subjects) + "::after{content:'h" + i + "'}";
+                css.Append(state.Length == 0 ? "@container (min-width:200px){" + rule + "}" : rule);
+            }
+
+            MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><style>" + css + "</style><body><div class=q><div><div><i></i><span></span></div></div><div><i></i></div></div><div class=q><div><span></span></div></div>");
+            WorkingSnapshot snapshot = doc.Snapshot();
+            DocumentStyles styles = DocumentStyles.Create(snapshot.Document);
+            LiveDocumentStyles? live = useLive ? LiveDocumentStyles.Create(styles) : null;
+            var log = new List<string> { css.ToString() };
+            for (int step = 0; step < 12; step++)
+            {
+                if (step % 2 == 0)
+                {
+                    List<MutableNode> all = Body(doc);
+                    MutableNode n = all[1 + r.Next(all.Count - 1)];
+                    MutableNode to = all[r.Next(all.Count)];
+                    if (r.Next(3) == 0 && !Contains(n, to))
+                    {
+                        to.InsertBefore(n, default);
+                        log.Add("move");
+                    }
+                    else
+                    {
+                        string name = Pick(r, Classes);
+                        n.ClassList.Toggle(name);
+                        log.Add("class " + name);
+                    }
+
+                    DocumentCommit commit = doc.Commit();
+                    if (commit.IsEmpty)
+                    {
+                        continue;
+                    }
+
+                    WorkingSnapshot next = commit.Snapshot;
+                    if (live is null)
+                    {
+                        styles = styles.Restyle(commit).Styles;
+                    }
+                    else
+                    {
+                        live = LiveDocumentStyles.Rebase(live, live.ToSnapshot().Restyle(commit), snapshot, next).Styles;
+                    }
+
+                    snapshot = next;
+                }
+                else
+                {
+                    Document d = live?.Document ?? styles.Document;
+                    List<Node> all = Elements(d);
+                    Node any = r.Next(4) == 0 ? default : all[r.Next(all.Count)];
+                    StyleContext context = live?.GetContext() ?? styles.Context;
+                    var sizes = all.Where(e => e.GetAttribute("class")?.Contains('q') == true)
+                        .Select(e => new KeyValuePair<Node, ContainerSize>(e, new ContainerSize(r.Next(2) == 0 ? 100 : 300, 10))).ToList();
+                    int op = r.Next(4);
+                    log.Add(op == 0 ? "sizes" : "state");
+                    context = op == 0 ? context.WithContainerSizes(ContainerSizes.Create(sizes)) : op == 1 ? context.WithFocus(any) : op == 2 ? context with { Active = any } : context.WithHover(any);
+                    if (live is null)
+                    {
+                        styles = styles.WithContext(context);
+                    }
+                    else if (op == 0)
+                    {
+                        live = LiveDocumentStyles.Create(live.ToSnapshot().WithContext(context));
+                    }
+                    else
+                    {
+                        live.ApplyState(op == 1 ? ElementStateChange.Focus(any) : op == 2 ? ElementStateChange.Active(any) : ElementStateChange.Hover(any));
+                    }
+                }
+
+                Document doc2 = live?.Document ?? styles.Document;
+                DocumentStyles fresh = DocumentStyles.Create(doc2, live?.GetContext() ?? styles.Context);
+                foreach (Node e in Elements(doc2))
+                {
+                    ComputedStyle? mine = live is null ? styles.GetPseudoStyle(e, PseudoElementKind.After) : live.GetPseudoStyle(e, PseudoElementKind.After);
+                    ComputedStyle? theirs = fresh.GetPseudoStyle(e, PseudoElementKind.After);
+                    Assert.True(mine?.GetPropertyValue("content") == theirs?.GetPropertyValue("content"), $"seed {seed} step {step} <{e.LocalName}> #{e.Index} [{string.Join("; ", log)}]");
+                }
+            }
+        }
+    }
+
     [Fact]
     public void Carried_boxes_do_not_keep_earlier_views_alive()
     {

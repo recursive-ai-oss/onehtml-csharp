@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -96,6 +97,10 @@ public sealed class CssTree
     internal readonly Item[] Items;
     internal readonly int ItemCount;
     internal readonly int[]? GroupBounds;
+
+    // What TypedProperties.TryParseFontFamily made of ranges of this tree's tokens, null for a range that is not a family list. A renderer asks for
+    // every element, and elements that share a declaration share the range. It lives and dies with the tree.
+    internal ConcurrentDictionary<(int From, int To), FontFamilyValue?>? FontFamilies;
 
     internal CssTree(string text, Token[] tokens, int mainCount, int[] match, int[] comments, int commentInts,
         Item[] items, int itemCount, CssParseError error, int valuesFrom, int valuesTo, int[]? groups)

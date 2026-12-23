@@ -22,6 +22,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and
+  what they are made of are shared only while in use.
+- Elements that compute alike share a style also when a value of theirs was adjusted: the `display` of positioned elements inside SVG, and an
+  `attr()` that gives a CSS-wide keyword.
+- `AccessibilityTree.Update` no longer keeps an old name when a change outside an element gives its `::before` or `::after` other text, or
+  sets it apart as a block.
 - **Legacy `-webkit-` property names were dropped.** `-webkit-padding-start` and the other logical margin, padding, border and size names, the column names, `-webkit-writing-mode`, `-webkit-clip-path`, `-webkit-opacity`, `-webkit-user-select` and the rest that Chrome takes now stand for their standard properties (`docs/cascade.md`, "Legacy -webkit- names").
 - **System colors differed from Chrome.** `ButtonBorder` was `rgb(118, 118, 118)` where Chrome 156 computes black, white in the dark scheme. `AccentColor`, `GrayText`, `Highlight` (now translucent), `SelectedItem`, several dark values and the deprecated names now compute as in Chrome 156 too.
 - **`lh` and `rlh` were always 1.2 times the font size.** They are now the computed `line-height` of the element and of the root element, and the parent's in `font-size` and `line-height`; 1.2 times the font size remains for `normal` (CSS Values 4 section 6.1.1).

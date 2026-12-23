@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using RecursiveAI.OneHtml.Accessibility.Aria;
 using RecursiveAI.OneHtml.Css;
@@ -526,7 +527,7 @@ internal sealed partial class TreeBuilder
         {
             foreach (int p in pseudo)
             {
-                if (!dirty.Contains(p) && (OldOf(p) < 0 || PseudoSignature(old.Styles, oldDoc.GetNode(OldOf(p))) != PseudoSignature(restyle.Styles, doc.GetNode(p))))
+                if (!dirty.Contains(p) && (OldOf(p) < 0 || !SameGeneratedText(old.Styles, oldDoc.GetNode(OldOf(p)), restyle.Styles, doc.GetNode(p))))
                 {
                     declined = "a pseudo-element style differs on an element the edit did not reach";
                     return null;
@@ -1039,16 +1040,34 @@ internal sealed partial class TreeBuilder
         }
     }
 
-    /// <summary>What a name reads of an element's <c>::before</c> and <c>::after</c>: whether each is rendered and its content.</summary>
-    private static string PseudoSignature(DocumentStyles styles, Node element)
+    /// <summary>
+    /// Whether a name would read the same of an element's <c>::before</c> and <c>::after</c> in both styles: which of them give text, whether
+    /// each is set apart by spaces, and the content items read (the alternative text when there is any). What an <c>attr()</c> item gives is
+    /// not compared, since an element whose attributes changed is read again anyway.
+    /// </summary>
+    private static bool SameGeneratedText(DocumentStyles before, Node was, DocumentStyles after, Node now)
     {
-        string One(PseudoElementKind kind)
+        for (PseudoElementKind kind = PseudoElementKind.Before; ; kind = PseudoElementKind.After)
         {
-            ComputedStyle? ps = styles.GetPseudoStyle(element, kind);
-            return ps is null || !ps.Display.IsRendered ? string.Empty : ps.Content?.ToString() ?? string.Empty;
-        }
+            ComputedStyle? a = NameComputer.TextBox(before, was, kind);
+            ComputedStyle? b = NameComputer.TextBox(after, now, kind);
+            if (a is null || b is null)
+            {
+                if (a != b)
+                {
+                    return false;
+                }
+            }
+            else if (NameComputer.SetsApart(a) != NameComputer.SetsApart(b) || !NameComputer.TextItems(a.Content!).SequenceEqual(NameComputer.TextItems(b.Content!)))
+            {
+                return false;
+            }
 
-        return One(PseudoElementKind.Before) + "\u0001" + One(PseudoElementKind.After);
+            if (kind == PseudoElementKind.After)
+            {
+                return true;
+            }
+        }
     }
 
     /// <summary>

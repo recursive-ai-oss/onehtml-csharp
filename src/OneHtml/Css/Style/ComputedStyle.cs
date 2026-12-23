@@ -224,6 +224,7 @@ public sealed partial class ComputedStyle
         _ownIds = ownIds;
         _ownValues = ownValues;
         _inherited = inherited;
+        _forChildren = inherited;
         _custom = custom;
         _mode = mode;
         Id = engine.NextStyleId();
@@ -350,8 +351,6 @@ public sealed partial class ComputedStyle
         value = i >= 0 ? _ownValues[i] : null!;
         return i >= 0;
     }
-
-    internal StyleValue?[] InheritedValues => _inherited;
 
     internal int[] OwnIds => _ownIds;
 
@@ -680,8 +679,9 @@ public sealed partial class ComputedStyle
     public IReadOnlyDictionary<string, string> CustomProperties => _custom.Values.ToDictionary();
 
     /// <summary>
-    /// True when every property of the two styles has the same value text and the custom properties are equal. Used to
-    /// check that an overlay or restyle gives what a full recompute gives; sources are not compared.
+    /// True when every property of the two styles has the same value text and the custom properties are equal. Sources are not compared. This compares
+    /// text, not computed values: two styles with equal text in relative units (<c>1.5em</c>, <c>10cqw</c>, <c>50%</c>) can compute differently, under
+    /// another font size or container. To know that two styles compute alike, compare <see cref="GetComputedValue(string)"/> of the properties.
     /// </summary>
     /// <param name="other">Another style.</param>
     public bool ValueEquals(ComputedStyle other)
@@ -690,7 +690,10 @@ public sealed partial class ComputedStyle
         return FirstDifference(other) is null;
     }
 
-    /// <summary>The name of the first property whose value differs from <paramref name="other"/> (custom properties included), or null when none does.</summary>
+    /// <summary>
+    /// The name of the first property whose value text differs from <paramref name="other"/> (custom properties included), or null when none does. As
+    /// <see cref="ValueEquals"/>, this compares text, not computed values.
+    /// </summary>
     /// <param name="other">Another style.</param>
     public string? FirstDifference(ComputedStyle other)
     {

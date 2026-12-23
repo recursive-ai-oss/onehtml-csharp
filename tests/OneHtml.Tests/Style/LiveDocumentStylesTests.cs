@@ -147,15 +147,15 @@ public class LiveDocumentStylesTests
             foreach (Node e in elements)
             {
                 int i = e.Index;
-                string? diff = live.GetStyle(i).FirstDifference(fresh.GetStyle(e));
+                string? diff = live.GetStyle(i).FirstComputedDifference(fresh.GetStyle(e));
                 if (diff is not null)
                 {
                     mismatches++;
                 }
 
                 Assert.Null(diff);
-                Assert.Null(live.GetStyle(e).FirstDifference(overlay.GetStyle(e)));
-                if (previous.GetStyle(e).FirstDifference(fresh.GetStyle(e)) is not null)
+                Assert.Null(live.GetStyle(e).FirstComputedDifference(overlay.GetStyle(e)));
+                if (previous.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)) is not null)
                 {
                     Assert.Contains(i, changed);
                 }

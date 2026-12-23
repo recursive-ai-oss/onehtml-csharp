@@ -145,7 +145,7 @@ public class InheritKeywordTests
         Node c = commit.Snapshot.Document.GetElementById("c");
         Assert.Equal("60px", rb.Styles.GetStyle(c).GetComputedValue("outline-width"));
         DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
-        Assert.Null(rb.Styles.GetStyle(c).FirstDifference(fresh.GetStyle(c)));
+        Assert.Null(rb.Styles.GetStyle(c).FirstComputedDifference(fresh.GetStyle(c)));
     }
 
     [Theory]

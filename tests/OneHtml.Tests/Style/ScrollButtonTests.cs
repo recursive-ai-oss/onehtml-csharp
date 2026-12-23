@@ -139,7 +139,7 @@ public class ScrollButtonTests
         DocumentStyles snap = live.ToSnapshot();
         foreach (PseudoElementKind k in Enum.GetValues<PseudoElementKind>().Where(k => k is >= PseudoElementKind.ScrollButtonUp and <= PseudoElementKind.ScrollButtonNext))
         {
-            Assert.Null(snap.GetPseudoStyle(s, k)!.FirstDifference(live.GetPseudoStyle(s, k)!));
+            Assert.Null(snap.GetPseudoStyle(s, k)!.FirstComputedDifference(live.GetPseudoStyle(s, k)!));
         }
 
         Assert.Equal("gray", snap.GetPseudoStyle(s, PseudoElementKind.ScrollButtonPrev)!.GetPropertyValue("background-color"));

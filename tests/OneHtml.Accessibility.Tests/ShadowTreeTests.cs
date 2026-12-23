@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using RecursiveAI.OneHtml.Tests;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
 using RecursiveAI.OneHtml.Accessibility;
@@ -316,7 +317,7 @@ public sealed class ShadowTreeTests
                     DocumentStyles fresh = DocumentStyles.Create(result.Document!, restyle.Styles.Context);
                     foreach (Node e in RandomEdits.ShadowIncludingDescendants(result.Document!).Where(n => n.IsElement))
                     {
-                        if (fresh.GetStyle(e).FirstDifference(restyle.Styles.GetStyle(e)) is { } diff)
+                        if (fresh.GetStyle(e).FirstComputedDifference(restyle.Styles.GetStyle(e)) is { } diff)
                         {
                             restyleGaps++;
                             if (gapInfo.Count < 6)

@@ -273,7 +273,7 @@ public class ConformanceAskTests
         Assert.Equal("rgb(7, 8, 9)", overlay.GetStyle(host).GetPropertyValue("background-color"));
         foreach (Node e in doc.Root.DescendantElements)
         {
-            Assert.Null(overlay.GetStyle(e).FirstDifference(full.GetStyle(e)));
+            Assert.Null(overlay.GetStyle(e).FirstComputedDifference(full.GetStyle(e)));
         }
 
         // The live styles follow focus into the shadow tree, to another element and out again, and stay equal to a fresh computation.
@@ -284,7 +284,7 @@ public class ConformanceAskTests
             DocumentStyles fresh = DocumentStyles.Create(doc, live.GetContext());
             foreach (Node e in doc.Root.DescendantElements)
             {
-                Assert.Null(live.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+                Assert.Null(live.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
             }
 
             Assert.Equal(focus.Equals(leaf) ? "rgb(4, 5, 6)" : "rgb(1, 2, 3)", live.GetStyle(host).GetPropertyValue("color"));

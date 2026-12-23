@@ -202,10 +202,10 @@ public class ScrollMarkerTests
         DocumentStyles fresh = baseStyles.WithContext(live.GetContext());
         foreach (Node n in new[] { a, b, p })
         {
-            Assert.Null(fresh.GetStyle(n).FirstDifference(live.GetStyle(n)));
+            Assert.Null(fresh.GetStyle(n).FirstComputedDifference(live.GetStyle(n)));
         }
 
-        Assert.Null(fresh.GetPseudoStyle(b, PseudoElementKind.ScrollMarker)!.FirstDifference(live.GetPseudoStyle(b, PseudoElementKind.ScrollMarker)!));
+        Assert.Null(fresh.GetPseudoStyle(b, PseudoElementKind.ScrollMarker)!.FirstComputedDifference(live.GetPseudoStyle(b, PseudoElementKind.ScrollMarker)!));
 
         // The same state again changes nothing; clearing it restores the start.
         live.ApplyState(ElementStateChange.TargetCurrent(b));
@@ -307,8 +307,8 @@ public class ScrollMarkerTests
         DocumentStyles fresh = baseStyles.WithContext(live.GetContext());
         foreach (Node n in new[] { a1, a2, b1, b2, p })
         {
-            Assert.Null(fresh.GetStyle(n).FirstDifference(live.GetStyle(n)));
-            Assert.Null(fresh.GetPseudoStyle(n, PseudoElementKind.ScrollMarker)?.FirstDifference(live.GetPseudoStyle(n, PseudoElementKind.ScrollMarker)!));
+            Assert.Null(fresh.GetStyle(n).FirstComputedDifference(live.GetStyle(n)));
+            Assert.Null(fresh.GetPseudoStyle(n, PseudoElementKind.ScrollMarker)?.FirstComputedDifference(live.GetPseudoStyle(n, PseudoElementKind.ScrollMarker)!));
         }
 
         // Adding a member again, or removing a stranger, changes nothing.
@@ -486,7 +486,7 @@ public class ScrollMarkerTests
             Assert.Equal(x is null, y is null);
             if (x is not null)
             {
-                Assert.Null(x.FirstDifference(y!));
+                Assert.Null(x.FirstComputedDifference(y!));
             }
         }
     }

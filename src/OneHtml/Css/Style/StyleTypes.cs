@@ -289,6 +289,45 @@ public sealed class StyleValue
     private string? _text;
     private int _usesContainerUnits;
 
+    private int _readsDifferently;
+
+    /// <summary>
+    /// True when a child that inherits this text would compute another value from it: a relative length, or a percentage or relative keyword of
+    /// <c>font-size</c>, or a percentage of <c>line-height</c>. <paramref name="slot"/> is the property the value is for.
+    /// </summary>
+    internal bool ReadsDifferentlyOnAChild(int slot)
+    {
+        int u = System.Threading.Volatile.Read(ref _readsDifferently);
+        if (u == 0)
+        {
+            u = !IsInitial && ScanRelative(slot) ? 1 : 2;
+            System.Threading.Volatile.Write(ref _readsDifferently, u);
+        }
+
+        return u == 1;
+    }
+
+    private bool ScanRelative(int slot)
+    {
+        bool size = slot == PropertyIds.FontSize;
+        TokenRange r = TokenRange.Of(Tokens);
+        for (int i = r.From; i < r.To; i++)
+        {
+            switch (r.Kind(i))
+            {
+                case CssTokenKind.Dimension when r.TryUnit(i, out CssUnit unit) && ComputedStyle.IsRelativeLength(unit, fontMetrics: false):
+                case CssTokenKind.Percentage when size || slot == PropertyIds.LineHeight:
+                    return true;
+                case CssTokenKind.Ident when size && r.TokenAt(i).Value is var word
+                    && (word.Equals("larger", System.StringComparison.OrdinalIgnoreCase) || word.Equals("smaller", System.StringComparison.OrdinalIgnoreCase)
+                        || word.Equals("math", System.StringComparison.OrdinalIgnoreCase)):
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Which custom properties the value reads through <c>var()</c>, found on first use.</summary>
     internal VarShape? Shape;
 

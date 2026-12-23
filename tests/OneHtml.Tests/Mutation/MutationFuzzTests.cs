@@ -121,7 +121,7 @@ public class MutationFuzzTests
         {
             ComputedStyle a = actual.GetStyle(e);
             ComputedStyle b = expected.GetStyle(e);
-            string? diff = a.FirstDifference(b);
+            string? diff = a.FirstComputedDifference(b);
             Assert.True(diff is null, what + ": <" + e.LocalName + "> #" + e.Index + " differs in " + diff + " (" + a.GetComputedValue(diff ?? "color") + " vs " + b.GetComputedValue(diff ?? "color") + ")\n" + expected.Document.SerializeChildren(expected.Document.Root));
             foreach (string p in typed)
             {
@@ -248,7 +248,7 @@ public class SeededRestyleRegressionTests
         DocumentStyles fresh = DocumentStyles.Create(doc);
         foreach (Node e in doc.Root.DescendantElements)
         {
-            Assert.True(actual.GetStyle(e).FirstDifference(fresh.GetStyle(e)) is null, what + ": <" + e.LocalName + "> #" + e.Index);
+            Assert.True(actual.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)) is null, what + ": <" + e.LocalName + "> #" + e.Index);
         }
     }
 

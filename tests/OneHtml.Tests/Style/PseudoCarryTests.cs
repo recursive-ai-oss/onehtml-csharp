@@ -244,7 +244,7 @@ public class PseudoCarryTests
                 ComputedStyle? a = mine(e, kind);
                 ComputedStyle? b = fresh.GetPseudoStyle(e, kind);
                 string? diff = a is null || b is null ? (a is null && b is null ? null : a is null ? "missing" : "extra")
-                    : a.FirstDifference(b) ?? Computed.FirstOrDefault(p => a.GetComputedValue(p) != b.GetComputedValue(p));
+                    : a.FirstComputedDifference(b) ?? Computed.FirstOrDefault(p => a.GetComputedValue(p) != b.GetComputedValue(p));
                 if (diff is not null)
                 {
                     Assert.Fail($"{what}: <{e.LocalName} class='{e.GetAttribute("class")}'> #{e.Index} {kind}: {diff} "

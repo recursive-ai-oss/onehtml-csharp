@@ -80,7 +80,7 @@ public class ShadowFocusTests
             Node n = stack.Pop();
             foreach (Node e in n.DescendantElements)
             {
-                Assert.True(actual.GetStyle(e).FirstDifference(expected.GetStyle(e)) is null, what + " <" + e.LocalName + "> #" + e.Index);
+                Assert.True(actual.GetStyle(e).FirstComputedDifference(expected.GetStyle(e)) is null, what + " <" + e.LocalName + "> #" + e.Index);
                 if (!e.ShadowRoot.IsNull)
                 {
                     stack.Push(e.ShadowRoot);

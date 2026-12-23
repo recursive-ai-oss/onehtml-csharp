@@ -25,7 +25,7 @@ public class StructuralRestyleTests
         DocumentStyles fresh = DocumentStyles.Create(res.Styles.Document);
         foreach (Node e in fresh.Document.Root.DescendantElements)
         {
-            string? diff = res.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e));
+            string? diff = res.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e));
             Assert.True(diff is null, "<" + e.LocalName + "> #" + e.Index.ToString(CultureInfo.InvariantCulture) + " differs in " + diff + " after the edit: " + res.Styles.Document.Source.Text);
         }
     }

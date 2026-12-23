@@ -85,7 +85,7 @@ details[open]{display:block} option:checked{color:red} [data-x]{letter-spacing:1
                 DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
                 foreach (Node e in commit.Snapshot.Document.Root.DescendantElements)
                 {
-                    string? diff = rr.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e));
+                    string? diff = rr.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e));
                     Assert.True(diff is null, $"seed {seed} step {step} {what} on <{n.LocalName}>: <{e.LocalName}> #{e.Index} differs in {diff}");
                 }
 

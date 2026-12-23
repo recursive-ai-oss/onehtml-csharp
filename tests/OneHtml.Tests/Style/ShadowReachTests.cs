@@ -81,7 +81,7 @@ li:nth-child(2 of .a){tab-size:6} .c:empty{flex-grow:1} .a:first-child .b{flex-s
                 DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
                 foreach (Node e in AllElements(commit.Snapshot.Document.Root))
                 {
-                    string? diff = result.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e));
+                    string? diff = result.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e));
                     Assert.True(diff is null, $"seed {seed} step {step} {what} on <{n.LocalName}>: <{e.LocalName}> #{e.Index} differs in {diff}");
                 }
 

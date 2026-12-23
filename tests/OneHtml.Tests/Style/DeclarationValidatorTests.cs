@@ -189,7 +189,7 @@ public class DeclarationValidatorTests
         DocumentStyles full = DocumentStyles.Create(doc, ctx, o);
         foreach (Node e in doc.Root.DescendantElements)
         {
-            Assert.Null(overlay.GetStyle(e).FirstDifference(full.GetStyle(e)));
+            Assert.Null(overlay.GetStyle(e).FirstComputedDifference(full.GetStyle(e)));
         }
 
         Assert.Equal("5px", overlay.GetStyle(doc.GetElementById("a")).GetPropertyValue("width"));
@@ -200,7 +200,7 @@ public class DeclarationValidatorTests
         DocumentStyles fresh = DocumentStyles.Create(er.Document!, null, o);
         foreach (Node e in er.Document!.Root.DescendantElements)
         {
-            Assert.Null(res.Styles.GetStyle(e).FirstDifference(fresh.GetStyle(e)));
+            Assert.Null(res.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
         }
 
         Assert.Equal("7%", res.Styles.GetStyle(er.Document!.GetElementById("p")).GetPropertyValue("width"));

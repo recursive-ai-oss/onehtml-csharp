@@ -12,6 +12,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `attr()` that gives a CSS-wide keyword.
 - `AccessibilityTree.Update` no longer keeps an old name when a change outside an element gives its `::before` or `::after` other text, or
   sets it apart as a block.
+- **`text-align`** takes `-webkit-center`, `-webkit-left`, `-webkit-right`, `-webkit-auto` and `-webkit-match-parent` in
+  `DeclarationSupport.IsSupported` too, and a value it does not know now drops the declaration. `-webkit-auto`, `match-parent` and
+  `-webkit-match-parent` compute as in Chrome and CSS Text 3 (`start`, or the parent's side).
+- A list item inherits `text-align`, as in Chrome: the user-agent sheet no longer gives `li` `match-parent`.
+- Old value forms give Chrome's computed values: a unitless `-webkit-perspective`, two values in `-webkit-border-radius`, one value in
+  `-webkit-background-size`, and `text`, `content`, `padding` and `border` in `-webkit-mask` and `-webkit-mask-clip`. `mask-clip` itself
+  drops them.
+- `page-break-before`, `-after` and `-inside` are shorthands of `break-before`, `-after` and `-inside`: they set those properties in the
+  cascade, and `GetPropertyValue` reads them back. `GetValue` under a `page-break-*` name no longer holds the declaration.
 
 ## [1.13.0] - 2026-12-23
 

@@ -400,6 +400,10 @@ internal static partial class ValueGrammar
         ["rule-style"] = "<line-style-list> | <auto-line-style-list>",
         ["rule-width"] = "<line-width-list> | <auto-line-width-list>",
         ["interest-delay"] = "[ normal | <time [0s,\u221E]> ]{1,2}",
+        // CSS Masking 1 section 6.6: `text` and the old box names are taken under -webkit-mask-clip only.
+        ["mask-clip"] = "[ <coord-box> | no-clip ]#",
+        // CSS Text 3 section 6.1, with the -webkit- keywords browsers take.
+        ["text-align"] = "start | end | left | right | center | <string> | justify | match-parent | justify-all | -webkit-center | -webkit-left | -webkit-right | -webkit-auto | -webkit-match-parent",
     };
 
     /// <summary>The hand-written value definition for <paramref name="property"/>, or null when the property table's own entry is used.</summary>

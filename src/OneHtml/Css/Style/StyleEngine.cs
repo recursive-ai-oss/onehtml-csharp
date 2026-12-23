@@ -2409,6 +2409,11 @@ internal sealed partial class StyleEngine
                 continue;
             }
 
+            if (slot == PropertyIds.TextAlign)
+            {
+                resolved = ComputedTextAlign(resolved, parent);
+            }
+
             if (v.Keyword is not (CssWideKeyword.Inherit or CssWideKeyword.Unset))
             {
                 if (slot == PropertyIds.Color)
@@ -2452,6 +2457,46 @@ internal sealed partial class StyleEngine
         }
 
         return style;
+    }
+
+    private static readonly ComponentValueList StartKeyword = CssTree.ParseComponentValueList("start").Values;
+    private static readonly ComponentValueList LeftKeyword = CssTree.ParseComponentValueList("left").Values;
+    private static readonly ComponentValueList RightKeyword = CssTree.ParseComponentValueList("right").Values;
+
+    // The computed value of the text-align keywords that are not their own (black-box, Chrome for Testing 156): -webkit-auto is start, and
+    // match-parent and -webkit-match-parent (CSS Text 3 section 6.1) are the parent's value with start and end turned into the side they name in
+    // the parent's direction. The root element has no parent and gets start.
+    private static StyleValue ComputedTextAlign(StyleValue value, ComputedStyle? parent)
+    {
+        ReadOnlySpan<char> text = value.Text.AsSpan().Trim();
+        ComponentValueList keyword;
+        if (text.Equals("-webkit-auto", StringComparison.OrdinalIgnoreCase))
+        {
+            keyword = StartKeyword;
+        }
+        else if (!text.Equals("match-parent", StringComparison.OrdinalIgnoreCase) && !text.Equals("-webkit-match-parent", StringComparison.OrdinalIgnoreCase))
+        {
+            return value;
+        }
+        else if (parent is null)
+        {
+            keyword = StartKeyword;
+        }
+        else
+        {
+            StyleValue inherited = parent.Get(PropertyIds.TextAlign);
+            ReadOnlySpan<char> side = inherited.Text.AsSpan().Trim();
+            bool start = side.Equals("start", StringComparison.OrdinalIgnoreCase);
+            if (!start && !side.Equals("end", StringComparison.OrdinalIgnoreCase))
+            {
+                return inherited;
+            }
+
+            bool rtl = parent.Get(PropertyIds.Direction).Text.AsSpan().Trim().Equals("rtl", StringComparison.OrdinalIgnoreCase);
+            keyword = start != rtl ? LeftKeyword : RightKeyword;
+        }
+
+        return new StyleValue(PropertyIds.TextAlign, null, keyword, CssWideKeyword.None, value.Declaration, false, null);
     }
 
     private static void SetInherited(ref StyleValue?[]? table, StyleValue?[] parentTable, int id, StyleValue? value)

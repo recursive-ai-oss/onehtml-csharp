@@ -2235,6 +2235,12 @@ internal sealed partial class StyleEngine
 
         ComputedStyle built = BuildWithEnvironment(options, parent, ids, vals, cNames, cVals, old.Mode);
         built.AnimationScope = old.AnimationScope;
+        if (built.UsesContainerUnits)
+        {
+            // An inherited custom property can bring in cq units; they are resolved for one element, which only the cascade knows.
+            return null;
+        }
+
         if (built.UsesEnvironment)
         {
             return built;

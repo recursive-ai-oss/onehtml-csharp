@@ -15,6 +15,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Viewport units in media queries counted as 0.** `(min-width: 101vw)` and `(min-width: 200vh)` were true at any size. They now resolve against the viewport the query is evaluated with, in `@media`, `media` attributes, `@import` and `MediaQueryList.Matches`, and a change of viewport evaluates them again.
 - The `font` shorthand with a percentage size (`font: 100%/1.5 serif`) was dropped whole: the percentage was read as a `font-stretch`, which the shorthand takes only as a keyword.
 - **A link that is no style sheet link no longer counts as a style sheet change.** Inserting, removing, moving or editing a `modulepreload`, `preload`, `icon` or other non-`stylesheet` link no longer sets `StyleImpact.StyleSheets`, so a restyle does not gather the rules again for it.
+- **Moving or removing the hovered, active or focused element left old state styles behind.** After a commit moved or removed it, or one of its ancestors, the other elements under its old ancestors (`.a:hover p`) kept the style until a full computation. `Restyle`, and so `LiveDocumentStyles.Rebase`, now restyles them and lists them in `RestyledElements` and `PseudoElementsMayDiffer`. `:target-within` had the same fault. A commit that leaves those ancestors alone costs what it did.
+- **State changes in documents with shadow roots missed elements.** `ApplyState`, and `WithContext` for a focus change, followed only the flat tree, so `.host:hover > p` did not reach a host's child that a slot takes, or none does; `ApplyState` and `ApplyFormState` also skipped shadow trees for state pseudo-classes inside `:not()` or `:is()` with a combinator.
+- **Container units that arrive by inheritance resolved against the viewport in live styles.** `ApplyState` gave a child whose custom property became a `cqw` length, say, the viewport's size instead of its query container's.
 
 ## [1.12.0] - 2026-12-23
 

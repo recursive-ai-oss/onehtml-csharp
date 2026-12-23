@@ -210,7 +210,7 @@ public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> Res
 /// <see cref="WithContext"/> and <see cref="Restyle"/> return a view that shares this object's styles and recomputes only
 /// the elements the change can reach. See <c>docs/cascade.md</c>.
 /// </remarks>
-public sealed class DocumentStyles
+public sealed partial class DocumentStyles
 {
     private readonly Document _doc;
     private readonly StyleContext _context;
@@ -1065,7 +1065,7 @@ public sealed class DocumentStyles
         var cand = new List<RuleSel>();
         foreach (Node x in new[] { from.Focus, to.Focus })
         {
-            for (Node p = x; !p.IsNull && p.IsElement; p = flat ? p.FlatParent : p.ParentElement)
+            foreach (Node p in FocusChain(x, flat))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // Only :focus-within compounds can change at an ancestor of the focused element.
@@ -1100,6 +1100,25 @@ public sealed class DocumentStyles
         return true;
     }
 
+    // The element and its ancestors; with shadow roots those of the flat tree and of the node trees, which a child of a host that no slot takes
+    // does not share (a :has() reads from the latter).
+    private static IEnumerable<Node> FocusChain(Node x, bool flat)
+    {
+        var seen = new HashSet<int>();
+        for (Node p = x; !p.IsNull && p.IsElement && seen.Add(p.Index); p = flat ? p.FlatParent : p.ParentElement)
+        {
+            yield return p;
+        }
+
+        for (Node p = flat ? x : default; !p.IsNull && p.IsElement; p = p.Parent.IsShadowRoot ? p.Parent.Host : p.ParentElement)
+        {
+            if (seen.Add(p.Index))
+            {
+                yield return p;
+            }
+        }
+    }
+
     // The anchors whose compound the element could satisfy (by its id, class or type), in a reused list.
     private List<FocusAnchor> CandidateAnchors(Node e, List<FocusAnchor> anchors, List<FocusAnchor> into, List<RuleSel> scratch)
     {
@@ -1130,41 +1149,39 @@ public sealed class DocumentStyles
 
         if (a.ReachesBeside)
         {
-            for (Node sib = flat ? p.FlatNextSibling : p.NextSibling; !sib.IsNull; sib = flat ? sib.FlatNextSibling : sib.NextSibling)
+            TestBeside(p, a, toOptions, affected, flat, false, ref n, cancellationToken);
+            if (flat)
             {
-                if (!sib.IsElement)
-                {
-                    continue;
-                }
+                TestBeside(p, a, toOptions, affected, flat, true, ref n, cancellationToken);
+            }
+        }
+    }
 
-                TestOne(sib, a, toOptions, affected, ref n, cancellationToken);
-                if (a.ReachesBelow)
-                {
-                    TestBelow(sib, a, toOptions, affected, flat, ref n, cancellationToken);
-                }
+    private void TestBeside(Node p, FocusAnchor a, SelectorMatchOptions toOptions, HashSet<int> affected, bool flat, bool flatTree, ref int n, CancellationToken cancellationToken)
+    {
+        for (Node sib = flatTree ? p.FlatNextSibling : p.NextSibling; !sib.IsNull; sib = flatTree ? sib.FlatNextSibling : sib.NextSibling)
+        {
+            if (!sib.IsElement)
+            {
+                continue;
+            }
+
+            TestOne(sib, a, toOptions, affected, ref n, cancellationToken);
+            if (a.ReachesBelow)
+            {
+                TestBelow(sib, a, toOptions, affected, flat, ref n, cancellationToken);
             }
         }
     }
 
     // The descendant elements of an element that the rest of the selector can reach: all of them, or only as many levels as the
-    // selector's child combinators allow ("li:focus-within > a" reaches the li's children, not its whole subtree).
+    // selector's child combinators allow ("li:focus-within > a" reaches the li's children, not its whole subtree). With shadow roots they are
+    // walked twice: combinators follow the node trees, into a host's shadow tree from :host, and what follows ::slotted() hangs below the
+    // anchor in the flat tree only.
     private void TestBelow(Node root, FocusAnchor a, SelectorMatchOptions toOptions, HashSet<int> affected, bool flat, ref int n, CancellationToken cancellationToken)
     {
-        if (a.MaxDepth == int.MaxValue)
+        if (!flat && a.MaxDepth == int.MaxValue)
         {
-            if (flat)
-            {
-                foreach (Node d in root.FlatDescendants)
-                {
-                    if (d.IsElement)
-                    {
-                        TestOne(d, a, toOptions, affected, ref n, cancellationToken);
-                    }
-                }
-
-                return;
-            }
-
             foreach (Node d in root.DescendantElements)
             {
                 TestOne(d, a, toOptions, affected, ref n, cancellationToken);
@@ -1174,21 +1191,41 @@ public sealed class DocumentStyles
         }
 
         var stack = new Stack<(Node Parent, int Level)>();
-        stack.Push((root, 1));
-        while (stack.Count > 0)
+        for (int walk = 0; walk < (flat ? 2 : 1); walk++)
         {
-            (Node parent, int level) = stack.Pop();
-            for (Node c = flat ? parent.FlatFirstChild : parent.FirstChild; !c.IsNull; c = flat ? c.FlatNextSibling : c.NextSibling)
+            bool flatTree = walk == 1;
+            stack.Push((root, 1));
+            while (stack.Count > 0)
             {
-                if (!c.IsElement)
+                (Node parent, int level) = stack.Pop();
+                for (Node c = flatTree ? parent.FlatFirstChild : parent.FirstChild; !c.IsNull; c = flatTree ? c.FlatNextSibling : c.NextSibling)
                 {
-                    continue;
+                    if (!c.IsElement)
+                    {
+                        continue;
+                    }
+
+                    TestOne(c, a, toOptions, affected, ref n, cancellationToken);
+                    if (level < a.MaxDepth)
+                    {
+                        stack.Push((c, level + 1));
+                    }
                 }
 
-                TestOne(c, a, toOptions, affected, ref n, cancellationToken);
-                if (level < a.MaxDepth)
+                // A shadow tree's top elements are one level below its host.
+                Node shadow = flat && !flatTree && parent.IsElement ? parent.ShadowRoot : default;
+                for (Node c = shadow.IsNull ? default : shadow.FirstChild; !c.IsNull; c = c.NextSibling)
                 {
-                    stack.Push((c, level + 1));
+                    if (!c.IsElement)
+                    {
+                        continue;
+                    }
+
+                    TestOne(c, a, toOptions, affected, ref n, cancellationToken);
+                    if (level < a.MaxDepth)
+                    {
+                        stack.Push((c, level + 1));
+                    }
                 }
             }
         }
@@ -1235,7 +1272,8 @@ public sealed class DocumentStyles
     /// The styles of a changed document. Only elements the change can reach are recomputed: each changed element; elements
     /// that a selector reading a changed attribute, class or id matches differently (descendant, sibling, <c>:has()</c> and
     /// <c>:nth-*</c> reach included, found by matching the affected selectors in the old and new document); elements the
-    /// added, removed or edited rules match (<see cref="StyleChange.SheetsChanged"/>); and descendants whose inherited
+    /// added, removed or edited rules match (<see cref="StyleChange.SheetsChanged"/>); elements whose state rules match
+    /// differently because an element the context names, or one of its ancestors, was moved or removed; and descendants whose inherited
     /// values change. Everything else keeps its style object.
     /// </summary>
     /// <param name="newDocument">The document after the change. It must have the same tree shape as <see cref="Document"/>: the same node count, and the same parent and kind for every node index.</param>
@@ -1500,6 +1538,11 @@ public sealed class DocumentStyles
         }
 
         AddSelectorReach(view, change, newToOld, affected, cancellationToken);
+        if (StateChainsChanged(view, oldToNew))
+        {
+            AddStateReach(view, newToOld, affected, pseudoAffected, cancellationToken);
+        }
+
         if (newDb is not null)
         {
             view._match.TreeMap = newRulesMap;

@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace RecursiveAI.OneHtml.Css;
 
@@ -66,7 +66,10 @@ internal sealed class PropertyRegistry
         return computed;
     }
 
-    private readonly ConcurrentDictionary<StyleValue, bool> _accepted = new(ReferenceEqualityComparer.Instance);
+    // Whether each declared value matched its syntax, weak in the value so that those of a changing style attribute go with it.
+    private readonly ConditionalWeakTable<StyleValue, object> _accepted = [];
+    private static readonly object Accepted = new();
+    private static readonly object Rejected = new();
 
     /// <summary>
     /// Whether a custom property declaration survives parse time (CSS Properties and Values API 1 section 2.2: a declaration of a registered property
@@ -80,11 +83,14 @@ internal sealed class PropertyRegistry
             return true;
         }
 
-        return _accepted.GetOrAdd(v, static (value, p) =>
+        if (!_accepted.TryGetValue(v, out object? answer))
         {
-            SubstitutionResult text = VarSubstitution.Substitute(value.Tokens, EmptyLookup);
-            return text.IsValid && p.Compute(text.Text, LengthContext.Default) is not null;
-        }, rp);
+            SubstitutionResult text = VarSubstitution.Substitute(v.Tokens, EmptyLookup);
+            answer = text.IsValid && rp.Compute(text.Text, LengthContext.Default) is not null ? Accepted : Rejected;
+            _accepted.AddOrUpdate(v, answer);
+        }
+
+        return answer == Accepted;
     }
 
     private static readonly Dictionary<string, string> EmptyLookup = new(StringComparer.Ordinal);

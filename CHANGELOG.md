@@ -4,9 +4,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and
+  what they are made of are shared only while in use.
+- Elements that compute alike share a style also when a value of theirs was adjusted: the `display` of positioned elements inside SVG, and an
+  `attr()` that gives a CSS-wide keyword.
+- `AccessibilityTree.Update` no longer keeps an old name when a change outside an element gives its `::before` or `::after` other text, or
+  sets it apart as a block.
+
+## [1.13.0] - 2026-12-23
+
 ### Added
 
-- **Chrome's parts of form controls:** `PseudoElementKind.WebkitColorSwatchWrapper`, `WebkitColorSwatch`, `WebkitInnerSpinButton` and `WebkitSearchCancelButton`, with Chrome's default styles; the swatch's `background-color` is the input's value. `::-webkit-file-upload-button` is `::file-selector-button`. A color input is `50px` by `27px` in the user-agent sheet.
+- **Chrome's parts of form controls:** `PseudoElementKind.WebkitColorSwatchWrapper`, `WebkitColorSwatch`, `WebkitInnerSpinButton` and `WebkitSearchCancelButton`, with Chrome's default styles; the swatch's `background-color` is the input's value. `::-webkit-file-upload-button` is `::file-selector-button`.
 - `DocumentStyles.HasGeneratedContent` and `LiveDocumentStyles.HasGeneratedContent`: whether an element generates a `::before` or `::after` box. When no matching rule declares `content`, no style is computed to answer, so a renderer can skip the elements a `*, ::before, ::after` rule reaches.
 - `MutableNode.ScriptTextPosition` (a `SourcePosition` line and column): where the text of a script the incremental parser inserted starts in the page source, so a host can report error positions in inline scripts without keeping the input.
 

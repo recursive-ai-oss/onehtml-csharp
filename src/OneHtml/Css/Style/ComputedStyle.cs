@@ -243,16 +243,30 @@ public sealed partial class ComputedStyle
 
     internal StyleBasis Basis { get; }
 
-    /// <summary>The next style with the same key hash in the engine's sharing table.</summary>
-    internal ComputedStyle? CacheNext { get; set; }
-
     internal void SetKey(int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals)
     {
         _keyIds = ids;
         _keyVals = vals;
         _keyCNames = cNames;
         _keyCVals = cVals;
+        RefersToDocument = Parent?.RefersToDocument == true || AnyBound(vals) || AnyBound(cVals);
+
+        static bool AnyBound(StyleValue[] values)
+        {
+            foreach (StyleValue v in values)
+            {
+                if (v.NeedsAttrs || !v.AttrElement.IsNull)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
+
+    /// <summary>True when this style or one it inherits from has a value made for an element's attributes, which refers to the element's document.</summary>
+    internal bool RefersToDocument { get; private set; }
 
     internal void GetKey(out int[] ids, out StyleValue[] vals, out string[] cNames, out StyleValue[] cVals)
     {

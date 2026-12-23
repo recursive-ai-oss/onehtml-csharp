@@ -1154,8 +1154,8 @@ Chrome's `-webkit-` pseudo-elements for parts of these controls; they have no st
 | `WebkitInnerSpinButton` | `::-webkit-inner-spin-button` | `input type=number` | `display: block; appearance: auto; align-self: stretch; flex-shrink: 0; width: 15px; min-width: 15px; opacity: 0; pointer-events: none; cursor: default` |
 | `WebkitSearchCancelButton` | `::-webkit-search-cancel-button` | `input type=search` | `display: block; appearance: auto; flex-shrink: 0; width: 9px; height: 9px; margin-inline: 1px 3px; opacity: 0; pointer-events: none; user-select: none !important; cursor: default` |
 
-- The swatch inherits from the wrapper, which inherits from the input. The `input` itself is `50px` by `27px`; an author's `height: auto`
-  leaves the height to the parts.
+- The swatch inherits from the wrapper, which inherits from the input. The `input` itself has no size in the user-agent
+  sheet, where Chrome gives it `50px` by `27px`: like the inner size of other controls, that is the renderer's, which can then tell an author's size from the default.
 - Two things come from the control's value, as if written in the part's own `style` attribute, so they beat normal author declarations and lose to
   `!important` ones: the swatch's `background-color` (the value read as any CSS color without its alpha, else black) and, while a search field is
   empty, the cancel button's `opacity: 0; pointer-events: none`. The value is the one in `FormStateOverrides`, else the `value` attribute.
@@ -1603,5 +1603,12 @@ reads in a name as written. Marker text with `RenderedFacts` still comes from la
 
 Nothing of a document outlives it: no cache shared by the process (the user-agent rules, sheets the host gives to many documents) holds
 its objects. Two things are bounded rather than released at once. A thread that has styled keeps working buffers that refer to the last
-document it styled, until it styles another or ends. While a document lives, the styles computed for it are kept for sharing until its
-sheets change, so a document whose `style` attributes keep taking new values grows with them.
+document it styled, until it styles another or ends.
+
+Nor does a document that lives on grow with the values it no longer has. Computed styles, the rules of `style` attributes and presentational
+hints, the values made for `attr()` and for the rollback keywords are shared for as long as something uses them: a view, a live view, or a
+caller holding a style or a value. Elements that compute alike under one parent style are given the same `ComputedStyle` object while one of
+them is in use. The 4,096 styles built last are held even when nothing uses them, so that a state toggled back and forth does not build them
+again; styles that read `attr()`, which refer to the document they were read from, are not. An older style that nothing uses is left to the
+garbage collector, and computing it again gives an equal one. The other caches of repeated work (parsed substitutions, custom property sets
+and the like) are bounded in entries. So an animated `style` attribute or custom property levels off in memory, however many values it takes. `DistinctStyleCount` counts the styles built, those since gone included.

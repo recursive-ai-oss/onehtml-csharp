@@ -34,6 +34,12 @@ Gathered in this order, each with an origin and a position in the cascade order:
    `tools/generate-ua-stylesheet.py` into `Css/Generated/UserAgentStylesheet.g.cs` with the retrieval date and the SHA-256
    of the page. The quirks blocks apply when the document is in quirks mode. Blocks that are not CSS or are encoding
    specific are skipped (the generator lists them). Turn it off with `StyleSourceOptions.IncludeUserAgentSheet`.
+
+   **Differs from the Standard:** HTML §15 also gives `colgroup`, `col`, `thead`, `tbody`, `tfoot` and `tr` with the
+   `hidden` attribute `visibility: collapse`. Chrome does not, and the generator leaves that rule out. These elements,
+   like `caption` and `td`, follow the general `hidden` rules, as measured in Chrome 156: `display: none` (`visibility`
+   stays as inherited or as an author sets it), and `hidden=until-found` keeps the table `display` with
+   `content-visibility: hidden`. An author `display` declaration overrides `hidden`.
 2. **User sheets** from `StyleSourceOptions.UserSheets` (empty by default).
 3. **Presentational hints** (their own tier between user and author, HTML §15.3.x): `bgcolor`, `text`, `font`
    `color/face/size`, `align` on `div`, `p` and `h1`–`h6`, `width`/`height` on `img`, `video`, `iframe`, `embed`,

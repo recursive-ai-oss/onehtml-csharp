@@ -382,7 +382,7 @@ how `width: 100%; width: -webkit-fill-available` falls back to `100%` for an eng
 A page asks for the same computations element after element, so three results are remembered for as long as their
 `DocumentStyles` lives: the parse of a `var()` substitution result, by its text; the computed form of a registered
 property's value, by the registration, the text and the lengths it resolves against; and a whole set of custom
-properties, by the parent's set and the winning declarations. A set is not reused for the root, for a declaration with
+properties, by the parent's set and the winning declarations. The first two stay through changes of the style sheets (Restyle).A set is not reused for the root, for a declaration with
 `attr()`, after `env()` was read, or where its registered values were computed against other lengths or another color
 scheme. Each cache holds a few thousand entries at most and is emptied when full. Separately, a parsed style sheet or
 value remembers the `font-family` lists read from it. None of this changes a computed value.

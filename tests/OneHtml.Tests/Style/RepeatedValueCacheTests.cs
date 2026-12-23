@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Editing;
 using Xunit;
 
 namespace RecursiveAI.OneHtml.Tests.Style;
@@ -108,6 +109,35 @@ public class RepeatedValueCacheTests
             {
                 string cached = Dump(doc, DocumentStyles.Create(doc, options: new StyleSourceOptions { ValueCacheCapacity = capacity }));
                 Assert.True(plain == cached, "seed " + seed + ", capacity " + capacity);
+            }
+        }
+    }
+
+    [Fact]
+    public void Restyles_after_sheet_changes_equal_a_new_computation()
+    {
+        // What is remembered from the styles before a change of the sheets goes on to the next ones, also where a registration changed.
+        for (int seed = 0; seed < 60; seed++)
+        {
+            Document doc = Document.Parse(Page(seed));
+            DocumentStyles styles = DocumentStyles.Create(doc);
+            Dump(doc, styles);
+            for (int step = 0; step < 4; step++)
+            {
+                Node sheet = doc.Root.QuerySelector("style");
+                string css = sheet.TextContent!;
+                css = step switch
+                {
+                    0 => css.Replace("syntax: '<length>'", "syntax: '<number>'", StringComparison.Ordinal).Replace("initial-value: 3px", "initial-value: 3", StringComparison.Ordinal),
+                    1 => css.Replace("1px", "6px", StringComparison.Ordinal),
+                    2 => css.Replace("syntax: '<number>'", "syntax: '*'", StringComparison.Ordinal),
+                    _ => css + ".k0{--a:2em;--len:var(--a)}",
+                };
+                EditResult edit = doc.Apply([Edit.ReplaceText(sheet, css)]);
+                doc = edit.Document!;
+                styles = styles.Restyle(edit).Styles;
+                string fresh = Dump(doc, DocumentStyles.Create(doc, options: new StyleSourceOptions { ValueCacheCapacity = 0 }));
+                Assert.True(fresh == Dump(doc, styles), "seed " + seed + ", step " + step);
             }
         }
     }

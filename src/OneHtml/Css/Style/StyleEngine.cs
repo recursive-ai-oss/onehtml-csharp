@@ -295,6 +295,9 @@ internal sealed class StyleEngine
     // The parses of var() substitution results, which repeat from element to element.
     private readonly BoundedCache<string, CssTree> _substituted;
 
+    // Computed forms of registered property values, for the registry.
+    private readonly BoundedCache<(string Syntax, string Text, LengthContext Context), string?> _computedValues;
+
     // Custom property sets by what they were computed from, with the context registered values were computed against.
     private readonly BoundedCache<CustomKey, (CustomProps Result, LengthContext? Context)> _custom;
 
@@ -338,9 +341,13 @@ internal sealed class StyleEngine
         _parse = options.ParseOptions ?? CssParseOptions.Default;
         _validator = options.DeclarationValidator;
         LengthContext baseLength = context.CreateLengthContext();
-        Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength, options.ValueCacheCapacity), context);
-        _substituted = new(options.ValueCacheCapacity, StringComparer.Ordinal);
+        // A change of the sheets makes a new engine. What depends on text alone goes on with it; the custom property sets do not, since they are made of
+        // one engine's parent sets and declarations, and would keep the old sheets alive.
+        bool carry = earlier is not null && earlier._substituted.Capacity == options.ValueCacheCapacity;
+        _substituted = carry ? earlier!._substituted : new(options.ValueCacheCapacity, StringComparer.Ordinal);
+        _computedValues = carry ? earlier!._computedValues : new(options.ValueCacheCapacity);
         _custom = new(options.ValueCacheCapacity);
+        Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength, _computedValues), context);
         RuleSummary sum = db.Shared is { } shared ? shared.Summary! : new RuleSummary();
         sum = sum.Clone();
         Summarize(db.Rules, db.Shared?.Rules.Count ?? 0, sum);

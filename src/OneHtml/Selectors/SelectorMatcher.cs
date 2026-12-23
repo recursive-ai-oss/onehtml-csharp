@@ -750,6 +750,73 @@ internal static class SelectorMatcher
         return k == (byte)NodeKind.ShadowRoot && p == c.ScopeRoot ? c.HostEl : -1;
     }
 
+    /// <summary>
+    /// False when <paramref name="s"/> cannot match <paramref name="element"/> in any state: a type, id, class or attribute it requires of the
+    /// element, or of an ancestor through descendant and child combinators, is not there (inside <c>:is()</c> and <c>:where()</c> too: one
+    /// argument must be able to match). True says nothing. Recursion follows the selector's nesting, which its limits bound.
+    /// </summary>
+    internal static bool CouldMatchInSomeState(Node element, ComplexSelector s, SelectorMatchOptions? options)
+    {
+        MatchCtx c = Create(element, options, false);
+        return CouldMatch(ref c, s, element.Index);
+    }
+
+    private static bool CouldMatch(ref MatchCtx c, ComplexSelector s, int el)
+    {
+        for (int k = s.Compounds.Length - 1; ;)
+        {
+            if (HasRequiredParts(ref c, s.Compounds[k], el))
+            {
+                // A sibling combinator ends the walk: what lies left of it is not looked for.
+                if (--k < 0 || s.Combs[k] is not (Combinator.Descendant or Combinator.Child))
+                {
+                    return true;
+                }
+            }
+            else if (k == s.Compounds.Length - 1)
+            {
+                return false;
+            }
+
+            el = c.A.Parent[el];
+            if (el < 0 || c.A.Kind[el] != (byte)NodeKind.Element)
+            {
+                return false;
+            }
+        }
+    }
+
+    private static bool HasRequiredParts(ref MatchCtx c, Compound k, int el)
+    {
+        foreach (Simple part in k.Parts)
+        {
+            if (part.Kind is SimpleKind.Type or SimpleKind.Id or SimpleKind.Class or SimpleKind.Attribute && !MatchSimple(ref c, part, el))
+            {
+                return false;
+            }
+
+            if (part is { Kind: SimpleKind.Logical, Logical: LogicalKind.Is or LogicalKind.Where, Sub: { } alternatives } && !CouldMatchAny(ref c, alternatives, el))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool CouldMatchAny(ref MatchCtx c, SelectorList list, int el)
+    {
+        foreach (ComplexSelector s in list.Items)
+        {
+            if (CouldMatch(ref c, s, el))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool Try(ref MatchCtx c, ComplexSelector s, int i, int el)
     {
         (int, int, int) key = (s.Id, i, el);

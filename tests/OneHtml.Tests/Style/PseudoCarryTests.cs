@@ -17,7 +17,7 @@ public class PseudoCarryTests
 {
     private static readonly string[] Classes = ["a", "b", "c", "d"];
     private static readonly string[] Ancestors = ["", "", "", ".c ", ".d > ", ".a + ", ".a ~ ", ":hover ", ".b:hover ", ":focus-within > ", "div:has(.a) ", ":lang(fr) ", ":has(> :checked) ", "[data-k] "];
-    private static readonly string[] Subjects = [".a", ".b", "div", "li", "p", "input", "span", "[data-k]", "#x", ".c.d"];
+    private static readonly string[] Subjects = [":is(.a:hover, .b:focus, .c .d)", ".a:where(:hover, [data-k])", ":is(div, li):checked", ".a", ".b", "div", "li", "p", "input", "span", "[data-k]", "#x", ".c.d"];
     private static readonly string[] Suffixes = ["", "", "", "", ":hover", ":focus", ":focus-visible", ":checked", ":nth-child(2)", ":empty", ":disabled", ":active"];
     private static readonly string[] Pseudos = ["::before", "::before", "::after", "::after", "::marker", "::first-line", "::first-letter", "::placeholder", "::selection", "::backdrop", "::before::marker", "::file-selector-button"];
 

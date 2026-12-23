@@ -1240,7 +1240,7 @@ internal sealed class StyleEngine
         s.AttrHost.Clear();
         index?.Collect(el, s.Buckets);
         bool scopedPseudo = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
-        contextual = PseudoNames.InShadowScope(el.Document!, el.Index) || ReadsContext(s.Buckets, PseudoNames.ScrollButtonKindOf(pseudo) >= 0);
+        contextual = PseudoNames.InShadowScope(el.Document!, el.Index) || ReadsContext(el, s.Buckets, options, PseudoNames.ScrollButtonKindOf(pseudo) >= 0);
         if (s.Buckets.Count == 0 && !inherits && !scopedPseudo)
         {
             return null;
@@ -1362,14 +1362,16 @@ internal sealed class StyleEngine
         return built;
     }
 
-    private static bool ReadsContext(List<List<RuleSel>> candidates, bool scrollButton)
+    private static bool ReadsContext(Node el, List<List<RuleSel>> candidates, SelectorMatchOptions? options, bool scrollButton)
     {
         foreach (List<RuleSel> bucket in candidates)
         {
             foreach (RuleSel m in bucket)
             {
                 // The user-agent rule for a disabled scroll button reads the host's disabled set, which its caches follow per button.
-                if (m.Rule.Container is not null || ((m.Rule.Selectors!.Items[m.Sel].Deps & ContextDeps) != 0 && !(scrollButton && m.Rule.Origin == StyleOrigin.UserAgent)))
+                ComplexSelector selector = m.Rule.Selectors!.Items[m.Sel];
+                if ((m.Rule.Container is not null || ((selector.Deps & ContextDeps) != 0 && !(scrollButton && m.Rule.Origin == StyleOrigin.UserAgent)))
+                    && SelectorMatcher.CouldMatchInSomeState(el, selector, options))
                 {
                     return true;
                 }

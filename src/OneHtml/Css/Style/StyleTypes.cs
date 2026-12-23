@@ -380,51 +380,13 @@ public sealed class StyleValue
     /// <summary>For a value a rollback keyword (<c>revert</c>, <c>revert-layer</c>, <c>revert-rule</c>) chose: the declaration's value that held the keyword. The value itself is the declaration the rollback fell back to.</summary>
     internal StyleValue? RolledBackFrom { get; init; }
 
-    private (StyleValue From, StyleValue Result)[]? _rollbackVariants;
-
     /// <summary>
-    /// This value, as chosen by the rollback keyword in <paramref name="from"/>: a copy that remembers it, so a style can say how the property was
-    /// specified. Copies are kept per keyword value, so elements rolling back the same way still share a style. Pass <c>this == from</c> when
-    /// nothing was left to fall back to, which is the same as <c>unset</c>.
+    /// A copy of this value as chosen by the rollback keyword in <paramref name="from"/>, which remembers it, so a style can say how the property was
+    /// specified. Pass <c>this == from</c> when nothing was left to fall back to, which is the same as <c>unset</c>. <see cref="RollbackCache"/> keeps the copies.
     /// </summary>
-    internal StyleValue RolledBack(StyleValue from)
-    {
-        (StyleValue From, StyleValue Result)[]? list = System.Threading.Volatile.Read(ref _rollbackVariants);
-        if (list is not null)
-        {
-            foreach ((StyleValue f, StyleValue r) in list)
-            {
-                if (ReferenceEquals(f, from))
-                {
-                    return r;
-                }
-            }
-        }
-
-        StyleValue made = ReferenceEquals(this, from)
-            ? new StyleValue(PropertyId, CustomName, Tokens, CssWideKeyword.Unset, Declaration, false, _text) { RolledBackFrom = from }
-            : new StyleValue(PropertyId, CustomName, Tokens, Keyword, Declaration, Pending, _text) { NeedsAttrs = NeedsAttrs, AttrElement = AttrElement, RolledBackFrom = from };
-        while (true)
-        {
-            (StyleValue From, StyleValue Result)[]? seen = System.Threading.Volatile.Read(ref _rollbackVariants);
-            int n = seen?.Length ?? 0;
-            var next = new (StyleValue From, StyleValue Result)[n + 1];
-            seen?.CopyTo(next, 0);
-            next[n] = (from, made);
-            if (System.Threading.Interlocked.CompareExchange(ref _rollbackVariants, next, seen) == seen)
-            {
-                return made;
-            }
-
-            foreach ((StyleValue f, StyleValue r) in System.Threading.Volatile.Read(ref _rollbackVariants)!)
-            {
-                if (ReferenceEquals(f, from))
-                {
-                    return r;
-                }
-            }
-        }
-    }
+    internal StyleValue RolledBack(StyleValue from) => ReferenceEquals(this, from)
+        ? new StyleValue(PropertyId, CustomName, Tokens, CssWideKeyword.Unset, Declaration, false, _text) { RolledBackFrom = from }
+        : new StyleValue(PropertyId, CustomName, Tokens, Keyword, Declaration, Pending, _text) { NeedsAttrs = NeedsAttrs, AttrElement = AttrElement, RolledBackFrom = from };
 
     /// <summary>This value with another keyword, for an <c>attr()</c> that substituted to a CSS-wide keyword.</summary>
     internal StyleValue WithKeyword(CssWideKeyword keyword) => new(PropertyId, CustomName, Tokens, keyword, Declaration, false, _text) { NeedsAttrs = false };

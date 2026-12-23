@@ -2071,7 +2071,8 @@ public sealed partial class DocumentStyles
             return i < 0 || i >= doc.NodeCount ? default : doc.GetNode(i);
         }
 
-        return c with { Focus = Map(c.Focus), Hover = Map(c.Hover), Active = Map(c.Active), Target = Map(c.Target), TargetCurrent = Map(c.TargetCurrent), TargetCurrentSet = NodeSet.From(c.TargetCurrentSet.Select(Map)), DisabledScrollButtons = ScrollButtonSet.From(c.DisabledScrollButtons.Select(p => (Map(p.Element), p.Kind))), FormState = c.FormState.Rebind(doc, oldToNew), ContainerSizes = c.ContainerSizes.Rebind(doc, oldToNew) };
+        StyleContext moved = c with { Focus = Map(c.Focus), Hover = Map(c.Hover), Active = Map(c.Active), Target = Map(c.Target), TargetCurrent = Map(c.TargetCurrent), TargetCurrentSet = NodeSet.From(c.TargetCurrentSet.Select(Map)), DisabledScrollButtons = ScrollButtonSet.From(c.DisabledScrollButtons.Select(p => (Map(p.Element), p.Kind))), FormState = c.FormState.Rebind(doc, oldToNew), ContainerSizes = c.ContainerSizes.Rebind(doc, oldToNew) };
+        return c.VisitedSet is { } visited ? moved.WithVisitedLinks(visited.Select(Map)) : moved;
     }
 
     private static bool SameShape(Document a, Document b)

@@ -419,6 +419,8 @@ and Selectors 4 section 8.3 limit what a page can learn: `GetStyle` (what `getCo
 from the visited style (layout always comes from `GetStyle`). Not done: an alpha on a `:visited` color is not forced opaque, `:visited`
 inside `:has()` is not blocked, and `LiveDocumentStyles` has no visited pass of its own (use `ToSnapshot().GetVisitedStyle`). The second
 cascade is made on first use and kept with the `DocumentStyles` object; a changed history needs a new context.
+A set given to `WithVisitedLinks` names elements: a restyle keeps the same elements in it, as it does the hovered one, and drops those
+that are gone. A function of your own is kept as it is and asked about the new document's nodes.
 
 **Forced colors and app regions.** `forced-color-adjust` (CSS Color Adjust 1 section 3.1: `auto`, `none`, `preserve-parent-color`; inherited,
 initial `auto`) is read through `ComputedStyle.ForcedColorAdjust`; the library does not recolor anything, a renderer's forced-colors pass
@@ -1497,3 +1499,10 @@ reads in a name as written. Marker text with `RenderedFacts` still comes from la
 - **Predefined styles**: `decimal`, `decimal-leading-zero` (`pad: 2 "0"`; the pad counts digits only, so -5 is `-05` as Chrome shows), `lower-roman`, `upper-roman` (additive, range 1 to 3999), `lower-alpha`,
   `lower-latin`, `upper-alpha`, `upper-latin`, and the symbolic `disc` (U+2022), `circle` (U+25E6) and `square` (U+25AA) with suffix " ". Other predefined styles (the CJK, Greek, Hebrew and
   other numeral systems) are not defined; a name that is not defined is decimal.
+
+## What the process keeps
+
+Nothing of a document outlives it: no cache shared by the process (the user-agent rules, sheets the host gives to many documents) holds
+its objects. Two things are bounded rather than released at once. A thread that has styled keeps working buffers that refer to the last
+document it styled, until it styles another or ends. While a document lives, the styles computed for it are kept for sharing until its
+sheets change, so a document whose `style` attributes keep taking new values grows with them.

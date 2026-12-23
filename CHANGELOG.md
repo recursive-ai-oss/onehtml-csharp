@@ -11,6 +11,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- **Memory grew with every document whose style sheets used `revert`, `revert-layer` or `revert-rule`** (since 1.10.0). The copies those keywords make of a user-agent value were kept on that value, which lives as long as the process, together with the declaration that asked for them: about 6 KB a page for `p { display: revert }`, 180 KB for `all: revert`. They now go with the declaration.
+- **Event dispatch and `ShadowDom.ComposedPath` kept the last path's nodes**, and so their document, on the calling thread.
+- **`StyleContext.WithVisitedLinks(elements)` named other elements after a restyle.** The set now follows its elements to the new document, as hover and focus do.
 - **`-webkit-border-horizontal-spacing` and `-webkit-border-vertical-spacing` were dropped.** As in Chrome they are now the longhands of `border-spacing`, which is their shorthand: they cascade with it half by half. `PropertyTable` lists `border-spacing` as a shorthand of the two; `GetValue("border-spacing")` and `GetPropertyValue("border-spacing")` still give the pair. A `calc()` in `border-spacing` computes to pixels (a negative result to 0px) where it was given back as written.
 - **Viewport units in media queries counted as 0.** `(min-width: 101vw)` and `(min-width: 200vh)` were true at any size. They now resolve against the viewport the query is evaluated with, in `@media`, `media` attributes, `@import` and `MediaQueryList.Matches`, and a change of viewport evaluates them again.
 - The `font` shorthand with a percentage size (`font: 100%/1.5 serif`) was dropped whole: the percentage was read as a `font-stretch`, which the shorthand takes only as a keyword.

@@ -128,6 +128,30 @@ internal sealed class CascadeScratch
         return l;
     }
 
+    /// <summary>Lets go of what the thread's last engine put here: a slot no later element writes would keep its document's sheets.</summary>
+    public void Forget()
+    {
+        Array.Clear(Best);
+        Array.Clear(KeyVals);
+        Array.Clear(KeyCVals);
+        Custom.Clear();
+        Candidates.Clear();
+        Buckets.Clear();
+        Matched.Clear();
+        DynamicMatched.Clear();
+        Sources.Clear();
+        CondMemo.Clear();
+        Extra.Clear();
+        ExtraMatched.Clear();
+        SlotBuckets = null;
+        CustomBuckets = null;
+        BucketMode = -1;
+        ListPool.Clear();
+        ListsInUse = 0;
+        ReplaceKeys.Clear();
+        Options = null;
+    }
+
     public bool Has(int id) => Stamp[id] == Epoch;
 
     /// <summary>
@@ -314,6 +338,7 @@ internal sealed partial class StyleEngine
     private readonly DeclarationValidator? _validator;
     // Shared with the engines this one follows or is followed by, so ids stay unique among styles kept across a change of rules.
     private readonly StrongBox<int> _styleCounter;
+    private readonly RollbackCache _rollbacks;
 
     // The presentational-hint rule and the style-attribute rule of each element. A document never changes, so each is found once
     // per element; the engine is shared between a document and the edited documents restyled from it, hence one table per document.
@@ -335,6 +360,7 @@ internal sealed partial class StyleEngine
     public StyleEngine(Document doc, StyleContext context, RuleDatabase db, StyleSourceOptions options, StyleEngine? earlier = null)
     {
         _styleCounter = earlier?._styleCounter ?? new StrongBox<int>();
+        _rollbacks = earlier?._rollbacks ?? new RollbackCache();
         Doc = doc;
         Context = context;
         Db = db;
@@ -563,6 +589,7 @@ internal sealed partial class StyleEngine
         CascadeScratch s = _scratch ??= new CascadeScratch();
         if (!ReferenceEquals(s.Owner, this))
         {
+            s.Forget();
             s.Owner = this;
             if (s.RuleStamp.Length < Db.Rules.Count)
             {
@@ -1652,13 +1679,13 @@ internal sealed partial class StyleEngine
                 if (r is { } rc)
                 {
                     // The winner is the declaration the rollback fell back to; the value remembers the keyword for ComputedStyle.GetSpecified.
-                    rc.V = rc.V!.RolledBack(c.V!);
+                    rc.V = _rollbacks.Get(rc.V!, c.V!);
                     s.Best[id] = rc;
                 }
                 else
                 {
                     // Nothing left to fall back to: the property is unset, which the value says while remembering the keyword.
-                    c.V = c.V!.RolledBack(c.V!);
+                    c.V = _rollbacks.Get(c.V!, c.V!);
                     s.Best[id] = c;
                 }
             }

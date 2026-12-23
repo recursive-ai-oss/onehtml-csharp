@@ -908,7 +908,10 @@ Console.WriteLine($"move={moveOk}");
 var scripted = RecursiveAI.OneHtml.Document.Parse("<!doctype html><noscript id=n>x</noscript>");
 bool scriptingOk = RecursiveAI.OneHtml.Css.DocumentStyles.Create(scripted, RecursiveAI.OneHtml.Css.StyleContext.Default.WithMedia(RecursiveAI.OneHtml.Css.MediaFeatures.Default with { Scripting = "enabled" })).GetStyle(scripted.GetElementById("n")).GetPropertyValue("display") == "none";
 Console.WriteLine($"scripting={scriptingOk}");
-return scriptingOk && moveOk && faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
+var noscriptTree = RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(scripted, RecursiveAI.OneHtml.Css.DocumentStyles.Create(scripted), options: new RecursiveAI.OneHtml.Accessibility.AccessibilityOptions { NoscriptFollowsStyle = true });
+bool noscriptOk = noscriptTree.Find(scripted.GetElementById("n")) is not null;
+Console.WriteLine($"noscript={noscriptOk}");
+return noscriptOk && scriptingOk && moveOk && faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

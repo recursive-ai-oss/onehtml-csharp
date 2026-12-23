@@ -28,12 +28,23 @@ internal sealed partial class TreeBuilder
     private int _scriptReady = -1;
     private bool _metaEncodingTentative;
 
+    // HTML 13.2.6.1 "pending text": consecutive characters are held here and go into the tree as one insertion or one
+    // "replace data", so a run costs time and memory in proportion to its length however it was tokenized.
+    private const int KeptTextCapacity = 1 << 16;
+    private char[] _textRun = [];
+    private int _textRunLength;
+    private int _textRunParent;
+    private int _textRunBefore;
+    private int _textRunBase;
+
     /// <summary>Called when a <c>&lt;meta&gt;</c> declares an encoding while the encoding is still tentative.</summary>
     internal Action<Encodings.WhatwgEncoding>? OnMetaEncoding { get; set; }
 
     /// <summary>HTML "abort a parser": pops every open element; the document keeps what was built.</summary>
     internal void AbortLive()
     {
+        FlushText();
+
         while (_sp > 0)
         {
             Pop();
@@ -211,6 +222,7 @@ internal sealed partial class TreeBuilder
             return;
         }
 
+        FlushText();
         int ps = RealOf(parent);
         _registryParent = ps;
         int ns;
@@ -240,20 +252,78 @@ internal sealed partial class TreeBuilder
         }
     }
 
-    // HTML 13.2.6.1 "insert a character": data goes into the text node just before the insertion location, if there is one.
+    // HTML 13.2.6.1 "insert a character": the data joins the pending text, which is flushed first when it belongs to another
+    // insertion location.
     private void InsertCharsLive(int parent, int before, ReadOnlySpan<char> s)
     {
-        MutableDocument doc = _doc!;
-        int ps = RealOf(parent);
-        int bs = before < 0 ? -1 : RealOf(before);
-        int prev = bs >= 0 ? doc.ParserPrev(bs) : doc.ParserLast(ps);
-        if (prev >= 0 && doc.ParserKind(prev) == NodeKind.Text)
+        if (s.IsEmpty)
         {
-            doc.ParserAppendText(prev, s);
             return;
         }
 
-        doc.ParserInsert(ps, doc.ParserCreateData(NodeKind.Text, 0, s), bs);
+        if (_textRunLength > 0 && (parent != _textRunParent || before != _textRunBefore))
+        {
+            FlushText();
+        }
+
+        MutableDocument doc = _doc!;
+        if (_textRunLength == 0)
+        {
+            _textRunParent = parent;
+            _textRunBefore = before;
+            int prev = TextBefore(RealOf(parent), before);
+            _textRunBase = prev >= 0 ? doc.ParserDataLength(prev) : 0;
+        }
+
+        // The length limit of the node the text will end up in is checked before the buffer grows.
+        int length = checked(_textRunLength + s.Length);
+        doc.ParserCheckValue(checked(_textRunBase + length));
+        if (length > _textRun.Length)
+        {
+            Array.Resize(ref _textRun, (int)Math.Max(length, Math.Min(2L * _textRun.Length, Array.MaxLength)));
+        }
+
+        s.CopyTo(_textRun.AsSpan(_textRunLength));
+        _textRunLength = length;
+    }
+
+    // The text node just before an insertion location, or -1.
+    private int TextBefore(int parentSlot, int before)
+    {
+        MutableDocument doc = _doc!;
+        int prev = before < 0 ? doc.ParserLast(parentSlot) : doc.ParserPrev(RealOf(before));
+        return prev >= 0 && doc.ParserKind(prev) == NodeKind.Text ? prev : -1;
+    }
+
+    // HTML 13.2.6.1 "flush pending text". The standard asks for it before any token that is not a character, before an element
+    // is made, when the insertion location changes and after the text held by "in table text". It is also done whenever the
+    // parser hands control back to the host, so the tree shows everything read so far.
+    private void FlushText()
+    {
+        int length = _textRunLength;
+        if (length == 0)
+        {
+            return;
+        }
+
+        _textRunLength = 0;
+        MutableDocument doc = _doc!;
+        int ps = RealOf(_textRunParent);
+        ReadOnlySpan<char> data = _textRun.AsSpan(0, length);
+        int prev = TextBefore(ps, _textRunBefore);
+        if (prev >= 0)
+        {
+            doc.ParserAppendText(prev, data);
+        }
+        else
+        {
+            doc.ParserInsert(ps, doc.ParserCreateData(NodeKind.Text, 0, data), _textRunBefore < 0 ? -1 : RealOf(_textRunBefore));
+        }
+
+        if (_textRun.Length > KeptTextCapacity)
+        {
+            _textRun = [];
+        }
     }
 
     private void InsertDataLive(int parent, int before, NodeKind kind, int nameAtom, ReadOnlySpan<char> data)
@@ -295,18 +365,38 @@ internal sealed partial class TreeBuilder
         {
             if (_stop)
             {
+                FlushText();
                 return LiveStatus.EndOfDocument;
             }
 
             if (n >= tokenBudget || ((n & 63) == 63 && deadlineTimestamp != 0 && Stopwatch.GetTimestamp() >= deadlineTimestamp))
             {
+                FlushText();
                 return LiveStatus.Yielded;
             }
 
             _tz.InForeignContent = AdjustedIsForeign();
-            if (!_tz.TryNext(cancellationToken))
+            bool read;
+            try
             {
+                read = _tz.TryNext(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // The parser stays usable, and the host may look at the tree before it goes on.
+                FlushText();
+                throw;
+            }
+
+            if (!read)
+            {
+                FlushText();
                 return LiveStatus.NeedMoreInput;
+            }
+
+            if (_tz.Kind != HtmlTokenKind.Character)
+            {
+                FlushText();
             }
 
             ProcessCurrentToken(_tz.Kind);

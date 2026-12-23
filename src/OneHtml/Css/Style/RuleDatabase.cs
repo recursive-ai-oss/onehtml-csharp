@@ -787,9 +787,9 @@ internal sealed class RuleGatherer
 
         if (_opts.IncludeUserAgentSheet)
         {
-            // The shared rules were gathered under the default media features. The user-agent sheet has one media-dependent rule (links under
-            // forced colors), so a context with forced colors on gathers its own.
-            if (!_ctx.Media.ForcedColors && SharedUserAgentRules.For(_db.Quirks) is { } shared && shared.Rules.Count <= _opts.MaxRules && shared.Sheets.Count <= _opts.MaxSheets && shared.KeyframeEntries.Count <= _opts.MaxRules)
+            // The user-agent sheets have two media-dependent rules. The shared rules are kept for each answer to (scripting); they were
+            // gathered without forced colors (which changes links), so a context with forced colors on gathers its own.
+            if (!_ctx.Media.ForcedColors && SharedUserAgentRules.For(_db.Quirks, _ctx.Media.Scripting != "none") is { } shared && shared.Rules.Count <= _opts.MaxRules && shared.Sheets.Count <= _opts.MaxSheets && shared.KeyframeEntries.Count <= _opts.MaxRules)
             {
                 UseShared(shared);
             }
@@ -828,8 +828,8 @@ internal sealed class RuleGatherer
         }
     }
 
-    // The user-agent rules are the same for every document of a compatibility mode (the sheet's one @media query, (scripting), never
-    // matches because the library does not run script), so they are flattened and indexed once and each document starts from that.
+    // The user-agent rules are the same for every document of a compatibility mode and answer to (scripting), so they are flattened and
+    // indexed once for each and each document starts from that.
     private void UseShared(RuleDatabase shared)
     {
         _db.Shared = shared;
@@ -2273,17 +2273,25 @@ internal sealed class RuleGatherer
     }
 }
 
-/// <summary>The flattened, indexed user-agent rules of each compatibility mode, built on first use and immutable afterwards, so any number of documents and threads share them.</summary>
+/// <summary>The flattened, indexed user-agent rules of each compatibility mode and scripting answer, built on first use and immutable afterwards, so any number of documents and threads share them.</summary>
 internal static class SharedUserAgentRules
 {
-    private static readonly Lazy<RuleDatabase> Standard = new(() => Build(false), LazyThreadSafetyMode.ExecutionAndPublication);
-    private static readonly Lazy<RuleDatabase> Quirks = new(() => Build(true), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<RuleDatabase> Standard = Make(false, false);
+    private static readonly Lazy<RuleDatabase> Quirks = Make(true, false);
+    private static readonly Lazy<RuleDatabase> StandardScripting = Make(false, true);
+    private static readonly Lazy<RuleDatabase> QuirksScripting = Make(true, true);
 
-    public static RuleDatabase For(bool quirks) => quirks ? Quirks.Value : Standard.Value;
+    /// <param name="quirks">Whether the document is in quirks mode.</param>
+    /// <param name="scripting">Whether <c>@media (scripting)</c> matches.</param>
+    public static RuleDatabase For(bool quirks, bool scripting) =>
+        (scripting ? (quirks ? QuirksScripting : StandardScripting) : (quirks ? Quirks : Standard)).Value;
 
-    private static RuleDatabase Build(bool quirks)
+    private static Lazy<RuleDatabase> Make(bool quirks, bool scripting) => new(() => Build(quirks, scripting), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static RuleDatabase Build(bool quirks, bool scripting)
     {
-        RuleDatabase db = new RuleGatherer(Document.Parse(quirks ? string.Empty : "<!doctype html>"), StyleContext.Default, new StyleSourceOptions(), default).BuildUserAgentOnly();
+        StyleContext context = scripting ? StyleContext.Default.WithMedia(MediaFeatures.Default with { Scripting = "enabled" }) : StyleContext.Default;
+        RuleDatabase db = new RuleGatherer(Document.Parse(quirks ? string.Empty : "<!doctype html>"), context, new StyleSourceOptions(), default).BuildUserAgentOnly();
 
         // The only state a user-agent pseudo-element rule reads is whether a placeholder is shown (a value the host changes), which no consumer of
         // HasInteractivePseudoElementRules (generated content in the accessibility tree) reads. A cached pseudo-element style still follows it (PseudoAnyDynamic).

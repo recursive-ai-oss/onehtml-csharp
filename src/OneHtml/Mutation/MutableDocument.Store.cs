@@ -533,10 +533,7 @@ public sealed partial class MutableDocument
 
         if (need > _pool.Length)
         {
-            long cap = Math.Min(Math.Max(need, (long)_pool.Length * 2), Array.MaxLength);
-            var bigger = new char[cap];
-            Array.Copy(_pool, bigger, _poolLen);
-            _pool = bigger;
+            GrowPool(need);
         }
 
         int off = _poolLen;
@@ -544,6 +541,100 @@ public sealed partial class MutableDocument
         _poolLen += text.Length;
         _liveChars += text.Length;
         return off;
+    }
+
+    // The one value with room reserved behind it in the pool (see PoolAppend). The room counts as live while it is reserved.
+    private int _growSlot = -1;
+    private int _growOffset;
+    private int _growLength;
+    private int _growSpare;
+    private int _growEpoch;
+
+    // Appends to a node's character data in amortized constant time per character. A value at the end of the pool is extended
+    // in place. One that something was stored after (parser text before a table, with a comment inside the table in between)
+    // moves to the end once and takes as much spare room as it is long, so later appends do not copy it again.
+    private void PoolAppend(int slot, ReadOnlySpan<char> data)
+    {
+        int oldLen = _dataLen[slot];
+        int newLen = checked(oldLen + data.Length);
+        if (_growSlot == slot && _growEpoch == _poolEpoch && _growOffset == _dataOff[slot] && _growLength == oldLen && data.Length <= _growSpare)
+        {
+            data.CopyTo(_pool.AsSpan(_dataOff[slot] + oldLen));
+            _growLength = newLen;
+            _growSpare -= data.Length;
+            _dataLen[slot] = newLen;
+            return;
+        }
+
+        if (_dataOff[slot] + oldLen == _poolLen)
+        {
+            // PoolAdd may compact the pool, which keeps values in slot order, so the new characters may not follow the old ones.
+            int off = PoolAdd(data);
+            if (off == _dataOff[slot] + oldLen)
+            {
+                _dataLen[slot] = newLen;
+                return;
+            }
+
+            PoolKill(data.Length);
+        }
+
+        ReleaseSpare();
+        if (_deadChars > _liveChars + 4096)
+        {
+            CompactPool();
+        }
+
+        long room = (long)_opt.MaxValueStoreChars - _liveChars - _detachedChars - data.Length;
+        if (room < 0)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "MaxValueStoreChars (" + _opt.MaxValueStoreChars + ") would be exceeded.");
+        }
+
+        int spare = (int)Math.Min(Math.Min(newLen, Math.Max(0, room - oldLen)), Array.MaxLength - Math.Min((long)_poolLen + newLen, Array.MaxLength));
+        long need = (long)_poolLen + newLen + spare;
+        if (need > Array.MaxLength)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "The character pool is full.");
+        }
+
+        if (need > _pool.Length)
+        {
+            GrowPool(need);
+        }
+
+        int moved = _poolLen;
+        _pool.AsSpan(_dataOff[slot], oldLen).CopyTo(_pool.AsSpan(moved));
+        data.CopyTo(_pool.AsSpan(moved + oldLen));
+        _poolLen = moved + newLen + spare;
+        _liveChars += data.Length + spare;
+        _deadChars += oldLen;
+        _dataOff[slot] = moved;
+        _dataLen[slot] = newLen;
+        _growSlot = slot;
+        _growOffset = moved;
+        _growLength = newLen;
+        _growSpare = spare;
+        _growEpoch = _poolEpoch;
+    }
+
+    private void ReleaseSpare()
+    {
+        if (_growSlot >= 0 && _growEpoch == _poolEpoch)
+        {
+            _liveChars -= _growSpare;
+            _deadChars += _growSpare;
+        }
+
+        _growSlot = -1;
+    }
+
+    private void GrowPool(long need)
+    {
+        long cap = Math.Min(Math.Max(need, (long)_pool.Length * 2), Array.MaxLength);
+        var bigger = new char[cap];
+        Array.Copy(_pool, bigger, _poolLen);
+        _pool = bigger;
     }
 
     private void PoolKill(int length)

@@ -944,6 +944,12 @@ internal sealed partial class TreeBuilder
     /// <summary>Creates an element for the token, inserts it at the appropriate place and pushes it (HTML "insert a foreign element").</summary>
     private int InsertElement(ref Tok t, byte ns, int name, Adjust adjust)
     {
+        // HTML 13.2.6.1 "insert a foreign element" flushes first: a custom element constructor sees the text before its element.
+        if (_doc is not null)
+        {
+            FlushText();
+        }
+
         int e = CreateElement(ref t, ns, name, adjust);
         Place(-1, out int parent, out int before, out bool fostered);
         if (_doc is not null && _doc.ParserCeActive)

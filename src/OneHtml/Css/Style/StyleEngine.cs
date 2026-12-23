@@ -292,6 +292,9 @@ internal sealed class StyleEngine
 {
     private const int MaxInlineRules = 1 << 16;
 
+    // The parses of var() substitution results, which repeat from element to element.
+    private readonly BoundedCache<string, CssTree> _substituted;
+
     [ThreadStatic]
     private static CascadeScratch? _scratch;
 
@@ -332,7 +335,8 @@ internal sealed class StyleEngine
         _parse = options.ParseOptions ?? CssParseOptions.Default;
         _validator = options.DeclarationValidator;
         LengthContext baseLength = context.CreateLengthContext();
-        Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength), context);
+        Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength, options.ValueCacheCapacity), context);
+        _substituted = new(options.ValueCacheCapacity, StringComparer.Ordinal);
         RuleSummary sum = db.Shared is { } shared ? shared.Summary! : new RuleSummary();
         sum = sum.Clone();
         Summarize(db.Rules, db.Shared?.Rules.Count ?? 0, sum);
@@ -2355,7 +2359,7 @@ internal sealed class StyleEngine
             expansions ??= [];
             if (!expansions.TryGetValue(d, out ShorthandExpansion? ex))
             {
-                SubstitutionResult sub = VarSubstitution.Substitute(d.FullValue, custom.Values, null, v.NewAttrScope(), custom.Tainted);
+                SubstitutionResult sub = VarSubstitution.Substitute(d.FullValue, custom.Values, null, v.NewAttrScope(), custom.Tainted, trees: _substituted);
                 ex = sub.IsValid && !UrlTaint.Violates(sub) && !VarSubstitution.ContainsVar(sub.Value) ? Shorthands.Expand(shorthand, sub.Value) : null;
                 if (ex is not null && ex.Status is ShorthandStatus.Invalid or ShorthandStatus.PendingSubstitution or ShorthandStatus.NotShorthand)
                 {
@@ -2390,7 +2394,7 @@ internal sealed class StyleEngine
             return null;
         }
 
-        SubstitutionResult r = VarSubstitution.Substitute(v.Tokens, custom.Values, null, v.NewAttrScope(), custom.Tainted);
+        SubstitutionResult r = VarSubstitution.Substitute(v.Tokens, custom.Values, null, v.NewAttrScope(), custom.Tainted, trees: _substituted);
         if (!r.IsValid || UrlTaint.Violates(r) || (slot == PropertyIds.FontSize && ReadsFontRelativeProperty(r, custom)))
         {
             return null;
@@ -2607,7 +2611,7 @@ internal sealed class StyleEngine
                 }
 
                 LengthContext lc = ctx ??= CustomLengthContext(parent, ids, vals) with { DarkScheme = UsedDarkFor(parent, ids, vals) };
-                return r.Compute(text, in lc);
+                return registry.Compute(r, text, in lc);
             }, name => winners.TryGetValue(name, out StyleValue? w) ? w.NewAttrScope() : null, tainted);
             foreach (string name in specified.Keys)
             {

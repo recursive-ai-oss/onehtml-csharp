@@ -155,6 +155,26 @@ public enum PseudoElementKind : byte
 
     /// <summary><c>::-webkit-resizer</c>, the drag handle of a resizable element.</summary>
     WebkitResizer = 38,
+
+    /// <summary>
+    /// <c>::-webkit-color-swatch-wrapper</c> (Chrome), the box inside an <c>input type=color</c> that holds the swatch; null for any other element.
+    /// </summary>
+    WebkitColorSwatchWrapper = 39,
+
+    /// <summary>
+    /// <c>::-webkit-color-swatch</c> (Chrome), the box of an <c>input type=color</c> that shows the value's color; null for any other element. It inherits from
+    /// <see cref="WebkitColorSwatchWrapper"/>, and its <c>background-color</c> is the input's value unless an author declaration is <c>!important</c>.
+    /// </summary>
+    WebkitColorSwatch = 40,
+
+    /// <summary><c>::-webkit-inner-spin-button</c> (Chrome), the arrows of an <c>input type=number</c>; null for any other element.</summary>
+    WebkitInnerSpinButton = 41,
+
+    /// <summary>
+    /// <c>::-webkit-search-cancel-button</c> (Chrome), the button that clears an <c>input type=search</c>; null for any other element. While the value is empty
+    /// its <c>opacity</c> is 0 and its <c>pointer-events</c> are none, whatever normal author declarations say.
+    /// </summary>
+    WebkitSearchCancelButton = 42,
 }
 
 /// <summary>Why a restyle recomputed every style instead of only those a change could reach.</summary>
@@ -540,8 +560,8 @@ public sealed class DocumentStyles
     /// style exists for an element when a rule matches it or any ancestor. The other properties are the originating element's.
     /// <c>::placeholder</c> exists for an <c>input</c> of a text-like type or a <c>textarea</c> with a non-empty <c>placeholder</c>
     /// attribute, null for any other element; its user-agent style (grey <c>color</c>, <c>pointer-events: none</c>, <c>display: none</c>
-    /// while a value hides the placeholder) wins over author <c>display</c>, <c>line-height</c> and <c>pointer-events</c>. See
-    /// <c>docs/cascade.md</c>.
+    /// while a value hides the placeholder) wins over author <c>display</c>, <c>line-height</c> and <c>pointer-events</c>.
+    /// The <c>-webkit-</c> parts of the color, number and search inputs are null on other elements. See <c>docs/cascade.md</c>.
     /// </para>
     /// </summary>
     /// <param name="element">An element of <see cref="Document"/>.</param>
@@ -578,6 +598,8 @@ public sealed class DocumentStyles
             // The marker of a generated box inherits from that box.
             ComputedStyle? parent = kind is PseudoElementKind.SliderThumb or PseudoElementKind.SliderFill
                 ? GetPseudoStyle(element, PseudoElementKind.SliderTrack) ?? StyleOf(element.Index)
+                : kind is PseudoElementKind.WebkitColorSwatch
+                    ? GetPseudoStyle(element, PseudoElementKind.WebkitColorSwatchWrapper) ?? StyleOf(element.Index)
                 : kind is PseudoElementKind.BeforeMarker or PseudoElementKind.AfterMarker
                     ? GetPseudoStyle(element, kind == PseudoElementKind.BeforeMarker ? PseudoElementKind.Before : PseudoElementKind.After)
                     : kind is PseudoElementKind.ColumnScrollMarker or PseudoElementKind.ColumnScrollMarkerGroup

@@ -249,6 +249,12 @@ public static class DeclarationSupport
             return false;
         }
 
+        // A legacy name with keywords of its own is judged by those alone.
+        if (LegacyValues.IsRestricted(property))
+        {
+            return LegacyValues.TryRewrite(property, ref value) && VarSubstitution.IsValidSyntax(value);
+        }
+
         bool hasVar = VarSubstitution.ContainsVar(value);
         if (!SyntacticallyAcceptable(r, allowBlocks: hasVar))
         {

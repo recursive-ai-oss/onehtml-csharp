@@ -746,7 +746,13 @@ bool standIn = u100Root.AdoptedStyleSheets.Count == 1 && u100Root.AdoptedStyleSh
 u100Doc.CompleteAdoptedSheet("k", RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("i { color: red; }"));
 bool completed = u100Root.AdoptedStyleSheets[0].PendingKey is null && u100Root.AdoptedStyleSheets[0].Text == "i { color: red; }";
 Console.WriteLine($"adoptedSpecifiers={standIn && completed}");
-bool counterPseudoOk = scrollMarkerOk && counterOk && pseudoOk && hasSlottedOk && standIn && completed;
+var partDoc = RecursiveAI.OneHtml.Document.Parse("<style>input{-webkit-margin-start:3px;-webkit-column-break-before:always}</style><input type=color id=c value='#ff0000'>");
+var partStyles = RecursiveAI.OneHtml.Css.DocumentStyles.Create(partDoc);
+bool formPartOk = partStyles.GetStyle(partDoc.GetElementById("c")).GetComputedValue("margin-left") == "3px"
+    && partStyles.GetStyle(partDoc.GetElementById("c")).GetComputedValue("break-before") == "column"
+    && partStyles.GetPseudoStyle(partDoc.GetElementById("c"), RecursiveAI.OneHtml.Css.PseudoElementKind.WebkitColorSwatch)?.GetComputedValue("background-color") == "rgb(255, 0, 0)";
+Console.WriteLine($"formPart={formPartOk}");
+bool counterPseudoOk = scrollMarkerOk && counterOk && pseudoOk && hasSlottedOk && formPartOk && standIn && completed;
 
 // Conformance asks: trusted slotchange, a customized built-in made by its constructor, the namespace URI of attributeChanged, template-content
 // hierarchy checks and :focus on a shadow host.

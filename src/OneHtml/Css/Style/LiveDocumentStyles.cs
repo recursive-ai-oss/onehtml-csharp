@@ -842,6 +842,8 @@ public sealed class LiveDocumentStyles
 
         ComputedStyle origin = generated ?? (kind is PseudoElementKind.SliderThumb or PseudoElementKind.SliderFill
             ? GetPseudoStyle(element, PseudoElementKind.SliderTrack) ?? style
+            : kind is PseudoElementKind.WebkitColorSwatch
+                ? GetPseudoStyle(element, PseudoElementKind.WebkitColorSwatchWrapper) ?? style
             : kind is PseudoElementKind.ColumnScrollMarker or PseudoElementKind.ColumnScrollMarkerGroup
                 ? GetPseudoStyle(element, PseudoElementKind.Column) ?? style
                 : style);

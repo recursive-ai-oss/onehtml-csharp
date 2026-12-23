@@ -1290,6 +1290,10 @@ internal static class SelectorParser
                     // CSS Overflow 5 section 3.4: a scroll button is a button-like box that matches :enabled or :disabled by whether its container can scroll that way.
                     || (lastPe == "scroll-button" && lower is "enabled" or "disabled")
                     || (lastPe == "selection" && lower == "window-inactive"));
+
+                // Chrome takes no :target after the parts of a form control.
+                ok &= !(lower is "target" or "target-within" && lastPe is "-webkit-color-swatch-wrapper" or "-webkit-color-swatch"
+                    or "-webkit-inner-spin-button" or "-webkit-search-cancel-button");
                 if (!ok)
                 {
                     return null;
@@ -1908,7 +1912,8 @@ internal static class SelectorParser
         bool plainOnly = lower is "before" or "after" or "first-line" or "first-letter" or "marker" or "placeholder" or "selection" or "backdrop"
             or "file-selector-button" or "spelling-error" or "grammar-error" or "target-text" or "details-content"
             or "scroll-marker" or "scroll-marker-group" or "column" or "slider-thumb" or "slider-track" or "slider-fill" or "-webkit-slider-thumb" or "-webkit-slider-runnable-track"
-            or "-moz-range-thumb" or "-moz-range-track" or "-moz-range-progress";
+            or "-moz-range-thumb" or "-moz-range-track" or "-moz-range-progress"
+            or "-webkit-color-swatch-wrapper" or "-webkit-color-swatch" or "-webkit-inner-spin-button" or "-webkit-search-cancel-button" or "-webkit-file-upload-button";
         if (!isFn)
         {
             return functionalOnly ? null : s;

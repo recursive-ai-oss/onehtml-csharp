@@ -6,10 +6,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- **`MediaFeatures.Scripting` can be set (Media Queries 5 `scripting`).** A host that runs scripts sets `enabled` or `initial-only`: `@media (scripting: none)` rules then stop applying and `noscript` is not displayed. The default stays `none`. It is separate from `ParseOptions.ScriptingEnabled`.
+
+### Changed
+
+- Parser text added to a live document costs time and memory in proportion to its length. With a `MutationObserver` active, each word, line or character reference copied the whole text so far (6 GB allocated for a 120 KB script block of short lines), and so did text moved before a table. The incremental parser now holds consecutive characters as pending text, as the HTML Standard says, so an observer gets one record for a run where it got one for each piece; attribute and character data old values are copied only for observers that ask for them.
+
+## [1.11.0] - 2026-12-23
+
+### Added
+
 - **`::-webkit-scrollbar` and its family are styled.** `PseudoElementKind.WebkitScrollbar`, `WebkitScrollbarThumb`, `WebkitScrollbarTrack`, `WebkitScrollbarTrackPiece`, `WebkitScrollbarButton`, `WebkitScrollbarCorner` and `WebkitResizer` are served by `GetPseudoStyle`, and the new `GetPseudoStyle(element, kind, ScrollbarState)` overload says which box is asked about, so `:horizontal`, `:vertical`, `:hover` and the other scrollbar pseudo-classes match. Selectors such as `::-webkit-scrollbar-thumb:horizontal` no longer make their rule invalid.
 - **`RestyleResult.Reason` (`FullRecomputeReason`)** says why a restyle recomputed every style: `NoNodeMap`, `QuirksModeChanged`, `LayerOrderChanged` or `RegisteredPropertiesChanged`.
 - **`MutableNode.MoveBefore(node, child)`**, the DOM's state-preserving move (`moveBefore`, DOM 4.2.3 "move"): focus, form control state and host-reported states (open popover, modal dialog) are kept, live ranges and node iterators are adjusted, mutation observers get a removal and an insertion record, and the commit lists the node in `DocumentChanges.Moved`. `MutationHooks.MovingSteps` runs for each node of the moved subtree instead of the removing and insertion steps, and custom elements get `CustomElementDefinition.ConnectedMove` (`CustomElementCallbacks.ConnectedMove`), or disconnected and connected. See `docs/mutable-document.md` and `docs/wpt-move-before.md`.
-- **`MediaFeatures.Scripting` can be set (Media Queries 5 `scripting`).** A host that runs scripts sets `enabled` or `initial-only`: `@media (scripting: none)` rules then stop applying and `noscript` is not displayed. The default stays `none`. It is separate from `ParseOptions.ScriptingEnabled`.
 
 ### Changed
 
@@ -35,7 +44,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A restyle after inserting or removing nodes in a document with shadow roots recomputed every style when any shadow tree had `@keyframes`, or when the number of shadow roots changed. It now restyles only what the change reaches. The descendants of a moved element in such a document are restyled too, the old rules of a shadow tree's sheet find their tree at its new place, and a changed `@property` registration recomputes fully.
 - A live query on a mutable document (`Matches`, `QuerySelector`) answered `:valid`, `:invalid` and `:indeterminate` for radio buttons from the groups as they were before a structural change, when a checkedness had been set and the tree was queried before and after.
 - The form owner of a form-associated custom element with a `form` attribute is the first element with that id, when it is a form; a later form with the same id no longer takes it.
-- Parser text added to a live document costs time and memory in proportion to its length. With a `MutationObserver` active, each word, line or character reference copied the whole text so far (6 GB allocated for a 120 KB script block of short lines), and so did text moved before a table. The incremental parser now holds consecutive characters as pending text, as the HTML Standard says, so an observer gets one record for a run where it got one for each piece; attribute and character data old values are copied only for observers that ask for them.
 
 ## [1.10.0] - 2026-12-13
 

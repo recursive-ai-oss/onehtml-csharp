@@ -805,6 +805,11 @@ internal sealed partial class TreeBuilder
     private bool InTableTextMode(ref Tok t)
     {
         FlushPending();
+        if (_doc is not null)
+        {
+            FlushText();
+        }
+
         _mode = _origMode;
         return true;
     }

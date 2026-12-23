@@ -1017,10 +1017,51 @@ Deviations: Chrome keeps the legacy name in its CSSOM for the names of the table
 the legacy keywords (`-webkit-text-combine: horizontal`); here the read is the standard property's. Chrome computes `line-break: after-white-space`;
 here it is `auto`. A legacy keyword that arrives through `var()` is judged by the property's grammar.
 
+Some names take value forms the property does not, again as Chrome 156 does (recorded in `testdata/css/legacy-values.json`):
+
+| Legacy name | Form | Meaning |
+|---|---|---|
+| `-webkit-perspective` | a number that is not negative | that many `px` |
+| `-webkit-border-radius` | exactly two values and no slash, `a b` | `a / b`: every corner is `a` wide and `b` high (`border-radius: a b` still pairs opposite corners) |
+| `-webkit-background-size` | a single length or percentage as the last (or only) item | that size for both axes (`background-size` would take `auto` for the second). Only the last item of a list is doubled |
+| `-webkit-mask-clip` | `text`; `content`, `padding`, `border` | `mask-clip: text`, which `mask-clip` itself does not take; the `-box` keywords |
+| `-webkit-mask` | one `text` per layer, with at most one other box; `content`, `padding`, `border` | `text` is the layer's clip and the box its origin; the three old names are the `-box` keywords |
+
+A value these names do not take drops the declaration. `DeclarationSupport.IsSupported` and `Shorthands.Expand` answer for the legacy name the same
+way. Chrome rejects `no-clip`, `fill-box` and `view-box` under `-webkit-mask-clip`; here the alias keeps taking them. Through `var()` a longhand is
+judged by the property's grammar, so `-webkit-mask-clip: var(--x)` cannot bring in `text`; the `-webkit-mask` shorthand can.
+
 Not aliases, because Chrome has a property of their own for them that is not supported here: `-webkit-border-image`, `-webkit-box-reflect`,
 `-webkit-font-smoothing`, `-webkit-locale`, `-webkit-mask-position-x` and `-y`, `-webkit-perspective-origin-x` and `-y`,
 `-webkit-transform-origin-x`, `-y`, `-z`, `-webkit-rtl-ordering`, `-webkit-tap-highlight-color`, `-webkit-text-decorations-in-effect`,
 `-webkit-text-security`, `-webkit-user-drag` and `-webkit-user-modify`.
+
+## `page-break-before`, `-after` and `-inside`
+
+They are legacy shorthands of `break-before`, `break-after` and `break-inside` (CSS Fragmentation 3 section 3.4), so the two names compete in the
+cascade as one property. `before` and `after` take `auto`, `avoid`, `left`, `right` and `always` (`page`); `inside` takes `auto` and `avoid`. Any other
+value drops the declaration.
+
+`ComputedStyle.GetPropertyValue` and `GetComputedValue` read a legacy name from its longhand: `page` reads as `always`, a value with no legacy keyword
+(`column`, `recto`, ...) as the empty string, and, as in Chrome 156, `break-inside: avoid-page` reads as `avoid`. Like other shorthands they hold no value
+of their own: `GetValue("page-break-before")` is not the declaration, read `break-before`.
+
+## `text-align`
+
+`text-align` takes the CSS Text 3 keywords, `<string>`, and `-webkit-center`, `-webkit-left`, `-webkit-right`, `-webkit-auto` and
+`-webkit-match-parent`; any other value drops an author declaration. A user-agent or user sheet is the host's and may write its own keywords
+(such as `-internal-center`), which are kept. Computed values:
+
+- `-webkit-auto` is `start`;
+- `match-parent` and `-webkit-match-parent` are the parent's computed value, with `start` and `end` turned into `left` or `right` in the parent's
+  `direction`; on the root element they are `start`;
+- every other keyword is kept.
+
+Deviations: Chrome 156 rejects `match-parent`, `justify-all` and `<string>`, which CSS Text defines; they are accepted here. Chrome does not take the
+`-webkit-` keywords for `text-align-last`, and neither does the library.
+
+The HTML Standard's rendering section gives `li` `text-align: match-parent`. Chrome 156 does not apply it (a list item inherits `text-align` whatever
+its `direction`), so the user-agent sheet overrides it with `text-align: inherit`.
 
 ## Pseudo-element styles
 

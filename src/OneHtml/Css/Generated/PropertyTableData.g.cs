@@ -792,9 +792,9 @@ internal static class PropertyTableData
         P("padding-right", "0", 0, 0, "all elements except: internal table elements other than table cells, ruby base containers, and ruby annotation containers", "refer to logical width of containing block", "a computed <length-percentage> value", "<length-percentage [0,\u221E]>", null, null, null, "padding", 0),
         P("padding-top", "0", 0, 0, "all elements except: internal table elements other than table cells, ruby base containers, and ruby annotation containers", "refer to logical width of containing block", "a computed <length-percentage> value", "<length-percentage [0,\u221E]>", null, null, null, "padding", 0),
         P("page", "auto", 0, 0, "boxes that create class A break points", "n/a", "specified value", "auto | <custom-ident>", null, null, null, null, 0),
-        P("page-break-after", "auto", 0, 0, "block-level elements (but see text)", "N/A", "as specified", "auto | always | avoid | left | right | inherit", null, null, null, null, 0),
-        P("page-break-before", "auto", 0, 0, "block-level elements (but see text)", "N/A", "as specified", "auto | always | avoid | left | right | inherit", null, null, null, null, 0),
-        P("page-break-inside", "auto", 0, 0, "block-level elements (but see text)", "N/A", "as specified", "avoid | auto | inherit", null, null, null, null, 0),
+        P("page-break-after", "auto", 0, 0, "block-level elements (but see text)", "N/A", "as specified", "auto | always | avoid | left | right | inherit", null, "break-after", null, null, 1),
+        P("page-break-before", "auto", 0, 0, "block-level elements (but see text)", "N/A", "as specified", "auto | always | avoid | left | right | inherit", null, "break-before", null, null, 1),
+        P("page-break-inside", "auto", 0, 0, "block-level elements (but see text)", "N/A", "as specified", "avoid | auto | inherit", null, "break-inside", null, null, 1),
         P("paint-order", "normal", 0, 1, "shapes and text content elements", "N/A", "as specified", "normal | [ fill || stroke || markers ]", null, null, null, null, 0),
         P("path-length", "none", 0, 0, "\u2018path\u2019, \u2018circle\u2019, \u2018ellipse\u2019, \u2018line\u2019, \u2018polygon\u2019, \u2018polyline\u2019, \u2018rect\u2019", "N/A", "the keyword none, or an absolute length", "none | <length [0,\u221E]>", null, null, null, null, 0),
         ];

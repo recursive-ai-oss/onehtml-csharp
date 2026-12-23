@@ -96,6 +96,10 @@ LONGHAND_PATCHES = {
     "text-box": ["text-box-trim", "text-box-edge"],
     # CSS Tables 3 has one property; Chrome 156 (black box) makes it the shorthand of the two -webkit- halves, which real style sheets set.
     "border-spacing": ["-webkit-border-horizontal-spacing", "-webkit-border-vertical-spacing"],
+    # CSS Fragmentation 3 section 3.4: the CSS 2 names are legacy shorthands of the break-* properties.
+    "page-break-after": ["break-after"],
+    "page-break-before": ["break-before"],
+    "page-break-inside": ["break-inside"],
 }
 
 

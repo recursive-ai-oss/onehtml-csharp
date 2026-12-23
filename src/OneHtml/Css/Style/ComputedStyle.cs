@@ -469,7 +469,36 @@ public sealed partial class ComputedStyle
             return SerializeGridLanes();
         }
 
-        return SerializeCornerShorthand(property) ?? SerializePlacementShorthand(property);
+        return SerializeCornerShorthand(property) ?? SerializePageBreak(property) ?? SerializePlacementShorthand(property);
+    }
+
+    // CSS Fragmentation 3 section 3.4: a legacy page-break-* name reads the break-* longhand in its own keywords, and is empty for a value it has
+    // no keyword for. Chrome 156 also reads break-inside: avoid-page as avoid.
+    private string? SerializePageBreak(string property)
+    {
+        string? longhand = property.AsciiLower() switch
+        {
+            "page-break-after" => "break-after",
+            "page-break-before" => "break-before",
+            "page-break-inside" => "break-inside",
+            _ => null,
+        };
+        if (longhand is null)
+        {
+            return null;
+        }
+
+        bool inside = longhand == "break-inside";
+        return GetPropertyValue(longhand).Trim().AsciiLower() switch
+        {
+            "auto" => "auto",
+            "avoid" => "avoid",
+            "avoid-page" when inside => "avoid",
+            "page" when !inside => "always",
+            "left" when !inside => "left",
+            "right" when !inside => "right",
+            _ => string.Empty,
+        };
     }
 
     // The grid-lanes shorthand as its longhands form it: the area string, the track list, then the direction. The tracks of the axis the

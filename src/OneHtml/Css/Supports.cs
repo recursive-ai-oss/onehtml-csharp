@@ -243,6 +243,7 @@ public static class DeclarationSupport
             return false;
         }
 
+        LegacyValues.RewriteForm(property, ref value);
         TokenRange r = TokenRange.Of(value).Trim();
         if (r.IsEmpty)
         {
@@ -269,6 +270,16 @@ public static class DeclarationSupport
         if (hasVar)
         {
             return VarSubstitution.IsValidSyntax(value);
+        }
+
+        if (LegacyValues.IsMask(property))
+        {
+            return Shorthands.Expand(property, value).Status == ShorthandStatus.Expanded;
+        }
+
+        if (LegacyValues.IsMaskClip(property) && LegacyValues.IsMaskClipList(r))
+        {
+            return true;
         }
 
         // anchor() and anchor-size() are valid only in the properties CSS Anchor Positioning 1 names (sections 3.2 and 4.1), and must have the shape it gives.

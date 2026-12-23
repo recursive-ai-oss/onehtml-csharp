@@ -20,7 +20,7 @@ internal static class TypedOverrideResolver
 
     private static int[] BuildContextSlots()
     {
-        string[] names = ["font-size", "zoom", "line-height", "color-scheme", "direction", "writing-mode", "text-orientation", "container-type", "container-name", "font-size-adjust", "-webkit-text-size-adjust"];
+        string[] names = ["font-size", "zoom", "line-height", "color-scheme", "direction", "writing-mode", "text-orientation", "text-align", "container-type", "container-name", "font-size-adjust", "-webkit-text-size-adjust"];
         var ids = new System.Collections.Generic.List<int>();
         foreach (string n in names)
         {

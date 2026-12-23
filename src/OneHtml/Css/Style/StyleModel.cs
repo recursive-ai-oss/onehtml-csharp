@@ -29,6 +29,7 @@ internal static class PropertyIds
     public static readonly int Direction = Get("direction");
     public static readonly int TextOrientation = Get("text-orientation");
     public static readonly int WritingMode = Get("writing-mode");
+    public static readonly int TextAlign = Get("text-align");
     public static readonly int Color = Get("color");
     public static readonly int FontSize = Get("font-size");
     public static readonly int LineHeight = Get("line-height");
@@ -513,7 +514,13 @@ internal sealed class ParsedDeclaration
             return null;
         }
 
+        LegacyValues.RewriteForm(prop, ref value);
+
         PropertyInfo info = PropertyIds.Info[id];
+
+        // The name the value is judged and expanded under: the property's, or a legacy name that takes more than the property does.
+        bool ownForms = LegacyValues.HasOwnForms(prop);
+        string judged = ownForms ? prop : info.Name;
         if (id == PropertyIds.All)
         {
             // CSS Cascade 5 §3.2: `all` accepts only a CSS-wide keyword and sets every property but direction, unicode-bidi
@@ -552,8 +559,8 @@ internal sealed class ParsedDeclaration
         CssWideKeyword keyword = hasVar ? CssWideKeyword.None : CssWideKeywords.Detect(value);
         if (info.IsShorthand)
         {
-            d.ShorthandName = info.Name;
-            ShorthandExpansion ex = Shorthands.Expand(info.Name, value);
+            d.ShorthandName = judged;
+            ShorthandExpansion ex = Shorthands.Expand(judged, value);
             switch (ex.Status)
             {
                 case ShorthandStatus.Invalid:
@@ -613,7 +620,8 @@ internal sealed class ParsedDeclaration
                     }
 
                     d.ShorthandName = null;
-                    if (keyword == CssWideKeyword.None && (AnimationGrammar.Handles(PropertyTable.ResolveAlias(info).Name) || info.Name == "-webkit-line-clamp") && !IsValidLonghand(info.Name, value))
+                    if (keyword == CssWideKeyword.None && (AnimationGrammar.Handles(PropertyTable.ResolveAlias(info).Name) || info.Name == "-webkit-line-clamp"
+                        || (info.Name == "text-align" && rule.Origin == StyleOrigin.Author)) && !IsValidLonghand(info.Name, value))
                     {
                         return null;
                     }
@@ -634,7 +642,8 @@ internal sealed class ParsedDeclaration
             return d;
         }
 
-        if (keyword == CssWideKeyword.None && !IsValidLonghand(info.Name, value))
+        // A legacy name with forms of its own is held to them: what Chrome rejects under it is dropped.
+        if (keyword == CssWideKeyword.None && !(ownForms ? DeclarationSupport.IsSupported(prop, value) : IsValidLonghand(info.Name, value)))
         {
             return null;
         }

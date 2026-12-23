@@ -27,6 +27,8 @@ The ACT test cases refer to media and other assets under `test-assets/` in the r
 
 `axe/` holds pages written for this repository (`pages/`, `probes/`) and `expectations.tsv`, the axe-core 4.14.0 outcomes recorded by running those pages in Chrome for Testing 156.0.8078.47 (`docs/axe-differential.md`). They are ours and carry the repository licence; they are not listed in `SHA256SUMS`, which covers files copied from elsewhere.
 
+`css/legacy-values.json` is ours: what Chrome for Testing 156.0.8078.47 does with the old `-webkit-` value forms, the legacy `text-align` keywords and `page-break-*`, recorded by `tools/chrome-supports/legacy-values.mjs`.
+
 `shadow/` holds pages written for this repository: declarative shadow DOM pages for the round trip and shadow tree tests. They carry the repository licence and are not listed in `SHA256SUMS`.
 
 `chrome/computed-forms-156.tsv` holds `getComputedStyle` values recorded from Chrome for Testing 156.0.8078.47 for declarations written for this repository (`tools/capture/computed_forms_cases.py` writes them). It is ours and carries the repository licence; it is not listed in `SHA256SUMS`.

@@ -69,7 +69,7 @@ public sealed class ShorthandExpansion
 /// box-model shorthands (<c>margin</c>, <c>padding</c>, <c>inset</c>, <c>border-*</c>, <c>overflow</c>, <c>gap</c>), <c>outline</c>,
 /// <c>border-block</c> and <c>border-inline</c>, <c>text-decoration</c>, <c>list-style</c>, <c>white-space</c>, <c>text-wrap</c>, <c>font</c>,
 /// <c>background</c> (and <c>background-position</c>), <c>transition</c> and <c>animation</c>, <c>place-content</c>, <c>place-items</c>, <c>place-self</c>,
-/// <c>columns</c>, <c>container</c>, <c>grid-area</c>, <c>grid-row</c>, <c>grid-column</c>, <c>font-variant</c>, <c>font-synthesis</c>, <c>flex</c>, <c>flex-flow</c>, <c>size</c>, <c>animation-range</c>, <c>border-image</c>, <c>text-box</c>, <c>grid-template</c>, <c>grid</c>, <c>mask</c>, <c>offset</c>, <c>border-radius</c>, the side forms <c>border-top-radius</c> and the like, and the <c>corner-*</c> shorthands (with <c>corner-*-shape</c> as plain sides lists). Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
+/// <c>columns</c>, <c>container</c>, <c>grid-area</c>, <c>grid-row</c>, <c>grid-column</c>, <c>font-variant</c>, <c>font-synthesis</c>, <c>flex</c>, <c>flex-flow</c>, <c>size</c>, <c>animation-range</c>, <c>border-image</c>, <c>text-box</c>, <c>grid-template</c>, <c>grid</c>, <c>mask</c>, <c>offset</c>, <c>page-break-after</c>, <c>page-break-before</c>, <c>page-break-inside</c>, <c>border-radius</c>, the side forms <c>border-top-radius</c> and the like, and the <c>corner-*</c> shorthands (with <c>corner-*-shape</c> as plain sides lists). Every other shorthand reports <see cref="ShorthandStatus.NotExpanded"/>.
 /// </summary>
 public static partial class Shorthands
 {
@@ -100,6 +100,7 @@ public static partial class Shorthands
         }
 
         info = PropertyTable.ResolveAlias(info);
+        LegacyValues.RewriteForm(name, ref value);
         CssWideKeyword kw = CssWideKeywords.Detect(value);
         if (kw != CssWideKeyword.None)
         {
@@ -157,7 +158,8 @@ public static partial class Shorthands
             Kind.TextBox => TextBox(r, slots),
             Kind.GridTemplate => GridTemplate(r, slots),
             Kind.Grid => Grid(r, slots),
-            Kind.Mask => Mask(r, slots),
+            Kind.Mask => Mask(r, slots, LegacyValues.IsMask(name)),
+            Kind.PageBreak => PageBreak(r, info, slots),
             Kind.Offset => Offset(r, slots),
             Kind.BorderRadius => BorderRadius(r, slots),
             Kind.SideRadius => SideRadius(r, info, slots),
@@ -198,6 +200,7 @@ public static partial class Shorthands
     private enum Kind : byte
     {
         None,
+        PageBreak,
         Sides,
         Container,
         LineLike,
@@ -271,6 +274,7 @@ public static partial class Shorthands
             case "grid-template": return Kind.GridTemplate;
             case "grid": return Kind.Grid;
             case "mask": return Kind.Mask;
+            case "page-break-after" or "page-break-before" or "page-break-inside": return Kind.PageBreak;
             case "offset": return Kind.Offset;
             case "border-radius": return Kind.BorderRadius;
         }

@@ -8,7 +8,7 @@ namespace RecursiveAI.OneHtml.Css;
 /// <summary>The user-agent sheets, parsed once: the CSS of the HTML Standard's Rendering section (see <c>docs/cascade.md</c>).</summary>
 internal static class UserAgentSheets
 {
-    private static readonly Lazy<Stylesheet> StandardSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Standard + FormControlDefaults + SvgDefaults + PseudoElementDefaults + ForcedColorsDefaults, "about:user-agent", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<Stylesheet> StandardSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Standard + ChromeDifferences + FormControlDefaults + SvgDefaults + PseudoElementDefaults + ForcedColorsDefaults, "about:user-agent", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly Lazy<Stylesheet> QuirksSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Quirks, "about:user-agent-quirks", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
 
     // What Chrome's computed style of a form control shows beyond the HTML Standard's rendering section (black-box, Chrome for Testing 156 on Linux with light colours):
@@ -17,6 +17,13 @@ internal static class UserAgentSheets
     // The corner radii are written as longhands because the library keeps a `border-radius` shorthand under its own name.
     // They are user-agent rules, so any author declaration overrides them, and a control inside a shadow tree gets them like any other (`font: inherit` is how a component asks for its own font).
     // Colours are the light scheme's; `color-scheme: dark` does not change them.
+    // Where Chrome's computed style differs from the HTML Standard's rendering section (black-box, Chrome for Testing 156): a list item inherits
+    // text-align like any element; the section's `match-parent` is not applied.
+    private const string ChromeDifferences = """
+
+        li { text-align: inherit; }
+        """;
+
     private const string FormControlDefaults = """
 
         input, select, textarea, button { font: 13.3333px Arial; }

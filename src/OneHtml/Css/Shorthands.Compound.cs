@@ -424,7 +424,34 @@ public static partial class Shorthands
     // <mask-layer># where a layer is <mask-reference> || <position> [ / <bg-size> ]? || <repeat-style> || <geometry-box> || [ <geometry-box> | no-clip ] ||
     // <compositing-operator> || <masking-mode>. Every longhand gets one value per layer, so the lists have equal length (Masking 1 section 6.4).
     // One box sets both origin and clip, except that `no-clip` alone leaves the origin at border-box; two boxes are origin then clip.
-    private static bool Mask(TokenRange r, Dictionary<string, Slot> slots)
+    // CSS Fragmentation 3 section 3.4: page-break-before, -after and -inside are legacy shorthands of the break-* property of the same name, and
+    // their `always` is `page`.
+    private static bool PageBreak(TokenRange r, PropertyInfo info, Dictionary<string, Slot> slots)
+    {
+        if (r.Kind(r.From) != CssTokenKind.Ident || r.Next(r.From) != r.To)
+        {
+            return false;
+        }
+
+        bool inside = info.Name.EndsWith("inside", StringComparison.Ordinal);
+        string word = r.IdentString(r.From).AsciiLower();
+        string? standard = word switch
+        {
+            "auto" or "avoid" => word,
+            "left" or "right" when !inside => word,
+            "always" when !inside => "page",
+            _ => null,
+        };
+        if (standard is null)
+        {
+            return false;
+        }
+
+        slots[info.Longhands[0]] = new Slot { Text = standard };
+        return true;
+    }
+
+    private static bool Mask(TokenRange r, Dictionary<string, Slot> slots, bool legacy)
     {
         string[] names = ["mask-image", "mask-position", "mask-size", "mask-repeat", "mask-origin", "mask-clip", "mask-composite", "mask-mode"];
         string[] defaults = ["none", "0% 0%", "auto", "repeat", "border-box", "border-box", "add", "match-source"];
@@ -444,11 +471,27 @@ public static partial class Shorthands
             }
 
             string? image = null, pos = null, size = null, rep = null, composite = null, mode = null, box1 = null, box2 = null;
+            bool textClip = false;
             int i = lr.SkipWs(lr.From);
             while (i < lr.To)
             {
                 int next = lr.Next(i);
                 string text = lr.Sub(i, next).RawText();
+
+                // Under -webkit-mask only: `text` clips to the glyphs, and content, padding and border name their boxes.
+                string? oldBox = null;
+                if (legacy && lr.Kind(i) == CssTokenKind.Ident)
+                {
+                    if (!textClip && lr.IsIdent(i, "text"))
+                    {
+                        textClip = true;
+                        i = lr.SkipWs(next);
+                        continue;
+                    }
+
+                    oldBox = lr.IsIdent(i, "content") ? "content-box" : lr.IsIdent(i, "padding") ? "padding-box" : lr.IsIdent(i, "border") ? "border-box" : null;
+                }
+
                 if (image is null && ValueKinds.Image(lr, i) is > 0)
                 {
                     image = text;
@@ -463,8 +506,9 @@ public static partial class Shorthands
                         next = j + 1;
                     }
                 }
-                else if (box2 is null && lr.Kind(i) == CssTokenKind.Ident && (ValueKinds.In(MaskBoxes, lr.Name(i, out _)) || lr.IsIdent(i, "no-clip")))
+                else if (box2 is null && lr.Kind(i) == CssTokenKind.Ident && (oldBox is not null || ValueKinds.In(MaskBoxes, lr.Name(i, out _)) || lr.IsIdent(i, "no-clip")))
                 {
+                    text = oldBox ?? text;
                     if (box1 is null)
                     {
                         box1 = text.AsciiLower();
@@ -531,9 +575,15 @@ public static partial class Shorthands
                 i = lr.SkipWs(next);
             }
 
+            // With `text` as the clip, a box can only be the origin.
+            if (textClip && box2 is not null)
+            {
+                return false;
+            }
+
             // box1 is the origin unless it is no-clip; a lone box also clips.
             string? origin = box1 is null or "no-clip" ? null : box1;
-            string? clip = box2 ?? box1;
+            string? clip = textClip ? "text" : box2 ?? box1;
             cells[0][li] = image;
             cells[1][li] = pos;
             cells[2][li] = size;

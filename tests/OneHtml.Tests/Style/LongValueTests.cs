@@ -55,4 +55,12 @@ public class LongValueTests
             },
             TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public void Rem_deep_in_a_tree_reads_the_root_font_size()
+    {
+        Document d = Document.Parse("<style>html{font-size:20px}b{font-size:2rem}</style>" + string.Concat(Enumerable.Repeat("<div>", 4000)) + "<b></b>");
+        DocumentStyles s = DocumentStyles.Create(d);
+        Assert.Equal("40px", s.GetStyle(d.DocumentElement.QuerySelectorAll("b").First()).GetComputedValue("font-size"));
+    }
 }

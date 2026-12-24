@@ -43,6 +43,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A long declaration of a registered custom property (`@property`) is checked once, not once for every element it applies to.
 - Findings carry at most the first 1,024 characters of an accessible name or page text, followed by "…". One long name shared by many
   elements was repeated in every result: 90 KB of input made 73 MB of JSON.
+- Reading font-relative values no longer walks up to the root element each time, which was slow in trees thousands of elements deep.
 
 ## [1.14.0] - 2026-12-24
 

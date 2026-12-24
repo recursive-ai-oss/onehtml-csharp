@@ -22,7 +22,8 @@ public sealed partial class ComputedStyle
     private double _fontWeight = double.NaN;
 
     /// <summary>The style of the root element this style belongs to the tree of.</summary>
-    internal ComputedStyle Root => Parent is null ? this : Parent.Root;
+    // Kept, not walked to: font-relative units ask on every read, and a tree may be thousands of elements deep.
+    internal ComputedStyle Root { get; private set; }
 
     private object?[] Typed => Volatile.Read(ref _typed) ?? (Interlocked.CompareExchange(ref _typed, new object?[KCount], null) ?? _typed!);
 

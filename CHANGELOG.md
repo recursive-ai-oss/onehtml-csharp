@@ -13,6 +13,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   (`DeclarationSupport.IsSupported` and computed values: seconds at 32,000 levels).
 - Math functions that multiply or add in a long chain, nested or not, took memory quadratic in its length (2 GB at 16,000 factors).
   An expression is now invalid once flattening it has taken 262,144 operand slots.
+- Small documents could take gigabytes or many seconds in the parser. Attributes added in turn to `html` and `body` by later tags
+  no longer leave a copy of all of them behind each time; copies into many `selectedcontent` elements that would pass `MaxNodes` or
+  `MaxTotalAttributes` are refused before the first one is made; the incremental parser fills only the `selectedcontent` it appends,
+  so it no longer runs into `MaxNodes` on pages `Document.Parse` accepts; a long element name is read once for any number of
+  declarative shadow root templates; and tags under thousands of open elements no longer walk all of them each time.
 
 ### Added
 

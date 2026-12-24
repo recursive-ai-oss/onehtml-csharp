@@ -298,9 +298,58 @@ internal sealed partial class TreeBuilder
             return;
         }
 
+        CheckCopiesFit(option, st.Contents.Count);
         foreach (int content in st.Contents)
         {
             UpdateSelectedContent(st, content);
+        }
+    }
+
+    // Every selectedcontent element gets its own copy of the option, so their number times its size is checked against the limits
+    // before the first copy, instead of after millions of nodes. The arena never gives a row back, so the sum is exact.
+    private void CheckCopiesFit(int option, int copies)
+    {
+        if (copies < 2)
+        {
+            return;
+        }
+
+        long nodes = 0;
+        long attributes = 0;
+        var work = new Stack<int>();
+        work.Push(option);
+        while (work.Count > 0)
+        {
+            int n = work.Pop();
+            for (int c = _a.First[n]; c >= 0; c = _a.Next[c])
+            {
+                nodes++;
+                if (_a.Kind[c] != (byte)NodeKind.Element)
+                {
+                    continue;
+                }
+
+                attributes += _a.AttrCount[c];
+                if (_a.Ns[c] == Html && _a.Name[c] == N.Template && _a.Aux[c] >= 0)
+                {
+                    nodes++;
+                    work.Push(_a.Aux[c]);
+                }
+
+                work.Push(c);
+            }
+        }
+
+        long allNodes = _a.Count + (nodes * copies);
+        if (allNodes > _limits.MaxNodes)
+        {
+            throw new HtmlLimitExceededException(nameof(ParseLimits.MaxNodes), _limits.MaxNodes, allNodes);
+        }
+
+        long allAttributes = _a.AttrTotal - _a.MovedAttributeRows + (attributes * copies);
+        if (allAttributes > _limits.MaxTotalAttributes)
+        {
+            throw new HtmlLimitExceededException(nameof(ParseLimits.MaxTotalAttributes), _limits.MaxTotalAttributes, allAttributes);
         }
     }
 

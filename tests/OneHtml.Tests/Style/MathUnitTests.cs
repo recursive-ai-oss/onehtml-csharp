@@ -12,7 +12,9 @@ public class MathUnitTests
 {
     private static ComputedStyle Style(string declarations)
     {
-        Document doc = Document.Parse("<!doctype html><style>#t{font-size:20px;line-height:30px;" + declarations + "}</style><div id=t></div>");
+        Document doc = Document.Parse(
+            "<!doctype html><style>@property --l{syntax:'<length-percentage>';inherits:false;initial-value:0px}"
+            + "#t{font-size:20px;line-height:30px;" + declarations + "}</style><div id=t></div>");
         return DocumentStyles.Create(doc).GetStyle(doc.GetElementById("t"));
     }
 
@@ -86,4 +88,45 @@ public class MathUnitTests
     [InlineData("--x:calc(.75rem + .25rem);padding-top:var(--x)", "padding-top", "16px")]
     public void Properties_that_take_a_length_get_pixels(string declarations, string property, string expected) =>
         Assert.Equal(expected, Style(declarations).GetComputedValue(property));
+
+    [Theory]
+    [InlineData("padding-top:calc(50% + .75em + .25em)", "padding-top", "calc(50% + 20px)")]
+    [InlineData("padding-top:max(1em, 10%)", "padding-top", "max(20px, 10%)")]
+    [InlineData("transform:translate(calc(1em + 1em), calc(1rem))", "transform", "translate(40px, 16px)")]
+    [InlineData("translate:calc(1em + 1em) calc(1rem)", "translate", "40px 16px")]
+    [InlineData("grid-template-columns:calc(1em + 1em) minmax(calc(1em), 1fr)", "grid-template-columns", "40px minmax(20px, 1fr)")]
+    [InlineData("background-image:linear-gradient(red calc(1em + 1em), blue)", "background-image", "linear-gradient(rgb(255, 0, 0) 40px, rgb(0, 0, 255))")]
+    [InlineData("background-position:calc(1% + .5em + .5em) 0", "background-position", "calc(1% + 20px) 0px")]
+    [InlineData("position:absolute;top:calc(1em + 1em + 1%)", "top", "calc(1% + 40px)")]
+    [InlineData("position:absolute;inset-inline-start:calc(1em + 1%)", "left", "calc(1% + 20px)")]
+    [InlineData("column-width:calc(1em + 1%)", "column-width", "calc(1% + 20px)")]
+    [InlineData("fit-tolerance:calc(1em + 1%)", "fit-tolerance", "calc(1% + 20px)")]
+    [InlineData("clip-path:inset(calc(1em + 1em) calc(1rem))", "clip-path", "inset(40px 16px)")]
+    [InlineData("clip:rect(calc(1em + 1em), calc(1rem), auto, 0)", "clip", "rect(40px, 16px, auto, 0px)")]
+    [InlineData("filter:blur(calc(1em + 1em))", "filter", "blur(40px)")]
+    [InlineData("border-radius:calc(1em + 1em) / calc(1rem)", "border-top-left-radius", "40px 16px")]
+    [InlineData("z-index:calc(sign(1em))", "z-index", "1")]
+    [InlineData("flex-grow:calc(1em / 1px)", "flex-grow", "20")]
+    [InlineData("corner-top-left-shape:superellipse(calc(1em / 1px))", "corner-top-left-shape", "superellipse(20)")]
+    [InlineData("--x:calc(.75rem + .25rem)", "--x", "calc(.75rem + .25rem)")]
+    [InlineData("--l:calc(1em + 1em)", "--l", "40px")]
+    [InlineData("--l:calc(50% + 1em)", "--l", "calc(50% + 20px)")]
+    public void Math_functions_inside_other_values_and_beside_percentages_are_made_absolute(string declarations, string property, string expected) =>
+        Assert.Equal(expected, Style(declarations).GetComputedValue(property));
+
+    [Fact]
+    public void An_inherited_registered_value_keeps_the_length_of_the_element_that_declared_it()
+    {
+        Document doc = Document.Parse(
+            "<!doctype html><style>@property --l{syntax:'<length-percentage>';inherits:true;initial-value:0px}"
+            + "#p{font-size:20px;--l:calc(50% + 1em)}#c{font-size:10px;width:var(--l)}</style><div id=p><div id=c></div></div>");
+
+        ComputedStyle child = DocumentStyles.Create(doc).GetStyle(doc.GetElementById("c"));
+
+        Assert.Equal("calc(50% + 20px)", child.GetComputedValue("width"));
+    }
+
+    [Fact]
+    public void A_specified_value_keeps_its_unit() =>
+        Assert.Equal("calc(1rem)", SpecifiedValueText.Serialize(CssTree.ParseComponentValueList("calc(.75rem + .25rem)").Values));
 }

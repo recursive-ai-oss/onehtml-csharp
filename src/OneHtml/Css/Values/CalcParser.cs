@@ -17,15 +17,24 @@ internal sealed class CalcParser
     private readonly List<CalcNode> _nodes = [];
     private readonly List<int> _args = [];
     private readonly Dictionary<string, double>? _symbols;
+    private readonly LengthContext? _lengths;
     private bool _failed;
 
-    private CalcParser(Dictionary<string, double>? symbols) => _symbols = symbols;
+    private CalcParser(Dictionary<string, double>? symbols, LengthContext? lengths)
+    {
+        _symbols = symbols;
+        _lengths = lengths;
+    }
 
     /// <summary>The outcome of a parse: a constant, or an expression that needs a context.</summary>
     internal readonly record struct Result(bool IsConstant, double Value, CssUnit Unit, CalcExpression? Expression, CalcType Type, string FunctionName);
 
-    /// <summary>Parses the function token at <paramref name="functionIndex"/> (<c>calc</c> or a math function name).</summary>
-    public static bool TryParse(TokenRange range, int functionIndex, Dictionary<string, double>? symbols, out Result result)
+    /// <summary>
+    /// Parses the function token at <paramref name="functionIndex"/> (<c>calc</c> or a math function name). With <paramref name="lengths"/> the result is
+    /// that of a computed value: each relative length is made absolute before the simplification (CSS Values 4 §10.10), so a constant length is in px.
+    /// Without it, terms that share a relative unit fold in that unit.
+    /// </summary>
+    public static bool TryParse(TokenRange range, int functionIndex, Dictionary<string, double>? symbols, out Result result, LengthContext? lengths = null)
     {
         result = default;
         string name = range.IdentString(functionIndex);
@@ -34,7 +43,7 @@ internal sealed class CalcParser
             return false;
         }
 
-        var p = new CalcParser(symbols);
+        var p = new CalcParser(symbols, lengths);
         int root = p.Run(range, functionIndex);
         if (root < 0 || p._failed)
         {
@@ -329,6 +338,12 @@ internal sealed class CalcParser
     private int AddConst(double v, CssUnit unit)
     {
         CssDimension d = CssUnits.GetDimension(unit);
+        if (_lengths is { } context && d == CssDimension.Length && !CssUnits.IsAbsoluteLength(unit) && unit != CssUnit.Px)
+        {
+            v = context.ToPx(v, unit);
+            unit = CssUnit.Px;
+        }
+
         CssUnit canon = CssUnits.GetCanonicalUnit(d);
         bool relative = unit == CssUnit.Percent || (d == CssDimension.Length && !CssUnits.IsAbsoluteLength(unit) && unit != CssUnit.Px);
         if (d is CssDimension.Length or CssDimension.Angle or CssDimension.Time or CssDimension.Frequency or CssDimension.Resolution && !relative)

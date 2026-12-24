@@ -58,6 +58,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `value` and similar changes stay near their element on pages with shadow roots too.
 - `DocumentStyles.WithContext` with other container sizes computes only the elements a rule inside `@container` selects and those that use
   container units, not everything below the containers, and returns the same view while the context does not change.
+- `Restyle` with shadow trees compares the matches of `:host`, `::slotted()` and `::part()` rules only for hosts, slotted elements and
+  elements with a part name, looks for new flat-tree parents only among the children of hosts and slots, and matches changed rules
+  only against the elements of the trees they apply in.
 
 ### Fixed
 

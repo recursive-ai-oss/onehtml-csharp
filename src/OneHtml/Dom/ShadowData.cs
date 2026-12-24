@@ -66,6 +66,7 @@ internal sealed class ShadowData
         int slotAttr = doc.Names.Find("slot");
         int nameAttr = doc.Names.Find("name");
         var firstByName = new Dictionary<string, int>(StringComparer.Ordinal);
+        int partAttr = doc.Names.Find("part");
         var slots = new List<int>();
         for (int r = 0; r < n; r++)
         {
@@ -78,11 +79,17 @@ internal sealed class ShadowData
             bool manualMode = (a.DataOff[r] & ShadowBits.Manual) != 0;
             firstByName.Clear();
             slots.Clear();
+            Hosts.Add(host);
 
             // Slots are the HTML slot elements among the root's descendants (not those under a nested root, and not
             // inside a template's content: both are other trees).
             for (int i = Node.NextPreorder(a, r, r); i >= 0; i = Node.NextPreorder(a, i, r))
             {
+                if (a.Kind[i] == (byte)NodeKind.Element && partAttr >= 0 && a.AName.AsSpan(a.AttrStart[i], a.AttrCount[i]).Contains(partAttr))
+                {
+                    PartElements.Add(i);
+                }
+
                 if (a.Kind[i] == (byte)NodeKind.Element && a.Ns[i] == (byte)ElementNamespace.Html && a.Name[i] == slotAtom && slotAtom >= 0)
                 {
                     _head[i] = -1;
@@ -96,6 +103,7 @@ internal sealed class ShadowData
                 }
             }
 
+            Slots.AddRange(slots);
             if (slots.Count == 0)
             {
                 continue;
@@ -146,6 +154,14 @@ internal sealed class ShadowData
 
     /// <summary>True when the snapshot has at least one shadow root.</summary>
     public bool HasRoots { get; }
+
+    // The elements with a shadow root, the slot elements of all shadow trees, and the elements of shadow trees that have a part
+    // attribute: what a restyle looks at instead of the whole document.
+    public List<int> Hosts { get; } = [];
+
+    public List<int> Slots { get; } = [];
+
+    public List<int> PartElements { get; } = [];
 
     private static bool IsSlottable(Arena a, int i) => a.Kind[i] is (byte)NodeKind.Element or (byte)NodeKind.Text;
 

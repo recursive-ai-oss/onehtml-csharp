@@ -3089,6 +3089,9 @@ internal sealed class StyleBasis(LengthContext baseLength, PropertyRegistry? reg
 {
     public LengthContext BaseLength { get; } = baseLength;
 
+    /// <summary>The computed values that were long to write, by the style that wrote them.</summary>
+    public BoundedCache<(ComputedStyle Style, string Property, bool Concrete), string> LongValues { get; } = new(64);
+
     /// <summary>The registered custom properties (the context's, then the sheets' <c>@property</c> rules), or null when there are none.</summary>
     public PropertyRegistry? Registry { get; } = registry;
 

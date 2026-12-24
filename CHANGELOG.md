@@ -32,6 +32,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Reading a long computed value (a list of hundreds of backgrounds or animations, a long `calc()`) from every element that shares a style
+  writes it out once, not once per element.
 - Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their
   search at the same place share the answer.
 - A computed math function whose terms all share a relative unit gave the number as pixels: `padding-top: calc(.75rem + .25rem)` read

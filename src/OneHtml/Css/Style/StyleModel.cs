@@ -295,6 +295,8 @@ internal sealed class LayerTree
     {
         var tree = new int[Count];
         var text = new Dictionary<int, System.Text.StringBuilder> { [0] = new() };
+        var place = new int[Count];
+        var made = new Dictionary<int, int>();
         for (int i = 3; i < Count; i++)
         {
             // A layer is made after its parent.
@@ -304,7 +306,10 @@ internal sealed class LayerTree
                 text[tree[i]] = sb = new();
             }
 
-            sb.Append(PathOf(i)).Append('|');
+            // Each layer by its own name and its parent's place, not by its path: the paths of a chain of n layers hold n * n characters.
+            int parent = _parent[i];
+            place[i] = made[tree[i]] = made.GetValueOrDefault(tree[i]) + 1;
+            sb.Append(parent < 3 ? -1 - parent : place[parent]).Append(':').Append(_name[i].Length).Append(':').Append(_name[i]);
         }
 
         foreach ((int id, System.Text.StringBuilder sb) in text)

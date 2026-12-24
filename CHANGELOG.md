@@ -67,6 +67,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `InsufficientExecutionStackException`.
 - Custom elements that nest their own creation overflowed the stack of a small thread before `MaxCustomElementNesting` was reached;
   they now end in the same `DomException` (`LimitExceeded`).
+- A script that moved an `option` or other node into a `selectedcontent` element (`InsertBefore`, `ReplaceChild`, `SetInnerHtml` and the like)
+  could leave a broken list of children, after which removing all of them never ended. The element is now refilled once, after the whole
+  change.
 
 ## [1.14.0] - 2026-12-24
 

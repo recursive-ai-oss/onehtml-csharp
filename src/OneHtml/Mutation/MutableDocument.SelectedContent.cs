@@ -10,7 +10,7 @@ namespace RecursiveAI.OneHtml.Mutation;
 // edits give the same result. Everything returns at once while the document has never held a selectedcontent element.
 //
 // Choices the standard leaves to the host's task model: its "queue a microtask" runs here as soon as the mutation is done (a mutation that
-// replaces all children runs it once, after the last child); a select with the multiple attribute is not given clones of its options.
+// moves, inserts or replaces children runs it once, when the whole change is done); a select with the multiple attribute is not given clones of its options.
 public sealed partial class MutableDocument
 {
     private sealed class ScCache
@@ -577,7 +577,8 @@ public sealed partial class MutableDocument
         {
             if ((_flags[s] & FLive) != 0)
             {
-                ScNote(s);
+                // Whatever changed the selectedness has already said so; an appended option is in the cache already.
+                ScUpdateSelect(s);
             }
         }
     }

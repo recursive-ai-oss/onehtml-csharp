@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Runtime.CompilerServices;
 
 namespace RecursiveAI.OneHtml.Editing;
 
@@ -662,6 +663,12 @@ internal static class EditJsonIo
         {
             if (t.Parent is not null)
             {
+                // Reading allows one parent; an envelope built in code can chain more than the stack holds.
+                if (t.Parent.Parent?.Parent is not null)
+                {
+                    RuntimeHelpers.EnsureSufficientExecutionStack();
+                }
+
                 w.WritePropertyName("parent");
                 WriteTarget(w, t.Parent);
             }

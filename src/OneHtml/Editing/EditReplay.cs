@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Runtime.CompilerServices;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Encodings;
@@ -578,6 +579,12 @@ public static class EditReplay
             {
                 Fail(o, EditStatus.Stale, "the " + KindName(t.Kind) + " target's source bytes are no longer where they were, and it has no parent, position and text hash to find it by");
                 return false;
+            }
+
+            // A target built in code can name parents of parents, more of them than the stack holds.
+            if (t.Parent.Parent?.Parent is not null)
+            {
+                RuntimeHelpers.EnsureSufficientExecutionStack();
             }
 
             if (!ResolveNode(t.Parent, o, out Node parent))

@@ -52,6 +52,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Deeply nested selectors could overflow the stack, which ends the process. Matching a selector thousands of compounds deep, which a
   few kilobytes of nested style rules make, on a thread with little stack now throws `InsufficientExecutionStackException`; parsing a
   selector nested past the stack, under a raised `MaxNesting`, throws `SelectorLimitExceededException`.
+- Pages that name many elements from the same text (many references to one element, buttons nested in buttons) cost seconds and
+  gigabytes. The default of `AccessibilityOptions.MaxNameWork` is now 4,194,304, or 16 for each node of the document where that is more
+  (it was 32,000,000), and it also counts a unit for each 64 characters of name text put together; a value a caller sets is used as it
+  is. The names and descriptions of one tree are now limited to 33,554,432 characters in all. Past either limit names are cut short or
+  left empty and `LimitReached` is true. No page of a test set of 18,000 comes within a tenth of either.
+- The `heading-descriptive` rule quotes at most 65,536 characters of the text of a heading that has no name; on many nested headings
+  without names it took gigabytes.
 
 ## [1.14.0] - 2026-12-24
 

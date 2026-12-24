@@ -126,7 +126,7 @@ relations, focus, positions, descriptions and diagnostics. A heading or landmark
 `aria-hidden` or `inert`; its depth counts the listed landmarks that contain it in the tree, as `LandmarkEntry.Depth` does.
 
 With `includeHeadingNames: false` the headings' `Name` is empty (`HasHeadingNames` is false) and the name computation is skipped for
-them; landmark names are always computed. Names share the tree's `MaxNameWork` limit, so on a page that reaches it a name
+them; landmark names are always computed. Names share the tree's limits on name computation, so on a page that reaches it a name
 can differ from the tree's. `options.Facts` must be null.
 
 ## Differences

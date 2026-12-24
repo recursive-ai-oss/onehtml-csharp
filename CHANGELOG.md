@@ -47,6 +47,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `html{font-size:62.5%; line-height:1.5rem}` the line height was `24px`, for the whole page where it is inherited, and is now `15px`.
 - The accessibility tree and `PageOutline` no longer take minutes on deeply nested elements that are named from their contents, such as
   headings inside headings. Names are unchanged; equal long names now share one string.
+- A `@layer` name of very many parts no longer takes memory quadratic in its length.
+- Selectors that fail no longer take time exponential or quadratic in the page: long chains of descendant, child,
+  `+` and `~` combinators over deep or wide trees, `~` on long lists of siblings, and `:has()` arguments of several
+  compounds such as `:has(~.y ~.z)`. What matches is unchanged.
 - A declaration that gives a length property a number without a unit (`width: 3`) in a standards document, or a value `width`, `height`,
   `margin-*` and the border widths do not have (`width: abc`), is dropped as browsers drop it; before, it was kept and replaced the
   declarations before it.

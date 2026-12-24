@@ -48,16 +48,16 @@ internal ref struct MatchCtx
         }
     }
 
-    public int Steps;
-    public bool UseMemo;
-    public HashSet<(int Selector, int Compound, int Element)>? Failed;
     public Dictionary<ComplexSelector, ulong[]>? HasMarks;
     public HashSet<ComplexSelector>? StaleHasMarks;
 
     /// <summary>See <see cref="SelectorBulkCache.HasWalked"/>.</summary>
     public Dictionary<ComplexSelector, int>? HasWalked;
 
-    /// <summary>Tables the caller keeps between matches so that backtracking and nested <c>:is()</c> evaluation allocate nothing; null makes each match allocate its own.</summary>
+    /// <summary>See <see cref="SelectorBulkCache.Walked"/>.</summary>
+    public Dictionary<ComplexSelector, int>? Walked;
+
+    /// <summary>Tables the caller keeps between matches so that <c>:has()</c> and nested <c>:is()</c> evaluation allocate nothing; null makes each match allocate its own.</summary>
     public MatchScratch? Scratch;
     public Dictionary<Simple, NthOfCache>? NthCaches;
     public LogicalMemo? LogicalMemo;
@@ -102,12 +102,14 @@ internal ref struct MatchCtx
     public bool ElScopeKnown;
 }
 
-/// <summary>The failure memo and the <c>:is()</c>/<c>:not()</c> memo of matches made one after another by a single owner, reused instead of allocated per match.</summary>
+/// <summary>The <c>:is()</c>/<c>:not()</c> memo and the <c>:has()</c> lists of matches made one after another by a single owner, reused instead of allocated per match.</summary>
 internal sealed class MatchScratch
 {
-    public HashSet<(int Selector, int Compound, int Element)> Failed { get; } = [];
-
     public LogicalMemo Logical { get; } = new();
+
+    private readonly ulong[]?[] _marks = new ulong[]?[2];
+
+    public ulong[] Marks(int which, int words) => _marks[which] is { } kept && kept.Length == words ? kept : _marks[which] = new ulong[words];
 
     /// <summary>The frontier lists and visited set of the general <c>:has()</c> walk, and whether a walk is using them.</summary>
     public List<int> FrontierA { get; } = [];
@@ -117,16 +119,6 @@ internal sealed class MatchScratch
     public HashSet<int> Seen { get; } = [];
 
     public bool HasBusy { get; set; }
-
-    public HashSet<(int Selector, int Compound, int Element)> TakeFailed()
-    {
-        if (Failed.Count > 0)
-        {
-            Failed.Clear();
-        }
-
-        return Failed;
-    }
 
     public LogicalMemo TakeLogical()
     {
@@ -145,8 +137,26 @@ internal sealed class LogicalMemo
 
     private readonly Dictionary<(Simple Simple, int Block), ulong> _blocks = [];
 
+    // Per selector, combinator, scope and parent: the position of the first child that matches left of the combinator.
+    private readonly Dictionary<(int, int, int, int), int> _first = [];
+
+    public bool TryGetFirst((int, int, int, int) key, out int position) => _first.TryGetValue(key, out position);
+
+    public void SetFirst((int, int, int, int) key, int position)
+    {
+        if (_first.Count < MaxEntries)
+        {
+            _first[key] = position;
+        }
+    }
+
     public void Clear()
     {
+        if (_first.Count > 0)
+        {
+            _first.Clear();
+        }
+
         if (_blocks.Count > 0)
         {
             _blocks.Clear();
@@ -203,10 +213,6 @@ internal sealed class NthOfCache
 /// <summary>Right-to-left matching of compiled selectors (Selectors 4 §18) and the query entry points built on it.</summary>
 internal static class SelectorMatcher
 {
-    // A candidate that needs more steps than this turns on the failure memo, which bounds the work by
-    // (compounds x elements) however the selector backtracks.
-    private const int MemoThreshold = 64;
-
     // ---- entry points ----
 
     public static bool Matches(Node element, SelectorList list, SelectorMatchOptions? options)
@@ -224,7 +230,6 @@ internal static class SelectorMatcher
     {
         MatchCtx c = CreateForFilter(element, options);
         Filter(ref c, element.Index, candidates, matched, false);
-        ReturnFailed(ref c);
     }
 
     /// <summary>As the flat overload, over the rule index's buckets as they are, so no candidate is copied.</summary>
@@ -237,7 +242,6 @@ internal static class SelectorMatcher
             Filter(ref c, element.Index, bucket, matched, skipDynamic);
         }
 
-        ReturnFailed(ref c);
     }
 
     private static MatchCtx CreateForFilter(Node element, SelectorMatchOptions? options)
@@ -247,37 +251,13 @@ internal static class SelectorMatcher
         {
             c.HasMarks = cache.HasMarks;
             c.HasWalked = cache.HasWalked;
+            c.Walked = cache.Walked;
             c.StaleHasMarks = cache.StaleHasMarks;
             c.NthCaches = cache.Nth;
             c.LogicalMemo = cache.Logical;
         }
 
         return c;
-    }
-
-    // A match without a caller's scratch borrows the thread's failure memo, so a pass over the candidates of one element
-    // does not allocate a set. It is taken out while in use: a match started inside this one gets its own.
-    private const int MaxSpareCapacity = 4096;
-
-    [ThreadStatic]
-    private static HashSet<(int, int, int)>? t_failed;
-
-    private static HashSet<(int Selector, int Compound, int Element)> RentFailed()
-    {
-        HashSet<(int, int, int)> set = t_failed ?? [];
-        t_failed = null;
-        set.Clear();
-        return set;
-    }
-
-    private static void ReturnFailed(ref MatchCtx c)
-    {
-        // A set that grew large is dropped rather than held by the thread.
-        if (c.Scratch is null && c.Failed is { } set && set.EnsureCapacity(0) <= MaxSpareCapacity)
-        {
-            t_failed = set;
-            c.Failed = null;
-        }
     }
 
     private static void Filter(ref MatchCtx c, int el, List<Css.RuleSel> candidates, List<Css.RuleSel> matched, bool skipDynamic)
@@ -298,7 +278,6 @@ internal static class SelectorMatcher
                 continue;
             }
 
-            ResetBacktracking(ref c);
             if (roots && !EnterScope(ref c, rs.Rule, sel, el))
             {
                 continue;
@@ -337,10 +316,9 @@ internal static class SelectorMatcher
         foreach (Css.RuleSel rs in candidates)
         {
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
-            ResetBacktracking(ref c);
             c.ScopeRoot = InDocument(c.TreeMap, rs.Rule.ScopeRoot);
             c.HostEl = c.ScopeRoot >= 0 ? c.A.Aux[c.ScopeRoot] : -1;
-            if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, slot))
+            if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, slot) == Outcome.Matched)
             {
                 matched.Add(rs);
             }
@@ -364,14 +342,13 @@ internal static class SelectorMatcher
         foreach (Css.RuleSel rs in candidates)
         {
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
-            ResetBacktracking(ref c);
             c.ElScopeKnown = false;
             if (!EnterScope(ref c, rs.Rule, sel, host))
             {
                 continue;
             }
 
-            if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, host))
+            if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, host) == Outcome.Matched)
             {
                 matched.Add(rs);
             }
@@ -429,7 +406,6 @@ internal static class SelectorMatcher
         MatchCtx c = CreateForPseudo(element, options, buttonKind);
         AncestorFilter? ancestors = null;
         FilterPseudo(ref c, element.Index, candidates, matched, ref ancestors);
-        ReturnFailed(ref c);
     }
 
     /// <summary>As the flat overload, over the rule index's buckets as they are, so no candidate is copied.</summary>
@@ -442,7 +418,6 @@ internal static class SelectorMatcher
             FilterPseudo(ref c, element.Index, bucket, matched, ref ancestors);
         }
 
-        ReturnFailed(ref c);
     }
 
     private static MatchCtx CreateForPseudo(Node element, SelectorMatchOptions? options, int buttonKind)
@@ -464,13 +439,12 @@ internal static class SelectorMatcher
                 continue;
             }
 
-            ResetBacktracking(ref c);
             if (roots && !EnterScope(ref c, rs.Rule, sel, el))
             {
                 continue;
             }
 
-            if (!sel.Invalid && MatchFrom(ref c, sel, sel.Compounds.Length - 1, el))
+            if (!sel.Invalid && MatchFrom(ref c, sel, sel.Compounds.Length - 1, el) == Outcome.Matched)
             {
                 matched.Add(rs);
             }
@@ -479,16 +453,6 @@ internal static class SelectorMatcher
 
     // Selector ids are only unique within the list they were parsed in, and candidates come from many lists (one per rule),
     // so a failure memo must never outlive the candidate that recorded it. The step budget is per candidate as well.
-    private static void ResetBacktracking(ref MatchCtx c)
-    {
-        c.Steps = 0;
-        if (c.UseMemo)
-        {
-            c.UseMemo = false;
-            c.Failed?.Clear();
-        }
-    }
-
     public static Node QueryFirst(Node context, SelectorList list, SelectorMatchOptions? options)
     {
         Document doc = context.Document!;
@@ -650,8 +614,7 @@ internal static class SelectorMatcher
             return false;
         }
 
-        c.Steps = 0;
-        return MatchFrom(ref c, s, s.Compounds.Length - 1, el);
+        return MatchFrom(ref c, s, s.Compounds.Length - 1, el) == Outcome.Matched;
     }
 
     private static bool HasColumn(ComplexSelector s)
@@ -667,16 +630,32 @@ internal static class SelectorMatcher
         return false;
     }
 
-    private static bool MatchFrom(ref MatchCtx c, ComplexSelector s, int i, int el)
+    // A failure says how far it reaches, so that no retry is made that cannot succeed. Without this a chain of descendant or
+    // sibling combinators that fails takes a number of steps exponential in its length.
+    private enum Outcome : byte
+    {
+        Matched,
+
+        /// <summary>Not at this element; another one further left or higher up may match.</summary>
+        Failed,
+
+        /// <summary>Nor at any earlier sibling of this element; an element higher up may match.</summary>
+        FailedAmongSiblings,
+
+        /// <summary>Nor at any element further left or higher up: what is left of the selector needs more ancestors than there are.</summary>
+        FailedEverywhere,
+    }
+
+    private static Outcome MatchFrom(ref MatchCtx c, ComplexSelector s, int i, int el)
     {
         if (!MatchCompound(ref c, s.Compounds[i], el))
         {
-            return false;
+            return Outcome.Failed;
         }
 
         if (i == 0)
         {
-            return true;
+            return Outcome.Matched;
         }
 
         Arena a = c.A;
@@ -684,7 +663,7 @@ internal static class SelectorMatcher
         // The host is featureless and sits outside the tree its selector belongs to, so nothing is left of it to relate to.
         if (c.HostEl >= 0 && el == c.HostEl)
         {
-            return false;
+            return Outcome.Failed;
         }
 
         switch (s.Combs[i - 1])
@@ -692,44 +671,92 @@ internal static class SelectorMatcher
             case Combinator.Child:
             {
                 int p = AncestorOf(ref c, el);
-                return p >= 0 && Try(ref c, s, i - 1, p);
+                if (p < 0)
+                {
+                    return Outcome.FailedEverywhere;
+                }
+
+                // The siblings of this element have the same parent.
+                Outcome r = MatchFrom(ref c, s, i - 1, p);
+                return r == Outcome.Failed || r == Outcome.FailedAmongSiblings ? Outcome.FailedAmongSiblings : r;
             }
 
             case Combinator.Descendant:
             {
+                // The nearest ancestor that matches what is left, up to the next descendant combinator, leaves the most
+                // ancestors to the rest, so a failure further left is final: higher ancestors are not tried then.
                 for (int p = AncestorOf(ref c, el); p >= 0; p = c.HostEl >= 0 && p == c.HostEl ? -1 : AncestorOf(ref c, p))
                 {
-                    if (Try(ref c, s, i - 1, p))
+                    Outcome r = MatchFrom(ref c, s, i - 1, p);
+                    if (r is Outcome.Matched or Outcome.FailedEverywhere)
                     {
-                        return true;
+                        return r;
                     }
                 }
 
-                return false;
+                return Outcome.FailedEverywhere;
             }
 
             case Combinator.NextSibling:
             {
                 int q = PrevElement(a, el);
-                return q >= 0 && Try(ref c, s, i - 1, q);
+                return q >= 0 ? MatchFrom(ref c, s, i - 1, q) : Outcome.FailedAmongSiblings;
             }
 
             case Combinator.SubsequentSibling:
             {
+                int tried = 0;
                 for (int q = PrevElement(a, el); q >= 0; q = PrevElement(a, q))
                 {
-                    if (Try(ref c, s, i - 1, q))
+                    Outcome r = MatchFrom(ref c, s, i - 1, q);
+                    if (r != Outcome.Failed)
                     {
-                        return true;
+                        return r;
+                    }
+
+                    // Every element of a long list would walk all of those before it.
+                    if (++tried == ManySiblings && c.Bulk)
+                    {
+                        return AfterFirstMatch(ref c, s, i, el);
                     }
                 }
 
-                return false;
+                return Outcome.FailedAmongSiblings;
             }
 
             default:
-                return false;
+                return Outcome.Failed;
         }
+    }
+
+    // The earlier siblings a match over many elements tries one by one before it looks up the first sibling that matches.
+    private const int ManySiblings = 32;
+
+    // Some earlier sibling matches what is left of the combinator exactly when the first sibling that does stands before the
+    // element, so that one position answers for all the children of a parent.
+    private static Outcome AfterFirstMatch(ref MatchCtx c, ComplexSelector s, int i, int el)
+    {
+        Arena a = c.A;
+        int parent = a.Parent[el];
+        LogicalMemo memo = c.LogicalMemo ??= c.Scratch?.TakeLogical() ?? new();
+        (int, int, int, int) key = (s.Id, i, c.ScopeRoot, parent);
+        if (!memo.TryGetFirst(key, out int first))
+        {
+            first = int.MaxValue;
+            for (int q = a.First[parent]; q >= 0; q = a.Next[q])
+            {
+                if (a.Kind[q] == (byte)NodeKind.Element && MatchFrom(ref c, s, i - 1, q) == Outcome.Matched)
+                {
+                    SiblingPosition(ref c, q, false, out first, out _);
+                    break;
+                }
+            }
+
+            memo.SetFirst(key, first);
+        }
+
+        SiblingPosition(ref c, el, false, out int position, out _);
+        return first < position ? Outcome.Matched : Outcome.FailedAmongSiblings;
     }
 
     /// <summary>The parent element, or, from a top-level node of the scope's shadow root, that root's host.</summary>
@@ -798,29 +825,6 @@ internal static class SelectorMatcher
         }
 
         return false;
-    }
-
-    private static bool Try(ref MatchCtx c, ComplexSelector s, int i, int el)
-    {
-        (int, int, int) key = (s.Id, i, el);
-        if (c.UseMemo && c.Failed is not null && c.Failed.Contains(key))
-        {
-            return false;
-        }
-
-        if (++c.Steps > MemoThreshold)
-        {
-            c.UseMemo = true;
-            c.Failed ??= c.Scratch?.TakeFailed() ?? RentFailed();
-        }
-
-        bool r = MatchFrom(ref c, s, i, el);
-        if (!r && c.UseMemo)
-        {
-            c.Failed!.Add(key);
-        }
-
-        return r;
     }
 
     internal static int PrevElement(Arena a, int el)
@@ -1992,37 +1996,47 @@ internal static class SelectorMatcher
         }
 
         Arena a = c.A;
-        if (rel.Compounds.Length == 1)
+        int visited = 0;
+        if (c.Bulk)
         {
-            Compound k = rel.Compounds[0];
-            int visited = 0;
-            if (c.Bulk)
+            // One pass over the tree per compound marks every element that has a match; each :has() test is then a bit
+            // lookup, so a deep or wide tree costs linear time rather than a walk per element.
+            Dictionary<ComplexSelector, ulong[]> all = c.HasMarks ??= [];
+            bool have = all.TryGetValue(rel, out ulong[]? marks);
+
+            // Marks cleared after an interaction-state change are filled into the same arrays again.
+            bool stale = have && c.StaleHasMarks is { } cleared && cleared.Contains(rel);
+            if (!have || stale)
             {
-                // One pass over the tree marks every element that has a match; each :has() test is then a bit lookup,
-                // so a deep tree costs linear time rather than a subtree walk per element.
-                Dictionary<ComplexSelector, ulong[]> all = c.HasMarks ??= [];
-                if (!all.TryGetValue(rel, out ulong[]? marks))
+                // An argument of several compounds walks from the anchors first and marks only once that has cost what
+                // marking does: a restyle after a state change asks about a few anchors.
+                bool many = rel.Compounds.Length > 1;
+                Dictionary<ComplexSelector, int>? walked = c.HasWalked ?? (many ? c.Walked ??= [] : null);
+                if (walked is not null && (many || !stale) && walked.GetValueOrDefault(rel) is int before && before < a.Count)
                 {
-                    if (c.HasWalked is { } walked && walked.GetValueOrDefault(rel) is int before && before < a.Count)
-                    {
-                        bool found = WalkRelative(ref c, rel.Leading, k, anchor, ref visited);
-                        walked[rel] = before + visited + 1;
-                        return found;
-                    }
-
-                    marks = BuildHasMarks(ref c, rel, k, null);
-                    all[rel] = marks;
-                }
-                else if (c.StaleHasMarks is { Count: > 0 } stale && stale.Remove(rel))
-                {
-                    // Cleared after an interaction-state change: fill the same array again.
-                    BuildHasMarks(ref c, rel, k, marks);
+                    bool found = WalkForward(ref c, rel, anchor, ref visited);
+                    walked[rel] = before + visited + 1;
+                    return found;
                 }
 
-                return (marks[anchor >> 6] & (1UL << (anchor & 63))) != 0;
+                marks = BuildHasMarks(ref c, rel, marks);
+                all[rel] = marks;
+                c.StaleHasMarks?.Remove(rel);
             }
 
-            return WalkRelative(ref c, rel.Leading, k, anchor, ref visited);
+            return (marks![anchor >> 6] & (1UL << (anchor & 63))) != 0;
+        }
+
+        return WalkForward(ref c, rel, anchor, ref visited);
+    }
+
+    // Whether the argument of a :has() matches from one anchor, visiting what it can reach from there.
+    private static bool WalkForward(ref MatchCtx c, ComplexSelector rel, int anchor, ref int visited)
+    {
+        Arena a = c.A;
+        if (rel.Compounds.Length == 1)
+        {
+            return WalkRelative(ref c, rel.Leading, rel.Compounds[0], anchor, ref visited);
         }
 
         // General case: walk forward from the anchor one compound at a time, keeping the set of elements reached.
@@ -2052,7 +2066,7 @@ internal static class SelectorMatcher
                     case Combinator.Child:
                         for (int ch = a.First[f]; ch >= 0; ch = a.Next[ch])
                         {
-                            if (a.Kind[ch] == (byte)NodeKind.Element && seen.Add(ch) && MatchCompound(ref c, k, ch))
+                            if (++visited > 0 && a.Kind[ch] == (byte)NodeKind.Element && seen.Add(ch) && MatchCompound(ref c, k, ch))
                             {
                                 next.Add(ch);
                             }
@@ -2062,6 +2076,7 @@ internal static class SelectorMatcher
                     case Combinator.NextSibling:
                     {
                         int q = NextElement(a, f);
+                        visited++;
                         if (q >= 0 && seen.Add(q) && MatchCompound(ref c, k, q))
                         {
                             next.Add(q);
@@ -2073,6 +2088,7 @@ internal static class SelectorMatcher
                     case Combinator.SubsequentSibling:
                         for (int q = NextElement(a, f); q >= 0; q = NextElement(a, q))
                         {
+                            visited++;
                             if (!seen.Add(q))
                             {
                                 break; // Everything after q was reached from an earlier frontier element.
@@ -2090,6 +2106,7 @@ internal static class SelectorMatcher
                         int d = Node.NextPreorder(a, f, f);
                         while (d >= 0)
                         {
+                            visited++;
                             if (a.Kind[d] == (byte)NodeKind.Element)
                             {
                                 if (!seen.Add(d))
@@ -2148,39 +2165,60 @@ internal static class SelectorMatcher
         return -1;
     }
 
-    private static ulong[] BuildHasMarks(ref MatchCtx c, ComplexSelector rel, Compound k, ulong[]? reuse)
+    private static ulong[] BuildHasMarks(ref MatchCtx c, ComplexSelector rel, ulong[]? reuse)
     {
         Arena a = c.A;
-        ulong[] marks = reuse ?? new ulong[(a.Count >> 6) + 1];
-        MarkTree(ref c, rel, k, c.TreeRoot, marks);
+        int words = (a.Count >> 6) + 1;
+        ulong[] marks = reuse ?? new ulong[words];
 
-        // The marks are kept for the selector, which may serve every tree of the document: a sheet used by the document and by shadow trees,
-        // or a :host() or ::part() rule, whose anchor is in another tree than the element the match started from.
-        if (c.Doc.Shadow.HasRoots)
+        // The sets between the first and the last compound are kept by an owner that has somewhere to keep them.
+        ulong[]? one = null;
+        ulong[]? other = null;
+        if (rel.Compounds.Length > 1)
         {
-            for (int root = 0; root < a.Count; root++)
+            one = c.Scratch?.Marks(0, words) ?? new ulong[words];
+            other = rel.Compounds.Length > 2 ? c.Scratch?.Marks(1, words) ?? new ulong[words] : null;
+        }
+
+        // "reached" holds the elements that the compound at hand and all to its right match from; null stands for all.
+        ulong[]? reached = null;
+        for (int step = rel.Compounds.Length - 1; step >= 0; step--)
+        {
+            ulong[] into = step == 0 ? marks : (rel.Compounds.Length - 1 - step) % 2 == 0 ? one! : other!;
+            Array.Clear(into);
+            Combinator comb = step == 0 ? rel.Leading : rel.Combs[step - 1];
+            MarkTree(ref c, rel.Compounds[step], comb, c.TreeRoot, reached, into);
+
+            // The marks are kept for the selector, which may serve every tree of the document: a sheet used by the document and by
+            // shadow trees, or a :host() or ::part() rule, whose anchor is in another tree than the element the match started from.
+            if (c.Doc.Shadow.HasRoots)
             {
-                if (root != c.TreeRoot && (root == 0 || (a.Kind[root] == (byte)NodeKind.ShadowRoot && a.Aux[root] >= 0)))
+                for (int root = 0; root < a.Count; root++)
                 {
-                    MarkTree(ref c, rel, k, root, marks);
+                    if (root != c.TreeRoot && (root == 0 || (a.Kind[root] == (byte)NodeKind.ShadowRoot && a.Aux[root] >= 0)))
+                    {
+                        MarkTree(ref c, rel.Compounds[step], comb, root, reached, into);
+                    }
                 }
             }
+
+            reached = into;
         }
 
         return marks;
     }
 
-    private static void MarkTree(ref MatchCtx c, ComplexSelector rel, Compound k, int tree, ulong[] marks)
+    private static void MarkTree(ref MatchCtx c, Compound k, Combinator comb, int tree, ulong[]? among, ulong[] marks)
     {
         Arena a = c.A;
         for (int x = Node.NextPreorder(a, tree, tree); x >= 0; x = Node.NextPreorder(a, x, tree))
         {
-            if (a.Kind[x] != (byte)NodeKind.Element || !MatchCompound(ref c, k, x))
+            if (a.Kind[x] != (byte)NodeKind.Element || (among is not null && (among[x >> 6] & (1UL << (x & 63))) == 0) || !MatchCompound(ref c, k, x))
             {
                 continue;
             }
 
-            switch (rel.Leading)
+            switch (comb)
             {
                 case Combinator.Child:
                 {

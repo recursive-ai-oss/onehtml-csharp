@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using RecursiveAI.OneHtml.Css;
 using Xunit;
 
@@ -287,5 +288,55 @@ public class ContainerQueryTests
         Assert.Equal("red", live.GetStyle(d.GetElementById("t")).GetPropertyValue("color"));
         live.ApplyState(ElementStateChange.Hover(default));
         Assert.Equal("black", live.GetStyle(d.GetElementById("t")).GetPropertyValue("color"));
+    }
+
+    [Fact]
+    public void Elements_under_different_containers_get_their_own_answers()
+    {
+        const string Css = "<style>.n{container-name:n;--a:1} .m{container-name:m;--a:2} p{color:black} @container n style(--a:1){p{color:red}}"
+            + " @container style(--a:2){p{background-color:blue}} @container m style(--a:2){p{color:green}}</style>";
+        Document d = Document.Parse(Css + "<div class=n><div><p id=a>x</p><p id=b>y</p></div><div class=m><div><p id=c>z</p></div></div></div><p id=e>w</p>");
+        DocumentStyles s = Styles(d);
+        Assert.Equal("red", Color(s, d, "a"));
+        Assert.Equal("red", Color(s, d, "b"));
+        Assert.Equal("green", Color(s, d, "c"));
+        Assert.Equal("black", Color(s, d, "e"));
+        Assert.Equal("rgb(0, 0, 255)", s.GetStyle(d.GetElementById("c")).GetComputedValue("background-color"));
+        Assert.Equal("rgba(0, 0, 0, 0)", s.GetStyle(d.GetElementById("a")).GetComputedValue("background-color"));
+    }
+
+    [Fact]
+    public void A_live_style_state_asks_a_style_query_again_when_the_container_changes()
+    {
+        Document d = Document.Parse("<style>#c:hover{--a:1} #t{color:black} @container style(--a:1){#t{color:red}}</style><div id=c><p id=t>x</p></div>");
+        LiveDocumentStyles live = LiveDocumentStyles.Create(Styles(d));
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.Equal("black", live.GetStyle(d.GetElementById("t")).GetPropertyValue("color"));
+            live.ApplyState(ElementStateChange.Hover(d.GetElementById("c")));
+            Assert.Equal("red", live.GetStyle(d.GetElementById("t")).GetPropertyValue("color"));
+            live.ApplyState(ElementStateChange.Hover(default));
+        }
+    }
+
+    [Fact]
+    public void Many_container_rules_over_a_deep_tree_are_each_answered_once_per_place_in_the_tree()
+    {
+        var css = new System.Text.StringBuilder("<style>");
+        for (int i = 0; i < 200; i++)
+        {
+            css.Append("@container n").Append(i).Append(" (width>1px){b{color:red}}@container style(--a:1){b{color:red}}");
+        }
+
+        Document d = Document.Parse(css + "</style>" + string.Concat(Enumerable.Repeat("<div>", 500)) + string.Concat(Enumerable.Repeat("<b></b>", 500)));
+        DocumentStyles s = Styles(d);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        foreach (Node b in d.DocumentElement.QuerySelectorAll("b"))
+        {
+            s.GetStyle(b);
+        }
+
+        // Asking all 400 conditions again for every element would allocate far more than this.
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 40_000_000);
     }
 }

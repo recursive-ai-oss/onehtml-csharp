@@ -9,7 +9,7 @@ public sealed partial class ComputedStyle
     // CSS Borders 4 section 4.1: the computed value of a corner shape is the superellipse() that stands for it. The keywords are fixed
     // parameters (round 1, scoop -1, bevel 0, notch -infinity, square infinity, squircle 2); a superellipse() keeps its parameter as a number,
     // with a math function folded, and `infinity` and `-infinity` as they are.
-    private static string CornerShapeText(string specified)
+    private string CornerShapeText(string specified)
     {
         string text = specified.Trim();
         if (text.Length == 0)
@@ -35,7 +35,7 @@ public sealed partial class ComputedStyle
             return inner[0] == '-' ? "superellipse(-infinity)" : "superellipse(infinity)";
         }
 
-        string folded = SpecifiedValueText.Serialize(CssTree.ParseComponentValueList(inner).Values, computed: true);
+        string folded = SpecifiedValueText.Serialize(CssTree.ParseComponentValueList(inner).Values, LengthContextFor(FontSizePx));
         return double.TryParse(folded, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? "superellipse(" + CssUnits.FormatNumber(v) + ")" : text;
     }
 

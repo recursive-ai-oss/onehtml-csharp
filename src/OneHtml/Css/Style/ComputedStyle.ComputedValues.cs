@@ -283,7 +283,7 @@ public sealed partial class ComputedStyle
             return q.IsPercentage ? word : CssUnits.FormatNumber(q.Resolve(LengthContextFor(FontSizePx))) + "px";
         }
 
-        return SpecifiedValueText.Serialize(list, computed: true);
+        return SpecifiedValueText.Serialize(list, LengthContextFor(FontSizePx));
     }
 
     // A single keyword, or the pair, of background-repeat: `repeat no-repeat` is `repeat-x` and `no-repeat repeat` is `repeat-y`, and equal terms are one.

@@ -287,6 +287,11 @@ public sealed class SelectorList
 
     internal ComplexSelector[] Items { get; }
 
+    private SubjectIndex? _subjects;
+
+    /// <summary>The items by subject, built on first use; only for a list longer than <see cref="SubjectIndex.Above"/>.</summary>
+    internal SubjectIndex Subjects => _subjects ?? System.Threading.Interlocked.CompareExchange(ref _subjects, new SubjectIndex(Items), null) ?? _subjects!;
+
     internal bool IsRelative { get; }
 
     /// <summary>The number of complex selectors in the list.</summary>

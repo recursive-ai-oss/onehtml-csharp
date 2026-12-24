@@ -4,8 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Security
+
+- A few kilobytes of nested style rules could take gigabytes and minutes: each nested rule carries its parent's selector list, and
+  nothing summed them. The sum is now bounded, at 4,194,304 characters or four times the length of the document's sheets when that
+  is larger; nested rules past it are left out with a `LimitExceeded` diagnostic. A nested
+  selector of many `&` also stops being built once it is too long.
+
 ### Added
 
+- `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
+  rules add up to.
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
   not lay out or paint again for their other properties. That includes the elements restyled only because their parent's style object is
   new, such as everything below a `body` that gets a border.
@@ -18,12 +27,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
+  changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document
+  again, which took up to a second on a large page with many state selectors.
 - A change of the style sheets costs what the changed sheets cost. A restyle or a change of the context that leaves a sheet
   in place takes over its flattened rules and their index entries instead of building them again, so inserting, removing
   or replacing a few sheets on a page with many is several times faster and allocates a fraction of what it did.
 - A restyle after a style sheet change no longer cascades elements that the new or removed rules leave as they were, such as
   rules that repeat `*{box-sizing:border-box}`; finding what a large sheet reaches is many times faster, and elements below a
   changed one only inherit again instead of being matched.
+- Inserting, removing or moving an element restyles those beside and below it only where a selector that reads positions
+  (`+`, `~`, `:empty`, `:first-child`, `:nth-*`) now answers otherwise for them. Adding a `<style>`, `<link>` or `<div>` to a page
+  whose sheets have such selectors could recompute most of its elements and change none.
+- After a style sheet change, the first restyle that computes an element again whose winning declarations and values are as
+  before keeps its style object. Before, appending to `body` could then list and restyle everything below it.
 - A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
   they stayed and applied again when the element was put back. `MoveBefore` keeps them.
 
@@ -33,7 +50,23 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Style sheets that import each other, or one long sheet again and again, no longer take minutes or gigabytes: the
   imported sheets together, each counted every time it is applied, are bounded by a quarter of
   `CssParseOptions.MaxInputLength` (4,194,304 characters by default).
+- Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their
+  search at the same place share the answer.
+- A computed math function whose terms all share a relative unit gave the number as pixels: `padding-top: calc(.75rem + .25rem)` read
+  `1px` and now reads `16px`. This affected `calc()`, `min()`, `max()`, `clamp()`, `round()` and others with font, line-height,
+  viewport and container units, in `padding`, `margin`, `width`, `gap`, `border-radius`, `letter-spacing`, `text-indent` and more.
+- Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside
+  a percentage (`calc(50% + 1em)`), in registered `<length-percentage>` properties and in numbers made from lengths (`z-index: calc(sign(1em))`)
+  kept relative units or their unsimplified text; their lengths are now absolute pixels.
+- On the root element, `rem`, `rex`, `rcap`, `rch`, `ric` and `rlh` outside `font-size` used a 16px font instead of the root's own: under
+  `html{font-size:62.5%; line-height:1.5rem}` the line height was `24px`, for the whole page where it is inherited, and is now `15px`.
+- The accessibility tree and `PageOutline` no longer take minutes on deeply nested elements that are named from their contents, such as
+  headings inside headings. Names are unchanged; equal long names now share one string.
 - A `@layer` name of very many parts no longer takes memory quadratic in its length.
+- A selector with a long `:is()` or `:where()` list, such as the one a nested rule stands for, is looked up by the element's id,
+  classes and name instead of being tried item by item: 4,000 items against 25,000 elements took minutes.
+- `GetPseudoStyle` threw `IndexOutOfRangeException` for a rule with an invalid item in `:is()` or `:where()` beside a state
+  pseudo-class, such as `div:hover:is(.a, ::nope)::before`.
 - Selectors that fail no longer take time exponential or quadratic in the page: long chains of descendant, child,
   `+` and `~` combinators over deep or wide trees, `~` on long lists of siblings, and `:has()` arguments of several
   compounds such as `:has(~.y ~.z)`. What matches is unchanged.
@@ -47,6 +80,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A focus change no longer passes an element that a `blur` or `focusout` listener released to `EventHostHooks.FocusChanged`.
 - `writing-mode`, `direction` and `text-orientation` written with `var()` now decide how the element's own logical properties map.
 - A change of the `body` element's `link` attribute restyles the links, in restyled and in live styles.
+- A restyle now names an element that lost or changed its slot in `PseudoElementsMayDiffer`; one whose own style stayed the same was
+  left out, so a `::slotted()::before` box it lost could be kept. So was one whose `::slotted()` or `::part()` pseudo-element rules
+  came or went with a shadow tree's style sheet.
+- A rule of a shadow tree that reads the host's position, such as `:host(:first-child) p`, was not applied again when an element
+  came or went beside the host.
+- An element that got a new parent through an edit restyled with `Restyle(EditResult)` could leave the rules of its new ancestors
+  unapplied to what is inside it.
+- A `legend` added before the first one of a disabled `fieldset` now restyles the controls that lose their exemption.
 - A shadow host that moved past a style sheet now takes the sheets of its tree along in restyled styles, which kept the old order of `Sheets`.
 - `MutableDocument.GetFormStateOverrides` built its result again on every call (about 150 bytes per element with state). For one snapshot it now
   returns the same instance, without allocating, until the form state changes.

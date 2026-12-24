@@ -556,8 +556,11 @@ foreach (int i in live.ChangedElementIndices)          // ascending element indi
   Media features and the viewport are fixed when the live object is made: they choose which rules exist, so a new
   `DocumentStyles.WithContext(media)` and a new `Create` are the way to change them.
 - **Snapshots are untouched.** The live object copies the resolved styles it starts from and never writes to the `DocumentStyles` it
-  was made from, nor to any view of it; those keep their immutable guarantees. `ToSnapshot()` gives an immutable `DocumentStyles` for
-  the current state (it allocates). `GetContext()` gives the equivalent `StyleContext`.
+  was made from, nor to any view of it; those keep their immutable guarantees. `GetContext()` gives the equivalent `StyleContext`.
+- **Snapshots.** `ToSnapshot()` gives an immutable `DocumentStyles` for the current state, with the styles the live object holds: no
+  element is matched against a rule, so a snapshot costs what changed since the one before it (and a copy of the form state when that
+  changed), whatever the size of the sheets. While nothing has changed, it returns the same object. Its `ChangedElements` lists the
+  elements whose styles differ from the ones the live object started from.
 - **Changed elements.** `ChangedElementIndices` is a span over an internal buffer, valid until the next `ApplyState`;
   `ChangedElementsInto(Span<int>)` copies it into a caller buffer, ascending, and returns how many it wrote: a buffer that is too
   small receives the lowest indices, and the result is smaller than `ChangedElementCount`. The list is of style objects replaced.
@@ -665,11 +668,19 @@ costs only that comparison of the chains. A removed element is dropped from the 
 - `StyleChange.SheetsChanged`: a `<style>` text, a linked sheet or a `<link>` changed. The sheets are gathered again;
   the elements matched by the rules that were removed, added or moved are restyled (see changed rules below).
 
-An element is recomputed when it is listed, new, moved, or next to an added or removed node (siblings and parents, when a
-sibling, position or `:empty` selector exists, and the descendants of those siblings when such a selector reads a position
-or sibling and then reaches below, as `li:last-child a` does), when a selector that reads a changed class, id or attribute
-matches it differently in the old and the new document (see the invalidation sets below), when a changed rule matches it,
-or when its parent's style object changed and the values differ. Everything else keeps its style object.
+An element is recomputed when it is listed, new or moved (an element under a new parent with everything inside it), when a
+selector that reads a changed class, id or attribute matches it differently in the old and the new document (see the
+invalidation sets below), when a changed rule matches it, or when its parent's style object changed and the values differ.
+A parent whose child list changed is listed. A recomputed element that has the same parent style, winning declarations and
+values as before keeps its style object, so nothing below it is visited. Everything else keeps its style object.
+
+**Around an element that came, went or moved.** An element beside it or below such a neighbour has the same content and
+ancestors as before. It is recomputed only when a selector that reads positions (`+`, `~`, `:empty`, `:first-child`,
+`:nth-*` and the other positional pseudo-classes, wherever in the selector they stand) matches it differently in the old
+and the new document; `:has()` and the state pseudo-classes are followed as described below. Which elements are looked at
+depends on what the sheets read: the neighbours, the earlier or later siblings, those of one type, and, when such a selector
+reaches below, as `li:last-child a` does, their descendants. Under a host that is looked at, its shadow tree is looked at
+too, since `:host(:first-child) p` reads where the host stands.
 
 A change of the `body` element's `link` attribute recomputes every `a` and `area` element, whose colour hint reads it.
 
@@ -896,14 +907,23 @@ compute of the new document; a declaration change in the `style` element takes 3
 
 ## Limits
 
-`StyleSourceOptions`: `MaxImportDepth` 16, `MaxSheets` 4096, `MaxRules` 2,000,000, `MaxLayers` 65,536. The imported sheets
-together are bounded by a quarter of `CssParseOptions.MaxInputLength` (4,194,304 characters by default, `ParseOptions`):
-a sheet counts each time an `@import` applies it, and the first that does not fit and all imports after it are ignored.
-A caller who lowers that limit to refuse large sheets lowers the sum of the imports with it. Linked sheets and `style`
-elements do not count. Reaching one is
+`StyleSourceOptions`: `MaxImportDepth` 16, `MaxSheets` 4096, `MaxRules` 2,000,000, `MaxLayers` 65,536, `MaxNestedSelectorLength`
+4,194,304 (below). The imported sheets together are bounded by a quarter of `CssParseOptions.MaxInputLength` (4,194,304
+characters by default, `ParseOptions`): a sheet counts each time an `@import` applies it, and the first that does not fit and
+all imports after it are ignored. A caller who lowers that limit to refuse large sheets lowers the sum of the imports with
+it. Linked sheets and `style` elements do not count. Reaching one is
 reported as a diagnostic (`LimitExceeded`, `ImportDepthExceeded`) and the excess is dropped. Diagnostics are capped at 256.
 No loop follows input depth: gathering uses an explicit stack, ancestor chains and the restyle worklist are iterative, and
 `var()` substitution has step and size limits. Selector complexity limits are those of `selectors.md`.
+
+**Nested rules.** A nested selector stands for its parent's selector list at every `&`, written or implied, so a small sheet can name
+very large selectors. `MaxNestedSelectorLength` bounds their sum over the author and user sheets of a document. It is a floor: the
+limit is that value or four times the characters of those sheets gathered so far, whichever is larger, so a sheet that is large
+because much is written in it stays inside. Each nested style rule counts its prelude's length plus its parent's resolved selector
+text once for every `&` in the prelude (at least once), at most 65,536; each further group of declarations (after a nested rule, or
+inside a nested `@media` and the like) counts the parent's text once. The rule that takes the sum past the limit, and every nested
+rule after it in the order the sheets apply, is left out together with the rules inside it; rules that are not nested still apply.
+`DocumentStyles.Diagnostics` then holds one `LimitExceeded` entry naming `MaxNestedSelectorLength`.
 
 ## Container queries
 
@@ -986,7 +1006,10 @@ CSS Anchor Positioning 1 sections 3.2 and 4.1. The library has no layout, so it 
 - **Ranges.** A calculation is clamped to the range of its property in the computed value (CSS Values 4 section 10.12): `width: calc(-5px)`,
   `padding-left`, `min-width`, `border-*-radius`, `animation-duration` and `animation-iteration-count` compute to `0px`, `0s` or `0`; `margin-left: calc(-5px)` stays.
   The range comes from the value definition (`<length-percentage [0,∞]>`, `<time [0s,∞]>`) and, for the box-size and radius types the table spells by name,
-  from the property. A percentage that cannot be resolved stays a `calc()` or a percentage, since it needs layout. A calculation that folds to one number is
+  from the property. Relative lengths (font, line-height, viewport and container units) are made absolute before a function is simplified, so
+  `calc(.75rem + .25rem)` is `16px` and `calc(50% + 1em)` under a 20px font is `calc(50% + 20px)` (CSS Values 4 section 10.10); this holds inside other values
+  too. A specified value (`SpecifiedValueText`) keeps its units. `rem` and the other root units are the root element's own computed font size
+  there too, except in its `font-size`, which reads the initial values. A percentage that cannot be resolved stays a `calc()` or a percentage, since it needs layout. A calculation that folds to one number is
   that number with its canonical unit, without the `calc()` wrapper (`animation-delay: calc(1s + 500ms)` is `1.5s`).
 - **Times and lists.** `animation-*` and `transition-*` lists are written with `, ` between items, and a duration or delay is in seconds (`-3140ms` is `-3.14s`).
   `animation-delay` is a list of times (the generated table files it as a shorthand of `-start` and `-end`); unset, or a `var()` that fails at computed-value time,
@@ -1106,7 +1129,7 @@ Only the cascade side of grid lanes layout is here; placing and sizing items is 
 - **`fit-tolerance`** (`normal | <length-percentage [0,infinity]> | infinite`, initial `normal`, not inherited). The editor's draft of
   21 October 2026 renamed `flow-tolerance` to `fit-tolerance`. The property table keeps `flow-tolerance` as an alias of it, which
   the pinned web-platform-tests still use. The computed value is a keyword, a percentage kept as written, or a length in px; a
-  negative `calc()` clamps to `0px`. A `calc()` that mixes a percentage with lengths stays as written.
+  negative `calc()` clamps to `0px`. A `calc()` that mixes a percentage with lengths stays a `calc()`, with those lengths in px.
 - **`grid-lanes-direction`** (`normal | [ row | column ] [ fill-reverse || track-reverse ]?`, initial `normal`) and **`grid-lanes-pack`**
   (`normal | dense`, initial `normal`) are not in the draft (its section 2.3 leaves the orientation property as "TBD", and dense packing
   is `grid-auto-flow: dense` there). They are the properties the pinned web-platform-tests tentative tests define, so they are in the table

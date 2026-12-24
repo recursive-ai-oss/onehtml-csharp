@@ -947,6 +947,46 @@ public sealed partial class DocumentStyles
         return view;
     }
 
+    // The styles under a context whose element styles the caller holds already (live styles): `styles` by node index, `replaced` the elements whose
+    // style object may not be this view's, `replacedEver` those that may not be `start`'s. Nothing is matched or computed.
+    internal DocumentStyles WithStyles(StyleContext context, ComputedStyle?[] styles, ulong[] replaced, ulong[] replacedEver, DocumentStyles start)
+    {
+        var view = new DocumentStyles(_doc, context, _options, _engine, this) { _scopedCandidates = Volatile.Read(ref _scopedCandidates) };
+        for (int w = 0; w < replaced.Length; w++)
+        {
+            for (ulong bits = replaced[w]; bits != 0; bits &= bits - 1)
+            {
+                int i = (w << 6) + System.Numerics.BitOperations.TrailingZeroCount(bits);
+                if (!ReferenceEquals(styles[i], StyleOf(i)))
+                {
+                    view._overlay!.Add(i, styles[i]!);
+                }
+            }
+        }
+
+        view._pseudo = view._overlay!.Count == 0 ? _pseudo : _pseudo.Carry(null, view._overlay.Keys, null);
+        view.Flatten(null);
+
+        List<int>? changed = null;
+        for (int w = 0; w < replacedEver.Length; w++)
+        {
+            for (ulong bits = replacedEver[w]; bits != 0; bits &= bits - 1)
+            {
+                int i = (w << 6) + System.Numerics.BitOperations.TrailingZeroCount(bits);
+                ComputedStyle now = styles[i]!, then = start.StyleOf(i);
+
+                // A style that read env() is never shared, so equal values can sit in another object.
+                if (!ReferenceEquals(now, then) && !(now.UsesEnvironment && ReferenceEquals(now.Parent, then.Parent) && now.FastValueEquals(then)))
+                {
+                    (changed ??= []).Add(i);
+                }
+            }
+        }
+
+        view._changed = changed is null ? [] : [.. changed];
+        return view;
+    }
+
     // Other media features, registered properties or default font. The sheets are not parsed again, and while every media query answers as before
     // the rule set is kept as it is. Styles are kept too, except those that read what changed: the elements matched by rules the queries added or
     // removed, and by declarations that read the viewport's size or the color scheme preference when that changed.
@@ -1575,25 +1615,44 @@ public sealed partial class DocumentStyles
         int[]? oldRulesMap = newDb is not null && reindexed ? Compose(_match.TreeMap, oldToNew) : newRulesMap;
         view._match.TreeMap = oldRulesMap;
         var affected = new HashSet<int>();
+        // Elements beside and below what came, went or moved. Their own content and ancestors are as before, so they are restyled only where a
+        // selector that reads positions answers otherwise for them (AddPositionReach).
+        var beside = new HashSet<int>();
         if (newToOld is not null)
         {
             if (change.Seed is { Gaps: not null } precise)
             {
-                AddPreciseShape(newDocument, newToOld, precise, engine.StructureNeeds | _engine.StructureNeeds, engine.UsesStructure || _engine.UsesStructure, engine.UsesHas || _engine.UsesHas, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected);
+                AddPreciseShape(newDocument, newToOld, precise, engine.StructureNeeds | _engine.StructureNeeds, engine.UsesStructure || _engine.UsesStructure, engine.UsesHas || _engine.UsesHas, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected, beside);
             }
             else if (change.Seed is { } seed)
             {
-                AddSeededShape(newDocument, seed, engine.UsesStructure, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected);
+                AddSeededShape(newDocument, seed, engine.UsesStructure, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected, beside);
             }
             else
             {
-                AddShapeChanges(newDocument, oldToNew!, newToOld, engine.UsesStructure, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected);
+                AddShapeChanges(newDocument, oldToNew!, newToOld, engine.UsesStructure, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected, beside);
             }
+        }
+
+        if (roots && newToOld is not null && (engine.UsesStructure || _engine.UsesStructure))
+        {
+            AddShadowTreesBeside(newDocument, affected, beside);
         }
 
         // :has() rules reach from a changed node to its ancestors and beside them (AddHasReach); the seeds are what the shape
         // change touched, before any attribute reach is added.
-        List<int>? hasSeeds = newToOld is not null && _engine.UsesHas ? [.. affected] : null;
+        List<int>? hasSeeds = null;
+        if (newToOld is not null && _engine.UsesHas)
+        {
+            hasSeeds = [.. affected];
+            foreach (int e in beside)
+            {
+                if (!affected.Contains(e))
+                {
+                    hasSeeds.Add(e);
+                }
+            }
+        }
 
         // Pseudo-element rules are not part of an element's own style, so the reach below skips them. The elements they
         // can restyle are found the same way, in a second pass over the pseudo-element selectors only, and reported apart.
@@ -1605,6 +1664,27 @@ public sealed partial class DocumentStyles
             if (ch.NodeIndex >= 0 && ch.NodeIndex < newDocument.NodeCount && newDocument.Arena.Kind[ch.NodeIndex] == (byte)NodeKind.Element)
             {
                 affected.Add(ch.NodeIndex);
+            }
+        }
+
+        if (beside.Count > 0)
+        {
+            AddPositionReach(view, beside, newToOld!, affected, pseudo: false, cancellationToken);
+            if (pseudoAffected is not null)
+            {
+                AddPositionReach(view, beside, newToOld!, pseudoAffected, pseudo: true, cancellationToken);
+
+                // The pseudo-element rules of another tree (:host(), ::slotted(), ::part()) are not compared, so what they can style counts as changed.
+                if (roots)
+                {
+                    foreach (Node e in view.ScopedCandidates())
+                    {
+                        if (beside.Contains(e.Index))
+                        {
+                            pseudoAffected.Add(e.Index);
+                        }
+                    }
+                }
             }
         }
 
@@ -1659,6 +1739,13 @@ public sealed partial class DocumentStyles
             }
 
             AddFlatParentChanges(newDocument, newToOld, affected);
+            if (pseudoAffected is not null)
+            {
+                // ::slotted()::before and the like follow the slot: an element can keep its own style and lose its pseudo-element's.
+                AddFlatParentChanges(newDocument, newToOld, pseudoAffected);
+                AddScopedPseudoDifferences(view, newToOld, pseudoAffected, cancellationToken);
+            }
+
             AddScopedDifferences(view, newToOld, affected, dynamicOnly: false, cancellationToken);
             if (change.FlatSeeds is { Count: > 0 } || change.Seed is { Inserted.Length: > 0 } or { Moved.Length: > 0 } or { Parents.Length: > 0 })
             {
@@ -1799,14 +1886,18 @@ public sealed partial class DocumentStyles
 
     // A restyled view reads what it did not replace from the view before, and a page restyles thousands of times. So the overlays are
     // merged, which keeps a read one step deep and lets the views between be collected; an overlay that has grown large becomes an array.
-    private void Flatten(List<int> changed)
+    private void Flatten(List<int>? changed)
     {
         if (_fallback?._overlay is null && (_fallback?._fallback is null))
         {
             return;
         }
 
-        _changed = [.. changed];
+        if (changed is not null)
+        {
+            _changed = [.. changed];
+        }
+
         while (_fallback is { _fallback: not null } below)
         {
             if (below._overlay is { } theirs)
@@ -1874,7 +1965,7 @@ public sealed partial class DocumentStyles
 
     // Elements the tree edit itself touches: new, moved, or next to something that was added, removed or moved (CSS Selectors 4
     // sibling combinators and position pseudo-classes), and the parents whose child list changed (:empty).
-    private void AddShapeChanges(Document newDoc, int[] oldToNew, int[] newToOld, bool structural, bool below, HashSet<int> affected)
+    private void AddShapeChanges(Document newDoc, int[] oldToNew, int[] newToOld, bool structural, bool below, HashSet<int> affected, HashSet<int> beside)
     {
         Arena na = newDoc.Arena;
         Arena oa = _doc.Arena;
@@ -1884,18 +1975,30 @@ public sealed partial class DocumentStyles
             int o = newToOld[n];
             int np = na.Parent[n];
             bool isElement = na.Kind[n] == (byte)NodeKind.Element;
-            bool touched = o < 0;
+            bool touched = o < 0, placed = touched;
             if (!touched && isElement)
             {
                 int op = oa.Parent[o];
-                touched = op < 0 ? np >= 0 : np < 0 || oldToNew[op] != np || PrevElementMapped(oa, oldToNew, o) != PrevElement(na, n);
+                placed = op < 0 ? np >= 0 : np < 0 || oldToNew[op] != np;
+                touched = placed || PrevElementMapped(oa, oldToNew, o) != PrevElement(na, n);
             }
 
             if (touched)
             {
-                if (isElement)
+                if (isElement && !placed)
                 {
-                    affected.Add(n);
+                    beside.Add(n);
+                }
+                else if (isElement)
+                {
+                    // Under a new parent an element has new ancestors, and so has everything inside it.
+                    for (int i = n; i >= 0; i = Node.NextPreorder(na, i, n))
+                    {
+                        if (na.Kind[i] == (byte)NodeKind.Element)
+                        {
+                            affected.Add(i);
+                        }
+                    }
                 }
 
                 if (np >= 0)
@@ -1914,12 +2017,12 @@ public sealed partial class DocumentStyles
             }
         }
 
-        ExpandTouchedParents(na, parentsTouched, structural, below, affected);
+        ExpandTouchedParents(na, parentsTouched, structural, below, affected, beside);
     }
 
     // The elements a tree edit seeds directly: inserted subtrees, moved elements, and the parents whose child list changed. Equal in effect to
     // the comparison above when the caller names exactly what changed.
-    private static void AddSeededShape(Document newDoc, ShapeSeed seed, bool structural, bool below, HashSet<int> affected)
+    private static void AddSeededShape(Document newDoc, ShapeSeed seed, bool structural, bool below, HashSet<int> affected, HashSet<int> beside)
     {
         Arena na = newDoc.Arena;
         var stack = new Stack<int>();
@@ -1942,13 +2045,13 @@ public sealed partial class DocumentStyles
             }
         }
 
-        ExpandTouchedParents(na, [.. seed.Parents], structural, below, affected);
+        ExpandTouchedParents(na, [.. seed.Parents], structural, below, affected, beside);
     }
 
     // What a tree edit can change among the siblings, looked up from the places it changed (ShapeSeed.Gaps) instead of by restyling every child of
     // each touched parent: only the neighbours and the sides of the list the rules read (see StructureNeeds). Equal in effect to
     // AddSeededShape for these rules.
-    private void AddPreciseShape(Document newDoc, int[] newToOld, ShapeSeed seed, StructureNeeds needs, bool structural, bool hasRules, bool below, HashSet<int> affected)
+    private void AddPreciseShape(Document newDoc, int[] newToOld, ShapeSeed seed, StructureNeeds needs, bool structural, bool hasRules, bool below, HashSet<int> affected, HashSet<int> beside)
     {
         Arena na = newDoc.Arena;
         var stack = new Stack<int>();
@@ -1990,7 +2093,7 @@ public sealed partial class DocumentStyles
         {
             if (i >= 0 && siblings.Add(i))
             {
-                affected.Add(i);
+                beside.Add(i);
             }
         }
 
@@ -2103,7 +2206,7 @@ public sealed partial class DocumentStyles
                 {
                     if (na.Kind[c] == (byte)NodeKind.Element)
                     {
-                        affected.Add(c);
+                        beside.Add(c);
                         if (seen.Add(c))
                         {
                             stack.Push(c);
@@ -2130,7 +2233,7 @@ public sealed partial class DocumentStyles
         return true;
     }
 
-    private static void ExpandTouchedParents(Arena na, HashSet<int> parentsTouched, bool structural, bool below, HashSet<int> affected)
+    private static void ExpandTouchedParents(Arena na, HashSet<int> parentsTouched, bool structural, bool below, HashSet<int> affected, HashSet<int> beside)
     {
         // With "below", everything under a touched parent is affected too: a selector such as "li:last-child a" or
         // "li + li > a" matches the descendants of a sibling by that sibling's position (Selectors 4 sections 14 and 16).
@@ -2165,7 +2268,7 @@ public sealed partial class DocumentStyles
                         continue;
                     }
 
-                    affected.Add(c);
+                    beside.Add(c);
                     if (seen is not null && seen.Add(c))
                     {
                         stack.Push(c);
@@ -2456,7 +2559,7 @@ public sealed partial class DocumentStyles
 
         // A custom element may be form-associated, which the document alone does not say.
         static bool IsControl(Node e) => e.Namespace == ElementNamespace.Html
-            && (e.LocalName is "input" or "select" or "textarea" or "button" or "option" or "optgroup" or "fieldset" or "form" || e.LocalName.Contains('-', StringComparison.Ordinal));
+            && (e.LocalName is "input" or "select" or "textarea" or "button" or "option" or "optgroup" or "fieldset" or "legend" or "form" || e.LocalName.Contains('-', StringComparison.Ordinal));
     }
 
     // Attributes whose change reaches only the element, the elements below it (a disabled fieldset, a language, an editable host) and the ones above
@@ -2545,6 +2648,81 @@ public sealed partial class DocumentStyles
         }
 
         CompareMatches(view, plan, newToOld, affected, pseudo, ct);
+    }
+
+    // CSS Scoping 1: a shadow tree's rules can read where its host stands (:host(:first-child) p), so the trees of the hosts an edit came near
+    // are looked at too, and those inside them.
+    private static void AddShadowTreesBeside(Document newDoc, HashSet<int> affected, HashSet<int> beside)
+    {
+        Arena a = newDoc.Arena;
+        var roots = new Stack<int>();
+        void Take(int e)
+        {
+            int root = a.Kind[e] == (byte)NodeKind.Element ? a.Aux[e] : -1;
+            if (root >= 0 && a.Kind[root] == (byte)NodeKind.ShadowRoot)
+            {
+                roots.Push(root);
+            }
+        }
+
+        foreach (int e in affected)
+        {
+            Take(e);
+        }
+
+        foreach (int e in beside)
+        {
+            Take(e);
+        }
+
+        while (roots.TryPop(out int root))
+        {
+            for (int i = Node.NextPreorder(a, root, root); i >= 0; i = Node.NextPreorder(a, i, root))
+            {
+                if (a.Kind[i] == (byte)NodeKind.Element)
+                {
+                    beside.Add(i);
+                    Take(i);
+                }
+            }
+        }
+    }
+
+    // Adds those of the elements that match a selector reading positions (+, ~, :empty, :nth-* and the like, Selectors 4 sections 14 and 16)
+    // differently in the old and the new document.
+    private void AddPositionReach(DocumentStyles view, HashSet<int> beside, int[] newToOld, HashSet<int> affected, bool pseudo, CancellationToken ct)
+    {
+        IReadOnlyList<Invalidation> sets = _engine.Db.Invalidation.Get(FeatureKind.Position, string.Empty, pseudo);
+        if (sets.Count == 0)
+        {
+            return;
+        }
+
+        var cand = new List<List<RuleSel>>();
+        var oldM = new List<RuleSel>();
+        var newM = new List<RuleSel>();
+        RuleIndex index = sets[0].Index;
+        int count = 0;
+        foreach (int e in beside)
+        {
+            if ((++count & 255) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            int oi = newToOld[e];
+            if (oi < 0 || affected.Contains(e))
+            {
+                continue;
+            }
+
+            StyleEngine.MatchSet(_doc.GetNode(oi), index, _match, cand, oldM, pseudo);
+            StyleEngine.MatchSet(view._doc.GetNode(e), index, view._match, cand, newM, pseudo);
+            if (!SameMatches(oldM, newM))
+            {
+                affected.Add(e);
+            }
+        }
     }
 
     // Adds the elements the plan reaches that match some of its selectors differently in the old and the new document. Elements
@@ -2798,7 +2976,9 @@ public sealed partial class DocumentStyles
             old ??= _fallback!.StyleOf(idx);
             // Typed values (em, %, currentcolor, bolder) resolve through the parent chain, so equal value text is only
             // enough when the old style still hangs below the same parent object.
-            bool same = ReferenceEquals(fresh, old) || (compareByValue && ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && fresh.FastValueEquals(old));
+            // An engine built by an earlier gather has not published the styles kept from before it, so it builds again what is already there: with
+            // the same inputs and values that is no change either.
+            bool same = ReferenceEquals(fresh, old) || (ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && (compareByValue || fresh.IsBuiltAs(old)) && fresh.FastValueEquals(old));
             if (same)
             {
                 continue;
@@ -2934,6 +3114,61 @@ public sealed partial class DocumentStyles
         c = [.. list];
         Volatile.Write(ref _scopedCandidates, c);
         return c;
+    }
+
+    // Elements whose ::slotted()::before, ::part()::after and the like match differently here and in the old document: a rule of a shadow tree
+    // came or went, or the element's slot or part names are others.
+    private void AddScopedPseudoDifferences(DocumentStyles view, int[]? newToOld, HashSet<int> pseudoAffected, CancellationToken ct)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((_, string pseudo) in _engine.Db.ScopedPseudoRules.Keys)
+        {
+            names.Add(pseudo);
+        }
+
+        foreach ((_, string pseudo) in view._engine.Db.ScopedPseudoRules.Keys)
+        {
+            names.Add(pseudo);
+        }
+
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        var oldM = new List<RuleSel>();
+        var newM = new List<RuleSel>();
+        int count = 0;
+        foreach (Node e in AllElements(view._doc))
+        {
+            if ((++count & 255) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            int oi = OldIndex(newToOld, e.Index);
+            if (oi < 0 || pseudoAffected.Contains(e.Index))
+            {
+                continue;
+            }
+
+            foreach (string pseudo in names)
+            {
+                _engine.ScopedMatches(_doc.GetNode(oi), _match, oldM, false, pseudo);
+                view._engine.ScopedMatches(e, view._match, newM, false, pseudo);
+                bool same = oldM.Count == newM.Count;
+                for (int i = 0; same && i < oldM.Count; i++)
+                {
+                    same = oldM[i].Sel == newM[i].Sel && StyleRule.SaysTheSame(oldM[i].Rule, newM[i].Rule);
+                }
+
+                if (!same)
+                {
+                    pseudoAffected.Add(e.Index);
+                    break;
+                }
+            }
+        }
     }
 
     // Elements whose scoped rules (:host, ::slotted(), ::part()) match differently here and in the old document, which the rule index does not see.

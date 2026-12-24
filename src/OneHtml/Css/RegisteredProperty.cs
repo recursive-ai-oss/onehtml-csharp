@@ -570,7 +570,13 @@ public sealed class RegisteredProperty
                     return null;
                 }
 
-                return q.IsPercentage ? q.ToCss() : CssUnits.FormatNumber(q.Resolve(in ctx)) + "px";
+                if (!q.IsPercentage)
+                {
+                    return CssUnits.FormatNumber(q.Resolve(in ctx)) + "px";
+                }
+
+                // A calculation with a percentage stays one, with its lengths absolute (Properties and Values API 1 section 2.4).
+                return q.Calc is not null && SpecifiedValueText.TryMath(r, i, out string? mixed, ctx) ? mixed : q.ToCss();
             case "percentage":
                 return CssQuantity.TryParse(r, i, QuantityKinds.Percentage, null, out q, out _) && q.Calc is null ? q.ToCss() : null;
             case "number":

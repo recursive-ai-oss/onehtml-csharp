@@ -39,6 +39,11 @@ public sealed class WorkingSnapshot
     // How many top layer states removal had ended when this snapshot was made.
     internal int EndedStates { get; }
 
+    // The last overrides MutableDocument.GetFormStateOverrides made for this version, and the document's count of state changes at the time.
+    internal Selectors.FormStateOverrides? FormOverrides { get; set; }
+
+    internal long FormOverridesStamp { get; set; }
+
     internal static WorkingSnapshot Initial(MutableDocument source, Document document) => new(source, 0, document, null, null);
 
     /// <summary>The working document this is a version of.</summary>

@@ -10,9 +10,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   not lay out or paint again for their other properties.
 - Quirks-mode documents read unitless lengths (`top: 3`, `padding: 5`) and hashless hex colours (`color: ff0000`) in the properties the
   standards list, and give them back with their unit and `#`.
+- `EventDispatcher.Dispatch` takes a target override, the DOM Standard's legacy target override flag: a host that fires `load` or `pageshow`
+  at a window passes the document, which the listeners then see as the event's target.
 
 ### Changed
 
+- A change of the style sheets costs what the changed sheets cost. A restyle or a change of the context that leaves a sheet
+  in place takes over its flattened rules and their index entries instead of building them again, so inserting, removing
+  or replacing a few sheets on a page with many is several times faster and allocates a fraction of what it did.
 - A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
   they stayed and applied again when the element was put back. `MoveBefore` keeps them.
 
@@ -21,6 +26,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A declaration that gives a length property a number without a unit (`width: 3`) in a standards document, or a value `width`, `height`,
   `margin-*` and the border widths do not have (`width: abc`), is dropped as browsers drop it; before, it was kept and replaced the
   declarations before it.
+- `writing-mode`, `direction` and `text-orientation` written with `var()` now decide how the element's own logical properties map.
+- A change of the `body` element's `link` attribute restyles the links, in restyled and in live styles.
+- `MutableDocument.GetFormStateOverrides` built its result again on every call (about 150 bytes per element with state). For one snapshot it now
+  returns the same instance, without allocating, until the form state changes.
 - The accessibility tree no longer shows content an SVG or MathML never renders: the text of `style` and `script` (the CSS of inline icons read as
   page text), the contents of gradients and filters, and SVG `metadata` and `desc` text in names from contents. Computed styles are unchanged.
 - `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The

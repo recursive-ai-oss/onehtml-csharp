@@ -139,31 +139,135 @@ internal sealed class InvalidationMap
         var steps = new List<ReachStep>();
         foreach (StyleRule rule in _db.Rules)
         {
-            SelectorList list = rule.Selectors!;
-            if (!names && (list.Dependencies & TreeDeps) == 0)
+            foreach ((RuleSel rs, bool pseudo, FeatureKind kind, string name, Reach reach) in Features(rule, names, steps))
+            {
+                Entry(map, kind, name, pseudo, reach).Selectors.Add(rs);
+            }
+        }
+
+        return map;
+    }
+
+    // The features one half of the map lists the selectors of a rule under.
+    private IEnumerable<(RuleSel Selector, bool Pseudo, FeatureKind Kind, string Name, Reach Reach)> Features(StyleRule rule, bool names, List<ReachStep> steps)
+    {
+        SelectorList list = rule.Selectors!;
+        if (!names && (list.Dependencies & TreeDeps) == 0)
+        {
+            yield break;
+        }
+
+        for (int i = 0; i < list.Count; i++)
+        {
+            _found.Clear();
+            steps.Clear();
+            Walk(list.Items[i], steps, false, null);
+            if (_found.Count == 0)
             {
                 continue;
             }
 
-            for (int i = 0; i < list.Count; i++)
+            var rs = new RuleSel(rule, i, list.GetSpecificity(i));
+            bool pseudo = list.HasPseudoElement(i);
+            foreach ((FeatureKind kind, string name, Reach reach) in _found)
             {
-                _found.Clear();
-                steps.Clear();
-                Walk(list.Items[i], steps, false, null);
-                if (_found.Count == 0)
+                if (names == kind is FeatureKind.Class or FeatureKind.Id or FeatureKind.Attribute)
                 {
-                    continue;
+                    yield return (rs, pseudo, kind, name, reach);
                 }
+            }
+        }
+    }
 
-                var rs = new RuleSel(rule, i, list.GetSpecificity(i));
-                bool pseudo = list.HasPseudoElement(i);
-                foreach ((FeatureKind kind, string name, Reach reach) in _found)
+    /// <summary>
+    /// The map of a database that differs from this one's by the leaving and coming rules: the halves built here are copied and
+    /// changed where those rules are listed, so that the next change of a class does not read every rule again.
+    /// </summary>
+    public InvalidationMap Derive(RuleDatabase db, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming)
+    {
+        var derived = new InvalidationMap(db);
+        lock (_found)
+        {
+            derived._names = _names is null ? null : derived.Changed(_names, true, leaving, coming);
+            derived._tree = _tree is null ? null : derived.Changed(_tree, false, leaving, coming);
+        }
+
+        return derived;
+    }
+
+    // The earlier map stays as it is: a list of entries, and an entry, is copied before it changes.
+    private Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> Changed(
+        Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> from, bool names, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming)
+    {
+        var map = new Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>>(from);
+        var lists = new HashSet<List<Invalidation>>();
+        var entries = new HashSet<Invalidation>();
+        var emptied = new HashSet<(FeatureKind Kind, string Name, bool Pseudo)>();
+        var steps = new List<ReachStep>();
+
+        Invalidation Own((FeatureKind Kind, string Name, bool Pseudo) key, Reach reach)
+        {
+            if (!map.TryGetValue(key, out List<Invalidation>? l) || !lists.Contains(l))
+            {
+                map[key] = l = l is null ? new List<Invalidation>(1) : [.. l];
+                lists.Add(l);
+            }
+
+            int at = l.FindIndex(e => e.Reach == reach);
+            if (at >= 0 && entries.Contains(l[at]))
+            {
+                return l[at];
+            }
+
+            var copy = new Invalidation(reach, _quirks);
+            if (at >= 0)
+            {
+                copy.Selectors.Capacity = l[at].Selectors.Count + (l[at].Selectors.Count >> 4) + 2;
+                copy.Selectors.AddRange(l[at].Selectors);
+                l[at] = copy;
+            }
+            else
+            {
+                l.Add(copy);
+            }
+
+            entries.Add(copy);
+            return copy;
+        }
+
+        var purged = new HashSet<Invalidation>();
+        foreach (StyleRule rule in leaving)
+        {
+            foreach ((_, bool pseudo, FeatureKind kind, string name, Reach reach) in Features(rule, names, steps))
+            {
+                Invalidation e = Own((kind, name, pseudo), reach);
+                if (purged.Add(e))
                 {
-                    if (names == kind is FeatureKind.Class or FeatureKind.Id or FeatureKind.Attribute)
+                    e.Selectors.RemoveAll(x => leaving.Contains(x.Rule));
+                    if (e.Selectors.Count == 0)
                     {
-                        Entry(map, kind, name, pseudo, reach).Selectors.Add(rs);
+                        emptied.Add((kind, name, pseudo));
                     }
                 }
+            }
+        }
+
+        foreach (StyleRule rule in coming)
+        {
+            foreach ((RuleSel rs, bool pseudo, FeatureKind kind, string name, Reach reach) in Features(rule, names, steps))
+            {
+                Own((kind, name, pseudo), reach).Selectors.Add(rs);
+            }
+        }
+
+        // An entry no selector is left in would still say that its feature is read.
+        foreach ((FeatureKind Kind, string Name, bool Pseudo) key in emptied)
+        {
+            List<Invalidation> l = map[key];
+            l.RemoveAll(e => e.Selectors.Count == 0);
+            if (l.Count == 0)
+            {
+                map.Remove(key);
             }
         }
 

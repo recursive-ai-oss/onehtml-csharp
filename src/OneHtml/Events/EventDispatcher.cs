@@ -29,7 +29,30 @@ public static class EventDispatcher
     /// <param name="hooks">The host hooks; null uses the target document's, then the defaults.</param>
     /// <returns>False when a listener canceled the event (the DOM return value of <c>dispatchEvent</c>).</returns>
     /// <exception cref="DomException">The event is already being dispatched, or was never given a type (kind InvalidStateError).</exception>
-    public static bool Dispatch(EventTargetRef target, DomEvent e, EventHostHooks? hooks = null)
+    public static bool Dispatch(EventTargetRef target, DomEvent e, EventHostHooks? hooks = null) => Dispatch(target, e, hooks, default);
+
+    /// <summary>
+    /// Dispatches like <see cref="Dispatch(EventTargetRef, DomEvent, EventHostHooks?)"/> with the DOM Standard's legacy target override
+    /// flag (DOM 2.9 "dispatch"). The HTML Standard sets it when it fires <c>load</c> and <c>pageshow</c> at a window: the path, the current
+    /// target and the phase are the window's, but <see cref="DomEvent.Target"/> and <see cref="DomEvent.SrcElement"/> are the window's
+    /// document. A host firing those two events passes the window as <paramref name="target"/> and the document's root node as
+    /// <paramref name="targetOverride"/>.
+    /// </summary>
+    /// <remarks>
+    /// The override stands in for the target as the target of the first item of the path, and nothing else: the path, the retargeting of the
+    /// related and touch targets and the skip of a dispatch whose related target is the target all use <paramref name="target"/>. It holds
+    /// for this dispatch only and is not kept by the event, except that <see cref="DomEvent.Target"/> still shows it afterwards, unless it
+    /// is inside a shadow tree (cleared like any such target). The library does not check the two arguments against each other: for a
+    /// target that is not a window, or an override that is not a document, the override is shown as given in the same way. The DOM
+    /// Standard never does that, so only the two window events are meant to use it.
+    /// </remarks>
+    /// <param name="target">Where to dispatch.</param>
+    /// <param name="e">The event, as for the other overload.</param>
+    /// <param name="hooks">The host hooks; null uses the target document's, then the defaults. A window has no document to take them from.</param>
+    /// <param name="targetOverride">What the event reports as its target; the default value means no override.</param>
+    /// <returns>False when a listener canceled the event.</returns>
+    /// <exception cref="DomException">The event is already being dispatched, or was never given a type (kind InvalidStateError).</exception>
+    public static bool Dispatch(EventTargetRef target, DomEvent e, EventHostHooks? hooks, EventTargetRef targetOverride)
     {
         ArgumentNullException.ThrowIfNull(e);
         if (target.IsNull)
@@ -50,11 +73,16 @@ public static class EventDispatcher
             hooks ??= st.Hooks;
         }
 
+        if (targetOverride.IsNode)
+        {
+            _ = targetOverride.Node.Kind; // as for the target: a released node throws before anything changes
+        }
+
         hooks ??= s_defaultHooks;
-        return DispatchCore(target, e, hooks, st);
+        return DispatchCore(target, e, hooks, st, targetOverride);
     }
 
-    private static bool DispatchCore(EventTargetRef target, DomEvent e, EventHostHooks hooks, EventState? st)
+    private static bool DispatchCore(EventTargetRef target, DomEvent e, EventHostHooks hooks, EventState? st, EventTargetRef targetOverride)
     {
         e.SetDispatching(true);
         e.NonPassiveListenerInvoked = false;
@@ -69,6 +97,12 @@ public static class EventDispatcher
             BuildPath(target, e, st);
             int count = e.PathCount;
             PathItem[] path = e.PathArray;
+
+            // DOM 2.9 "dispatch": the first item is appended with targetOverride, which is the target unless the legacy flag is set.
+            if (!targetOverride.IsNull && count > 0)
+            {
+                path[0].ShadowAdjusted = targetOverride;
+            }
 
             bool isActivationEvent = e is MouseEvent && e.Type == "click";
             if (isActivationEvent && st is not null)

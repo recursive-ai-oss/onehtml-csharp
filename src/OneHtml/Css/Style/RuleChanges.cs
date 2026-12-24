@@ -10,7 +10,7 @@ namespace RecursiveAI.OneHtml.Css;
 /// </summary>
 internal sealed class RuleChanges
 {
-    private RuleChanges(List<StyleRule> removed, List<StyleRule> added)
+    public RuleChanges(List<StyleRule> removed, List<StyleRule> added)
     {
         Removed = removed;
         Added = added;

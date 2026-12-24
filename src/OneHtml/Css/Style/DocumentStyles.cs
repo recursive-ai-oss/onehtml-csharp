@@ -3272,6 +3272,27 @@ public sealed partial class DocumentStyles
             }
 
             fresh ??= _engine.Compute(new Node(_doc, idx), parent, _match);
+
+            // A new element has no old style, and computing one only to compare would cascade it twice. Below a parent that kept its style
+            // the element is not listed: its style goes where the view reads what it did not replace.
+            if (newToOld is not null && newToOld[idx] < 0)
+            {
+                if (parent is null || !_overlay!.ContainsKey(p))
+                {
+                    Interlocked.CompareExchange(ref _fallback!._styles!.Slot(idx), fresh, null);
+                    continue;
+                }
+
+                _overlay[idx] = fresh;
+                if (restyled is not null && (restyled.Contains(p) || fresh.ContainerTraits.Type != 0))
+                {
+                    restyled.Add(idx);
+                }
+
+                QueueChildren(idx, depth, queue, queued);
+                continue;
+            }
+
             old ??= _fallback!.StyleOf(idx);
             // Typed values (em, %, currentcolor, bolder) resolve through the parent chain, so equal value text is only
             // enough when the old style still hangs below the same parent object.
@@ -3325,29 +3346,35 @@ public sealed partial class DocumentStyles
                 restyled.Add(idx);
             }
 
-            if (flat)
-            {
-                for (int c = _doc.Shadow.FlatFirstChild(a, idx); c >= 0; c = _doc.Shadow.FlatNextSibling(a, c))
-                {
-                    if (a.Kind[c] == (byte)NodeKind.Element && queued.Add(c))
-                    {
-                        queue.Enqueue(c, depth + 1);
-                    }
-                }
+            QueueChildren(idx, depth, queue, queued);
+        }
 
-                continue;
-            }
+        return customOnly;
+    }
 
-            for (int c = a.First[idx]; c >= 0; c = a.Next[c])
+    private void QueueChildren(int idx, int depth, PriorityQueue<int, int> queue, HashSet<int> queued)
+    {
+        Arena a = _doc.Arena;
+        if (_doc.Shadow.HasRoots)
+        {
+            for (int c = _doc.Shadow.FlatFirstChild(a, idx); c >= 0; c = _doc.Shadow.FlatNextSibling(a, c))
             {
                 if (a.Kind[c] == (byte)NodeKind.Element && queued.Add(c))
                 {
                     queue.Enqueue(c, depth + 1);
                 }
             }
+
+            return;
         }
 
-        return customOnly;
+        for (int c = a.First[idx]; c >= 0; c = a.Next[c])
+        {
+            if (a.Kind[c] == (byte)NodeKind.Element && queued.Add(c))
+            {
+                queue.Enqueue(c, depth + 1);
+            }
+        }
     }
 
     // Whether a style that replaced another can change what a container query below answers, when no query reads custom properties: a size

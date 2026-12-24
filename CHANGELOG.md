@@ -72,6 +72,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A flush of a mutable document (snapshot, `ChangesSince`, `Restyle`, `LiveDocumentStyles.Rebase`) allocates far less. On 24,000
   elements an attribute change takes 0.2 MB instead of 4.5 MB, and replaced or inserted content 3.5 to 4.4 MB instead of 8.5 MB; what
   is left mostly is the snapshot's columns. Live styles share their tables with the ones before.
+- A change below a `:has()` anchor looks only at anchors that the argument's combinators and the anchor's own id, class or type allow:
+  under `.row:has(> .on) span`, a class change no longer matches the whole document.
+- A restyle cascades each inserted element once, not twice.
 
 ### Fixed
 

@@ -21,6 +21,9 @@ internal enum FeatureKind : byte
 
     /// <summary>Any <c>:has()</c>: what a change of the tree shape is followed through.</summary>
     Has,
+
+    /// <summary><c>+</c>, <c>~</c>, <c>:empty</c> and the positional pseudo-classes: what an element added, removed or moved beside another can change there.</summary>
+    Position,
 }
 
 /// <summary>
@@ -112,12 +115,14 @@ internal sealed class Invalidation(Reach reach, bool quirks)
 /// selectors read it and how far from the changed element their subjects can be. Elements and pseudo-element selectors are
 /// kept apart. A database is gathered again after every style sheet change, so the sets come in two halves, each built the first
 /// time it is asked for: those of classes, ids and attribute names, which take every selector, and those of <c>:empty</c>, state
-/// pseudo-classes and <c>:has()</c>, which only the selectors using one take and which a change of the tree alone asks for.
+/// pseudo-classes, <c>:has()</c> and positions among siblings, which only the selectors using one take and which a change of the tree alone asks for.
 /// </summary>
 internal sealed class InvalidationMap
 {
     private const SelectorDependencies TreeDeps =
-        SelectorDependencies.Has | SelectorDependencies.Empty | SelectorDependencies.FormState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState;
+        SelectorDependencies.Has | SelectorDependencies.Empty | SelectorDependencies.FormState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState | PositionDeps;
+
+    private const SelectorDependencies PositionDeps = SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator | SelectorDependencies.Empty;
 
     private readonly bool _quirks;
     private readonly RuleDatabase _db;
@@ -162,6 +167,11 @@ internal sealed class InvalidationMap
             _found.Clear();
             steps.Clear();
             Walk(list.Items[i], steps, false, null);
+            if (!names && (list.Items[i].Deps & PositionDeps) != 0)
+            {
+                _found.Add((FeatureKind.Position, string.Empty, Reach.Everything));
+            }
+
             if (_found.Count == 0)
             {
                 continue;

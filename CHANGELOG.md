@@ -24,6 +24,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A restyle after a style sheet change no longer cascades elements that the new or removed rules leave as they were, such as
   rules that repeat `*{box-sizing:border-box}`; finding what a large sheet reaches is many times faster, and elements below a
   changed one only inherit again instead of being matched.
+- Inserting, removing or moving an element restyles those beside and below it only where a selector that reads positions
+  (`+`, `~`, `:empty`, `:first-child`, `:nth-*`) now answers otherwise for them. Adding a `<style>`, `<link>` or `<div>` to a page
+  whose sheets have such selectors could recompute most of its elements and change none.
 - A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
   they stayed and applied again when the element was put back. `MoveBefore` keeps them.
 
@@ -39,6 +42,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A focus change no longer passes an element that a `blur` or `focusout` listener released to `EventHostHooks.FocusChanged`.
 - `writing-mode`, `direction` and `text-orientation` written with `var()` now decide how the element's own logical properties map.
 - A change of the `body` element's `link` attribute restyles the links, in restyled and in live styles.
+- A rule of a shadow tree that reads the host's position, such as `:host(:first-child) p`, was not applied again when an element
+  came or went beside the host.
+- An element that got a new parent through an edit restyled with `Restyle(EditResult)` could leave the rules of its new ancestors
+  unapplied to what is inside it.
+- A `legend` added before the first one of a disabled `fieldset` now restyles the controls that lose their exemption.
 - A shadow host that moved past a style sheet now takes the sheets of its tree along in restyled styles, which kept the old order of `Sheets`.
 - `MutableDocument.GetFormStateOverrides` built its result again on every call (about 150 bytes per element with state). For one snapshot it now
   returns the same instance, without allocating, until the form state changes.

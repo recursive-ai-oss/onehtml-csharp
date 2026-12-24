@@ -665,11 +665,18 @@ costs only that comparison of the chains. A removed element is dropped from the 
 - `StyleChange.SheetsChanged`: a `<style>` text, a linked sheet or a `<link>` changed. The sheets are gathered again;
   the elements matched by the rules that were removed, added or moved are restyled (see changed rules below).
 
-An element is recomputed when it is listed, new, moved, or next to an added or removed node (siblings and parents, when a
-sibling, position or `:empty` selector exists, and the descendants of those siblings when such a selector reads a position
-or sibling and then reaches below, as `li:last-child a` does), when a selector that reads a changed class, id or attribute
-matches it differently in the old and the new document (see the invalidation sets below), when a changed rule matches it,
-or when its parent's style object changed and the values differ. Everything else keeps its style object.
+An element is recomputed when it is listed, new or moved (an element under a new parent with everything inside it), when a
+selector that reads a changed class, id or attribute matches it differently in the old and the new document (see the
+invalidation sets below), when a changed rule matches it, or when its parent's style object changed and the values differ.
+A parent whose child list changed is listed. Everything else keeps its style object.
+
+**Around an element that came, went or moved.** An element beside it or below such a neighbour has the same content and
+ancestors as before. It is recomputed only when a selector that reads positions (`+`, `~`, `:empty`, `:first-child`,
+`:nth-*` and the other positional pseudo-classes, wherever in the selector they stand) matches it differently in the old
+and the new document; `:has()` and the state pseudo-classes are followed as described below. Which elements are looked at
+depends on what the sheets read: the neighbours, the earlier or later siblings, those of one type, and, when such a selector
+reaches below, as `li:last-child a` does, their descendants. Under a host that is looked at, its shadow tree is looked at
+too, since `:host(:first-child) p` reads where the host stands.
 
 A change of the `body` element's `link` attribute recomputes every `a` and `area` element, whose colour hint reads it.
 

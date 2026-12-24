@@ -860,6 +860,55 @@ public sealed partial class ComputedStyle
         return true;
     }
 
+    // Whether an element that had this style and now has <c>other</c> reads alike in everything but custom properties. The caller has established
+    // that the two parent styles do: an em, a percentage or currentcolor then resolves alike too, and so does everything only inherited. That leaves
+    // what the element declares to compare, not every property.
+    internal bool DiffersAtMostInCustomProperties(ComputedStyle other)
+    {
+        // A value in container units is computed for one element, under containers this does not look at.
+        if (_mode != other._mode || _declared != other._declared || AnimationScope != other.AnimationScope || UsesContainerUnits || other.UsesContainerUnits
+            || !SameContainer(_container, other._container) || (!ReferenceEquals(_keyVals, other._keyVals) && !SameDeclared(_keyIds, _keyVals, other._keyIds, other._keyVals))
+            || !_ownIds.AsSpan().SequenceEqual(other._ownIds))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < _ownIds.Length; i++)
+        {
+            if (!ReferenceEquals(_ownValues[i], other._ownValues[i])
+                && (_ownValues[i].Text != other._ownValues[i].Text || _ownValues[i].Source?.Origin != other._ownValues[i].Source?.Origin))
+            {
+                return false;
+            }
+        }
+
+        // Only a declaration puts another value than the parent's in the inherited table, apart from border-spacing, made of its two halves.
+        foreach (int id in _keyIds)
+        {
+            if (PropertyIds.InheritedSlot[id] is var slot && slot >= 0 && !SameInheritedSlot(other, slot))
+            {
+                return false;
+            }
+        }
+
+        return SameInheritedSlot(other, PropertyIds.InheritedSlot[PropertyIds.BorderSpacing]);
+    }
+
+    // A var() that stops resolving can leave the same text, inherited from a parent at the initial value: nothing specifies that.
+    private bool SameInheritedSlot(ComputedStyle other, int slot)
+    {
+        StyleValue? x = _inherited[slot];
+        StyleValue? y = other._inherited[slot];
+        if (ReferenceEquals(x, y))
+        {
+            return true;
+        }
+
+        StyleValue p = x ?? InitialOf(PropertyIds.InheritedIds[slot]);
+        StyleValue q = y ?? InitialOf(PropertyIds.InheritedIds[slot]);
+        return p.Text == q.Text && p.IsInitial == q.IsInitial && p.Source?.Origin == q.Source?.Origin;
+    }
+
     // The winning declarations of two cascades: the same properties, each written the same way by the same kind of rule.
     private static bool SameDeclared<T>(T[] ids, StyleValue[] values, T[] otherIds, StyleValue[] otherValues)
         where T : IEquatable<T>

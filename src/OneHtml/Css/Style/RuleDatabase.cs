@@ -460,6 +460,9 @@ internal sealed class RuleIndex
 
         if (_byClass.Count > 0 && element.TryGetAttributeValue("class", out ReadOnlySpan<char> cls))
         {
+            // A class written twice must not offer its rules twice: each time costs as much as the first. A short value is
+            // looked back through, a long one remembers the buckets it has given.
+            HashSet<List<RuleSel>>? given = cls.Length > MaxClassLookBack ? [] : null;
             int i = 0;
             while (i < cls.Length)
             {
@@ -474,7 +477,8 @@ internal sealed class RuleIndex
                     i++;
                 }
 
-                if (i > s && TryBucket(_byClass, cls.Slice(s, i - s), out List<RuleSel>? l2))
+                if (i > s && TryBucket(_byClass, cls.Slice(s, i - s), out List<RuleSel>? l2)
+                    && (given?.Add(l2) ?? !Repeats(cls[..s], cls.Slice(s, i - s))))
                 {
                     into.Take(l2);
                 }
@@ -497,6 +501,35 @@ internal sealed class RuleIndex
         }
 
         into.Take(_generic);
+    }
+
+    private const int MaxClassLookBack = 256;
+
+    // Whether the class is among those before it, compared as the buckets are: ASCII case aside in quirks mode.
+    private bool Repeats(ReadOnlySpan<char> before, ReadOnlySpan<char> name)
+    {
+        int i = 0;
+        while (i < before.Length)
+        {
+            while (i < before.Length && IsSpace(before[i]))
+            {
+                i++;
+            }
+
+            int s = i;
+            while (i < before.Length && !IsSpace(before[i]))
+            {
+                i++;
+            }
+
+            ReadOnlySpan<char> other = before[s..i];
+            if (other.SequenceEqual(name) || (_quirks && System.Text.Ascii.EqualsIgnoreCase(other, name)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // As :root matches (Selectors 4 section 14.1).

@@ -35,6 +35,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Restyling after a form control comes, goes or moves, or after form state set through `FormStateOverrides` changes, compares only what that
+  control can reach (its form and fieldsets, radio group, select and the default button), not every control or element of the page.
+  Rules with `:host` forms, `::slotted()` and `::part()` are followed from the changed elements too.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document
@@ -64,6 +67,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A restyle after a shadow host moved compares its shadow tree again, so `:host-context()` rules there follow its new ancestors.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

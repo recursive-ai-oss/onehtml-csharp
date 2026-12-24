@@ -617,6 +617,11 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
 
     // ---- internals ----
 
+    // Whether flags that differ (the exclusive or of two) include the disabled state, or one that puts a box in the top layer or takes it out.
+    internal static bool ChangesDisabled(uint bits) => (bits & (3u << DisabledShift)) != 0;
+
+    internal static bool ChangesTopLayer(uint bits) => (bits & ((3u << PopoverOpenShift) | (3u << ModalShift) | (1u << FullscreenShift))) != 0;
+
     internal static FormStateOverrides CreateLive(Document doc) => new(doc);
 
     internal uint Get(int index)

@@ -539,6 +539,9 @@ internal sealed class ShapeSeed
 
     public required int[] Moved { get; init; }
 
+    /// <summary>The roots of the removed subtrees, as indexes in the old document.</summary>
+    public required int[] Removed { get; init; }
+
     public required int[] Parents { get; init; }
 
     /// <summary>The places in the child lists where element siblings were added, removed or moved, or null when they are not known (the whole child list of each touched parent is then restyled).</summary>

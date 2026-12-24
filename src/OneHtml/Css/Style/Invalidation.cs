@@ -31,9 +31,11 @@ internal enum FeatureKind : byte
 /// right to left, so this follows the combinators to the right of the compound that reads the feature). Taken in this order:
 /// <see cref="Up"/> (for a feature read inside <c>:has()</c>: the element and its ancestors, and with 2 also the earlier
 /// siblings of each), then <see cref="Side"/> (1 the next sibling, 2 the later ones, 3 all of them), then <see cref="Down"/>
-/// (1 the children, 2 the whole subtree). All zero is the element itself.
+/// (1 the children, 2 the whole subtree). All zero is the element itself. <see cref="Cross"/> (a selector with a host form,
+/// <c>::slotted()</c> or <c>::part()</c>) takes, after <see cref="Side"/>, everything inside each element reached, its shadow trees
+/// and what is slotted there included.
 /// </summary>
-internal readonly record struct Reach(byte Up, byte Side, byte Down)
+internal readonly record struct Reach(byte Up, byte Side, byte Down, bool Cross = false)
 {
     /// <summary>Any element of the document.</summary>
     public static readonly Reach Everything = new(3, 0, 0);
@@ -287,6 +289,12 @@ internal sealed class InvalidationMap
     /// <summary>The name of the <see cref="FeatureKind.State"/> entry for <c>:state()</c> and <c>:defined</c>; the other state pseudo-classes, <c>:lang()</c> and <c>:dir()</c> have the empty name.</summary>
     public const string CustomStates = "custom";
 
+    /// <summary>The <see cref="FeatureKind.State"/> entry that lists again the selectors reading validity, the one state of a form or fieldset that its content changes.</summary>
+    public const string Validity = "validity";
+
+    /// <summary>The <see cref="FeatureKind.State"/> entry that lists again the selectors reading <c>:default</c>.</summary>
+    public const string Default = "default";
+
     public IReadOnlyList<Invalidation> Get(FeatureKind kind, string name, bool pseudo)
     {
         Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> map;
@@ -334,7 +342,8 @@ internal sealed class InvalidationMap
             anywhere |= c == Combinator.Column;
         }
 
-        Reach? fixedReach = s.HasHostForm || scoped ? Reach.Host : anywhere ? Reach.Everything : wide;
+        bool cross = scoped && !anywhere && wide is null;
+        Reach? fixedReach = cross ? null : scoped ? Reach.Host : anywhere ? Reach.Everything : wide;
         for (int i = 0; i < s.Compounds.Length; i++)
         {
             Reach followed = default;
@@ -343,7 +352,7 @@ internal sealed class InvalidationMap
                 followed = followed.Then(StepOf(s.Combs[j]));
             }
 
-            Reach reach = fixedReach ?? Follow(followed, after);
+            Reach reach = fixedReach ?? Follow(followed, after) with { Cross = cross };
 
             // The path as a list is only needed by a selector with arguments of its own.
             List<ReachStep>? steps = null;
@@ -368,13 +377,13 @@ internal sealed class InvalidationMap
 
                 if (part.Kind == SimpleKind.Logical && part.Logical == LogicalKind.Has)
                 {
-                    WalkHas(part.Sub, steps, fixedReach);
+                    WalkHas(part.Sub, steps, cross ? Reach.Host : fixedReach);
                     continue;
                 }
 
                 List<ReachStep> nested = part.Kind == SimpleKind.Nth ? [ReachStep.AllSiblings, .. steps] : steps;
                 // Any other argument (:has-slotted() and its like) is matched against elements that are not on the combinator path.
-                Reach? below = part.Kind is SimpleKind.Logical or SimpleKind.Nth ? fixedReach : Reach.Everything;
+                Reach? below = part.Kind is SimpleKind.Logical or SimpleKind.Nth || part.Scope != ScopeKind.None ? fixedReach : Reach.Everything;
                 foreach (ComplexSelector item in part.Sub.Items)
                 {
                     Walk(item, nested, scoped, below);
@@ -449,6 +458,14 @@ internal sealed class InvalidationMap
                 if ((s.Deps & (SelectorDependencies.FormState | SelectorDependencies.LangOrDir)) != 0)
                 {
                     _found.Add((FeatureKind.State, string.Empty, reach));
+                    if (s.Kind == SimpleKind.PseudoClass && s.Pseudo is PseudoKind.Valid or PseudoKind.Invalid or PseudoKind.UserValid or PseudoKind.UserInvalid)
+                    {
+                        _found.Add((FeatureKind.State, Validity, reach));
+                    }
+                    else if (s.Kind == SimpleKind.PseudoClass && s.Pseudo == PseudoKind.Default)
+                    {
+                        _found.Add((FeatureKind.State, Default, reach));
+                    }
                 }
 
                 if ((s.Deps & SelectorDependencies.CustomState) != 0)
@@ -507,7 +524,7 @@ internal sealed class InvalidationPlan
     {
         foreach (Invalidation set in sets)
         {
-            Group(set.Reach == Reach.Host ? Reach.Host : Reach.Everything, set);
+            Group(set.Reach == Reach.Host || set.Reach.Cross ? Reach.Host : Reach.Everything, set);
         }
     }
 
@@ -536,7 +553,7 @@ internal sealed class InvalidationPlan
         foreach ((Reach reach, (List<int> origins, List<Invalidation> sets)) in _groups)
         {
             ct.ThrowIfCancellationRequested();
-            if (reach == Reach.Host && !shadow)
+            if ((reach == Reach.Host || reach.Cross) && !shadow)
             {
                 continue;
             }
@@ -575,7 +592,11 @@ internal sealed class InvalidationPlan
             from = Siblings(a, from, reach.Side);
         }
 
-        if (reach.Down != 0)
+        if (reach.Cross)
+        {
+            from = Inside(doc, from);
+        }
+        else if (reach.Down != 0)
         {
             from = Below(a, from, reach.Down == 2);
         }
@@ -587,6 +608,44 @@ internal sealed class InvalidationPlan
         }
 
         return nodes;
+    }
+
+    // Each element with all inside it: its children, its shadow tree and, for a slot, what is assigned to it.
+    private static List<int> Inside(Document doc, List<int> from)
+    {
+        Arena a = doc.Arena;
+        var result = new List<int>();
+        var found = new HashSet<int>();
+        var stack = new Stack<int>(from);
+        while (stack.TryPop(out int n))
+        {
+            if (!found.Add(n))
+            {
+                continue;
+            }
+
+            if (a.Kind[n] == (byte)NodeKind.Element)
+            {
+                result.Add(n);
+                int root = a.Aux[n];
+                if (root >= 0 && a.Kind[root] == (byte)NodeKind.ShadowRoot)
+                {
+                    stack.Push(root);
+                }
+
+                for (int c = doc.Shadow.FlatFirstChild(a, n); c >= 0; c = doc.Shadow.FlatNextSibling(a, c))
+                {
+                    stack.Push(c);
+                }
+            }
+
+            for (int c = a.First[n]; c >= 0; c = a.Next[c])
+            {
+                stack.Push(c);
+            }
+        }
+
+        return result;
     }
 
     // Each element and its ancestors, with their earlier siblings when asked.

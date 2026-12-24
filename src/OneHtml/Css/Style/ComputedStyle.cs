@@ -360,8 +360,29 @@ public sealed partial class ComputedStyle
             return _inherited[slot] ?? InitialOf(id);
         }
 
-        int i = Array.BinarySearch(_ownIds, id);
-        return i >= 0 ? _ownValues[i] : InitialOf(id);
+        // Written out: Array.BinarySearch goes through a comparer object, and this is read for every property of every element.
+        int[] ids = _ownIds;
+        int lo = 0, hi = ids.Length - 1;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            int at = ids[mid];
+            if (at == id)
+            {
+                return _ownValues[mid];
+            }
+
+            if (at < id)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+
+        return InitialOf(id);
     }
 
     internal bool TryGetOwn(int id, out StyleValue value)
@@ -414,17 +435,49 @@ public sealed partial class ComputedStyle
     public string GetPropertyValue(string property)
     {
         ArgumentNullException.ThrowIfNull(property);
+        int row = PropertyIds.RowOf(property);
+        if (row >= 0)
+        {
+            return RowText(row, property);
+        }
+
         if (property.StartsWith("--", StringComparison.Ordinal))
         {
             return TryGetCustomProperty(property, out string v) ? v : string.Empty;
         }
 
-        if (SerializeShorthand(property) is { } shorthand)
+        return SerializeShorthand(property) ?? string.Empty;
+    }
+
+    /// <summary>
+    /// As <see cref="GetPropertyValue(string)"/> of the property's name, by id (<see cref="PropertyTable.IdOf"/>): no name is looked up.
+    /// An alias has the id of its standard property and reads as that property does; the legacy keywords of <c>page-break-*</c> are given only by name.
+    /// </summary>
+    /// <param name="propertyId">An id from <see cref="PropertyTable.IdOf"/>.</param>
+    /// <returns>The text, or the empty string for an id that is not a property.</returns>
+    public string GetPropertyValue(int propertyId) =>
+        (uint)propertyId < (uint)PropertyIds.Count ? RowText(propertyId, PropertyIds.Info[propertyId].Name) : string.Empty;
+
+    private string RowText(int row, string name) => ShorthandText(row, name) ?? Get(PropertyIds.IdOfRow(row)).Text;
+
+    // Whether a name is written back from longhands depends on the name alone. The rows that are not are remembered (one byte each,
+    // written by any thread with the same value), so that they are not compared with every such name again.
+    private static readonly byte[] PlainRows = new byte[PropertyIds.Count];
+
+    private string? ShorthandText(int row, string name)
+    {
+        if (PlainRows[row] != 0)
         {
-            return shorthand;
+            return null;
         }
 
-        return GetValue(property)?.Text ?? string.Empty;
+        string? text = SerializeShorthand(name);
+        if (text is null)
+        {
+            PlainRows[row] = 1;
+        }
+
+        return text;
     }
 
     /// <summary>
@@ -435,8 +488,8 @@ public sealed partial class ComputedStyle
     {
         if (string.Equals(property, "white-space", StringComparison.OrdinalIgnoreCase))
         {
-            string collapse = GetPropertyValue("white-space-collapse").Trim();
-            bool nowrap = string.Equals(GetPropertyValue("text-wrap-mode").Trim(), "nowrap", StringComparison.OrdinalIgnoreCase);
+            string collapse = GetPropertyValue(PropertyIds.WhiteSpaceCollapse).Trim();
+            bool nowrap = string.Equals(GetPropertyValue(PropertyIds.TextWrapMode).Trim(), "nowrap", StringComparison.OrdinalIgnoreCase);
             bool isCollapse = string.Equals(collapse, "collapse", StringComparison.OrdinalIgnoreCase);
             bool preserve = string.Equals(collapse, "preserve", StringComparison.OrdinalIgnoreCase);
             bool breaks = string.Equals(collapse, "preserve-breaks", StringComparison.OrdinalIgnoreCase);
@@ -460,8 +513,8 @@ public sealed partial class ComputedStyle
 
         if (string.Equals(property, "text-wrap", StringComparison.OrdinalIgnoreCase))
         {
-            string style = GetPropertyValue("text-wrap-style").Trim();
-            bool nowrap = string.Equals(GetPropertyValue("text-wrap-mode").Trim(), "nowrap", StringComparison.OrdinalIgnoreCase);
+            string style = GetPropertyValue(PropertyIds.TextWrapStyle).Trim();
+            bool nowrap = string.Equals(GetPropertyValue(PropertyIds.TextWrapMode).Trim(), "nowrap", StringComparison.OrdinalIgnoreCase);
             bool auto = string.Equals(style, "auto", StringComparison.OrdinalIgnoreCase);
             if (nowrap)
             {
@@ -512,10 +565,10 @@ public sealed partial class ComputedStyle
     // direction does not use must be none, or the longhands cannot be written as one value and the serialization is empty (CSSOM 6.7.2).
     private string SerializeGridLanes()
     {
-        string areas = GetPropertyValue("grid-template-areas").Trim();
-        string columns = GetPropertyValue("grid-template-columns").Trim();
-        string rows = GetPropertyValue("grid-template-rows").Trim();
-        string direction = GetComputedValue("grid-lanes-direction");
+        string areas = GetPropertyValue(PropertyIds.GridTemplateAreas).Trim();
+        string columns = GetPropertyValue(PropertyIds.GridTemplateColumns).Trim();
+        string rows = GetPropertyValue(PropertyIds.GridTemplateRows).Trim();
+        string direction = GetComputedValue(PropertyIds.GridLanesDirection);
         bool rowDirection = direction.StartsWith("row", StringComparison.Ordinal);
         string tracks = rowDirection ? rows : columns;
         string other = rowDirection ? columns : rows;
@@ -656,6 +709,11 @@ public sealed partial class ComputedStyle
         return GetValue(property)?.Source;
     }
 
+    /// <summary>As <see cref="GetSource(string)"/>, by property id (<see cref="PropertyTable.IdOf"/>); custom properties have no id.</summary>
+    /// <param name="propertyId">An id from <see cref="PropertyTable.IdOf"/>.</param>
+    /// <returns>The source, or null for an initial value or an id that is not a property.</returns>
+    public DeclarationSource? GetSource(int propertyId) => GetValue(propertyId)?.Source;
+
     /// <summary>
     /// True when a declaration of the property won the cascade for this element, whatever its value: <c>inherit</c>, <c>unset</c> and the
     /// other CSS-wide keywords count, which is what separates an element that sets <c>color: inherit</c> from one that merely inherits.
@@ -665,8 +723,16 @@ public sealed partial class ComputedStyle
     public bool IsDeclared(string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        int id = PropertyIds.Get(property);
-        if (id < 0)
+        return IsDeclared(PropertyIds.Get(property));
+    }
+
+    /// <summary>As <see cref="IsDeclared(string)"/>, by property id (<see cref="PropertyTable.IdOf"/>).</summary>
+    /// <param name="propertyId">An id from <see cref="PropertyTable.IdOf"/>.</param>
+    /// <returns>False for an id that is not a property.</returns>
+    public bool IsDeclared(int propertyId)
+    {
+        int id = propertyId;
+        if ((uint)id >= (uint)PropertyIds.Count)
         {
             return false;
         }
@@ -697,8 +763,16 @@ public sealed partial class ComputedStyle
     public bool IsExplicitInherit(string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        int id = PropertyIds.Get(property);
-        if (id < 0)
+        return IsExplicitInherit(PropertyIds.Get(property));
+    }
+
+    /// <summary>As <see cref="IsExplicitInherit(string)"/>, by property id (<see cref="PropertyTable.IdOf"/>).</summary>
+    /// <param name="propertyId">An id from <see cref="PropertyTable.IdOf"/>.</param>
+    /// <returns>False for an id that is not a property.</returns>
+    public bool IsExplicitInherit(int propertyId)
+    {
+        int id = propertyId;
+        if ((uint)id >= (uint)PropertyIds.Count)
         {
             return false;
         }

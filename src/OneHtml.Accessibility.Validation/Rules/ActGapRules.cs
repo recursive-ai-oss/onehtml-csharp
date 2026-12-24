@@ -81,7 +81,7 @@ internal sealed class ImageOfTextRule : AriaRule
 
     private static bool HasBackgroundImage(CheckContext context, Node e)
     {
-        string v = context.Styles.GetStyle(e).GetPropertyValue("background-image");
+        string v = context.Styles.GetStyle(e).GetPropertyValue(CssIds.BackgroundImage);
         return v.Contains("url(", StringComparison.OrdinalIgnoreCase) || v.Contains("image-set(", StringComparison.OrdinalIgnoreCase);
     }
 }
@@ -142,8 +142,8 @@ internal sealed class FocusVisibleIndicatorRule : AriaRule
 {
     private const int MaxFocusables = 2000;
 
-    private static readonly string[] s_paintProperties =
-    [
+    private static readonly int[] s_paintProperties = Array.ConvertAll(new[]
+    {
         "outline-style", "outline-width", "outline-color", "outline-offset", "box-shadow",
         "border-top-style", "border-top-width", "border-top-color", "border-right-style", "border-right-width", "border-right-color",
         "border-bottom-style", "border-bottom-width", "border-bottom-color", "border-left-style", "border-left-width", "border-left-color",
@@ -151,7 +151,7 @@ internal sealed class FocusVisibleIndicatorRule : AriaRule
         "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-shadow",
         "fill", "stroke", "stroke-width", "visibility", "display", "content", "font-weight", "font-style", "font-size",
         "clip-path", "mask-image", "width", "height", "margin-top", "margin-left", "top", "left",
-    ];
+    }, static n => PropertyTable.IdOf(n));
 
     private static readonly string[] s_handlers = ["onfocus", "onfocusin", "onblur", "onfocusout"];
 
@@ -235,7 +235,7 @@ internal sealed class FocusVisibleIndicatorRule : AriaRule
             return false;
         }
 
-        foreach (string p in s_paintProperties)
+        foreach (int p in s_paintProperties)
         {
             if (!string.Equals(a.GetPropertyValue(p), b.GetPropertyValue(p), StringComparison.Ordinal))
             {
@@ -445,7 +445,7 @@ internal sealed class IdenticalLinksSameContextRule : AriaRule
     {
         for (Node p = FlatTree.ParentElement(link); !p.IsNull; p = FlatTree.ParentElement(p))
         {
-            string display = context.Styles.GetStyle(p).GetPropertyValue("display");
+            string display = context.Styles.GetStyle(p).GetPropertyValue(CssIds.Display);
             if (display is "block" or "list-item" or "table-cell" or "flow-root" or "-webkit-box" || display.StartsWith("table", StringComparison.Ordinal) || display.StartsWith("flex", StringComparison.Ordinal) || display.StartsWith("grid", StringComparison.Ordinal))
             {
                 return p.Index;

@@ -325,7 +325,7 @@ internal sealed class ColorContrastRule : AriaRule
             }
 
             PaintState state = paint.Of(element);
-            if (hasText && !state.Offscreen && style.GetPropertyValue("text-indent") is var indent && !(CssLength.TryPx(indent, style.FontSizePx, out double ind) && ind <= -1000)
+            if (hasText && !state.Offscreen && style.GetPropertyValue(CssIds.TextIndent) is var indent && !(CssLength.TryPx(indent, style.FontSizePx, out double ind) && ind <= -1000)
                 && (inputLabel || TextSupport.VisibleTextChildren(context, element).Count > 0))
             {
                 if (language)
@@ -356,7 +356,7 @@ internal sealed class ColorContrastRule : AriaRule
 
     private static Backing[] WithShadows(ComputedStyle style, Backing[] backings, double opacity)
     {
-        string shadows = style.GetPropertyValue("text-shadow").Trim();
+        string shadows = style.GetPropertyValue(CssIds.TextShadow).Trim();
         if (shadows.Length == 0 || shadows.Equals("none", StringComparison.OrdinalIgnoreCase))
         {
             return backings;
@@ -431,7 +431,7 @@ internal sealed class ColorContrastRule : AriaRule
         e.Namespace == ElementNamespace.Html && (e.LocalName is "button" or "select" or "textarea" or "input");
 
     // The colour is only inherited when no declaration (an explicit "color: inherit" included) won for this element.
-    private static bool ColorIsInherited(ComputedStyle s) => s.Parent is not null && !s.IsDeclared("color");
+    private static bool ColorIsInherited(ComputedStyle s) => s.Parent is not null && !s.IsDeclared(CssIds.Color);
 
     private void Check(CheckContext context, RuleReporter reporter, Node element, ComputedStyle style, PaintState state, string? pseudo)
     {
@@ -670,7 +670,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
             }
 
             if (Math.Abs(ls.FontWeight - rs.FontWeight) >= 100 || ls.FontStyle != rs.FontStyle
-                || Math.Abs(ls.FontSizePx - rs.FontSizePx) > 0.01 || !ls.GetPropertyValue("font-family").Equals(rs.GetPropertyValue("font-family"), StringComparison.Ordinal))
+                || Math.Abs(ls.FontSizePx - rs.FontSizePx) > 0.01 || !ls.GetPropertyValue(CssIds.FontFamily).Equals(rs.GetPropertyValue(CssIds.FontFamily), StringComparison.Ordinal))
             {
                 reporter.Passed(link, "The link differs from the surrounding text in font weight, style, size or family.");
                 continue;
@@ -742,15 +742,15 @@ internal sealed class LinkInTextBlockRule : AriaRule
 
     private static bool HasBackgroundImage(ComputedStyle s)
     {
-        string image = s.GetPropertyValue("background-image").Trim();
+        string image = s.GetPropertyValue(CssIds.BackgroundImage).Trim();
         return image.Length > 0 && !image.Equals("none", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool HasOutline(ComputedStyle s)
     {
-        string style = s.GetPropertyValue("outline-style");
+        string style = s.GetPropertyValue(CssIds.OutlineStyle);
         return style.Length > 0 && !style.Equals("none", StringComparison.OrdinalIgnoreCase) && !style.Equals("hidden", StringComparison.OrdinalIgnoreCase)
-            && CssLength.TryPx(s.GetPropertyValue("outline-width"), s.FontSizePx, out double w) && w > 0;
+            && CssLength.TryPx(s.GetPropertyValue(CssIds.OutlineWidth), s.FontSizePx, out double w) && w > 0;
     }
 
     /// <summary>The text of one block container: what is in its inline content outside links, and what is in links.</summary>
@@ -892,7 +892,7 @@ internal sealed class LinkInTextBlockRule : AriaRule
     {
         for (Node e = includeSelf ? from : FlatTree.ParentElement(from); !e.IsNull && e != block; e = FlatTree.ParentElement(e))
         {
-            string v = context.Styles.GetStyle(e).GetPropertyValue("text-decoration-line");
+            string v = context.Styles.GetStyle(e).GetPropertyValue(CssIds.TextDecorationLine);
             if (v.Contains("underline", StringComparison.OrdinalIgnoreCase) || v.Contains("line-through", StringComparison.OrdinalIgnoreCase) || v.Contains("overline", StringComparison.OrdinalIgnoreCase))
             {
                 return true;

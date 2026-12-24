@@ -44,7 +44,7 @@ public sealed partial class ComputedStyle
             }
 
             case "border-radius":
-                return Shorthands.SerializeBorderRadius(Computed("border-top-left-radius"), Computed("border-top-right-radius"), Computed("border-bottom-right-radius"), Computed("border-bottom-left-radius"));
+                return Shorthands.SerializeBorderRadius(GetComputedValue(PropertyIds.BorderTopLeftRadius), GetComputedValue(PropertyIds.BorderTopRightRadius), GetComputedValue(PropertyIds.BorderBottomRightRadius), GetComputedValue(PropertyIds.BorderBottomLeftRadius));
             case "border-image":
                 return SerializeBorderImage(Computed);
             default:

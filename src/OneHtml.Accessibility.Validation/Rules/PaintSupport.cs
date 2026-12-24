@@ -146,7 +146,7 @@ internal sealed class PaintCalculator
     {
         Node root = context.Document.DocumentElement;
         if (!root.IsNull && context.StyleContext.Media.ColorScheme == PrefersColorScheme.Dark
-            && context.Styles.GetStyle(root).GetPropertyValue("color-scheme").Contains("dark", StringComparison.OrdinalIgnoreCase)
+            && context.Styles.GetStyle(root).GetPropertyValue(CssIds.ColorScheme).Contains("dark", StringComparison.OrdinalIgnoreCase)
             && CssColor.TryParse("Canvas", out CssColor c, new ColorParseOptions { DarkScheme = true }))
         {
             (byte r, byte g, byte b, _) = c.ToRgba8();
@@ -207,7 +207,7 @@ internal sealed class PaintCalculator
             backings = Add(backings, new Backing(default, true));
         }
 
-        if (s.GetPropertyValue("background-clip").Contains("text", StringComparison.OrdinalIgnoreCase))
+        if (s.GetPropertyValue(CssIds.BackgroundClip).Contains("text", StringComparison.OrdinalIgnoreCase))
         {
             // The background is painted inside the glyphs only, so what is behind the text is the page behind this element and the glyph fill is the background.
             return new PaintState([.. backings, new Backing(default, true)], opacity, hazard, gradient, offscreen);
@@ -231,7 +231,7 @@ internal sealed class PaintCalculator
             hazard = null;
         }
 
-        string images = s.GetPropertyValue("background-image");
+        string images = s.GetPropertyValue(CssIds.BackgroundImage);
         if (images.Length > 0 && !images.Equals("none", StringComparison.OrdinalIgnoreCase))
         {
             List<string> layers = CssText.SplitTopLevel(images, ',');
@@ -271,7 +271,7 @@ internal sealed class PaintCalculator
     private static Rgb8? NativeFill(Node element, ComputedStyle s, RecursiveAI.OneHtml.Selectors.FormStateOverrides? form)
     {
         if (element.Namespace != ElementNamespace.Html || element.LocalName is not ("button" or "input" or "select" or "textarea")
-            || s.IsDeclared("background-color") || s.IsDeclared("background-image") || (form?.GetDisabled(element) ?? element.HasAttribute("disabled")))
+            || s.IsDeclared(CssIds.BackgroundColor) || s.IsDeclared(CssIds.BackgroundImage) || (form?.GetDisabled(element) ?? element.HasAttribute("disabled")))
         {
             return null;
         }
@@ -347,29 +347,29 @@ internal sealed class PaintCalculator
     // Positioning out of flow, transforms and blending put content from elsewhere behind this subtree (CSS 2 appendix E, Compositing 1).
     private static string? HazardOf(ComputedStyle s)
     {
-        string pos = s.GetPropertyValue("position");
+        string pos = s.GetPropertyValue(CssIds.Position);
         if (pos.Equals("absolute", StringComparison.OrdinalIgnoreCase) || pos.Equals("fixed", StringComparison.OrdinalIgnoreCase))
         {
             return "positioned out of flow";
         }
 
-        if (NotNone(s, "transform") || NotNone(s, "translate") || NotNone(s, "rotate") || NotNone(s, "scale"))
+        if (NotNone(s, CssIds.Transform) || NotNone(s, CssIds.Translate) || NotNone(s, CssIds.Rotate) || NotNone(s, CssIds.Scale))
         {
             return "transformed";
         }
 
-        if (NotNone(s, "filter") || NotNone(s, "backdrop-filter"))
+        if (NotNone(s, CssIds.Filter) || NotNone(s, CssIds.BackdropFilter))
         {
             return "filtered";
         }
 
-        string mix = s.GetPropertyValue("mix-blend-mode");
+        string mix = s.GetPropertyValue(CssIds.MixBlendMode);
         if (mix.Length > 0 && !mix.Equals("normal", StringComparison.OrdinalIgnoreCase))
         {
             return "blended";
         }
 
-        string bgMix = s.GetPropertyValue("background-blend-mode");
+        string bgMix = s.GetPropertyValue(CssIds.BackgroundBlendMode);
         if (bgMix.Length > 0 && !bgMix.Equals("normal", StringComparison.OrdinalIgnoreCase))
         {
             return "blended";
@@ -386,12 +386,12 @@ internal sealed class PaintCalculator
             return false;
         }
 
-        string pos = p.GetPropertyValue("position");
+        string pos = p.GetPropertyValue(CssIds.Position);
         return (pos.Equals("absolute", StringComparison.OrdinalIgnoreCase) || pos.Equals("fixed", StringComparison.OrdinalIgnoreCase))
-            && (p.BackgroundColor.ToRgba8().A > 0 || NotNone(p, "background-image"));
+            && (p.BackgroundColor.ToRgba8().A > 0 || NotNone(p, CssIds.BackgroundImage));
     }
 
-    private static bool NotNone(ComputedStyle s, string property)
+    private static bool NotNone(ComputedStyle s, int property)
     {
         string v = s.GetPropertyValue(property).Trim();
         return v.Length > 0 && !v.Equals("none", StringComparison.OrdinalIgnoreCase);
@@ -400,12 +400,12 @@ internal sealed class PaintCalculator
     // Text moved far off the page, or cut down to a clipped one-pixel box, is not visible text (the usual "visually hidden" patterns).
     private static bool IsOffscreen(ComputedStyle s)
     {
-        string pos = s.GetPropertyValue("position");
+        string pos = s.GetPropertyValue(CssIds.Position);
         bool outOfFlow = pos.Equals("absolute", StringComparison.OrdinalIgnoreCase) || pos.Equals("fixed", StringComparison.OrdinalIgnoreCase);
         double font = s.FontSizePx;
         if (outOfFlow)
         {
-            foreach (string side in new[] { "top", "left" })
+            foreach (int side in (ReadOnlySpan<int>)[CssIds.Top, CssIds.Left])
             {
                 if (CssLength.TryPx(s.GetPropertyValue(side), font, out double px) && px <= -1000)
                 {
@@ -413,19 +413,19 @@ internal sealed class PaintCalculator
                 }
             }
 
-            if (!s.GetPropertyValue("clip").Trim().Equals("auto", StringComparison.OrdinalIgnoreCase) || NotNone(s, "clip-path"))
+            if (!s.GetPropertyValue(CssIds.Clip).Trim().Equals("auto", StringComparison.OrdinalIgnoreCase) || NotNone(s, CssIds.ClipPath))
             {
                 return true;
             }
 
-            if (CssLength.TryPx(s.GetPropertyValue("width"), font, out double w) && CssLength.TryPx(s.GetPropertyValue("height"), font, out double h) && w <= 1 && h <= 1
-                && !s.GetPropertyValue("overflow").Trim().Equals("visible", StringComparison.OrdinalIgnoreCase))
+            if (CssLength.TryPx(s.GetPropertyValue(CssIds.Width), font, out double w) && CssLength.TryPx(s.GetPropertyValue(CssIds.Height), font, out double h) && w <= 1 && h <= 1
+                && !s.GetPropertyValue(CssIds.Overflow).Trim().Equals("visible", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
         }
 
-        return CssLength.TryPx(s.GetPropertyValue("text-indent"), font, out double indent) && indent <= -1000;
+        return CssLength.TryPx(s.GetPropertyValue(CssIds.TextIndent), font, out double indent) && indent <= -1000;
     }
 
     // Colour stops of a gradient function (CSS Images 4 section 3). Direction, shape, interpolation hints and positions are skipped.

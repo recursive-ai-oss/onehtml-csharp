@@ -182,9 +182,9 @@ internal sealed class CounterResolver
     /// <summary>CSS Lists 3 section 4.4: counter-reset, then counter-increment, then counter-set; a list item increments list-item on its own.</summary>
     private static void Apply(ComputedStyle style, int level, List<Counter> live, bool implicitListItem)
     {
-        string reset = style.GetPropertyValue("counter-reset");
-        string inc = style.GetPropertyValue("counter-increment");
-        string set = style.GetPropertyValue("counter-set");
+        string reset = style.GetPropertyValue(CssIds.CounterReset);
+        string inc = style.GetPropertyValue(CssIds.CounterIncrement);
+        string set = style.GetPropertyValue(CssIds.CounterSet);
 
         foreach ((string name, int? value) in ParseList(reset))
         {

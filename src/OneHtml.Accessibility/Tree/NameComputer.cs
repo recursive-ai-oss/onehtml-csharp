@@ -566,7 +566,7 @@ internal sealed class NameComputer
     {
         ReadOnlySpan<char> data = text.Data;
         Node parent = text.FlatParent;
-        string transform = parent.IsElement ? _styles.GetStyle(parent).GetPropertyValue("text-transform") : string.Empty;
+        string transform = parent.IsElement ? _styles.GetStyle(parent).GetPropertyValue(CssIds.TextTransform) : string.Empty;
         bool plain = transform.Length == 0 || transform == "none";
         if (data.Length <= LongText)
         {

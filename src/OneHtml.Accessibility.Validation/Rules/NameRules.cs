@@ -931,17 +931,17 @@ internal sealed class LabelContentNameRule : AriaRule
             if (n.Kind == AxNodeKind.Element && n.DomNode.NamespaceURI == NameSupport.Html)
             {
                 ComputedStyle s = c.Styles.GetStyle(n.DomNode);
-                if (s.GetPropertyValue("opacity") == "0" || s.GetPropertyValue("font-size") == "0px"
-                    || s.GetPropertyValue("clip-path") is not ("none" or "")
-                    || s.GetPropertyValue("clip") is not ("auto" or "")
-                    || s.GetPropertyValue("text-indent") is not ("0px" or "0" or "")
-                    || (s.GetPropertyValue("position") is "absolute" or "fixed" && (s.GetPropertyValue("left").StartsWith('-') || s.GetPropertyValue("top").StartsWith('-')))
+                if (s.GetPropertyValue(CssIds.Opacity) == "0" || s.GetPropertyValue(CssIds.FontSize) == "0px"
+                    || s.GetPropertyValue(CssIds.ClipPath) is not ("none" or "")
+                    || s.GetPropertyValue(CssIds.Clip) is not ("auto" or "")
+                    || s.GetPropertyValue(CssIds.TextIndent) is not ("0px" or "0" or "")
+                    || (s.GetPropertyValue(CssIds.Position) is "absolute" or "fixed" && (s.GetPropertyValue(CssIds.Left).StartsWith('-') || s.GetPropertyValue(CssIds.Top).StartsWith('-')))
                     // Replaced content is clipped to its own box by default, which hides no text.
                     || (n.DomNode.LocalName is not ("img" or "video" or "canvas" or "iframe" or "embed" or "object")
-                        && (s.GetPropertyValue("overflow-x") is not ("visible" or "") || s.GetPropertyValue("overflow-y") is not ("visible" or "")))
-                    || s.GetPropertyValue("transform") is not ("none" or "")
-                    || s.GetPropertyValue("font-family").Contains("icon", StringComparison.OrdinalIgnoreCase)
-                    || s.GetPropertyValue("font-family").Contains("symbol", StringComparison.OrdinalIgnoreCase)
+                        && (s.GetPropertyValue(CssIds.OverflowX) is not ("visible" or "") || s.GetPropertyValue(CssIds.OverflowY) is not ("visible" or "")))
+                    || s.GetPropertyValue(CssIds.Transform) is not ("none" or "")
+                    || s.GetPropertyValue(CssIds.FontFamily).Contains("icon", StringComparison.OrdinalIgnoreCase)
+                    || s.GetPropertyValue(CssIds.FontFamily).Contains("symbol", StringComparison.OrdinalIgnoreCase)
                     )
                 {
                     return true;

@@ -21,6 +21,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `ComputedStyle.GetPropertyValue(int)`, `GetComputedValue(int)`, `GetSource(int)`, `IsDeclared(int)` and `IsExplicitInherit(int)` read by
+  property id, as `GetValue(int)` and `GetSpecified(int)` already did: look a name up once with `PropertyTable.IdOf`.
+- Reading a computed value costs less: names are found several times as fast (lower-case names most of all), the typed properties and the
+  library's own reads look no name up, and the tree reads of `MutableNode` are inlined.
 - `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
   rules add up to.
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need

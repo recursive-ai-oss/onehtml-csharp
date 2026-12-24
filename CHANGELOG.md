@@ -70,6 +70,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A script that moved an `option` or other node into a `selectedcontent` element (`InsertBefore`, `ReplaceChild`, `SetInnerHtml` and the like)
   could leave a broken list of children, after which removing all of them never ended. The element is now refilled once, after the whole
   change.
+- Repeated `<html>` and `<body>` start tags no longer copy all the element's attributes for each tag and count the copies against
+  `MaxTotalAttributes`. An element merged from several tags is now held to `MaxAttributesPerTag` (1,024), and a page that goes over it is
+  refused with `HtmlLimitExceededException` as one oversized tag is.
 
 ## [1.14.0] - 2026-12-24
 

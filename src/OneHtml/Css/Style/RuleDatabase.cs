@@ -2202,7 +2202,7 @@ internal sealed class RuleGatherer
             places.Dequeue();
         }
 
-        return places.TryPeek(out int place) ? place : -1;
+        return places.TryPeek(out int place) && !PassesCopies(place, segmentRules: 0) ? place : -1;
 
         static SegmentKey SourceOf(SegmentKey k) => k with { Sheet = null!, BaseUrl = null };
     }
@@ -3102,6 +3102,7 @@ internal sealed class RuleGatherer
     // rules common to both gathers cascade among themselves as before and the indexes need no reordering.
     private Dictionary<SegmentKey, Queue<int>>? _candidates;
     private int _lastReused = -1;
+    private int _declined;
     private Dictionary<Stylesheet, EarlierRules>? _earlier;
     private int _predecessor = -1;
     private Dictionary<int, EarlierPreludes>? _preludes;
@@ -3191,6 +3192,12 @@ internal sealed class RuleGatherer
         }
 
         GatherSegment s = _before!.Segments[place];
+        if (PassesCopies(place, s.Rules.Length))
+        {
+            _declined += s.Rules.Length;
+            return false;
+        }
+
         if (_db.Rules.Count + s.Rules.Length > _opts.MaxRules || _sheetCount + Uncounted(s) > _opts.MaxSheets
             || _db.KeyframeEntries.Count + s.Keyframes.Count > _opts.MaxRules || _db.CounterStyleEntries.Count + s.CounterStyles.Count > _opts.MaxRules
             || (s.Imports.Count > 0 && (_importsExhausted || _importedLength + s.ImportedLength > ImportedLengthLimit))
@@ -3267,6 +3274,26 @@ internal sealed class RuleGatherer
         _reusedFrom.Add(place);
         _order += s.Rules.Length;
         return true;
+    }
+
+    // Segments are taken over in order, so taking the one at a place gives up those before it. Where those are further copies of sheets this
+    // gather has applied already, the sheets may well come again: a page that gains a sheet between two runs of the same links would flatten
+    // the whole second run again for one small sheet. The small one is flattened instead. What is flattened that way is held to what would
+    // be given up, so that it costs little more when the copies are gone.
+    private bool PassesCopies(int place, int segmentRules)
+    {
+        int passed = 0;
+        for (int i = _lastReused + 1; i < place; i++)
+        {
+            GatherSegment s = _before!.Segments[i];
+            if (s.Reusable && s.Sheets.Count > 0 && _counted.Contains((s.Sheets[0].Sheet, s.Sheets[0].Url))
+                && (passed += s.Rules.Length) > _declined + segmentRules)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int Uncounted(GatherSegment s)

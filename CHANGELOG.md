@@ -47,6 +47,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A sheet that comes between two runs of the same linked sheets, as when a page swaps its `head`, no longer makes the whole
+  second run be flattened and filed again.
 - A tree change compares far fewer elements for a `:has()` written inside `:not()`, `:is()` or `:where()`, such as
   `.slot:not(:has(> :not(:empty)))`: its anchor is looked for above the change instead of everywhere below.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.

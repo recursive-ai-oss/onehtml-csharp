@@ -225,6 +225,52 @@ public class GatherWorkTests
         AtMost(1, 0, page.Step());
     }
 
+    // A page that links the same sheets twice and gains a small sheet between the two runs: the large copy stays taken over.
+    [Fact]
+    public void A_sheet_that_comes_between_copies_of_the_same_sheets_is_the_only_one_read()
+    {
+        var sheets = new Dictionary<string, string>
+        {
+            ["https://example.test/big.css"] = Rules(),
+            ["https://example.test/small.css"] = Rules("s", 10),
+            ["https://example.test/other.css"] = Rules("o", 20),
+        };
+        var options = new StyleSourceOptions { Resolver = url => sheets.TryGetValue(url, out string? text) ? new StylesheetResource(text) : null };
+        static string Link(string name) => $"<link rel=stylesheet href=https://example.test/{name}.css>";
+        var page = new Page(Link("big") + Link("big") + Link("small") + Body, options);
+
+        MutableNode MakeLink(string name)
+        {
+            MutableNode link = page.Document.CreateElement("link");
+            link.SetAttribute("rel", "stylesheet");
+            link.SetAttribute("href", $"https://example.test/{name}.css");
+            return link;
+        }
+
+        MutableNode Linked(int at)
+        {
+            MutableNode n = page.Head.FirstChild;
+            for (int i = 0; i < at; i++)
+            {
+                n = n.NextSibling;
+            }
+
+            return n;
+        }
+
+        MutableNode second = Linked(1);
+        MutableNode between = page.Head.InsertBefore(MakeLink("small"), second);
+        AtMost(10, 0, page.Step());
+
+        // With a copy gone, what follows is read again at most once over.
+        page.Head.AppendChild(MakeLink("other"));
+        page.Step();
+        second.Remove();
+        page.Step();
+        between.Remove();
+        page.Step();
+    }
+
     [Fact]
     public void Rules_that_change_again_and_again_keep_costing_one_rule_and_nothing_piles_up()
     {

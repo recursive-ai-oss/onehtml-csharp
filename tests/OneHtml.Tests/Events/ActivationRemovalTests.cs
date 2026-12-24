@@ -19,6 +19,15 @@ public class ActivationRemovalTests
 
         public Action? OnFollow { get; set; }
 
+        public Action<MutableNode, MutableNode>? OnFocusChanged { get; set; }
+
+        public override void FocusChanged(MutableNode oldFocus, MutableNode newFocus)
+        {
+            Assert.False(!oldFocus.IsNull && oldFocus.IsStale);
+            Assert.False(!newFocus.IsNull && newFocus.IsStale);
+            OnFocusChanged?.Invoke(oldFocus, newFocus);
+        }
+
         public List<Exception> Errors { get; } = [];
 
         // A listener's exception is reported, not thrown; one raised by activation itself comes out of Dispatch.
@@ -32,6 +41,7 @@ public class ActivationRemovalTests
 
         public override bool BeforeSubmit(MutableNode form, MutableNode submitter)
         {
+            Log.Add("before-submit");
             OnBeforeSubmit?.Invoke();
             return true;
         }
@@ -219,7 +229,7 @@ public class ActivationRemovalTests
         Assert.Equal(1, ran);
         Assert.Equal(0, changes);
         Assert.Empty(host.Errors);
-        Assert.Empty(host.Log);
+        Assert.DoesNotContain(host.Log, x => x != "before-submit");
     }
 
     [Theory]
@@ -234,7 +244,7 @@ public class ActivationRemovalTests
         d.Root.AddEventListener("submit", _ => submits++);
         Click(EV.In(d, "s"), host);
         Assert.Equal(0, submits);
-        Assert.Empty(host.Log);
+        EV.Is(host.Log, "before-submit");
     }
 
     [Theory]
@@ -252,6 +262,101 @@ public class ActivationRemovalTests
         {
             Assert.True(c.Checked);
         }
+    }
+
+    [Theory]
+    [InlineData("<form id=f><button id=s>x</button></form>")]
+    [InlineData("<form id=f><input id=s type=submit></form>")]
+    [InlineData("<form id=f method=dialog><input id=s type=image></form>")]
+    public void A_form_outside_the_document_is_not_submitted(string html)
+    {
+        MutableDocument d = EV.Doc(html);
+        MutableNode form = EV.In(d, "f"), s = EV.In(d, "s");
+        var host = new Host();
+        int submits = 0;
+        form.AddEventListener("submit", _ => submits++);
+        form.Remove();
+        Click(s, host);
+        Assert.Equal(0, submits);
+        Assert.Empty(host.Log);
+    }
+
+    [Theory]
+    [InlineData("before-submit", 1)]
+    [InlineData("submit", 1)]
+    public void A_form_removed_during_the_submission_is_not_submitted(string when, int expectedEvents)
+    {
+        MutableDocument d = EV.Doc("<form id=f><button id=s>x</button></form>");
+        MutableNode form = EV.In(d, "f");
+        var host = new Host();
+        int submits = 0;
+        if (when == "before-submit")
+        {
+            host.OnBeforeSubmit = () => form.Remove();
+        }
+
+        form.AddEventListener("submit", _ =>
+        {
+            submits++;
+            if (when == "submit")
+            {
+                form.Remove();
+            }
+        });
+        Click(EV.In(d, "s"), host);
+        Assert.Equal(expectedEvents, submits);
+        EV.Is(host.Log, "before-submit");
+    }
+
+    [Fact]
+    public void A_form_outside_the_document_is_still_reset()
+    {
+        MutableDocument d = EV.Doc("<form id=f><button id=s type=reset>x</button></form>");
+        MutableNode s = EV.In(d, "s");
+        var host = new Host();
+        EV.In(d, "f").Remove();
+        Click(s, host);
+        EV.Is(host.Log, "reset:f");
+    }
+
+    // Who releases the element that is about to get focus: the hook for the old element, or one of its listeners.
+    [Theory]
+    [InlineData("hook", FocusEventOrder.Standard)]
+    [InlineData("blur", FocusEventOrder.Standard)]
+    [InlineData("focusout", FocusEventOrder.Standard)]
+    [InlineData("hook", FocusEventOrder.FocusInOutAfter)]
+    [InlineData("blur", FocusEventOrder.FocusInOutAfter)]
+    public void A_focus_update_stops_when_the_new_element_is_released(string when, FocusEventOrder order)
+    {
+        MutableDocument d = EV.Doc("<input id=a><input id=b>");
+        MutableNode a = EV.In(d, "a"), b = EV.In(d, "b");
+        var host = new Host();
+        Assert.True(Focus.FocusElement(a, hooks: host));
+        var seen = new List<string>();
+        foreach (string type in new[] { "blur", "focusout" })
+        {
+            a.AddEventListener(type, e =>
+            {
+                seen.Add(e.Type);
+                if (e.Type == when)
+                {
+                    Take(b, release: true);
+                }
+            });
+        }
+
+        host.OnFocusChanged = (old, _) =>
+        {
+            if (when == "hook" && !old.IsNull)
+            {
+                Take(b, release: true);
+            }
+        };
+
+        Assert.False(Focus.FocusElementInOrder(b, order, hooks: host));
+        Assert.True(Focus.FocusedElement(d).IsNull);
+        EV.Is(seen, "blur", "focusout");
+        Assert.Empty(host.Errors);
     }
 
     private sealed class Registered(Action? pre, List<string> log) : ActivationBehavior

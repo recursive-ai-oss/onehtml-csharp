@@ -41,7 +41,8 @@ public class EventHostHooks
     /// <summary>
     /// A form is about to be submitted by a submit button (HTML 4.10.21.3 "submit", before the <c>submit</c> event). The host runs interactive constraint
     /// validation here, and returns false to stop the submission: then no <c>submit</c> event is dispatched and <see cref="SubmitForm"/> is not called.
-    /// The default returns true.
+    /// The default returns true. A form that is not connected is not submitted at all, so this is not called for it, and
+    /// <see cref="SubmitForm"/> is not called for a form a <c>submit</c> listener disconnected.
     /// </summary>
     /// <param name="form">The form element.</param>
     /// <param name="submitter">The button that caused it.</param>

@@ -189,7 +189,8 @@ internal static class BuiltInActivation
     private static void SubmitFormOf(MutableNode control, MutableNode submitter, bool trusted, EventHostHooks hooks)
     {
         MutableNode form = FormOwner(control);
-        if (form.IsNull)
+        // HTML 4.10.21.3 "submit": a form that "cannot navigate" (here: is not connected) is not submitted and gets no events.
+        if (form.IsNull || !form.IsConnected)
         {
             return;
         }
@@ -202,7 +203,8 @@ internal static class BuiltInActivation
         }
 
         var ev = new SubmitEvent("submit", bubbles: true, cancelable: true) { Submitter = submitter, IsTrusted = trusted };
-        if (EventDispatcher.Dispatch(form, ev, hooks) && !form.IsStale && !submitter.IsStale)
+        // "Cannot navigate" is checked again: a submit listener may have taken the form out.
+        if (EventDispatcher.Dispatch(form, ev, hooks) && !form.IsStale && form.IsConnected && !submitter.IsStale)
         {
             hooks.SubmitForm(form, submitter);
         }

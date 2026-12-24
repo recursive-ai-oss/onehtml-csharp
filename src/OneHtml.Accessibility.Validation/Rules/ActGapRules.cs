@@ -473,6 +473,7 @@ internal sealed class HeadingDescriptiveRule : AriaRule
     public override void Evaluate(CheckContext context, RuleReporter reporter)
     {
         int counter = 0;
+        string? last = null;
         foreach (AxNode n in context.Tree.Nodes)
         {
             if ((++counter & 255) == 0)
@@ -481,11 +482,55 @@ internal sealed class HeadingDescriptiveRule : AriaRule
             }
 
             if (n.Kind == AxNodeKind.Element && n.AriaRole is { Name: "heading" } && TextSupport.IsDrawn(context, n.DomNode, context.Styles.GetStyle(n.DomNode))
-                && !(NameSupport.IsEmptyText(n.Name.Value) && NameSupport.IsEmptyText(n.DomNode.TextContent ?? string.Empty)))
+                && !(NameSupport.IsEmptyText(n.Name.Value) && IsBlankInside(n.DomNode)))
             {
-                string text = NameSupport.IsEmptyText(n.Name.Value) ? n.DomNode.TextContent ?? string.Empty : n.Name.Value;
+                string text = n.Name.Value;
+                if (NameSupport.IsEmptyText(text))
+                {
+                    // Nested headings without names all hold the same text: one string for each run of equal ones.
+                    text = TextInside(n.DomNode);
+                    text = text == last ? last : last = text;
+                }
+
                 reporter.NeedsReview(n.DomNode, "Check that the heading describes the topic or purpose of its section.", [new Finding(null, text, "The heading text.")]);
             }
         }
+    }
+
+    // As much of the text content as a finding shows: the headings of a page may each hold nearly all of it.
+    private const int MostText = 65536;
+
+    private static bool IsBlankInside(Node element)
+    {
+        for (Node d = element.NextInDocumentOrder(element); !d.IsNull; d = d.NextInDocumentOrder(element))
+        {
+            if (d.Kind == NodeKind.Text)
+            {
+                foreach (char c in d.Data)
+                {
+                    if (!char.IsWhiteSpace(c))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static string TextInside(Node element)
+    {
+        var text = new System.Text.StringBuilder();
+        for (Node d = element.NextInDocumentOrder(element); !d.IsNull && text.Length < MostText; d = d.NextInDocumentOrder(element))
+        {
+            if (d.Kind == NodeKind.Text)
+            {
+                ReadOnlySpan<char> data = d.Data;
+                text.Append(data[..Math.Min(data.Length, MostText - text.Length)]);
+            }
+        }
+
+        return text.ToString();
     }
 }

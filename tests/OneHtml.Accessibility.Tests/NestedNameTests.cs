@@ -15,7 +15,7 @@ public sealed class NestedNameTests
     // hundreds of megabytes here, and minutes at four times the depth.
     [Theory]
     [InlineData(10_000)]
-    [InlineData(200_000)]
+    [InlineData(30_000)]
     public void Deeply_nested_headings_do_not_copy_their_text_over_and_over(int textLength)
     {
         const int depth = 1000;

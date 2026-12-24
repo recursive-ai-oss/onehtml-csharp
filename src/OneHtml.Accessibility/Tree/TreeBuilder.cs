@@ -154,7 +154,7 @@ internal sealed partial class TreeBuilder
             FormState = formState,
             HasAccessibleName = n =>
             {
-                probeNames ??= new NameComputer(_doc, _styles, _hidden, RoleComputer.Compute(_doc, new RoleOptions { FormState = formState }, _ct), _owns, _opt, counters, _ct);
+                probeNames ??= new NameComputer(_doc, _styles, _hidden, RoleComputer.Compute(_doc, new RoleOptions { FormState = formState }, _ct), _owns, _opt, counters, _ct) { HoldsNames = false };
                 return !probeNames.ComputeName(n).IsEmpty;
             },
         }, _ct);
@@ -2089,10 +2089,11 @@ internal sealed partial class TreeBuilder
             }
         }
 
+        _tree.NameLength = _names.TotalLength;
         if (_names.LimitReached)
         {
             _tree.LimitReached = true;
-            _diags.Add(new AxDiagnostic(AxDiagnosticKind.LimitExceeded, _doc.Root, null, null, "The name computation work limit was reached; some names are incomplete."));
+            _diags.Add(new AxDiagnostic(AxDiagnosticKind.LimitExceeded, _doc.Root, null, null, "A limit on name computation was reached; some names are incomplete."));
         }
 
         var all = new List<AxDiagnostic>();

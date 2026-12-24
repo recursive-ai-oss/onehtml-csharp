@@ -32,6 +32,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Tables with many or wide column and row spans no longer take minutes or run out of memory in the accessibility tree, the reading view,
   navigation lists and the table rules. Results are unchanged.
 - An `aria-colindex` of 2147483647 with a column span no longer throws from `AccessibilityTree.Build`.
+- Pages that name many elements from the same text (many references to one element, buttons nested in buttons) cost seconds and
+  gigabytes. The default of `AccessibilityOptions.MaxNameWork` is now 4,194,304, or 16 for each node of the document where that is more
+  (it was 32,000,000), and it also counts a unit for each 64 characters of name text put together; a value a caller sets is used as it
+  is. The names and descriptions of one tree are now limited to 33,554,432 characters in all. Past either limit names are cut short or
+  left empty and `LimitReached` is true. No page of a test set of 18,000 comes within a tenth of either.
+- The `heading-descriptive` rule quotes at most 65,536 characters of the text of a heading that has no name; on many nested headings
+  without names it took gigabytes.
 - The accessibility tree and `PageOutline` no longer take minutes on deeply nested elements that are named from their contents, such as
   headings inside headings. Names are unchanged; equal long names now share one string.
 - A declaration that gives a length property a number without a unit (`width: 3`) in a standards document, or a value `width`, `height`,

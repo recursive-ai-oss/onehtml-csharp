@@ -101,7 +101,9 @@ throw. What honest pages get is unchanged; the bounds named here are far above a
   Repeated `<html>` and `<body>` start tags no longer copy all the element's attributes for each tag; an element merged from several tags is
   held to `MaxAttributesPerTag` (1,024), and a page that goes over it is refused with `HtmlLimitExceededException`, as one oversized tag is.
 - `DocumentStyles.ComputeAll` looks at its cancellation token inside the work for one element too, so a caller's deadline holds on a page
-  built to be slow. Tens of thousands of rules that each match every element still take minutes at 1 MB; use the token there.
+  built to be slow. Thousands of rules that are each expensive to test against every element, whether or not they match, still take
+  minutes at 1 MB: rules that match everything, `~` over long lists of siblings, `:has()` and `@container` on very deep pages. Use the
+  token there.
 - **Exceptions and hangs a page could cause:** `GetPseudoStyle` threw `IndexOutOfRangeException` for a rule such as
   `div:hover:is(.a, ::nope)::before`, and `AccessibilityTree.Build` threw for an `aria-colindex` of 2147483647 with a column span.
   A script that moved an `option` or another node around a `selectedcontent` element could break its list of children, and removing them

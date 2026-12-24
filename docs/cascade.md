@@ -699,7 +699,8 @@ the new parent style. It is cascaded in full when the sheets were gathered again
 `@container` rules or with `@keyframes` in a shadow tree; when its old or new parent has another writing
 mode or direction; when the element writes `writing-mode`, `direction` or `text-orientation` with `var()`; when its old style reads `cq` units or `env()`; when it is an `a` or `area` element and a `body` element has a
 `link` attribute; when an `@container` rule asks a `style()` query or compares a size with a function such as `var()`; and, with
-any `@container` rule, when a property other than a custom one changed on an ancestor. A change to custom properties near the
+any `@container` rule, when a property other than a custom one changed on an ancestor that is or was a query container, or on the
+root element (below any other element a size query answers as before). A change to custom properties near the
 root therefore costs far less than a full cascade, although every element below still gets a new style and is listed in
 `RestyledElements`.
 
@@ -807,16 +808,20 @@ Only the elements so reached that have the subject's id, class, type or attribut
 those selectors alone; an element whose matches differ is recomputed. A change of the `class` attribute uses the classes
 added and removed, and the selectors that read the attribute itself (`[class^=icon-]`); `:link` reads `href`; text that
 makes an element `:empty`, or stop being so, is a change of that pseudo-class. Pseudo-classes that read form state,
-`:lang()` and `:dir()` are followed the same way from the elements whose state the changed attribute can reach, and not at
-all for attributes none of them reads (`class`, `style`, `data-*`, `aria-*`, links and sizes). A selector with a host form,
-`::slotted()`, `::part()` or `:has-slotted()` is compared for every element. Other combinators stay inside one node tree, so
-the reach is the same in a document with shadow roots, except that the state pseudo-classes are compared for every element
-there.
+`:lang()` and `:dir()` are followed the same way from the elements whose state the changed attribute can reach, and only for the
+attributes one of them reads (`checked`, `contenteditable`, `dir`, `disabled`, `form`, `hidden`, `id`, `is`, `lang`, `xml:lang`,
+`max`, `maxlength`, `min`, `minlength`, `multiple`, `name`, `open`, `pattern`, `placeholder`, `readonly`, `required`, `selected`,
+`size`, `step`, `type`, `value`, `high`, `low`, `optimum`, and `content` and `http-equiv` of a `meta`). For most of them that is
+the element, what is below it (shadow trees included) and its ancestors; for the others, and on a `select`, `option`, `form` or radio
+button, every element. A change of custom element state or custom states is followed by `:state()` and `:defined` from that element
+alone, and by the other state pseudo-classes only for a form-associated element. A selector with a host form, `::slotted()`,
+`::part()` or `:has-slotted()` is compared for every element. Other combinators stay inside one node tree, so the reach is the same
+in a document with shadow roots.
 
-Those pseudo-classes also read what an element holds, so an insert, removal, move or text change follows them too: for every
-element when a form control (or a custom element, which may be form-associated) came, went or moved, or the text of a
-`textarea`, `select`, `option` or `output` changed; and under an element with an automatic direction (`dir=auto`, `bdi`) when
-text or children below it changed.
+Those pseudo-classes also read what an element holds, so an insert, removal, move or text change follows them too: from every
+form control (form-associated custom elements included) when a control came, went or moved, or the text of a `textarea`, `select`,
+`option` or `output` changed; under an element with an automatic direction (`dir=auto`, `bdi`) when text or children below it
+changed; and for every element when there is such an element in a document with shadow roots.
 
 With a `:has()` rule, a change of tree shape is followed the same way: from the anchors above (and beside) what changed,
 along the combinators that follow the `:has()`.
@@ -939,7 +944,7 @@ reads what it computed. A `DocumentStyles` whose `ComputeAll` was cancelled stay
 There is no layout, so the caller measures the containers and hands the sizes in (CSS Conditional 5 section 5, CSS Containment 3).
 
 - **API.** `ContainerSizes.Create`/`With`/`Without` build an immutable table of `ContainerSize(Width, Height)` in CSS pixels, the content box, physical axes. `StyleContext.WithContainerSizes` attaches it; `DocumentStyles.Create(doc, context)` evaluates `@container` rules and container units under it.
-- **Loop.** Lay out with the current styles, measure the containers, `WithContainerSizes`, `DocumentStyles.WithContext`, and lay out again until the sizes settle. `WithContext` recomputes only the flat-tree descendants of containers whose size was added, removed or changed, and the result equals a fresh full compute. `Rebind` carries the sizes to an edited document. `LiveDocumentStyles` uses the sizes of its starting context only.
+- **Loop.** Lay out with the current styles, measure the containers, `WithContainerSizes`, `DocumentStyles.WithContext`, and lay out again until the sizes settle. `WithContext` looks only at the flat-tree descendants of containers whose size was added, removed or changed: those a rule inside `@container` selects, and those whose style holds a container unit, are computed again, and what is below them takes on what it inherits. The result equals a fresh full compute. While the context equals that of the last call with container sizes, that call's view is returned. `Rebind` carries the sizes to an edited document. `LiveDocumentStyles` uses the sizes of its starting context only.
 - **Unknown.** A container with no entry has an unknown size. A query that needs it is unknown and its rules do not apply (not even through `not`). The same holds for an unknown feature, a general-enclosed block and `scroll-state()`. With no eligible container at all the query is also unknown.
 - **Container selection.** The nearest flat-tree ancestor (a pseudo-element's own originating element included) whose `container-type` is eligible for every feature in the query and whose name matches, if one is given. Names are not scoped to a tree. `inline-size` containers answer only the inline axis (`width`/`inline-size` in horizontal writing modes, `height`/`block-size` in vertical ones); `size` answers both.
 - **Features.** `width`, `height`, `inline-size`, `block-size`, `aspect-ratio`, `orientation`, as plain, `min-`/`max-` and range forms. `em`/`rem` and `var()` in a size value resolve against the container, per container.

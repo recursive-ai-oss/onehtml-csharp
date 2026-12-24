@@ -227,6 +227,9 @@ public sealed class LiveDocumentStyles
     private readonly int[] _withinStamp;
     private readonly int[] _affectedStamp;
     private readonly int[] _queuedStamp;
+
+    // Under container rules: the elements below which a container query can answer differently, by the style replaced there or above.
+    private int[]? _queriesStamp;
     // With shadow roots the two walks of TestBelow meet most elements twice; each is matched once per anchor.
     private readonly int[] _testedStamp;
     private int _reach;
@@ -1530,6 +1533,11 @@ public sealed class LiveDocumentStyles
             Array.Clear(_withinStamp);
             Array.Clear(_affectedStamp);
             Array.Clear(_queuedStamp);
+            if (_queriesStamp is not null)
+            {
+                Array.Clear(_queriesStamp);
+            }
+
             _epoch = 1;
         }
     }
@@ -1979,8 +1987,12 @@ public sealed class LiveDocumentStyles
             int p = _flat ? _doc.Shadow.FlatParent(_a, idx) : _a.Parent[idx];
             ComputedStyle? parent = p >= 0 && _a.Kind[p] == (byte)NodeKind.Element ? _styles[p] : null;
             // An element no rule match moved for only inherits something new: its winning declarations are the ones it has, so the
-            // cascade is not run again, the shared style for them under the new parent is looked up.
-            ComputedStyle? fresh = _affectedStamp[idx] != _epoch && parent is not null && !_engine.Db.HasContainerRules && _styles[idx] is { } before ? _engine.Reparent(before, parent, _cur) : null;
+            // cascade is not run again, the shared style for them under the new parent is looked up. Where a container query above can
+            // answer differently, its rules are matched again.
+            RuleDatabase db = _engine.Db;
+            bool queries = db.HasContainerRules && (db.HasContainerCustomReaders || (_queriesStamp is not null && p >= 0 && _queriesStamp[p] == _epoch));
+            ComputedStyle? old = _styles[idx];
+            ComputedStyle? fresh = _affectedStamp[idx] != _epoch && parent is not null && !queries && old is not null ? _engine.Reparent(old, parent, _cur) : null;
             if (fresh is null)
             {
                 fresh = _engine.Compute(new Node(_doc, idx), parent, _cur, _staticMatches);
@@ -1995,6 +2007,11 @@ public sealed class LiveDocumentStyles
             if (fresh.UsesEnvironment && _styles[idx] is { } kept && ReferenceEquals(kept.Parent, parent) && fresh.FastValueEquals(kept))
             {
                 continue;
+            }
+
+            if (db.HasContainerRules && (queries || old is null || DocumentStyles.MovesContainerQueries(old, fresh, p < 0 || _a.Kind[p] != (byte)NodeKind.Element)))
+            {
+                (_queriesStamp ??= new int[_queuedStamp.Length])[idx] = _epoch;
             }
 
             _styles[idx] = fresh;

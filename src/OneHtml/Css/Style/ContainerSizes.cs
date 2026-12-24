@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using RecursiveAI.OneHtml.Dom;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -168,6 +169,9 @@ public sealed class ContainerSizes
             }
         }
     }
+
+    internal static bool Same(ContainerSizes a, ContainerSizes b) =>
+        ReferenceEquals(a, b) || (ReferenceEquals(a._document, b._document) && a._sizes.Count == b._sizes.Count && !a._sizes.Except(b._sizes).Any());
 
     private static void Check(Node element, ContainerSize size, ref Document? doc)
     {

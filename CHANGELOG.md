@@ -52,6 +52,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   before keeps its style object. Before, appending to `body` could then list and restyle everything below it.
 - A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
   they stayed and applied again when the element was put back. `MoveBefore` keeps them.
+- Restyles and live state changes on pages with `@container` rules keep inherited styles without matching again, unless a query container
+  or the root element changed above.
+- A restyle after a change of an attribute that no state pseudo-class reads no longer compares every element against the state rules, and
+  `value` and similar changes stay near their element on pages with shadow roots too.
+- `DocumentStyles.WithContext` with other container sizes computes only the elements a rule inside `@container` selects and those that use
+  container units, not everything below the containers, and returns the same view while the context does not change.
 
 ### Fixed
 

@@ -41,6 +41,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `value` and similar changes stay near their element on pages with shadow roots too.
 - A change below a `:has()` anchor looks only at anchors that the argument's combinators and the anchor's own id, class or type allow:
   under `.row:has(> .on) span`, a class change no longer matches the whole document.
+- A restyle cascades each inserted element once, not twice.
 - `DocumentStyles.WithContext` with other container sizes computes only the elements a rule inside `@container` selects and those that use
   container units, not everything below the containers, and returns the same view while the context does not change.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.

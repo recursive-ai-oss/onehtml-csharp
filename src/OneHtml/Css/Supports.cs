@@ -342,12 +342,16 @@ public static class DeclarationSupport
             return true;
         }
 
-        if ((strict ? ValueGrammar.PropertyDefinition(definedFor.Name) : ValueGrammar.ParseTimeDefinition(definedFor.Name)) is { } definition)
+        // Chrome 156 takes the three-part positions of background-position under -webkit-mask-position, and not under mask-position.
+        string? written = info.Name == "-webkit-mask-position" ? "[ <position> | [ center | [ left | right ] <length-percentage>? ] && [ center | [ top | bottom ] <length-percentage>? ] ]#"
+            : strict ? ValueGrammar.PropertyDefinition(definedFor.Name) : ValueGrammar.ParseTimeDefinition(definedFor.Name);
+        if (written is { } definition)
         {
             switch (ValueGrammar.Validate(definition, r, 0))
             {
+                // The math types do not follow progress() inside calc(): such a value is kept, as Chrome 156 keeps it.
                 case ValueGrammar.Outcome.NoMatch:
-                    return false;
+                    return ValueGrammar.IsJudgedForQuirks(definedFor.Name) && ContainsProgress(r);
                 case ValueGrammar.Outcome.Match:
                     return true;
             }
@@ -419,6 +423,19 @@ public static class DeclarationSupport
     private const string ContentDistribution = "space-between | space-around | space-evenly | stretch";
     private const string Baseline = "[ first | last ]? baseline";
     private const string Overflow = "[ unsafe | safe ]";
+
+    private static bool ContainsProgress(TokenRange r)
+    {
+        for (int i = r.From; i < r.To; i++)
+        {
+            if (r.IsFunction(i, "progress"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     // The usual values of the properties judged in full for the unitless length quirk (a zero, a length, a percentage, a
     // common keyword), accepted without running the grammar, so that a cascade allocates no more for them.

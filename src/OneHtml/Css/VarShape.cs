@@ -57,12 +57,14 @@ internal sealed class VarShape
     {
         TokenRange r = TokenRange.Of(tokens).Trim();
         List<string>? names = null;
+        HashSet<string>? seen = null;
         for (int i = r.From; i < r.To; i++)
         {
             if (r.IsFunction(i, "var") && VarSubstitution.TryReferenceName(r, i, out string? name, out _, out _) && name is not null)
             {
                 names ??= [];
-                if (!names.Contains(name))
+                seen ??= new(StringComparer.Ordinal);
+                if (seen.Add(name))
                 {
                     names.Add(name);
                 }

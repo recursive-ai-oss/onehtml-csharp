@@ -53,7 +53,8 @@ internal static class AttrFunction
     /// and neither argument holds a bad token, a semicolon or a top-level <c>!</c>. What the arguments mean is decided at computed-value time.
     /// </summary>
     /// <param name="args">The tokens between the parentheses.</param>
-    public static bool IsValidSyntax(TokenRange args)
+    /// <param name="references">The indices of the <c>var()</c> and <c>env()</c> functions of a range that holds <paramref name="args"/>, in order.</param>
+    public static bool IsValidSyntax(TokenRange args, int[] references)
     {
         Split(args, out TokenRange first, out int fbFrom, out _);
         if (first.Trim().IsEmpty)
@@ -63,6 +64,7 @@ internal static class AttrFunction
 
         for (int i = args.From; i < args.To; i = args.Next(i))
         {
+            VarSubstitution.SyntaxSteps++;
             CssTokenKind k = args.Kind(i);
             if (k is CssTokenKind.BadString or CssTokenKind.BadUrl or CssTokenKind.Semicolon || args.IsDelim(i, '!'))
             {
@@ -71,13 +73,7 @@ internal static class AttrFunction
         }
 
         // With nothing in the first argument that a var() could still change, it must read as <attr-name> <attr-type>? now, and a type() must hold a syntax.
-        bool substituted = false;
-        for (int i = first.From; i < first.To; i++)
-        {
-            substituted |= first.IsFunction(i, "var") || first.IsFunction(i, "env");
-        }
-
-        if (!substituted)
+        if (!VarSubstitution.AnyIn(references, first.From, first.To))
         {
             if (!TryParseSpec(first, out AttrSpec spec) || (spec.Type == AttrTypeKind.Syntax && !RegisteredProperty.IsAttrSyntax(spec.Syntax!)))
             {

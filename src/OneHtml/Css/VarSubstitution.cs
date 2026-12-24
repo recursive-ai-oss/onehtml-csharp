@@ -243,6 +243,10 @@ public static class VarSubstitution
         return false;
     }
 
+    // The tokens the syntax checks have read on this thread. Tests hold it to a multiple of the value's length.
+    [ThreadStatic]
+    internal static long SyntaxSteps;
+
     /// <summary>
     /// True when every <c>var()</c> in the value, at any depth, is well formed at parse time (CSS Variables 2 <c>var()</c>
     /// grammar). The first argument is a free-form production: one or more tokens, or a single <c>{}</c> block with
@@ -255,9 +259,14 @@ public static class VarSubstitution
     public static bool IsValidSyntax(ComponentValueList value)
     {
         TokenRange r = TokenRange.Of(value);
+
+        // Functions hold each other, so what a check needs from a whole argument is found once for the value, not per function.
+        int[]? bad = null;
+        int[]? references = null;
+        SyntaxSteps += r.To - r.From;
         for (int i = r.From; i < r.To; i++)
         {
-            if (r.IsFunction(i, "var") && !IsValidVarFunction(r.Inner(i)))
+            if (r.IsFunction(i, "var") && !IsValidVarFunction(r.Inner(i), bad ??= BadTokens(r)))
             {
                 return false;
             }
@@ -267,7 +276,7 @@ public static class VarSubstitution
                 return false;
             }
 
-            if (r.IsFunction(i, "attr") && !AttrFunction.IsValidSyntax(r.Inner(i)))
+            if (r.IsFunction(i, "attr") && !AttrFunction.IsValidSyntax(r.Inner(i), references ??= References(r)))
             {
                 return false;
             }
@@ -278,6 +287,44 @@ public static class VarSubstitution
 
     /// <summary>True when the value has a <c>var()</c>, <c>env()</c> or <c>attr()</c>: text known only at computed-value time, so the declaration waits for substitution.</summary>
     internal static bool ContainsSubstitution(ComponentValueList value) => ContainsVar(value) || AttrFunction.ContainsAttr(value);
+
+    // The indices of the bad strings and URLs of a range, in order.
+    private static int[] BadTokens(TokenRange r)
+    {
+        List<int>? found = null;
+        for (int i = r.From; i < r.To; i++)
+        {
+            if (r.Kind(i) is CssTokenKind.BadString or CssTokenKind.BadUrl)
+            {
+                (found ??= []).Add(i);
+            }
+        }
+
+        return found is null ? [] : [.. found];
+    }
+
+    // The indices of the var() and env() functions of a range, in order.
+    private static int[] References(TokenRange r)
+    {
+        List<int>? found = null;
+        for (int i = r.From; i < r.To; i++)
+        {
+            if (r.IsFunction(i, "var") || r.IsFunction(i, "env"))
+            {
+                (found ??= []).Add(i);
+            }
+        }
+
+        return found is null ? [] : [.. found];
+    }
+
+    // Whether the sorted indices have one in [from, to).
+    internal static bool AnyIn(int[] sorted, int from, int to)
+    {
+        int at = Array.BinarySearch(sorted, from);
+        at = at < 0 ? ~at : at;
+        return at < sorted.Length && sorted[at] < to;
+    }
 
     private static bool IsValidEnvFunction(TokenRange args) => TryEnvReference(args, out _, out _, out _, out _);
 
@@ -321,6 +368,7 @@ public static class VarSubstitution
         fallbackTo = args.To;
         for (int k = fallbackFrom; k < fallbackTo; k = args.Next(k))
         {
+            SyntaxSteps++;
             if (args.Kind(k) is CssTokenKind.BadString or CssTokenKind.BadUrl or CssTokenKind.Semicolon || args.IsDelim(k, '!'))
             {
                 return false;
@@ -330,7 +378,7 @@ public static class VarSubstitution
         return true;
     }
 
-    private static bool IsValidVarFunction(TokenRange args)
+    private static bool IsValidVarFunction(TokenRange args, int[] bad)
     {
         // Split the name argument from the fallback at the first top-level comma.
         int i = args.SkipWs(args.From);
@@ -340,6 +388,7 @@ public static class VarSubstitution
         bool bareToken = false;
         while (i < args.To && args.Kind(i) != CssTokenKind.Comma)
         {
+            SyntaxSteps++;
             CssTokenKind k = args.Kind(i);
             if (k is CssTokenKind.BadString or CssTokenKind.BadUrl or CssTokenKind.Semicolon)
             {
@@ -371,17 +420,16 @@ public static class VarSubstitution
             return false;
         }
 
-        for (int j = i; j < args.To; j++)
+        // No bad string or URL after the name, at any depth.
+        if (AnyIn(bad, i, args.To))
         {
-            if (args.Kind(j) is CssTokenKind.BadString or CssTokenKind.BadUrl)
-            {
-                return false;
-            }
+            return false;
         }
 
         // The fallback is a <declaration-value>: no top-level "!" or ";" (CSS Syntax 3 §5.4.7).
         for (int j = i < args.To ? args.Next(i) : i; j < args.To; j = args.Next(j))
         {
+            SyntaxSteps++;
             if (args.Kind(j) == CssTokenKind.Semicolon || args.IsDelim(j, '!'))
             {
                 return false;
@@ -443,30 +491,26 @@ public static class VarSubstitution
             edges[i] = [];
             hard[i] = [];
             TokenRange r = TokenRange.Of(specified[names[i]]);
-            List<(int From, int To)>? soft = null;
+            // +1 where an attr() fallback starts and -1 where it ends; the sum up to a token says how many hold it.
+            int[]? soft = null;
+            int inFallbacks = 0;
             for (int k = r.From; k < r.To; k++)
             {
+                inFallbacks += soft is null ? 0 : soft[k - r.From];
                 if (r.IsFunction(k, "attr"))
                 {
                     AttrFunction.Split(r.Inner(k), out _, out int fb, out int ft);
                     if (fb >= 0)
                     {
-                        (soft ??= []).Add((fb, ft));
+                        soft ??= new int[r.To - r.From + 1];
+                        soft[fb - r.From]++;
+                        soft[ft - r.From]--;
                     }
                 }
                 else if (r.IsFunction(k, "var") && TryReferenceName(r, k, out string? target, out _, out _) && index.TryGetValue(target!, out int t))
                 {
                     edges[i].Add(t);
-                    bool inFallback = false;
-                    if (soft is not null)
-                    {
-                        foreach ((int a, int b) in soft)
-                        {
-                            inFallback |= k >= a && k < b;
-                        }
-                    }
-
-                    if (!inFallback)
+                    if (inFallbacks == 0)
                     {
                         hard[i].Add(t);
                     }

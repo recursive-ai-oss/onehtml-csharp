@@ -210,11 +210,23 @@ internal sealed class MqNode
 {
     public MqKind Kind;
     public bool InParens;
-    public string Text = string.Empty;       // General: the source; Feature: the canonical text
+    private string? _text;
+    private (TokenRange Range, int From, int To)? _source;
     public MqFeature? Feature;
     public Func<bool>? Leaf;                 // a leaf evaluated by a callback (@supports)
     public object? Tag;                      // what a container query keeps on a leaf: what it needs from the container, or text to resolve per container
     public List<MqNode> Children = [];
+
+    /// <summary>General: the source; Feature: the canonical text.</summary>
+    public string Text
+    {
+        get => _text ??= _source is var (r, from, to) ? MediaQueryParser.RawOf(r, from, to) : string.Empty;
+        set => _text = value;
+    }
+
+    // A block that is not a condition, written as its source only when something asks: such blocks nest, one General around
+    // the next, and only the outermost is ever written.
+    public static MqNode Enclosed(TokenRange r, int from, int to) => new() { Kind = MqKind.General, _source = (r, from, to) };
 }
 
 internal enum MqValueKind : byte
@@ -448,7 +460,8 @@ internal static class MediaQueryParser
         public bool ExpectItem = true;
         public bool Failed;
         public bool Nested;
-        public string Raw = string.Empty;
+        public int Open;          // a nested block: its opening token and the index past it, in the parent's range
+        public int Close;
         public bool AllowOr = true;
     }
 
@@ -478,7 +491,7 @@ internal static class MediaQueryParser
                     // Media Queries 4 §3.4: a block that is not a valid condition is a <general-enclosed>, kept as written. A
                     // single general-enclosed inside parentheses must keep those parentheses too: written without them its
                     // text can be something else (a stray closer or a leftover token after a group is no longer enclosed).
-                    node = new MqNode { Kind = MqKind.General, Text = f.Raw };
+                    node = MqNode.Enclosed(parent.R, f.Open, f.Close);
                 }
 
                 node.InParens = true;
@@ -504,14 +517,15 @@ internal static class MediaQueryParser
                     int close = r.Close(i);
                     f.Pos = Math.Min(close + 1, r.To);
                     TokenRange inner = r.Sub(i + 1, close);
-                    string raw = RawOf(r, i, f.Pos);
                     int first = inner.SkipWs(inner.From);
                     if (first < inner.To && (inner.Kind(first) is CssTokenKind.LeftParen or CssTokenKind.Function || inner.IsIdent(first, "not")))
                     {
-                        stack.Push(new Frame { R = inner, Pos = inner.From, Nested = true, Raw = raw });
+                        stack.Push(new Frame { R = inner, Pos = inner.From, Nested = true, Open = i, Close = f.Pos });
                         continue;
                     }
 
+                    // Leaves do not nest, so their texts add up to no more than the condition's.
+                    string raw = RawOf(r, i, f.Pos);
                     f.Items.Add(leaf is null ? ParseFeature(inner, raw) : leaf(inner, raw));
                     f.ExpectItem = false;
                     continue;

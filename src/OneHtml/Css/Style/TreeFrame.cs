@@ -5,6 +5,29 @@ using RecursiveAI.OneHtml.Dom;
 namespace RecursiveAI.OneHtml.Css;
 
 /// <summary>
+/// Which rules each shadow tree of one document reads: rules are filed by scope number (see <see cref="RuleDatabase.ScopeOfTree"/>), which
+/// several trees can share.
+/// </summary>
+internal sealed class ScopeMap(TreeFrame frame, RuleDatabase db)
+{
+    /// <summary>The scope of the tree rooted at the shadow root <paramref name="root"/>.</summary>
+    public int Of(int root) => db.ScopeOf(frame.KeyOf(root));
+
+    /// <summary>Adds the root of every tree of one of the scopes.</summary>
+    public void AddRoots(HashSet<int> scopes, HashSet<int> into)
+    {
+        int[] roots = frame.RootOfKey;
+        for (int key = 0; key < roots.Length; key++)
+        {
+            if (roots[key] >= 0 && scopes.Contains(db.ScopeOf(key)))
+            {
+                into.Add(roots[key]);
+            }
+        }
+    }
+}
+
+/// <summary>
 /// Where the shadow trees of a rule database are in one document. A database names a shadow tree by its root's arena index in the document it was
 /// gathered from (the tree's key). A later document with the same trees and sheets keeps the database, and this maps its root indices to the keys.
 /// </summary>

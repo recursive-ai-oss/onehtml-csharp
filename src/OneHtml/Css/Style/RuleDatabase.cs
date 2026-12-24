@@ -697,6 +697,16 @@ internal sealed class RuleDatabase
 
     public int NextTreeId = 1;
 
+    // Shadow trees with equal style sheets share one set of rules, filed under one scope number: the number of the first such tree, kept while
+    // those sheets are in use. A tree that is not listed here reads the rules filed under its own number; scope 0 has none.
+    public readonly Dictionary<int, int> ScopeOfTree = [];
+    public readonly Dictionary<TreeSheets, int> ScopesBySheets = [];
+
+    // The tree a context rank belongs to.
+    public readonly Dictionary<int, int> TreeOfRank = [];
+
+    public int ScopeOf(int tree) => tree >= 0 && ScopeOfTree.TryGetValue(tree, out int scope) ? scope : tree;
+
     /// <summary>The parsed text of each <c>style</c> element, so equal texts are parsed once, also by the gather after this one.</summary>
     public readonly Dictionary<string, Stylesheet> ParsedSheets = new(StringComparer.Ordinal);
 
@@ -940,24 +950,13 @@ internal sealed class RuleDatabase
     {
         for (int s = scope, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
         {
-            if (_scopedCounterWinners.TryGetValue((s, name), out CounterStyleRule? r))
+            if (_scopedCounterWinners.TryGetValue((ScopeOf(s), name), out CounterStyleRule? r))
             {
                 return r;
             }
         }
 
         return _counterWinners.TryGetValue(name, out CounterStyleRule? d) ? d : null;
-    }
-
-    private int TreeDepth(int root)
-    {
-        int depth = 0;
-        for (int s = root, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
-        {
-            depth++;
-        }
-
-        return depth;
     }
 
     /// <summary>The effective rules of a tree: its own, then those of the trees around it that it does not shadow, in cascade order (origin, layer, source order).</summary>
@@ -981,11 +980,25 @@ internal sealed class RuleDatabase
             {
                 foreach (KeyValuePair<(int Root, string Name), CounterStyleRule> kv in _scopedCounterWinners)
                 {
-                    if (kv.Key.Root == chain[k])
+                    if (kv.Key.Root == ScopeOf(chain[k]))
                     {
                         byName[kv.Key.Name] = kv.Value;
                     }
                 }
+            }
+
+            // How far inside the trees around this one a rule's scope is: 0 for the document.
+            int Depth(int filed)
+            {
+                for (int k = 0; filed >= 0 && k < chain.Count; k++)
+                {
+                    if (ScopeOf(chain[k]) == filed)
+                    {
+                        return chain.Count - k;
+                    }
+                }
+
+                return 0;
             }
 
             // Cascade order: origin, then the outer trees before the inner ones (an inner tree's rule beats an outer one's), then layer, then source order.
@@ -994,7 +1007,7 @@ internal sealed class RuleDatabase
             {
                 CounterStyleEntry ex = x.Entry, ey = y.Entry;
                 int c = ex.Origin.CompareTo(ey.Origin);
-                c = c != 0 ? c : TreeDepth(ex.ScopeRoot).CompareTo(TreeDepth(ey.ScopeRoot));
+                c = c != 0 ? c : Depth(ex.ScopeRoot).CompareTo(Depth(ey.ScopeRoot));
                 c = c != 0 ? c : Layers.RankOf(ex.Layer).CompareTo(Layers.RankOf(ey.Layer));
                 return c != 0 ? c : ex.Order.CompareTo(ey.Order);
             });
@@ -1015,7 +1028,7 @@ internal sealed class RuleDatabase
     {
         for (int s = scope, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
         {
-            if (ScopedKeyframeWinners.TryGetValue((s, name), out rule))
+            if (ScopedKeyframeWinners.TryGetValue((ScopeOf(s), name), out rule))
             {
                 return true;
             }
@@ -1460,6 +1473,47 @@ internal sealed class RuleGatherer
         }
     }
 
+    // The limit is on distinct sheets: the same one applied again, by another element or shadow root, adds nothing to it.
+    private readonly HashSet<(Stylesheet, string?)> _counted = [];
+    private readonly HashSet<string> _countedUrls = new(StringComparer.Ordinal);
+
+    private bool Admit(Stylesheet sheet, string? url)
+    {
+        if (_counted.Contains((sheet, url)))
+        {
+            return true;
+        }
+
+        if (!CheckSheetLimit())
+        {
+            return false;
+        }
+
+        _counted.Add((sheet, url));
+        _sheetCount++;
+        if (url is not null)
+        {
+            _countedUrls.Add(url);
+        }
+
+        return true;
+    }
+
+    // What one source sheet has imported so far.
+    private int _sourceImports;
+
+    private bool CheckImportLimit()
+    {
+        if (!_limitReported)
+        {
+            _limitReported = true;
+            Report(StyleDiagnosticKind.LimitExceeded, "The number of style sheets exceeds the limit; the rest are ignored.");
+        }
+
+        NotReusable();
+        return false;
+    }
+
     private bool CheckSheetLimit()
     {
         if (_sheetCount >= _opts.MaxSheets)
@@ -1495,20 +1549,22 @@ internal sealed class RuleGatherer
         }
 
         // Style sources in shadow-including tree order (DOM 4.2.2.x, CSS Scoping 1 §3): a host's shadow tree comes before the host's children. Each tree's
-        // sheets get their own rank, layer namespace and scope; adopted sheets follow the tree's own sheets (CSSOM: adoptedStyleSheets come last).
+        // sheets get their own rank; adopted sheets follow the tree's own sheets (CSSOM: adoptedStyleSheets come last).
+        // They are all found before any is flattened, so that trees with equal sheets can share their rules.
         Arena a = _doc.Arena;
         var work = new Stack<(int Root, int Cur)>();
         int docRoot = _doc.Root.Index;
         work.Push((docRoot, docRoot));
         int nextRank = 0;
         int steps = 0;
+        _found = [];
         while (work.Count > 0)
         {
             (int root, int cur) = work.Pop();
             int i = Node.NextPreorder(a, cur, root);
             if (i < 0)
             {
-                EnterTree(root, docRoot);
+                _scopeRoot = root == docRoot ? -1 : root;
                 GatherAdopted(frames);
                 continue;
             }
@@ -1524,21 +1580,169 @@ internal sealed class RuleGatherer
                 continue;
             }
 
-            EnterTree(root, docRoot);
+            _scopeRoot = root == docRoot ? -1 : root;
             GatherSource(frames, new Node(_doc, i));
             int shadow = a.Aux[i];
             if (shadow >= 0 && a.Kind[shadow] == (byte)NodeKind.ShadowRoot)
             {
                 int id = _carriedIds.TryGetValue(shadow, out int kept) ? kept : _db.NextTreeId++;
                 _db.ContextRanks[id] = ++nextRank;
+                _db.TreeOfRank[nextRank] = id;
                 _db.TreeIds[shadow] = id;
                 _db.TreeRoots[id] = shadow;
                 _db.HasScopedRules = true;
+                int hostTree = Node.RootIndex(a, i);
+                _db.OuterScopes[id] = a.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? _db.TreeIds[hostTree] : -1;
                 work.Push((shadow, shadow));
             }
         }
 
+        List<FoundSheet> found = _found;
+        _found = null;
+        FlattenByScope(frames, found);
         EnterTree(docRoot, docRoot);
+    }
+
+    // A sheet a tree applies, before it is flattened; the root is -1 for the document tree.
+    private readonly record struct FoundSheet(int Root, Stylesheet Sheet, Node Owner, string? Url, bool Constructed);
+
+    private List<FoundSheet>? _found;
+
+    // Takes a sheet of the current tree: flattened at once in a document without shadow trees.
+    private void Source(Stack<Frame> frames, Stylesheet sheet, Node owner, string? url)
+    {
+        if (_found is { } found)
+        {
+            found.Add(new FoundSheet(_scopeRoot, sheet, owner, url, _constructed));
+        }
+        else
+        {
+            Run(frames, sheet, StyleOrigin.Author, owner, url, null);
+        }
+    }
+
+    private void FlattenByScope(Stack<Frame> frames, List<FoundSheet> found)
+    {
+        var byRoot = new Dictionary<int, List<int>>();
+        for (int i = 0; i < found.Count; i++)
+        {
+            if (found[i].Root >= 0)
+            {
+                if (!byRoot.TryGetValue(found[i].Root, out List<int>? list))
+                {
+                    byRoot[found[i].Root] = list = [];
+                }
+
+                list.Add(i);
+            }
+        }
+
+        // The sets of sheets in the order their first trees are met.
+        var groups = new Dictionary<TreeSheets, List<int>>();
+        var ordered = new List<(TreeSheets Sheets, List<int> Roots)>();
+        foreach ((int id, int root) in _db.TreeRoots)
+        {
+            if (!byRoot.TryGetValue(root, out List<int>? at))
+            {
+                _db.ScopeOfTree[id] = 0;
+                continue;
+            }
+
+            var key = new TreeSheets([.. at.ConvertAll(i => (found[i].Sheet, found[i].Url, found[i].Constructed))]);
+            if (!groups.TryGetValue(key, out List<int>? roots))
+            {
+                groups[key] = roots = [];
+                ordered.Add((key, roots));
+            }
+
+            roots.Add(root);
+        }
+
+        // Sheets that were in use keep their scope, so that their rules are taken over. A set that is new keeps the scope its first tree had,
+        // if no other set holds it: an edit of a sheet then changes the rules of a scope, and no tree moves.
+        var taken = new HashSet<int>();
+        foreach ((TreeSheets sheets, _) in ordered)
+        {
+            if (_before is not null && _before.ScopesBySheets.TryGetValue(sheets, out int scope) && taken.Add(scope))
+            {
+                _db.ScopesBySheets[sheets] = scope;
+            }
+        }
+
+        // The position in the found sheets whose flattening stands for each position.
+        int[] same = new int[found.Count];
+        for (int i = 0; i < same.Length; i++)
+        {
+            same[i] = i;
+        }
+
+        foreach ((TreeSheets sheets, List<int> roots) in ordered)
+        {
+            int first = _db.TreeIds[roots[0]];
+            if (!_db.ScopesBySheets.TryGetValue(sheets, out int scope))
+            {
+                scope = _before is not null && _before.TreeRoots.ContainsKey(first) && _before.ScopeOf(first) is > 0 and int had ? had : first;
+                if (!taken.Add(scope))
+                {
+                    scope = !taken.Contains(first) ? first : _db.NextTreeId++;
+                    taken.Add(scope);
+                }
+
+                _db.ScopesBySheets[sheets] = scope;
+            }
+
+            List<int> at = byRoot[roots[0]];
+            foreach (int root in roots)
+            {
+                int id = _db.TreeIds[root];
+                if (id != scope)
+                {
+                    _db.ScopeOfTree[id] = scope;
+                }
+
+                if (root != roots[0])
+                {
+                    List<int> own = byRoot[root];
+                    for (int k = 0; k < own.Count; k++)
+                    {
+                        same[own[k]] = at[k];
+                    }
+                }
+            }
+        }
+
+        int before = _db.Sheets.Count;
+        var ranges = new (int From, int To)[found.Count];
+        for (int i = 0; i < found.Count; i++)
+        {
+            if (same[i] != i)
+            {
+                continue;
+            }
+
+            FoundSheet f = found[i];
+            EnterTree(f.Root, -1);
+            int from = _db.Sheets.Count;
+            _constructed = f.Constructed;
+            Run(frames, f.Sheet, StyleOrigin.Author, f.Owner, f.Url, null);
+            _constructed = false;
+            ranges[i] = (from, _db.Sheets.Count);
+        }
+
+        // Every tree lists its sheets, whoever's rules it reads.
+        var listed = new List<StyleSheetInfo>(_db.Sheets.Count - before);
+        for (int i = 0; i < found.Count; i++)
+        {
+            (int from, int to) = ranges[same[i]];
+            for (int k = from; k < to; k++)
+            {
+                StyleSheetInfo info = _db.Sheets[k];
+                listed.Add(same[i] == i ? info : new StyleSheetInfo(info.Sheet, info.Origin, found[i].Owner, info.Url, info.IsImport));
+            }
+        }
+
+        _db.Sheets.RemoveRange(before, _db.Sheets.Count - before);
+        _db.Sheets.AddRange(listed);
     }
 
     private void EnterTree(int root, int docRoot)
@@ -1550,13 +1754,11 @@ internal sealed class RuleGatherer
         }
 
         _scopeRoot = root;
-        _scopeTree = _db.TreeIds[root];
-        int hostTree = Node.RootIndex(_doc.Arena, _doc.Arena.Aux[root]);
-        _db.OuterScopes[_scopeTree] = _doc.Arena.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? _db.TreeIds[hostTree] : -1;
-        if (!_scopeLayers.TryGetValue(root, out int layer))
+        _scopeTree = _db.ScopeOf(_db.TreeIds[root]);
+        if (!_scopeLayers.TryGetValue(_scopeTree, out int layer))
         {
-            layer = _db.Layers.CreateTree(LayerTree.RootOf(StyleOrigin.Author), _db.TreeIds[root], _opts.MaxLayers);
-            _scopeLayers[root] = layer;
+            layer = _db.Layers.CreateTree(LayerTree.RootOf(StyleOrigin.Author), _scopeTree, _opts.MaxLayers);
+            _scopeLayers[_scopeTree] = layer;
         }
 
         _scopeLayer = layer;
@@ -1598,7 +1800,7 @@ internal sealed class RuleGatherer
 
         foreach (ConstructedStyleSheet cs in sheets)
         {
-            if (cs is null || cs.Disabled || !CheckSheetLimit())
+            if (cs is null || cs.Disabled)
             {
                 continue;
             }
@@ -1620,7 +1822,7 @@ internal sealed class RuleGatherer
             }
 
             _constructed = true;
-            Run(frames, sheet, StyleOrigin.Author, default, null, null);
+            Source(frames, sheet, default, null);
             _constructed = false;
         }
     }
@@ -1650,7 +1852,7 @@ internal sealed class RuleGatherer
     {
         ElementSheet? set = null;
         _opts.ElementSheets?.TryGetValue(e, out set);
-        if (set is { Disabled: true } || !ElementApplies(e, false) || !CheckSheetLimit())
+        if (set is { Disabled: true } || !ElementApplies(e, false))
         {
             return;
         }
@@ -1669,7 +1871,7 @@ internal sealed class RuleGatherer
             return;
         }
 
-        Run(frames, sheet, StyleOrigin.Author, e, null, null);
+        Source(frames, sheet, e, null);
     }
 
     private void GatherLinkElement(Stack<Frame> frames, Node e)
@@ -1697,15 +1899,10 @@ internal sealed class RuleGatherer
         {
             // The host has the sheet for this link (it arrived, or was set through CSSOM): no resolver call, and a URL that cannot be
             // resolved only means relative references inside it have no base.
-            if (!CheckSheetLimit())
-            {
-                return;
-            }
-
             string? ownUrl = ResolveUrl(_baseUrl, href);
             try
             {
-                Run(frames, ParseResource(arrived, ownUrl, e.GetAttribute("charset")), StyleOrigin.Author, e, ownUrl, null);
+                Source(frames, ParseResource(arrived, ownUrl, e.GetAttribute("charset")), e, ownUrl);
             }
             catch (CssLimitExceededException ex)
             {
@@ -1722,7 +1919,8 @@ internal sealed class RuleGatherer
             return;
         }
 
-        if (!CheckSheetLimit())
+        // At the limit a sheet not fetched before is not fetched either.
+        if (_sheetCount >= _opts.MaxSheets && !_countedUrls.Contains(url) && !CheckSheetLimit())
         {
             return;
         }
@@ -1733,7 +1931,7 @@ internal sealed class RuleGatherer
             return;
         }
 
-        Run(frames, sheet, StyleOrigin.Author, e, url, null);
+        Source(frames, sheet, e, url);
     }
 
     // The rel values under which a link's style sheet is gathered. Change classification asks the same question, so that a link which
@@ -1846,10 +2044,20 @@ internal sealed class RuleGatherer
     private void Run(Stack<Frame> frames, Stylesheet sheet, StyleOrigin origin, Node owner, string? url, SheetCtx? parent)
     {
         int layer = origin == StyleOrigin.Author && _scopeLayer >= 0 ? _scopeLayer : LayerTree.RootOf(origin);
+        if (parent is null)
+        {
+            _sourceImports = 0;
+        }
+
         if (_userAgentOnly)
         {
             PushSheet(frames, sheet, origin, owner, url, parent, layer);
             Drain(frames);
+            return;
+        }
+
+        if (!Admit(sheet, url))
+        {
             return;
         }
 
@@ -2009,7 +2217,6 @@ internal sealed class RuleGatherer
 
     private void PushSheet(Stack<Frame> frames, Stylesheet sheet, StyleOrigin origin, Node owner, string? url, SheetCtx? parent, int layer)
     {
-        _sheetCount++;
         _db.Sheets.Add(new StyleSheetInfo(sheet, origin, owner, url, parent is not null));
         if (origin != StyleOrigin.UserAgent)
         {
@@ -2796,7 +3003,7 @@ internal sealed class RuleGatherer
             }
         }
 
-        if (!CheckSheetLimit())
+        if ((_sourceImports >= _opts.MaxSheets || (_sheetCount >= _opts.MaxSheets && !_countedUrls.Contains(url))) && !CheckImportLimit())
         {
             return;
         }
@@ -2836,6 +3043,12 @@ internal sealed class RuleGatherer
             segment.ImportedLength += sheet.Text.Length;
         }
 
+        if (!Admit(sheet, url))
+        {
+            return;
+        }
+
+        _sourceImports++;
         _segment?.Imports.Add((url, sheet));
         PushSheet(frames, sheet, f.Sheet.Origin, f.Sheet.Owner, url, f.Sheet, layer);
     }
@@ -2943,7 +3156,7 @@ internal sealed class RuleGatherer
         }
 
         GatherSegment s = _before!.Segments[place];
-        if (_db.Rules.Count + s.Rules.Length > _opts.MaxRules || _sheetCount + s.Sheets.Count > _opts.MaxSheets
+        if (_db.Rules.Count + s.Rules.Length > _opts.MaxRules || _sheetCount + Uncounted(s) > _opts.MaxSheets
             || _db.KeyframeEntries.Count + s.Keyframes.Count > _opts.MaxRules || _db.CounterStyleEntries.Count + s.CounterStyles.Count > _opts.MaxRules
             || (s.Imports.Count > 0 && (_importsExhausted || _importedLength + s.ImportedLength > ImportedLengthLimit))
             || (s.NestedLength > 0 && (_nestedLimitReported || _nestedLength + s.NestedLength > NestedBudget))
@@ -2972,6 +3185,7 @@ internal sealed class RuleGatherer
         foreach ((Stylesheet sheet, string? url, bool isImport) in s.Sheets)
         {
             _db.Sheets.Add(new StyleSheetInfo(sheet, key.Origin, owner, url, isImport));
+            Admit(sheet, url);
             if (key.Origin != StyleOrigin.UserAgent)
             {
                 _cssLength += sheet.Text.Length;
@@ -3012,13 +3226,23 @@ internal sealed class RuleGatherer
 
         _db.HasContainerRules |= s.HasContainerRules;
         _db.HasContainerCustomReaders |= s.HasContainerCustomReaders;
-        _sheetCount += s.Sheets.Count;
         _importedLength += s.ImportedLength;
         _db.Segments.Add(s);
         _orderBases.Add(_order);
         _reusedFrom.Add(place);
         _order += s.Rules.Length;
         return true;
+    }
+
+    private int Uncounted(GatherSegment s)
+    {
+        int n = 0;
+        foreach ((Stylesheet sheet, string? url, _) in s.Sheets)
+        {
+            n += _counted.Contains((sheet, url)) ? 0 : 1;
+        }
+
+        return n;
     }
 
     private void BuildOrder()

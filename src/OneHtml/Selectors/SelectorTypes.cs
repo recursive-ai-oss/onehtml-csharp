@@ -383,10 +383,10 @@ public sealed class SelectorMatchOptions
     internal MatchScratch? Scratch { get; init; }
 
     /// <summary>
-    /// Set by a restyle while it matches the rules of the document before against the one after: the new index of each old node, so that a rule
-    /// of a shadow tree's sheet finds its tree. Null when the rules were gathered from the document being matched.
+    /// Set by the cascade for a document with shadow trees: which scope each tree has, so that a rule of a shadow tree's sheet finds the trees
+    /// that read it.
     /// </summary>
-    internal int[]? TreeMap;
+    internal Css.ScopeMap? TreeMap;
 
     /// <summary>A scope the live tree sets per call so that a query allocates no options object; wins over <see cref="Scope"/>.</summary>
     internal Node ScopeOverride;

@@ -272,7 +272,7 @@ internal sealed class NeutralRules
                 }
 
                 StyleRule other = rules[i];
-                if (other.Origin == rule.Origin && _old.RankOfTree(other.ScopeRoot) == _old.RankOfTree(rule.ScopeRoot) && other.Layer == rule.Layer
+                if (other.Origin == rule.Origin && Math.Max(other.ScopeRoot, -1) == Math.Max(rule.ScopeRoot, -1) && other.Layer == rule.Layer
                     && Conflicts(other, rule) && !blockers.Contains(other))
                 {
                     if (blockers.Count == MaxBlockers)

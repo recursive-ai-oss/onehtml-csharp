@@ -287,7 +287,7 @@ public sealed partial class DocumentStyles
             BulkCache = engine.UsesBulkCaches ? new SelectorBulkCache() : null,
             Containers = engine.Db.HasContainerRules || !context.ContainerSizes.IsEmpty ? new ContainerEnv(doc, context.ContainerSizes, StyleOf) : null,
             Environment = context.Environment,
-            TreeMap = engine.FrameOf(doc)?.RootOfKey,
+            TreeMap = engine.FrameOf(doc) is { } frame ? new ScopeMap(frame, engine.Db) : null,
         };
         if (options.MaxMatchSteps is { } steps)
         {
@@ -1822,6 +1822,11 @@ public sealed partial class DocumentStyles
         }
 
         var affected = new HashSet<int>();
+        if (roots && newDb is not null)
+        {
+            AddTreesWithOtherRules(newDocument, _engine.Db, newDb, affected);
+        }
+
         // Elements beside and below what came, went or moved. Their own content and ancestors are as before, so they are restyled only where a
         // selector that reads positions answers otherwise for them (AddPositionReach).
         var beside = new HashSet<int>();
@@ -2016,6 +2021,46 @@ public sealed partial class DocumentStyles
 
     private static bool IsMarked(ulong[] bits, int index) => (bits[index >> 6] & (1UL << index)) != 0;
 
+    // A shadow tree whose sheets are now those of other trees, or no longer are, reads another set of rules, though no rule may have been added
+    // or removed. Its host and everything below the host can be reached by them (:host, ::slotted() and the trees inside).
+    private static void AddTreesWithOtherRules(Document newDoc, RuleDatabase before, RuleDatabase now, HashSet<int> affected)
+    {
+        Arena a = newDoc.Arena;
+        var below = new Stack<int>();
+        foreach ((int tree, int root) in now.TreeRoots)
+        {
+            if (before.TreeRoots.ContainsKey(tree) && before.ScopeOf(tree) != now.ScopeOf(tree))
+            {
+                below.Push(a.Aux[root]);
+            }
+        }
+
+        var seen = new HashSet<int>();
+        while (below.Count > 0)
+        {
+            int n = below.Pop();
+            if (!seen.Add(n))
+            {
+                continue;
+            }
+
+            if (a.Kind[n] == (byte)NodeKind.Element)
+            {
+                affected.Add(n);
+                int shadow = a.Aux[n];
+                if (shadow >= 0 && a.Kind[shadow] == (byte)NodeKind.ShadowRoot)
+                {
+                    below.Push(shadow);
+                }
+            }
+
+            for (int c = a.First[n]; c >= 0; c = a.Next[c])
+            {
+                below.Push(c);
+            }
+        }
+    }
+
     // Those of the indices whose bit is set, in the order given.
     private static int[] Marked(List<int> indices, ulong[]? bits)
     {
@@ -2068,10 +2113,17 @@ public sealed partial class DocumentStyles
             return FullRecomputeReason.QuirksModeChanged;
         }
 
-        // A tree that came or went orders no one else's layers, so only those in both are compared.
-        foreach ((int tree, string layers) in now.LayerSignatures)
+        // A tree that came or went orders no one else's layers, so only those in both are compared: the document (0) and the shadow trees, each
+        // under the scope it reads its rules from.
+        if (now.LayerSignatures.TryGetValue(0, out string? layers) && (!old.LayerSignatures.TryGetValue(0, out string? had) || had != layers))
         {
-            if (old.LayerSignatures.TryGetValue(tree, out string? before) ? before != layers : tree == 0)
+            return FullRecomputeReason.LayerOrderChanged;
+        }
+
+        foreach (int tree in now.TreeRoots.Keys)
+        {
+            if (old.TreeRoots.ContainsKey(tree) && now.ScopeOf(tree) > 0 && old.ScopeOf(tree) > 0 && now.LayerSignatures.TryGetValue(now.ScopeOf(tree), out string? inner)
+                && old.LayerSignatures.TryGetValue(old.ScopeOf(tree), out string? before) && before != inner)
             {
                 return FullRecomputeReason.LayerOrderChanged;
             }
@@ -3070,6 +3122,7 @@ public sealed partial class DocumentStyles
                 continue;
             }
 
+            RestyleWork.Compared++;
             StyleEngine.MatchSet(_doc.GetNode(oi), index, _match, cand, oldM, pseudo);
             StyleEngine.MatchSet(view._doc.GetNode(e), index, view._match, cand, newM, pseudo);
             if (!SameMatches(oldM, newM))
@@ -3115,6 +3168,7 @@ public sealed partial class DocumentStyles
                     continue;
                 }
 
+                RestyleWork.Compared++;
                 Node oldNode = _doc.GetNode(oi);
                 foreach (Invalidation set in sets)
                 {
@@ -3297,8 +3351,9 @@ public sealed partial class DocumentStyles
         return Walk(removed, added);
 
         // The roots of the rules' trees, -1 for the document tree; false when a rule applies in every tree.
-        static bool Trees(List<StyleRule> rules, int[]? map, HashSet<int> into)
+        static bool Trees(List<StyleRule> rules, ScopeMap? map, HashSet<int> into)
         {
+            HashSet<int>? scopes = null;
             foreach (StyleRule r in rules)
             {
                 int scope = r.ScopeRoot;
@@ -3311,10 +3366,15 @@ public sealed partial class DocumentStyles
                 {
                     into.Add(scope);
                 }
-                else if (scope < map.Length && map[scope] >= 0)
+                else
                 {
-                    into.Add(map[scope]);
+                    (scopes ??= []).Add(scope);
                 }
+            }
+
+            if (scopes is not null)
+            {
+                map!.AddRoots(scopes, into);
             }
 
             return true;
@@ -3419,6 +3479,8 @@ public sealed partial class DocumentStyles
                 old = _fallback!.StyleOf(idx);
                 fresh = _engine.Reparent(old, parent, _match);
             }
+
+            RestyleWork.Cascaded++;
 
             fresh ??= _engine.Compute(new Node(_doc, idx), parent, _match);
 
@@ -3670,6 +3732,7 @@ public sealed partial class DocumentStyles
 
             foreach (string pseudo in names)
             {
+                RestyleWork.Compared++;
                 _engine.ScopedMatches(_doc.GetNode(oi), _match, oldM, false, pseudo);
                 view._engine.ScopedMatches(e, view._match, newM, false, pseudo);
                 bool same = oldM.Count == newM.Count;
@@ -3717,6 +3780,7 @@ public sealed partial class DocumentStyles
                 continue;
             }
 
+            RestyleWork.Compared++;
             _engine.ScopedMatches(_doc.GetNode(oi), _match, oldM, dynamicOnly);
             view._engine.ScopedMatches(e, view._match, newM, dynamicOnly);
             bool same = oldM.Count == newM.Count;

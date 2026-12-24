@@ -942,6 +942,17 @@ characters by default, `ParseOptions`; `MaxImportedLength` sets the sum itself):
 all imports after it are ignored. A caller who lowers that limit to refuse large sheets lowers the sum of the imports with
 it. Linked sheets and `style` elements do not count. Reaching one is
 reported as a diagnostic (`LimitExceeded`, `ImportDepthExceeded`) and the excess is dropped. Diagnostics are capped at 256.
+
+**What `MaxSheets` counts.** Different sheets, not applications of them. `style` elements with the same text, `link` elements and
+`@import`s of one URL with the same content, and one adopted sheet object count once, however many elements or shadow roots apply
+them; so ten thousand components with one `style` element each use one sheet. A sheet whose `media` does not match is not applied
+and not counted. One source sheet also applies at most `MaxSheets` imports.
+
+**Shadow trees with the same sheets.** Trees that apply the same sheets in the same order (and resolved to the same URLs) read one
+set of rules: their sheets are flattened, filed and counted against `MaxRules`, `MaxLayers` and the other limits once. Each tree
+keeps its own place in the cascade, its own `:host`, and its own tree-scoped names. `DocumentStyles.Sheets` still lists every
+sheet of every tree. Trees that share a sheet but differ in any other one do not share: a sheet adopted beside a different
+`style` element per component is flattened once for each different list.
 No loop follows input depth: gathering uses an explicit stack, ancestor chains and the restyle worklist are iterative, and
 `var()` substitution has step and size limits. Selector complexity limits are those of `selectors.md`.
 

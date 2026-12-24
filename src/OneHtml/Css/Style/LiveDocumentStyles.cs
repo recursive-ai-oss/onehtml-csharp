@@ -360,8 +360,9 @@ public sealed class LiveDocumentStyles
         var scratch = new MatchScratch();
         // Container queries read the sizes the starting context carried and the styles kept here (ancestors are always restyled before descendants).
         ContainerEnv? containers = _engine.Db.HasContainerRules || !c.ContainerSizes.IsEmpty ? new ContainerEnv(_doc, c.ContainerSizes, i => _styles![i]) : null;
-        _cur = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _state, BulkCache = _bulk, Scratch = scratch, Containers = containers, Environment = _env, TreeMap = _engine.FrameOf(_doc)?.RootOfKey };
-        _prev = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _prevState, Scratch = scratch, Containers = containers, Environment = _env, TreeMap = _engine.FrameOf(_doc)?.RootOfKey };
+        ScopeMap? map = _engine.FrameOf(_doc) is { } frame ? new ScopeMap(frame, _engine.Db) : null;
+        _cur = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _state, BulkCache = _bulk, Scratch = scratch, Containers = containers, Environment = _env, TreeMap = map };
+        _prev = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _prevState, Scratch = scratch, Containers = containers, Environment = _env, TreeMap = map };
 
         int n = _doc.NodeCount;
         _styles = new NodeSlots<ComputedStyle?>(n);

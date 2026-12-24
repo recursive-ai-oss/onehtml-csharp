@@ -133,6 +133,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   threads at once could give wrong styles or throw `InvalidOperationException` when a selector has a `:has()` argument of more than one
   compound.
 - A restyle after a shadow host moved compares its shadow tree again, so `:host-context()` rules there follow its new ancestors.
+- Shadow trees with the same style sheets share one set of rules. `StyleSourceOptions.MaxSheets` now counts different sheets, so the
+  4,097th component with its own copy of a `style` element is styled like the first (before, it and all later ones got no styles).
+  Time and memory follow the different sheets: a page of 10,000 such components computed all styles in 42 s before and in under half
+  a second now.
 
 ## [1.14.1] - 2026-12-24
 

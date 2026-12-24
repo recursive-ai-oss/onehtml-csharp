@@ -143,7 +143,10 @@ public sealed class StyleSourceOptions
     /// <summary>The deepest <c>@import</c> chain followed. Deeper imports are ignored and reported. Default 16.</summary>
     public int MaxImportDepth { get; init; } = 16;
 
-    /// <summary>The most sheets (including imports) taken into one document. Default 4,096.</summary>
+    /// <summary>
+    /// The most different sheets (including imports) taken into one document. Default 4,096. A sheet applied again, by another element or
+    /// shadow root with the same text, the same URL or the same adopted sheet, is not counted again. One source sheet applies at most this many imports.
+    /// </summary>
     public int MaxSheets { get; init; } = 4096;
 
     /// <summary>The most style rules (nested rules and declaration runs count) taken into one document. Default 2,000,000.</summary>

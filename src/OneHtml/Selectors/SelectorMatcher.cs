@@ -23,7 +23,7 @@ internal ref struct MatchCtx
     public bool Quirks;
 
     /// <summary>See <see cref="SelectorMatchOptions.TreeMap"/>.</summary>
-    public int[]? TreeMap;
+    public Css.ScopeMap? TreeMap;
 
     /// <summary>True for a query over many elements, which makes per-query caches worthwhile.</summary>
     public bool Bulk;
@@ -393,11 +393,14 @@ internal static class SelectorMatcher
         c.Meter = meter;
         c.IgnoreTrailingPseudo = true;
         c.SlottedEl = slotted.Index;
+
+        // The candidates are those of the slot's tree.
+        int root = Node.RootIndex(c.A, slot);
+        c.ScopeRoot = c.A.Kind[root] == (byte)NodeKind.ShadowRoot ? root : -1;
+        c.HostEl = c.ScopeRoot >= 0 ? c.A.Aux[c.ScopeRoot] : -1;
         foreach (Css.RuleSel rs in candidates)
         {
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
-            c.ScopeRoot = InDocument(c.TreeMap, rs.Rule.ScopeRoot);
-            c.HostEl = c.ScopeRoot >= 0 ? c.A.Aux[c.ScopeRoot] : -1;
             c.Steps++;
             if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, slot) == Outcome.Matched)
             {
@@ -408,26 +411,30 @@ internal static class SelectorMatcher
         AddSteps(ref c);
     }
 
-    // A rule names its shadow tree by a key, which TreeMap turns into the root's index in this document.
-    private static int InDocument(int[]? treeMap, int scope) => scope < 0 || treeMap is null ? scope : scope < treeMap.Length ? treeMap[scope] : -1;
-
     /// <summary>
     /// Tests the selectors that end in <c>::part()</c> for one element: everything before the pseudo-element is matched against the part's
     /// <paramref name="host"/> in the sheet's tree, the part names against <paramref name="names"/> (the names the part has as seen from that tree), and
     /// the pseudo-classes after it against the part element (CSS Shadow Parts 1 §4).
     /// </summary>
-    internal static void FilterPart(Node part, int host, string[] names, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched, MatchMeter? meter = null)
+    internal static void FilterPart(Node part, int host, int treeRoot, string[] names, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched, MatchMeter? meter = null)
     {
         MatchCtx c = Create(part, options, false);
         c.Meter = meter;
         c.IgnoreTrailingPseudo = true;
         c.PartEl = part.Index;
         c.PartNames = names;
+
+        // The candidates are those of the tree rooted at treeRoot (-1 for the document): they are matched against the host where it is in that
+        // tree, or, for :host rules, where it is that tree's host.
+        int hostRoot = Node.RootIndex(c.A, host);
+        c.ElScope = c.A.Kind[hostRoot] == (byte)NodeKind.ShadowRoot ? hostRoot : -1;
+        c.ElScopeKnown = true;
+        c.ScopeRoot = treeRoot;
+        c.HostEl = treeRoot >= 0 ? c.A.Aux[treeRoot] : -1;
         foreach (Css.RuleSel rs in candidates)
         {
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
-            c.ElScopeKnown = false;
-            if (!EnterScope(ref c, rs.Rule, sel, host))
+            if (treeRoot != c.ElScope && !(c.HostEl == host && sel.SubjectMentionsHost))
             {
                 continue;
             }
@@ -467,11 +474,21 @@ internal static class SelectorMatcher
 
         if (scope >= 0 && c.TreeMap is { } map)
         {
-            scope = scope < map.Length ? map[scope] : -1;
-            if (scope < 0)
+            // Several trees can read the rule. It is read from the element's own shadow tree when it names the host, else from the tree it is in.
+            int own = c.A.Aux[el];
+            if (sel.SubjectMentionsHost && own >= 0 && c.A.Kind[own] == (byte)NodeKind.ShadowRoot && map.Of(own) == scope)
+            {
+                (c.ScopeRoot, c.HostEl) = (own, el);
+                return true;
+            }
+
+            if (c.ElScope < 0 || map.Of(c.ElScope) != scope)
             {
                 return false;
             }
+
+            (c.ScopeRoot, c.HostEl) = (c.ElScope, c.A.Aux[c.ElScope]);
+            return true;
         }
 
         c.ScopeRoot = scope;
@@ -1107,18 +1124,29 @@ internal static class SelectorMatcher
             }
 
             // A compound of a shadow tree's sheet is read in that tree's context: the host is featureless, and the rest of the selector reaches the host from inside.
-            if (InDocument(a.TreeMap, anchor.ScopeRoot) is >= 0 and int treeRoot)
+            int treeRoot = -1, ownRoot = -1;
+            if (anchor.ScopeRoot >= 0 && a.TreeMap is { } map)
             {
-                a.ScopeRoot = b.ScopeRoot = treeRoot;
-                a.HostEl = b.HostEl = a.A.Aux[treeRoot];
-            }
-            else
-            {
-                a.ScopeRoot = b.ScopeRoot = -1;
-                a.HostEl = b.HostEl = -1;
+                int r0 = Node.RootIndex(a.A, element.Index);
+                treeRoot = a.A.Kind[r0] == (byte)NodeKind.ShadowRoot && map.Of(r0) == anchor.ScopeRoot ? r0 : -1;
+                ownRoot = isHost && map.Of(a.A.Aux[element.Index]) == anchor.ScopeRoot ? a.A.Aux[element.Index] : -1;
+                if (treeRoot < 0)
+                {
+                    (treeRoot, ownRoot) = (ownRoot, -1);
+                }
             }
 
-            if (MatchCompound(ref a, anchor.Compound, element.Index) == MatchCompound(ref b, anchor.Compound, element.Index))
+            a.ScopeRoot = b.ScopeRoot = treeRoot;
+            a.HostEl = b.HostEl = treeRoot >= 0 ? a.A.Aux[treeRoot] : -1;
+            bool same = MatchCompound(ref a, anchor.Compound, element.Index) == MatchCompound(ref b, anchor.Compound, element.Index);
+            if (same && ownRoot >= 0)
+            {
+                a.ScopeRoot = b.ScopeRoot = ownRoot;
+                a.HostEl = b.HostEl = element.Index;
+                same = MatchCompound(ref a, anchor.Compound, element.Index) == MatchCompound(ref b, anchor.Compound, element.Index);
+            }
+
+            if (same)
             {
                 continue;
             }

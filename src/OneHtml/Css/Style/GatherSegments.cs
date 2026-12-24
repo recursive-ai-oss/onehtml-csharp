@@ -12,6 +12,31 @@ namespace RecursiveAI.OneHtml.Css;
 internal readonly record struct SegmentKey(
     Stylesheet Sheet, StyleOrigin Origin, string? Url, string? BaseUrl, int ScopeTree, int Layer, bool Constructed);
 
+/// <summary>The sheets a shadow tree applies, in order. Trees with equal lists read one set of rules.</summary>
+internal sealed class TreeSheets : IEquatable<TreeSheets>
+{
+    private readonly (Stylesheet Sheet, string? Url, bool Constructed)[] _sheets;
+    private readonly int _hash;
+
+    public TreeSheets((Stylesheet Sheet, string? Url, bool Constructed)[] sheets)
+    {
+        _sheets = sheets;
+        var hash = new HashCode();
+        foreach ((Stylesheet Sheet, string? Url, bool Constructed) s in sheets)
+        {
+            hash.Add(s);
+        }
+
+        _hash = hash.ToHashCode();
+    }
+
+    public bool Equals(TreeSheets? other) => other is not null && _hash == other._hash && _sheets.AsSpan().SequenceEqual(other._sheets);
+
+    public override bool Equals(object? obj) => Equals(obj as TreeSheets);
+
+    public override int GetHashCode() => _hash;
+}
+
 /// <summary>One lookup or creation of a layer: a named part below a parent, or an anonymous layer (no name, numbered below its parent).</summary>
 internal readonly record struct LayerStep(int Parent, string? Name, int Anonymous, int Result);
 

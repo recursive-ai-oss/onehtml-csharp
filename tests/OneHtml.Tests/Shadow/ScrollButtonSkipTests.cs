@@ -32,7 +32,7 @@ public class ScrollButtonSkipTests
             DocumentStyles styles = DocumentStyles.Create(document);
 
             // The rules name their shadow trees by number, which the match options turn into the roots of this document.
-            var options = new SelectorMatchOptions { TreeMap = styles.Engine.FrameOf(document)?.RootOfKey };
+            var options = new SelectorMatchOptions { TreeMap = styles.Engine.FrameOf(document) is { } frame ? new ScopeMap(frame, styles.Engine.Db) : null };
             var nodes = new Stack<Node>();
             nodes.Push(document.DocumentElement);
             while (nodes.Count > 0)

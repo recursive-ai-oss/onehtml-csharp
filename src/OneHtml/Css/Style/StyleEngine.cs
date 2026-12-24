@@ -77,6 +77,15 @@ internal sealed class CascadeScratch
     public readonly List<(StyleRule Rule, long Spec)> Sources = [];
     public int[] RuleStamp = [];
     public int[] RuleSlot = [];
+
+    /// <summary>The context ranks of the matched rules of shadow trees' sheets, by rule id: the lowest and the highest.</summary>
+    public int[] RankLo = [], RankHi = [];
+
+    /// <summary>The ranks of the rules that matched from another tree than the element's, by rule id.</summary>
+    public readonly Dictionary<int, (int Lo, int Hi)> CrossRanks = [];
+
+    /// <summary>Whether a matched rule counts for another context than the element's.</summary>
+    public bool MixedRanks;
     public int RuleEpoch;
     public StyleEngine? Owner;
 
@@ -617,6 +626,8 @@ internal sealed partial class StyleEngine
             if (s.RuleStamp.Length < Db.NextRuleId)
             {
                 s.RuleStamp = new int[Db.NextRuleId];
+                s.RankLo = new int[Db.NextRuleId];
+                s.RankHi = new int[Db.NextRuleId];
                 s.RuleSlot = new int[Db.NextRuleId];
                 s.RuleEpoch = 0;
             }
@@ -632,6 +643,8 @@ internal sealed partial class StyleEngine
     {
         s.Buckets.Clear();
         s.Matched.Clear();
+        s.CrossRanks.Clear();
+        s.MixedRanks = false;
         bool userAgentOnly = s.Meter is { UserAgentOnly: true };
         bool scoped = !userAgentOnly && Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         if (staticMatches is not null && !userAgentOnly)
@@ -667,6 +680,11 @@ internal sealed partial class StyleEngine
         {
             long spec = Pack(m.Spec);
             int rid = m.Rule.Id;
+            if (m.Rule.ScopeRoot >= 0)
+            {
+                Rank(el, s, m, s.RuleStamp[rid] != s.RuleEpoch);
+            }
+
             if (s.RuleStamp[rid] == s.RuleEpoch)
             {
                 int slot = s.RuleSlot[rid];
@@ -694,7 +712,7 @@ internal sealed partial class StyleEngine
         Document doc = el.Document!;
         Arena a = doc.Arena;
         int e = el.Index;
-        if (pseudo is null && a.Aux[e] >= 0 && a.Kind[a.Aux[e]] == (byte)NodeKind.ShadowRoot && Db.HostRules.TryGetValue(KeyOf(doc, a.Aux[e]), out List<RuleSel>? hostRules))
+        if (pseudo is null && a.Aux[e] >= 0 && a.Kind[a.Aux[e]] == (byte)NodeKind.ShadowRoot && Db.HostRules.TryGetValue(Db.ScopeOf(KeyOf(doc, a.Aux[e])), out List<RuleSel>? hostRules))
         {
             s.Extra.Clear();
             s.Extra.AddRange(hostRules);
@@ -707,11 +725,13 @@ internal sealed partial class StyleEngine
         // ::slotted() does not match a slot element: the slot's own assigned nodes stand in for it in the flat tree (CSS Scoping 1 §3.3).
         for (int slot = el.IsSlot ? -1 : doc.Shadow.AssignedSlot(e), guard = 0; slot >= 0 && guard < 4096; slot = doc.Shadow.AssignedSlot(slot), guard++)
         {
-            int root = KeyOf(doc, Node.RootIndex(a, slot));
+            int tree = KeyOf(doc, Node.RootIndex(a, slot)), root = Db.ScopeOf(tree);
             List<RuleSel>? list = null;
             if (pseudo is null ? Db.SlottedRules.TryGetValue(root, out list) : Db.ScopedPseudoRules.TryGetValue((root, pseudo), out list))
             {
+                int before = s.Matched.Count;
                 SelectorMatcher.FilterSlotted(el, slot, list!, options, s.Matched, s.Meter);
+                RankFromTree(s, before, tree);
             }
         }
 
@@ -728,13 +748,15 @@ internal sealed partial class StyleEngine
             int host = a.Aux[root];
             int hostTree = Node.RootIndex(a, host);
             hostTree = a.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? hostTree : -1;
-            foreach (int scope in new[] { hostTree < 0 ? -1 : KeyOf(doc, hostTree), KeyOf(doc, root) })
+            foreach (int treeRoot in (ReadOnlySpan<int>)[hostTree, root])
             {
+                int tree = treeRoot < 0 ? -1 : KeyOf(doc, treeRoot), scope = Db.ScopeOf(tree);
                 List<RuleSel>? list = null;
                 if (pseudo is null ? Db.PartRules.TryGetValue(scope, out list) : Db.ScopedPseudoRules.TryGetValue((-1000 - scope, pseudo), out list))
                 {
                     int before = s.Matched.Count;
-                    SelectorMatcher.FilterPart(el, host, names, list!, options, s.Matched, s.Meter);
+                    SelectorMatcher.FilterPart(el, host, treeRoot, names, list!, options, s.Matched, s.Meter);
+                    RankFromTree(s, before, tree);
                     for (int k = before; k < s.Matched.Count; k++)
                     {
                         s.AttrHost[s.Matched[k].Rule.Id] = host;
@@ -814,6 +836,45 @@ internal sealed partial class StyleEngine
         }
 
         return [.. result];
+    }
+
+    // The rules just matched belong to the sheets of this tree, whatever tree the element is in.
+    private void RankFromTree(CascadeScratch s, int from, int tree)
+    {
+        int rank = Db.RankOfTree(tree);
+        for (int k = from; k < s.Matched.Count; k++)
+        {
+            int id = s.Matched[k].Rule.Id;
+            s.CrossRanks[id] = s.CrossRanks.TryGetValue(id, out (int Lo, int Hi) had) ? (Math.Min(had.Lo, rank), Math.Max(had.Hi, rank)) : (rank, rank);
+        }
+    }
+
+    // The context ranks of a matched rule of a shadow tree's sheet. Several trees can read one rule, so the tree it counts for comes from how it
+    // matched: from another tree (::slotted() and ::part()), from the element's own shadow tree (:host), or else from the element's tree. An
+    // outer context wins among normal declarations and an inner one among important ones, so both ends are kept.
+    private void Rank(Node el, CascadeScratch s, RuleSel m, bool first)
+    {
+        int rid = m.Rule.Id;
+        ComplexSelector selector = m.Rule.Selectors!.Items[m.Sel];
+        Compound subject = selector.Compounds[^1];
+        int lo = s.ElCtx, hi = s.ElCtx;
+        if ((subject.Slotted ?? subject.Part) is not null && s.CrossRanks.TryGetValue(rid, out (int Lo, int Hi) cross))
+        {
+            (lo, hi) = cross;
+        }
+        else if (selector.SubjectMentionsHost)
+        {
+            Document doc = el.Document!;
+            int own = doc.Arena.Aux[el.Index];
+            if (own >= 0 && doc.Arena.Kind[own] == (byte)NodeKind.ShadowRoot && KeyOf(doc, own) is int tree && Db.ScopeOf(tree) == m.Rule.ScopeRoot)
+            {
+                lo = hi = Db.RankOfTree(tree);
+            }
+        }
+
+        s.MixedRanks |= lo != s.ElCtx || hi != s.ElCtx;
+        s.RankLo[rid] = first ? lo : Math.Min(s.RankLo[rid], lo);
+        s.RankHi[rid] = first ? hi : Math.Max(s.RankHi[rid], hi);
     }
 
     private int ContextOf(Node el)
@@ -897,7 +958,7 @@ internal sealed partial class StyleEngine
 
     // ---- ranking ----
 
-    private long KeyOne(StyleRule r, bool important, int elCtx)
+    private long KeyOne(StyleRule r, bool important, CascadeScratch s)
     {
         int tier;
         int layerKey;
@@ -925,7 +986,8 @@ internal sealed partial class StyleEngine
 
         // Context sits between the origin and importance tier and the element-attached flag (Cascade 5 §6.1). For a normal declaration the earlier
         // tree wins, so its rank is stored inverted; for an important one the later tree wins.
-        int ctx = Math.Min(r.Kind == DeclarationKind.Sheet ? Db.RankOfTree(r.ScopeRoot) : elCtx, MaxContext);
+        int matched = r.Kind != DeclarationKind.Sheet ? s.ElCtx : r.ScopeRoot < 0 ? 0 : important ? s.RankHi[r.Id] : s.RankLo[r.Id];
+        int ctx = Math.Min(matched, MaxContext);
         long ctxKey = important ? ctx : MaxContext - ctx;
         return ((long)tier << Cand.TierShift) | (ctxKey << 34) | (styleFlag << 33) | (uint)layerKey;
     }
@@ -936,7 +998,7 @@ internal sealed partial class StyleEngine
     {
         V = v,
         Rule = rule,
-        K1 = KeyOne(rule, d.Important, s.ElCtx),
+        K1 = KeyOne(rule, d.Important, s),
         K2 = spec,
         K3 = (Db.OrderOf(rule) << 24) | (long)Math.Min(d.Index, 0xFFFFFF),
     };
@@ -1191,7 +1253,8 @@ internal sealed partial class StyleEngine
         }
 
         // 1. Offer every declaration to its property. The custom ones are left out when the rules that declare them have been cascaded before.
-        FindWinners(s, overrides is null);
+        // Remembered winners are found again by the rules alone, so not where one rule counts for another tree than the element's.
+        FindWinners(s, overrides is null && !s.MixedRanks);
         bool known = s.Winners is not null;
         int offered = 0;
         foreach ((StyleRule rule, long spec) in s.Sources)
@@ -1403,6 +1466,8 @@ internal sealed partial class StyleEngine
             return null;
         }
 
+        s.CrossRanks.Clear();
+        s.MixedRanks = false;
         s.ElCtx = ContextOf(el);
 
         using (var lease = new MatchLease(options))
@@ -1461,6 +1526,11 @@ internal sealed partial class StyleEngine
         {
             long spec = Pack(m.Spec);
             int rid = m.Rule.Id;
+            if (m.Rule.ScopeRoot >= 0)
+            {
+                Rank(el, s, m, s.RuleStamp[rid] != s.RuleEpoch);
+            }
+
             if (s.RuleStamp[rid] == s.RuleEpoch)
             {
                 int slot = s.RuleSlot[rid];
@@ -2412,7 +2482,7 @@ internal sealed partial class StyleEngine
 
         if (rule.Kind == DeclarationKind.Sheet)
         {
-            return rule.ScopeRoot >= 0 ? rule.ScopeRoot : -1;
+            return rule.ScopeRoot >= 0 && Db.TreeOfRank.TryGetValue(s.RankLo[rule.Id], out int tree) ? tree : -1;
         }
 
         Arena a = el.Document!.Arena;

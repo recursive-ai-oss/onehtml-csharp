@@ -1,0 +1,15 @@
+using System;
+
+namespace RecursiveAI.OneHtml.Css;
+
+// Elements a restyle looked at, counted on the thread that restyles, so that tests can hold the work to what changed.
+internal static class RestyleWork
+{
+    // Elements matched against the rules to see whether they answer otherwise than before.
+    [ThreadStatic]
+    public static int Compared;
+
+    // Elements whose style was computed, or computed from a new parent style.
+    [ThreadStatic]
+    public static int Cascaded;
+}

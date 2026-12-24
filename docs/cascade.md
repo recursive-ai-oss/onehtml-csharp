@@ -655,6 +655,9 @@ from a listed element's standard properties. It still has to:
   is substituted by `GetAnimationKeyframes` and is not part of the computed style (`ChangedKeyframes` speaks of rules only);
 - read the pseudo-element styles again (`PseudoElementsMayDiffer` holds every restyled element): a `::before`, `::selection` or
   other pseudo-element of a listed element may read the custom property in an ordinary property;
+- work out again what it derives from an element *and its parent*: a listed element's parent may itself have changed and not be listed.
+  Whether the element is a flex or grid item, and so blockified, is not in its computed style here, and neither is whether an
+  ancestor hides it;
 - look at `FullRecompute`, after which the list is empty.
 
 A value substituted by `var()` that comes out written the same counts as unchanged, also when another custom property or a

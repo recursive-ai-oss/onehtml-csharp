@@ -209,7 +209,8 @@ public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> Res
     /// <summary>
     /// The indices, ascending, of elements in <see cref="RestyledElements"/> whose old and new styles differ at most in custom properties: every other
     /// property computes to the same value and is specified the same way, so a renderer can leave what it made from them. An element in which nothing
-    /// differs at all, restyled only because its parent's style object is new, is listed too. It has to take the new style
+    /// differs at all, restyled only because its parent's style object is new, is listed too. The parent itself may have
+    /// changed: what a renderer derives from both, such as the blockified display of a flex item, it has to look at again. It has to take the new style
     /// object from <see cref="Styles"/>, and look again at whatever it reads from custom properties itself (<c>var()</c> in keyframes among it) and at
     /// the pseudo-element styles (<see cref="PseudoElementsMayDiffer"/>). The list may be incomplete, and is empty after a full recompute or when the
     /// style sheets were gathered again: an element of <see cref="RestyledElements"/> that is not listed may differ in anything.

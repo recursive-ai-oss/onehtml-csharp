@@ -255,6 +255,16 @@ public sealed class LiveDocumentStyles
     // A document with shadow roots: parents, children and reach follow the flat tree (CSS Scoping 1 §2.2).
     private readonly bool _flat;
 
+    // What ToSnapshot needs so as to cost what changed: the snapshot it made last and what was current then, the elements whose style object was
+    // replaced since (and ever since creation, for ChangedElements), one bit per node.
+    private readonly object _snapshotGate = new();
+    private DocumentStyles? _last;
+    private int _lastVersion;
+    private int _lastButtons;
+    private readonly ulong[] _replacedSinceLast;
+    private readonly ulong[] _replacedEver;
+    private FormStateOverrides? _formSnapshot;
+
     private int FlatDepthOf(int i)
     {
         int d = 0;
@@ -313,6 +323,8 @@ public sealed class LiveDocumentStyles
 
         int n = _doc.NodeCount;
         _styles = new ComputedStyle?[n];
+        _replacedSinceLast = new ulong[(n + 63) >> 6];
+        _replacedEver = new ulong[(n + 63) >> 6];
         _depth = new int[n];
         _staticMatches = new RuleSel[]?[n];
         _fullStamp = new int[n];
@@ -724,13 +736,30 @@ public sealed class LiveDocumentStyles
 
     /// <summary>The current context: the starting media features with the current interaction state. Builds a new object, so it is not for the per-change path.</summary>
     public StyleContext GetContext() =>
-        _snapshot.Context with { Environment = _env, Focus = _focus, FocusSource = _focusSource, Hover = _hover, Active = _active, Target = _target, TargetCurrent = _targetCurrent, TargetCurrentSet = TargetCurrentSet, DisabledScrollButtons = DisabledScrollButtons, FormState = _formCur.ToImmutable() };
+        _snapshot.Context with { Environment = _env, Focus = _focus, FocusSource = _focusSource, Hover = _hover, Active = _active, Target = _target, TargetCurrent = _targetCurrent, TargetCurrentSet = TargetCurrentSet, DisabledScrollButtons = DisabledScrollButtons, FormState = _formSnapshot ??= _formCur.ToImmutable() };
 
     /// <summary>
-    /// An immutable <see cref="DocumentStyles"/> equal to the current state, made as <see cref="DocumentStyles.WithContext"/> makes one
-    /// from the starting styles. Allocates; later changes do not reach it.
+    /// An immutable <see cref="DocumentStyles"/> equal to the current state, with the values <see cref="DocumentStyles.WithContext"/> gives
+    /// from the starting styles under <see cref="GetContext"/>, and <see cref="DocumentStyles.ChangedElements"/> listing the elements that differ
+    /// from the starting styles. Later changes do not reach it. No element is matched against any rule: the styles are those held here, so the
+    /// cost follows what changed since the last call, and while nothing has changed the same object is returned.
     /// </summary>
-    public DocumentStyles ToSnapshot() => _snapshot.WithContext(GetContext());
+    public DocumentStyles ToSnapshot()
+    {
+        // A read of this object, which any number of threads may do between changes.
+        lock (_snapshotGate)
+        {
+            if (_last is null || _lastVersion != _stateVersion || _lastButtons != _buttonGeneration)
+            {
+                _last = (_last ?? _snapshot).WithStyles(GetContext(), _styles, _replacedSinceLast, _replacedEver, _snapshot);
+                _lastVersion = _stateVersion;
+                _lastButtons = _buttonGeneration;
+                Array.Clear(_replacedSinceLast);
+            }
+
+            return _last;
+        }
+    }
 
     /// <summary>The number of elements whose style object changed in the last <see cref="ApplyState"/>; 0 before the first.</summary>
     public int ChangedElementCount => _changedCount;
@@ -1401,6 +1430,8 @@ public sealed class LiveDocumentStyles
             return;
         }
 
+        _formSnapshot = null;
+
         try
         {
             // The interaction side of the before state is the state now: an earlier hover or focus move already restyled for it.
@@ -1966,6 +1997,8 @@ public sealed class LiveDocumentStyles
 
             _styles[idx] = fresh;
             _generation++;
+            _replacedSinceLast[idx >> 6] |= 1UL << idx;
+            _replacedEver[idx >> 6] |= 1UL << idx;
             if (_changedCount == _changed.Length)
             {
                 Array.Resize(ref _changed, _changed.Length * 2);

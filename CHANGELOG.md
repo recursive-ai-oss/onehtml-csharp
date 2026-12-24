@@ -24,6 +24,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A `@layer` name of very many parts no longer takes memory quadratic in its length.
 - Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their
   search at the same place share the answer.
+- Style sheets that import each other, or one long sheet again and again, no longer take minutes or gigabytes: the
+  imported sheets together, each counted every time it is applied, are bounded by a quarter of
+  `CssParseOptions.MaxInputLength` (4,194,304 characters by default).
 
 ## [1.14.0] - 2026-12-24
 

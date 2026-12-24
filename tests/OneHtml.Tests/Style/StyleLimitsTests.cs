@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Editing;
 using RecursiveAI.OneHtml.Fuzz;
 using Xunit;
 
@@ -90,6 +91,74 @@ public class StyleLimitsTests
 
         // The paths of all these layers hold 900 million characters; the layers themselves take a fraction of this.
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 100_000_000);
+    }
+
+    [Theory]
+    [InlineData("self")] // one sheet imported again and again, importing itself
+    [InlineData("fan")] // many names answered with the same long sheet
+    public void Imported_sheets_stop_at_the_length_limit(string shape)
+    {
+        string sheet = shape == "self"
+            ? string.Concat(Enumerable.Repeat("@import 'x';", 5_000))
+            : string.Concat(Enumerable.Range(0, 5_000).Select(i => "@import '" + i.ToString(CultureInfo.InvariantCulture) + "';"));
+        int asked = 0;
+        var options = new StyleSourceOptions
+        {
+            BaseUrl = "https://x.test/",
+            Resolver = _ =>
+            {
+                asked++;
+                return new StylesheetResource(sheet);
+            },
+            ParseOptions = new CssParseOptions { MaxInputLength = 40 * sheet.Length },
+        };
+        DocumentStyles s = DocumentStyles.Create(Document.Parse("<link rel=stylesheet href=a><p>x"), null, options);
+        Assert.Single(s.Diagnostics, d => d.Kind == StyleDiagnosticKind.LimitExceeded);
+
+        // The linked sheet, the imports that fit and the one that did not: no sheet past it is asked for or parsed.
+        Assert.InRange(asked, 2, 12);
+    }
+
+    [Fact]
+    public void Imports_within_the_length_limit_all_apply()
+    {
+        var options = new StyleSourceOptions
+        {
+            BaseUrl = "https://x.test/",
+            Resolver = url => new StylesheetResource(url.EndsWith("/a", StringComparison.Ordinal) ? "@import 'b';@import 'b';" : "p{color:red}"),
+            ParseOptions = new CssParseOptions { MaxInputLength = 96 },
+        };
+        Document doc = Document.Parse("<link rel=stylesheet href=a><p>x");
+        DocumentStyles s = DocumentStyles.Create(doc, null, options);
+        Assert.Empty(s.Diagnostics);
+        Assert.Equal("red", s.GetStyle(doc.Root.QuerySelector("p")).GetPropertyValue("color"));
+    }
+
+    [Fact]
+    public void A_restyle_drops_the_imports_a_fresh_compute_drops()
+    {
+        var options = new StyleSourceOptions
+        {
+            BaseUrl = "https://x.test/",
+            Resolver = url => new StylesheetResource(url.EndsWith("/a", StringComparison.Ordinal) ? "@import 'b';" : url.EndsWith("/c", StringComparison.Ordinal) ? "@import 'd';@import 'b';" : url.EndsWith("/b", StringComparison.Ordinal) ? "p{color:red}" : "p{width:1px }"),
+            ParseOptions = new CssParseOptions { MaxInputLength = 4 * 30 },
+        };
+        Document before = Document.Parse("<!DOCTYPE html><html><head><link rel=stylesheet href=a></head><body><p>x</p></body></html>");
+        DocumentStyles styles = DocumentStyles.Create(before, null, options);
+        Assert.Equal("red", styles.GetStyle(before.Root.QuerySelector("p")).GetPropertyValue("color"));
+
+        // A sheet before the linked one takes up the room its import had.
+        EditResult edit = before.Apply([Edit.InsertBefore(before.Root.QuerySelector("link"), "<link rel=stylesheet href=c>")]);
+        DocumentStyles after = styles.Restyle(edit).Styles;
+        DocumentStyles fresh = DocumentStyles.Create(edit.Document!, null, options);
+        Node p = edit.Document!.Root.QuerySelector("p");
+        foreach (string property in new[] { "color", "width" })
+        {
+            Assert.Equal(fresh.GetStyle(p).GetPropertyValue(property), after.GetStyle(p).GetPropertyValue(property));
+        }
+
+        Assert.Contains(fresh.Diagnostics, d => d.Kind == StyleDiagnosticKind.LimitExceeded);
+        Assert.Equal(fresh.Diagnostics.Select(d => d.Kind), after.Diagnostics.Select(d => d.Kind));
     }
 
     [Fact]

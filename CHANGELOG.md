@@ -37,6 +37,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   still replay. Every element below such a value repeated it, so a 100 KB page could make hundreds of megabytes of results.
 - Generating locators for many elements deep in one tree no longer works out the same ancestors again for each of them.
 - Checking a page with many results deep in one tree no longer walks to the root once for each of them.
+- The colour contrast rules no longer take time quadratic in the number of positioned boxes on a page.
 
 ## [1.14.0] - 2026-12-24
 

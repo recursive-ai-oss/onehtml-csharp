@@ -38,6 +38,9 @@ internal sealed class GatherSegment
     public readonly List<LayerStep> Layers = [];
     public readonly List<(Stylesheet Sheet, string? Url, bool IsImport)> Sheets = [];
     public readonly List<(string Url, Stylesheet Sheet)> Imports = [];
+
+    /// <summary>The characters of the sheets in <see cref="Imports"/>.</summary>
+    public long ImportedLength;
     public readonly List<StyleDiagnostic> Diagnostics = [];
     public readonly List<KeyframeEntry> Keyframes = [];
     public readonly List<CounterStyleEntry> CounterStyles = [];

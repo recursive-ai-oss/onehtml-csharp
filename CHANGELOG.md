@@ -51,6 +51,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Reading a long computed value (a list of hundreds of backgrounds or animations, a long `calc()`) from every element that shares a style
   writes it out once, not once per element.
+- A class attribute that repeats a name no longer takes its rules once for each time, which could take gigabytes.
+- Style sheets that import each other, or one long sheet again and again, no longer take minutes or gigabytes: the
+  imported sheets together, each counted every time it is applied, are bounded by a quarter of
+  `CssParseOptions.MaxInputLength` (4,194,304 characters by default).
 - Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their
   search at the same place share the answer.
 - The colour contrast rules no longer take time quadratic in the number of positioned boxes on a page.

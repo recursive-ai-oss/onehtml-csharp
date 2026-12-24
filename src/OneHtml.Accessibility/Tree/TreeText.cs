@@ -128,17 +128,4 @@ internal static class TreeText
 
         return data;
     }
-
-    public static bool HasNonWhitespace(StringBuilder sb, int from)
-    {
-        for (int i = from; i < sb.Length; i++)
-        {
-            if (!IsWs(sb[i]))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

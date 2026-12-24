@@ -143,7 +143,7 @@ internal sealed class NameComputer
 
     private sealed class Frame
     {
-        public required Node Node;
+        public Node Node;
         public bool Top;
         public bool Direct;
         public bool InLabelledBy;
@@ -174,6 +174,37 @@ internal sealed class NameComputer
         public bool Synthetic;
         public int VisitKey;
         public bool Visiting;
+
+        // True once text other than white space went into the builder for this node or for a node below it.
+        public bool HasText;
+
+        public void Reset()
+        {
+            Top = false;
+            FigureTried = false;
+            SkipSelf = false;
+            ForceContents = false;
+            AfterRefs = default;
+            Refs = null;
+            RefIdx = 0;
+            RefMark = -1;
+            RefsSource = default;
+            RefsInNative = false;
+            Native = null;
+            NativeIdx = 0;
+            Phase = 0;
+            Cursor = default;
+            Owned = null;
+            OwnedIdx = 0;
+            PendingSpace = false;
+            Source = default;
+            Attribute = null;
+            Related = null;
+            Synthetic = false;
+            VisitKey = 0;
+            Visiting = false;
+            HasText = false;
+        }
     }
 
     private readonly Document _doc;
@@ -193,6 +224,24 @@ internal sealed class NameComputer
     private readonly List<Frame> _stack = [];
     private readonly HashSet<int> _visiting = [];
     private readonly HashSet<int> _referenced = [];
+
+    // One frame per depth, used again and again: a name from contents walks every node below the element.
+    private readonly List<Frame> _frames = [];
+
+    // Characters other than white space appended to the builder. Past MaxNameLength of them nothing more can show in the
+    // name, so no more text is copied: without this each of many nested elements copies all the text inside it.
+    private long _ink;
+
+    // Long text nodes with their white space runs squeezed, so that the many ancestors that read one do not scan it each time.
+    private Dictionary<int, string>? _longText;
+
+    private char[] _collapsed = [];
+    private string _lastLong = string.Empty;
+
+    private const int LongText = 1024;
+    private static readonly System.Buffers.SearchValues<char> WhiteSpace = System.Buffers.SearchValues.Create(" \t\n\f\r");
+    private static readonly List<Node> NoRefs = [];
+    private static readonly List<NativeStep> NoSteps = [];
 
     // labelsOf: finds the labels of one control without indexing every label of the document (used by a patch).
     public NameComputer(Document doc, DocumentStyles styles, HiddenMap hidden, RoleMap roles, OwnsMap owns, AccessibilityOptions options, CounterResolver counters, System.Threading.CancellationToken ct, Func<Node, IReadOnlyList<Node>>? labelsOf = null)
@@ -277,12 +326,13 @@ internal sealed class NameComputer
 
     private List<Node> ResolveRefs(Node el, string attribute)
     {
-        var list = new List<Node>();
         string? v = el.GetAttribute(attribute);
         if (v is null)
         {
-            return list;
+            return NoRefs;
         }
+
+        var list = new List<Node>();
 
         int pos = 0;
         int count = 0;
@@ -306,6 +356,7 @@ internal sealed class NameComputer
         _stack.Clear();
         _visiting.Clear();
         _referenced.Clear();
+        _ink = 0;
         top.OutStart = 0;
         _topIndex = top.Node.Index;
         _stack.Add(top);
@@ -320,14 +371,184 @@ internal sealed class NameComputer
             Step(_stack[^1]);
         }
 
-        string text = TreeText.Collapse(_sb.ToString());
+        string? text = CollapseBuilder();
         _sb.Clear();
-        if (text.Length == 0)
+        if (text is null)
         {
             return AxText.Empty;
         }
 
-        return new AxText(Limit(text), top.Source, top.Attribute, top.Related ?? []);
+        return new AxText(text, top.Source, top.Attribute, top.Related ?? []);
+    }
+
+    // White space collapsed as TreeText.Collapse does it, then cut to the longest name kept; null when there is no text.
+    // Nested elements often have the same long name, which is then one string.
+    private string? CollapseBuilder()
+    {
+        if (_sb.Length > _collapsed.Length)
+        {
+            _collapsed = new char[Math.Max(_sb.Length, Math.Max(256, _collapsed.Length * 2))];
+        }
+
+        int n = 0;
+        bool pendingSpace = false;
+        foreach (ReadOnlyMemory<char> chunk in _sb.GetChunks())
+        {
+            foreach (char c in chunk.Span)
+            {
+                if (TreeText.IsWs(c))
+                {
+                    pendingSpace = n > 0;
+                    continue;
+                }
+
+                if (pendingSpace)
+                {
+                    _collapsed[n++] = ' ';
+                    pendingSpace = false;
+                }
+
+                _collapsed[n++] = c;
+            }
+        }
+
+        if (n == 0)
+        {
+            return null;
+        }
+
+        ReadOnlySpan<char> text = _collapsed.AsSpan(0, n);
+        if (n > _options.MaxNameLength)
+        {
+            text = text[.._options.MaxNameLength];
+        }
+
+        if (text.Length < LongText)
+        {
+            return new string(text);
+        }
+
+        return text.SequenceEqual(_lastLong) ? _lastLong : _lastLong = new string(text);
+    }
+
+    // Appends text for a node. The result is the same as appending all of it, once white space is collapsed and the name cut.
+    private void Emit(Frame f, ReadOnlySpan<char> s)
+    {
+        if (s.IsEmpty)
+        {
+            return;
+        }
+
+        long room = _options.MaxNameLength + 1L - _ink;
+        if (room <= 0)
+        {
+            // Past the cut: only whether there is text, and that something was appended, still matter.
+            f.HasText = f.HasText || s.ContainsAnyExcept(WhiteSpace);
+            _sb.Append(' ');
+            return;
+        }
+
+        if (s.Length <= room && s.Length <= LongText)
+        {
+            int ink = 0;
+            foreach (char c in s)
+            {
+                if (!TreeText.IsWs(c))
+                {
+                    ink++;
+                }
+            }
+
+            _ink += ink;
+            f.HasText |= ink > 0;
+            _sb.Append(s);
+            return;
+        }
+
+        while (!s.IsEmpty && room > 0)
+        {
+            int word = s.IndexOfAnyExcept(WhiteSpace);
+            if (word != 0)
+            {
+                _sb.Append(' ');
+                if (word < 0)
+                {
+                    return;
+                }
+
+                s = s[word..];
+            }
+
+            int end = s.IndexOfAny(WhiteSpace);
+            if (end < 0)
+            {
+                end = s.Length;
+            }
+
+            int take = (int)Math.Min(end, room);
+            _sb.Append(s[..take]);
+            _ink += take;
+            room -= take;
+            f.HasText = true;
+            s = s[end..];
+        }
+    }
+
+    // As CollapseBuilder, but leading and trailing white space stays as one space each.
+    private string Squeeze(string s)
+    {
+        long room = _options.MaxNameLength + 1L;
+        var sb = new StringBuilder();
+        ReadOnlySpan<char> rest = s;
+        while (!rest.IsEmpty && room > 0)
+        {
+            int word = rest.IndexOfAnyExcept(WhiteSpace);
+            if (word != 0)
+            {
+                sb.Append(' ');
+                if (word < 0)
+                {
+                    break;
+                }
+
+                rest = rest[word..];
+            }
+
+            int end = rest.IndexOfAny(WhiteSpace);
+            if (end < 0)
+            {
+                end = rest.Length;
+            }
+
+            int take = (int)Math.Min(end, room);
+            sb.Append(rest[..take]);
+            room -= take;
+            rest = rest[end..];
+        }
+
+        return sb.ToString();
+    }
+
+    private void EmitText(Frame f, Node text)
+    {
+        ReadOnlySpan<char> data = text.Data;
+        Node parent = text.FlatParent;
+        string transform = parent.IsElement ? _styles.GetStyle(parent).GetPropertyValue("text-transform") : string.Empty;
+        bool plain = transform.Length == 0 || transform == "none";
+        if (data.Length <= LongText)
+        {
+            Emit(f, plain ? data : TreeText.ApplyTextTransform(data.ToString(), transform));
+            return;
+        }
+
+        _longText ??= [];
+        if (!_longText.TryGetValue(text.Index, out string? squeezed))
+        {
+            string s = data.ToString();
+            _longText[text.Index] = squeezed = Squeeze(plain ? s : TreeText.ApplyTextTransform(s, transform));
+        }
+
+        Emit(f, squeezed);
     }
 
     private void Finish(Frame f, AxTextSource source, string? attribute = null, List<Node>? related = null)
@@ -346,10 +567,15 @@ internal sealed class NameComputer
         }
 
         _stack.RemoveAt(_stack.Count - 1);
+        if (f.HasText && _stack.Count > 0)
+        {
+            _stack[^1].HasText = true;
+        }
     }
 
     private void Fail(Frame f)
     {
+        f.HasText = false;
         _sb.Length = f.OutStart;
         f.Source = AxTextSource.None;
         Pop(f);
@@ -357,16 +583,23 @@ internal sealed class NameComputer
 
     private void Push(Frame parent, Node node, bool direct, bool inLabelledBy, bool inNative, bool descendant)
     {
-        var f = new Frame
+        // The stack holds the top frame and then one frame of this list per depth.
+        int depth = _stack.Count - 1;
+        if (depth == _frames.Count)
         {
-            Node = node,
-            Direct = direct,
-            InLabelledBy = inLabelledBy,
-            InNative = inNative,
-            Stage = Stage.Start,
-            OutStart = _sb.Length,
-            BaseMask = direct ? HiddenReasons.None : parent.BaseMask,
-        };
+            _frames.Add(new Frame());
+        }
+
+        Frame f = _frames[depth];
+        HiddenReasons baseMask = direct ? HiddenReasons.None : parent.BaseMask;
+        f.Reset();
+        f.Node = node;
+        f.Direct = direct;
+        f.InLabelledBy = inLabelledBy;
+        f.InNative = inNative;
+        f.Stage = Stage.Start;
+        f.OutStart = _sb.Length;
+        f.BaseMask = baseMask;
         f.Descendant = descendant;
         _stack.Add(f);
     }
@@ -501,7 +734,7 @@ internal sealed class NameComputer
         if (n.Kind == NodeKind.Text)
         {
             // Step 2G.
-            _sb.Append(n.Data);
+            Emit(f, n.Data);
             Finish(f, AxTextSource.TextNode);
             return;
         }
@@ -564,7 +797,7 @@ internal sealed class NameComputer
             return;
         }
 
-        if (TreeText.HasNonWhitespace(_sb, f.OutStart))
+        if (f.HasText)
         {
             Finish(f, f.RefsSource, null, f.Refs);
             return;
@@ -603,7 +836,7 @@ internal sealed class NameComputer
         if (label is not null && TreeText.Trim(label).Length > 0 && !embedded)
         {
             // Step 2C.
-            _sb.Append(label);
+            Emit(f, label);
             Finish(f, AxTextSource.AriaLabel, "aria-label");
             return;
         }
@@ -629,7 +862,7 @@ internal sealed class NameComputer
             return;
         }
 
-        _sb.Append(text);
+        Emit(f, text);
         Finish(f, AxTextSource.Contents);
     }
 
@@ -784,7 +1017,7 @@ internal sealed class NameComputer
 
                     if (v is not null && TreeText.Trim(v).Length > 0)
                     {
-                        _sb.Append(v);
+                        Emit(f, v);
                         Finish(f, AxTextSource.NativeAttribute, st.Name);
                         return;
                     }
@@ -815,7 +1048,7 @@ internal sealed class NameComputer
 
     private List<NativeStep> BuildNative(Node n)
     {
-        var steps = new List<NativeStep>();
+        List<NativeStep>? steps = null;
         if (n.Namespace == ElementNamespace.Svg)
         {
             // SVG-AAM section 5.2: a title child element names the element.
@@ -823,17 +1056,17 @@ internal sealed class NameComputer
             {
                 if (c.IsElement && c.Namespace == ElementNamespace.Svg && c.LocalName == "title")
                 {
-                    steps.Add(new NativeStep(StepKind.Elements, null, null, [c]));
+                    (steps ??= []).Add(new NativeStep(StepKind.Elements, null, null, [c]));
                     break;
                 }
             }
 
-            return steps;
+            return steps ?? NoSteps;
         }
 
         if (n.Namespace != ElementNamespace.Html)
         {
-            return steps;
+            return NoSteps;
         }
 
         switch (n.LocalName)
@@ -844,17 +1077,17 @@ internal sealed class NameComputer
                     case HtmlInputType.Hidden:
                         break;
                     case HtmlInputType.Image:
-                        steps.Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
-                        steps.Add(new NativeStep(StepKind.Attr, "alt", null, null));
+                        (steps ??= []).Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
+                        (steps ??= []).Add(new NativeStep(StepKind.Attr, "alt", null, null));
                         break;
                     case HtmlInputType.Button:
                     case HtmlInputType.Submit:
                     case HtmlInputType.Reset:
-                        steps.Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
-                        steps.Add(new NativeStep(StepKind.Attr, "value", null, null));
+                        (steps ??= []).Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
+                        (steps ??= []).Add(new NativeStep(StepKind.Attr, "value", null, null));
                         break;
                     default:
-                        steps.Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
+                        (steps ??= []).Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
                         break;
                 }
 
@@ -865,48 +1098,48 @@ internal sealed class NameComputer
             case "meter":
             case "progress":
             case "output":
-                steps.Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
+                (steps ??= []).Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
                 break;
             case "img":
             case "area":
-                steps.Add(new NativeStep(StepKind.Attr, "alt", null, null));
+                (steps ??= []).Add(new NativeStep(StepKind.Attr, "alt", null, null));
                 break;
             case "fieldset":
-                AddChild(steps, n, "legend");
+                AddChild(ref steps, n, "legend");
                 break;
             case "table":
-                AddChild(steps, n, "caption");
+                AddChild(ref steps, n, "caption");
                 break;
             case "figure":
-                AddChild(steps, n, "figcaption");
+                AddChild(ref steps, n, "figcaption");
                 break;
             case "optgroup":
             case "track":
-                steps.Add(new NativeStep(StepKind.Attr, "label", null, null));
+                (steps ??= []).Add(new NativeStep(StepKind.Attr, "label", null, null));
                 break;
             case "option":
-                steps.Add(new NativeStep(StepKind.Attr, "label", null, null));
+                (steps ??= []).Add(new NativeStep(StepKind.Attr, "label", null, null));
                 break;
             default:
                 // HTML 4.10.2 and HTML-AAM: a form-associated custom element is labelable, so its labels name it like a native control's.
                 if (LabelIndex.IsLabelable(n))
                 {
-                    steps.Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
+                    (steps ??= []).Add(new NativeStep(StepKind.Elements, null, null, LabelsOf(n)));
                 }
 
                 break;
         }
 
-        return steps;
+        return steps ?? NoSteps;
     }
 
-    private void AddChild(List<NativeStep> steps, Node n, string local)
+    private void AddChild(ref List<NativeStep>? steps, Node n, string local)
     {
         for (Node c = n.FirstChild; !c.IsNull; c = c.NextSibling)
         {
             if (c.IsElement && c.Namespace == ElementNamespace.Html && c.LocalName == local && !_hidden.NotRendered(c.Index))
             {
-                steps.Add(new NativeStep(StepKind.Elements, null, null, [c]));
+                (steps ??= []).Add(new NativeStep(StepKind.Elements, null, null, [c]));
                 return;
             }
         }
@@ -1002,7 +1235,7 @@ internal sealed class NameComputer
                     f.Phase = 1;
                     if (!f.SkipSelf)
                     {
-                        AppendPseudo(el, PseudoElementKind.Before);
+                        AppendPseudo(f, PseudoElementKind.Before);
                     }
 
                     f.Cursor = el.FlatFirstChild;
@@ -1053,12 +1286,12 @@ internal sealed class NameComputer
                     f.Phase = 4;
                     if (!f.SkipSelf)
                     {
-                        AppendPseudo(el, PseudoElementKind.After);
+                        AppendPseudo(f, PseudoElementKind.After);
                     }
 
                     break;
                 default:
-                    if (TreeText.HasNonWhitespace(_sb, f.OutStart))
+                    if (f.HasText)
                     {
                         Finish(f, AxTextSource.Contents);
                         return;
@@ -1091,7 +1324,7 @@ internal sealed class NameComputer
         {
             if (HiddenForText(c, f.BaseMask) == HiddenReasons.None)
             {
-                _sb.Append(TransformText(c));
+                EmitText(f, c);
             }
 
             return false;
@@ -1133,14 +1366,6 @@ internal sealed class NameComputer
         return true;
     }
 
-    /// <summary>The text of a text node as rendered: <c>text-transform</c> of its parent applied (CSS Text 3 section 2.1).</summary>
-    private string TransformText(Node text)
-    {
-        string data = text.Data.ToString();
-        Node parent = text.FlatParent;
-        return parent.IsElement ? TreeText.ApplyTextTransform(data, _styles.GetStyle(parent).GetPropertyValue("text-transform")) : data;
-    }
-
     /// <summary>
     /// True when the element's box is a plain inline one, whose text runs on with its neighbours. Profile entry
     /// <c>name-block-spacing</c>: a <c>display: contents</c> element and a child of a flex or grid container (blockified, CSS Display 3
@@ -1179,46 +1404,47 @@ internal sealed class NameComputer
         return true;
     }
 
-    private void AppendPseudo(Node el, PseudoElementKind kind)
+    private void AppendPseudo(Frame f, PseudoElementKind kind)
     {
+        Node el = f.Node;
         if (TextBox(_styles, el, kind) is not { } ps)
         {
             return;
         }
 
-        ContentValue content = ps.Content!;
-        var sb = new StringBuilder();
-        foreach (ContentItem item in TextItems(content))
+        bool apart = SetsApart(ps);
+        if (apart)
+        {
+            _sb.Append(' ');
+        }
+
+        foreach (ContentItem item in TextItems(ps.Content!))
         {
             switch (item.Kind)
             {
                 case ContentItemKind.Text:
-                    sb.Append(item.Text);
+                    Emit(f, item.Text);
                     break;
                 case ContentItemKind.Attr:
-                    sb.Append(item.Text is null ? null : el.GetAttribute(item.Text) ?? item.Fallback);
+                    Emit(f, item.Text is null ? null : el.GetAttribute(item.Text) ?? item.Fallback);
                     break;
                 case ContentItemKind.Counter:
-                    sb.Append(_counters.Resolve(el, kind, item));
+                    Emit(f, _counters.Resolve(el, kind, item));
                     break;
                 case ContentItemKind.OpenQuote:
-                    sb.Append('\u201C');
+                    Emit(f, "\u201C");
                     break;
                 case ContentItemKind.CloseQuote:
-                    sb.Append('\u201D');
+                    Emit(f, "\u201D");
                     break;
                 default:
                     break;
             }
         }
 
-        if (SetsApart(ps))
+        if (apart)
         {
-            _sb.Append(' ').Append(sb).Append(' ');
-        }
-        else
-        {
-            _sb.Append(sb);
+            _sb.Append(' ');
         }
     }
 
@@ -1244,7 +1470,7 @@ internal sealed class NameComputer
         string? title = f.Node.GetAttribute("title");
         if (title is not null && TreeText.Trim(title).Length > 0)
         {
-            _sb.Append(title);
+            Emit(f, title);
             Finish(f, AxTextSource.Title, "title");
             return;
         }
@@ -1299,14 +1525,14 @@ internal sealed class NameComputer
                 || (local == "input" && HtmlSemantics.GetInputType(n) is HtmlInputType.Text or HtmlInputType.Search or HtmlInputType.Telephone or HtmlInputType.Url or HtmlInputType.Email or HtmlInputType.Password or HtmlInputType.Number);
             if (placeholderField && n.GetAttribute("placeholder") is { } ph && TreeText.Trim(ph).Length > 0)
             {
-                _sb.Append(ph);
+                Emit(f, ph);
                 Finish(f, AxTextSource.Placeholder, "placeholder");
                 return;
             }
 
             if (placeholderField && n.GetAttribute("aria-placeholder") is { } aph && TreeText.Trim(aph).Length > 0)
             {
-                _sb.Append(aph);
+                Emit(f, aph);
                 Finish(f, AxTextSource.Placeholder, "aria-placeholder");
                 return;
             }
@@ -1335,7 +1561,7 @@ internal sealed class NameComputer
                 };
                 if (text is not null)
                 {
-                    _sb.Append(text);
+                    Emit(f, text);
                     Finish(f, AxTextSource.NativeAttribute);
                     return;
                 }

@@ -29,6 +29,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Selectors that fail no longer take time exponential or quadratic in the page: long chains of descendant, child,
+  `+` and `~` combinators over deep or wide trees, `~` on long lists of siblings, and `:has()` arguments of several
+  compounds such as `:has(~.y ~.z)`. What matches is unchanged.
 - A declaration that gives a length property a number without a unit (`width: 3`) in a standards document, or a value `width`, `height`,
   `margin-*` and the border widths do not have (`width: abc`), is dropped as browsers drop it; before, it was kept and replaced the
   declarations before it.

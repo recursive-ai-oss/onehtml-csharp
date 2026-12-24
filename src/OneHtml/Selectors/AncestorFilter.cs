@@ -70,7 +70,12 @@ internal sealed class AncestorFilter
                         continue;
                     }
 
-                    found[count++] = Hash(part.Name, kind == SimpleKind.Id ? IdSalt : kind == SimpleKind.Class ? ClassSalt : TagSalt);
+                    // Each name once: a repeated one would leave no room for another that rules out more.
+                    uint hash = Hash(part.Name, kind == SimpleKind.Id ? IdSalt : kind == SimpleKind.Class ? ClassSalt : TagSalt);
+                    if (!found[..count].Contains(hash))
+                    {
+                        found[count++] = hash;
+                    }
                 }
             }
         }

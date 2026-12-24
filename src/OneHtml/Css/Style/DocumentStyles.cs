@@ -2925,7 +2925,9 @@ public sealed partial class DocumentStyles
             old ??= _fallback!.StyleOf(idx);
             // Typed values (em, %, currentcolor, bolder) resolve through the parent chain, so equal value text is only
             // enough when the old style still hangs below the same parent object.
-            bool same = ReferenceEquals(fresh, old) || (compareByValue && ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && fresh.FastValueEquals(old));
+            // An engine built by an earlier gather has not published the styles kept from before it, so it builds again what is already there: with
+            // the same inputs and values that is no change either.
+            bool same = ReferenceEquals(fresh, old) || (ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && (compareByValue || fresh.IsBuiltAs(old)) && fresh.FastValueEquals(old));
             if (same)
             {
                 continue;

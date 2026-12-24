@@ -309,6 +309,12 @@ public sealed partial class ComputedStyle
         return true;
     }
 
+    // Built from the same parent and the same winning declarations as another, with nothing read from the container or the environment, which
+    // the declarations do not say.
+    internal bool IsBuiltAs(ComputedStyle other) =>
+        !UsesContainerUnits && !UsesEnvironment && !other.UsesContainerUnits && !other.UsesEnvironment
+        && KeyMatches(other.Parent, other._keyIds, other._keyVals, other._keyCNames, other._keyCVals, other.AnimationScope);
+
     /// <summary>The parent element's style, or null for the root element.</summary>
     public ComputedStyle? Parent { get; }
 

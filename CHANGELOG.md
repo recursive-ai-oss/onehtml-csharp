@@ -27,6 +27,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Inserting, removing or moving an element restyles those beside and below it only where a selector that reads positions
   (`+`, `~`, `:empty`, `:first-child`, `:nth-*`) now answers otherwise for them. Adding a `<style>`, `<link>` or `<div>` to a page
   whose sheets have such selectors could recompute most of its elements and change none.
+- After a style sheet change, the first restyle that computes an element again whose winning declarations and values are as
+  before keeps its style object. Before, appending to `body` could then list and restyle everything below it.
 - A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
   they stayed and applied again when the element was put back. `MoveBefore` keeps them.
 

@@ -668,7 +668,8 @@ costs only that comparison of the chains. A removed element is dropped from the 
 An element is recomputed when it is listed, new or moved (an element under a new parent with everything inside it), when a
 selector that reads a changed class, id or attribute matches it differently in the old and the new document (see the
 invalidation sets below), when a changed rule matches it, or when its parent's style object changed and the values differ.
-A parent whose child list changed is listed. Everything else keeps its style object.
+A parent whose child list changed is listed. A recomputed element that has the same parent style, winning declarations and
+values as before keeps its style object, so nothing below it is visited. Everything else keeps its style object.
 
 **Around an element that came, went or moved.** An element beside it or below such a neighbour has the same content and
 ancestors as before. It is recomputed only when a selector that reads positions (`+`, `~`, `:empty`, `:first-child`,

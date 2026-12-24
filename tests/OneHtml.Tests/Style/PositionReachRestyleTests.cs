@@ -48,6 +48,26 @@ public class PositionReachRestyleTests
         AssertFresh(document, commit.Snapshot, result.Styles);
     }
 
+    // The first change of a parent after a style sheet came: the parent is computed again and nothing of it differs.
+    [Fact]
+    public void AParentComputedAgainAfterASheetChangeLeavesItsChildrenAlone()
+    {
+        var document = MutableDocument.Parse(Page());
+        var snapshot = document.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(snapshot.Document, null, document.CreateStyleSourceOptions(snapshot));
+        styles.ComputeAll();
+        MutableNode sheet = document.CreateElement("style");
+        sheet.AppendChild(document.CreateTextNode(".unused{color:red}"));
+        document.DocumentElement.FirstChild.AppendChild(sheet);
+        var commit = document.Commit();
+        styles = styles.Restyle(commit).Styles;
+        document.DocumentElement.LastChild.AppendChild(document.CreateElement("div"));
+        commit = document.Commit();
+        RestyleResult result = styles.Restyle(commit);
+        Assert.True(result.RestyledElements.Count <= 6, "restyled " + result.RestyledElements.Count);
+        AssertFresh(document, commit.Snapshot, result.Styles);
+    }
+
     // HTML 4.10.15: only the first legend of a disabled fieldset keeps its controls enabled.
     [Fact]
     public void ALegendPutFirstTakesTheExemptionFromTheOneBefore()

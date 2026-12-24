@@ -424,7 +424,7 @@ internal sealed partial class StyleEngine
             SelectorDependencies deps = r.Selectors!.Dependencies;
             sum.UsesHas |= (deps & SelectorDependencies.Has) != 0;
             sum.UsesStructure |= (deps & (SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator | SelectorDependencies.Empty | SelectorDependencies.Has)) != 0;
-            sum.UsesBulkCaches |= (deps & (SelectorDependencies.Has | SelectorDependencies.Structural)) != 0;
+            sum.UsesBulkCaches |= (deps & (SelectorDependencies.Has | SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator)) != 0;
             if ((deps & PositionDeps) != 0)
             {
                 foreach (ComplexSelector cs in r.Selectors.Items)

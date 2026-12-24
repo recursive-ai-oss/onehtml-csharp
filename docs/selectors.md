@@ -82,7 +82,10 @@ to a pseudo-class, `:where` is zero, pseudo-elements count in C.
 
 - Right to left against a compiled list. Each list reports its rightmost-compound keys (id, class, tag) and its
   dependencies (`SelectorDependencies`: ancestor, sibling, `:has`, state) for the cascade to bucket and invalidate.
-- No work is quadratic in the document: a failure memo starts after 64 backtracking steps, `:has()` marks are computed
+- Retries that cannot succeed are not made. Past a descendant combinator the nearest ancestor that matches what is left
+  is as good as any, and likewise among earlier siblings, so a chain that fails costs no more than its length times the
+  elements above and beside the subject. Matching many elements, a `~` that has tried 32 siblings looks up the first
+  sibling of the parent that matches its left side, found once. `:has()` marks are computed
   in bulk, `of S` positions are cached per snapshot, and `:is()`/`:where()`/`:not()` answers are kept per (selector,
   element) once evaluations nest, in the cascade at once and in `Matches`, `QuerySelector(All)` and `Closest` after a
   few nested evaluations (2 bits per answer, 32 neighbouring elements to an entry, up to 1M entries), so nested forms cost their size, not depth to the nesting.

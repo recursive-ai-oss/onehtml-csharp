@@ -415,6 +415,9 @@ internal sealed class SelectorBulkCache
     /// </summary>
     public Dictionary<ComplexSelector, int>? HasWalked { get; set; }
 
+    /// <summary>What the walks for a <c>:has()</c> argument of several compounds have visited, while <see cref="HasWalked"/> is null.</summary>
+    public Dictionary<ComplexSelector, int> Walked { get; } = [];
+
     public Dictionary<Simple, NthOfCache> Nth { get; } = [];
 
     public LogicalMemo Logical { get; } = new();
@@ -438,6 +441,14 @@ internal sealed class SelectorBulkCache
             {
                 Array.Clear(kv.Value);
                 StaleHasMarks.Add(kv.Key);
+            }
+        }
+
+        foreach (ComplexSelector selector in Walked.Keys)
+        {
+            if ((selector.Deps & StateDeps) != 0)
+            {
+                Walked[selector] = 0;
             }
         }
 

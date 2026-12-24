@@ -11,6 +11,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   viewport and container units, in `padding`, `margin`, `width`, `gap`, `border-radius`, `letter-spacing`, `text-indent` and more.
 - The accessibility tree and `PageOutline` no longer take minutes on deeply nested elements that are named from their contents, such as
   headings inside headings. Names are unchanged; equal long names now share one string.
+- Selectors that fail no longer take time exponential or quadratic in the page: long chains of descendant, child,
+  `+` and `~` combinators over deep or wide trees, `~` on long lists of siblings, and `:has()` arguments of several
+  compounds such as `:has(~.y ~.z)`. What matches is unchanged.
 
 ## [1.14.0] - 2026-12-24
 

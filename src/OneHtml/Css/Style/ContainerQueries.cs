@@ -2,6 +2,7 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 using RecursiveAI.OneHtml.Dom;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -106,12 +107,101 @@ internal sealed class ContainerEnv
 
     public Func<int, ComputedStyle?> StyleOf { get; }
 
+    private ContainerAnswers? _answers;
+    private int _version;
+
+    /// <summary>Forgets the answers kept so far. Call before styles that <see cref="StyleOf"/> already returned are replaced.</summary>
+    public void StylesChange() => _version++;
+
+    // One cascade uses the answers at a time; another thread that asks meanwhile starts its own.
+    public ContainerAnswers Rent()
+    {
+        ContainerAnswers a = Interlocked.Exchange(ref _answers, null) ?? new ContainerAnswers();
+        if (a.Version != _version)
+        {
+            a.Clear();
+            a.Version = _version;
+        }
+
+        return a;
+    }
+
+    public void Return(ContainerAnswers answers) => Volatile.Write(ref _answers, answers);
+
     /// <summary>The flat-tree parent element of an element (CSS Scoping 1 §2.2), or -1.</summary>
     public int ParentElement(int index)
     {
         Arena a = Document.Arena;
         int p = Document.Shadow.HasRoots ? Document.Shadow.FlatParent(a, index) : a.Parent[index];
         return p >= 0 && a.Kind[p] == (byte)NodeKind.Element ? p : -1;
+    }
+}
+
+/// <summary>
+/// What container queries already found. A query is answered by the elements from where its search starts upward, not by the element that asks, so every
+/// element with the same start shares the answer. Kept small: when full it starts again, and elements in document order refill it.
+/// </summary>
+internal sealed class ContainerAnswers
+{
+    private const int Limit = 1 << 18;
+
+    private readonly Dictionary<(ContainerQuery, int), Tri> _answers = [];
+
+    // For an element, the nearest one from it upward that has a container-type or a container-name, or -1.
+    private readonly Dictionary<int, int> _nearest = [];
+
+    private readonly List<int> _path = [];
+
+    public int Version;
+
+    public List<int> Passed { get; } = [];
+
+    public bool TryGet(ContainerQuery q, int start, out Tri answer) => _answers.TryGetValue((q, start), out answer);
+
+    public void Add(ContainerQuery q, int start, Tri answer)
+    {
+        if (_answers.Count >= Limit)
+        {
+            _answers.Clear();
+        }
+
+        _answers[(q, start)] = answer;
+    }
+
+    public void Clear()
+    {
+        _answers.Clear();
+        _nearest.Clear();
+    }
+
+    public int Nearest(int element, ContainerEnv env)
+    {
+        int found = -1;
+        _path.Clear();
+        for (int a = element; a >= 0 && _path.Count < (1 << 20); a = env.ParentElement(a))
+        {
+            if (_nearest.TryGetValue(a, out int known))
+            {
+                found = known;
+                break;
+            }
+
+            if (env.StyleOf(a) is { } style && style.ContainerTraits != ContainerTraits.None)
+            {
+                found = a;
+                _nearest[a] = a;
+                break;
+            }
+
+            _path.Add(a);
+        }
+
+        foreach (int a in _path)
+        {
+            _nearest[a] = found;
+        }
+
+        return found;
     }
 }
 
@@ -569,14 +659,17 @@ internal static class ContainerEvaluator
             if (!memo.TryGetValue(c, out bool ok))
             {
                 ok = false;
+                ContainerAnswers answers = env.Rent();
                 foreach (ContainerQuery q in c.Queries)
                 {
-                    if (Evaluate(q, element, inclusive, env) == Tri.True)
+                    if (Evaluate(q, element, inclusive, env, answers) == Tri.True)
                     {
                         ok = true;
                         break;
                     }
                 }
+
+                env.Return(answers);
 
                 memo[c] = ok;
             }
@@ -590,37 +683,54 @@ internal static class ContainerEvaluator
         return true;
     }
 
-    private static Tri Evaluate(ContainerQuery q, int element, bool inclusive, ContainerEnv env)
+    private static Tri Evaluate(ContainerQuery q, int element, bool inclusive, ContainerEnv env, ContainerAnswers answers)
     {
         if ((q.Need & ContainerNeed.Unsupported) != 0)
         {
             return Tri.Unknown;
         }
 
-        int a = inclusive ? element : env.ParentElement(element);
-        for (int guard = 0; a >= 0 && guard < (1 << 20); a = env.ParentElement(a), guard++)
+        // A name or a size axis only an element with a container-type or a container-name can give, so the search visits those alone.
+        bool containersOnly = q.Name is not null || (q.Need & ~(ContainerNeed.Style | ContainerNeed.Function)) != 0;
+        int start = inclusive ? element : env.ParentElement(element);
+        if (start >= 0 && containersOnly)
         {
-            ComputedStyle? style = env.StyleOf(a);
-            if (style is null)
-            {
-                continue;
-            }
-
-            ContainerTraits traits = style.ContainerTraits;
-            if (q.Name is not null && !traits.HasName(q.Name))
-            {
-                continue;
-            }
-
-            if (!Eligible(traits, style.Mode, q.Need))
-            {
-                continue;
-            }
-
-            return q.Condition is null ? Tri.True : EvaluateNode(q.Condition, a, style, env);
+            start = answers.Nearest(start, env);
         }
 
-        return Tri.Unknown;
+        List<int> passed = answers.Passed;
+        passed.Clear();
+        Tri result = Tri.Unknown;
+        for (int a = start, guard = 0; a >= 0 && guard < (1 << 20); guard++)
+        {
+            if (answers.TryGet(q, a, out Tri known))
+            {
+                result = known;
+                break;
+            }
+
+            passed.Add(a);
+            if (env.StyleOf(a) is { } style
+                && (q.Name is null || style.ContainerTraits.HasName(q.Name))
+                && Eligible(style.ContainerTraits, style.Mode, q.Need))
+            {
+                result = q.Condition is null ? Tri.True : EvaluateNode(q.Condition, a, style, env);
+                break;
+            }
+
+            a = env.ParentElement(a);
+            if (a >= 0 && containersOnly)
+            {
+                a = answers.Nearest(a, env);
+            }
+        }
+
+        foreach (int a in passed)
+        {
+            answers.Add(q, a, result);
+        }
+
+        return result;
     }
 
     /// <summary>Whether a container of this type is a valid query container for the needs of a query (§5.1).</summary>

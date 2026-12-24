@@ -110,9 +110,17 @@ public sealed class StyleSourceOptions
     /// <summary>The most style rules (nested rules and declaration runs count) taken into one document. Default 2,000,000.</summary>
     public int MaxRules { get; init; } = 2_000_000;
 
-    // Bounds the selector text that nested style rules add up to in one document's author and user sheets, in characters; four times the
-    // characters of those sheets when that is more (docs/cascade.md, "Limits").
-    internal int MaxNestedSelectorLength { get; init; } = 1 << 22;
+    /// <summary>
+    /// Bounds the selector text that nested style rules add up to in one document's author and user sheets, in characters. A nested selector
+    /// stands for its parent's selector text at every <c>&amp;</c> (written out or implied), so small sheets can name very large selectors. The
+    /// limit is this value or four times the characters of the author and user sheets gathered so far, whichever is larger. Each nested style
+    /// rule counts its own prelude's length plus its parent's resolved selector text once for every <c>&amp;</c> in the prelude (at least once),
+    /// at most 65,536; each further group of declarations (after a nested rule, or inside a nested <c>@media</c> and the like) counts the
+    /// parent's selector text once. The rule that takes the sum past the limit and every nested rule after it, in the order the sheets apply,
+    /// are ignored with the rules inside them, and one <see cref="StyleDiagnosticKind.LimitExceeded"/> diagnostic says so. Rules that are not
+    /// nested do not count. Default 4,194,304.
+    /// </summary>
+    public int MaxNestedSelectorLength { get; init; } = 1 << 22;
 
     /// <summary>The most cascade layers per origin. Default 65,536.</summary>
     public int MaxLayers { get; init; } = 1 << 16;

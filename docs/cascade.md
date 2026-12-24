@@ -899,15 +899,16 @@ compute of the new document; a declaration change in the `style` element takes 3
 
 ## Limits
 
-`StyleSourceOptions`: `MaxImportDepth` 16, `MaxSheets` 4096, `MaxRules` 2,000,000, `MaxLayers` 65,536. Reaching one is
+`StyleSourceOptions`: `MaxImportDepth` 16, `MaxSheets` 4096, `MaxRules` 2,000,000, `MaxLayers` 65,536, `MaxNestedSelectorLength`
+4,194,304 (below). Reaching one is
 reported as a diagnostic (`LimitExceeded`, `ImportDepthExceeded`) and the excess is dropped. Diagnostics are capped at 256.
 No loop follows input depth: gathering uses an explicit stack, ancestor chains and the restyle worklist are iterative, and
 `var()` substitution has step and size limits. Selector complexity limits are those of `selectors.md`.
 
 **Nested rules.** A nested selector stands for its parent's selector list at every `&`, written or implied, so a small sheet can name
-very large selectors. Their sum over the author and user sheets of a document is bounded: the limit is 4,194,304 characters or four
-times the characters of those sheets gathered so far, whichever is larger, so a sheet that is large because much is written in it
-stays inside. Each nested style rule counts its prelude's length plus its parent's resolved selector
+very large selectors. `MaxNestedSelectorLength` bounds their sum over the author and user sheets of a document. It is a floor: the
+limit is that value or four times the characters of those sheets gathered so far, whichever is larger, so a sheet that is large
+because much is written in it stays inside. Each nested style rule counts its prelude's length plus its parent's resolved selector
 text once for every `&` in the prelude (at least once), at most 65,536; each further group of declarations (after a nested rule, or
 inside a nested `@media` and the like) counts the parent's text once. The rule that takes the sum past the limit, and every nested
 rule after it in the order the sheets apply, is left out together with the rules inside it; rules that are not nested still apply.

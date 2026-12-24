@@ -13,6 +13,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
+  rules add up to.
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
   not lay out or paint again for their other properties. That includes the elements restyled only because their parent's style object is
   new, such as everything below a `body` that gets a border.

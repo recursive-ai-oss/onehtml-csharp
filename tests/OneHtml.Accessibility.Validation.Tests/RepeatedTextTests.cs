@@ -21,6 +21,24 @@ public sealed class RepeatedTextTests
         }
     }
 
+    [Theory]
+    [InlineData(1024, "", 1024, false)]
+    [InlineData(1025, "", 1024, true)]
+    [InlineData(1023, "\U0001F600z", 1023, true)]
+    public void A_long_name_is_cut_in_findings_and_whole_in_the_tree(int letters, string tail, int kept, bool cut)
+    {
+        string name = new string('v', letters) + tail;
+        Document document = Document.Parse("<!doctype html><p id=l>" + name + "</p><a href=x aria-labelledby=l></a>");
+        CheckReport report = new Checker().Check(document, new CheckOptions { RuleIds = ["link-descriptive"] });
+        string expected = name[..kept] + (cut ? "\u2026" : string.Empty);
+        Assert.Equal(expected, Assert.Single(Assert.Single(report.Results).Findings).Value);
+        Assert.Equal(name, report.Tree.Find(document.Root.QuerySelector("a"))!.Name.Value);
+        foreach (string output in new[] { report.ToNativeJson(), report.ToSarifJson() })
+        {
+            Assert.Equal(!cut, output.Contains(name, StringComparison.Ordinal));
+        }
+    }
+
     [Fact]
     public void Results_deep_inside_a_form_or_dialog_block_a_task()
     {

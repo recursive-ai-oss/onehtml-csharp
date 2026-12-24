@@ -1520,7 +1520,8 @@ public sealed partial class DocumentStyles
         bool gather = change.SheetsChanged;
         if (roots && !gather)
         {
-            if (_doc.Shadow.HasRoots && newDocument.Shadow.HasRoots && TreeFrame.TryFollow(_doc, engine.FrameOf(_doc), newDocument, oldToNew, out TreeFrame? frame))
+            if (_doc.Shadow.HasRoots && newDocument.Shadow.HasRoots && TreeFrame.TryFollow(_doc, engine.FrameOf(_doc), newDocument, oldToNew, out TreeFrame? frame)
+                && TreeFrame.KeepsSheetOrder(_doc, newDocument, oldToNew, options))
             {
                 engine.SetFrame(newDocument, frame);
             }

@@ -36,6 +36,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A focus change no longer passes an element that a `blur` or `focusout` listener released to `EventHostHooks.FocusChanged`.
 - `writing-mode`, `direction` and `text-orientation` written with `var()` now decide how the element's own logical properties map.
 - A change of the `body` element's `link` attribute restyles the links, in restyled and in live styles.
+- A shadow host that moved past a style sheet now takes the sheets of its tree along in restyled styles, which kept the old order of `Sheets`.
 - `MutableDocument.GetFormStateOverrides` built its result again on every call (about 150 bytes per element with state). For one snapshot it now
   returns the same instance, without allocating, until the form state changes.
 - The accessibility tree no longer shows content an SVG or MathML never renders: the text of `style` and `script` (the CSS of inline icons read as

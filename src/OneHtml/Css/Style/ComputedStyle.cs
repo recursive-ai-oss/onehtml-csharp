@@ -624,7 +624,11 @@ public sealed partial class ComputedStyle
         return new SpecifiedValue(SpecifiedKind.Value, origin, important, CssWideKeyword.None, null);
     }
 
-    /// <summary>Where a property's value was declared (see <see cref="StyleValue.Source"/>); null for an initial value or unknown property.</summary>
+    /// <summary>
+    /// Where a property's value was declared (see <see cref="StyleValue.Source"/>); null for an initial value or unknown property. After a restyle or a
+    /// change of the context that finds the same values, a style can be kept as it was and name the declaration that won before, which another one
+    /// with the same value may have replaced since. Styles made by <see cref="DocumentStyles.Create"/> name the winning declaration.
+    /// </summary>
     /// <param name="property">A property name; custom properties included.</param>
     public DeclarationSource? GetSource(string property)
     {

@@ -673,6 +673,15 @@ or when its parent's style object changed and the values differ. Everything else
 
 A change of the `body` element's `link` attribute recomputes every `a` and `area` element, whose colour hint reads it.
 
+**Sheet order.** Sheets apply in shadow-including tree order, so a shadow host that moves takes the sheets of its tree along.
+The sheets are gathered again when the style elements, style sheet links and hosts with adopted sheets no longer stand in the
+same order.
+
+**Declarations.** Where a restyle finds the same values, a style can be kept as it was, and `GetSource` can then name the
+declaration that won before: one that another declaration with the same value has since overridden, or one in a sheet that is
+now gone. Replacing such styles would mean computing everything below them again: one repeated `body { color: ... }` rule
+would cost a full cascade. Styles from `Create` name the winning declarations.
+
 **What only inherits.** An element below a replaced style that is none of those above matches the same rules and has the same
 declarations of its own, so it is not matched again: its style is looked up, or built, from its old winning declarations under
 the new parent style. It is cascaded in full when the sheets were gathered again; when its old or new parent has another writing

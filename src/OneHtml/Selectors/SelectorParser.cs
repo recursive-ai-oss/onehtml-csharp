@@ -164,8 +164,9 @@ internal static class SelectorParser
 
     // ---- lists and complex selectors ----
 
-    // Twice the default MaxNesting: the levels parsed before the stack is looked at.
-    private const int UncheckedNesting = 32;
+    // The default MaxNesting: the levels parsed before the stack is looked at. No more, since a level takes several frames of the parser and
+    // 32 of them do not fit a 128 KB stack in code built without optimisation.
+    private const int UncheckedNesting = 16;
 
     private static SelectorList? ParseList(State st, ComponentValue[] v, int s, int e, ListKind kind, int depth, bool insideHas, bool allowPseudoElement)
     {

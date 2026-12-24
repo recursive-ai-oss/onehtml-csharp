@@ -43,6 +43,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A selector nested deeper than 16 levels (only possible with a raised `SelectorLimits.MaxNesting`) is now checked against the
+  remaining stack from the 17th level, not the 33rd: in builds without optimisation, 32 levels overflowed a 128 KB stack.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

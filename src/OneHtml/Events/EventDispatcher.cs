@@ -413,25 +413,26 @@ public static class EventDispatcher
 
         bool inShadow = path[index].InvocationInShadowTree;
         bool found = InnerInvoke(e, list, capturing, inShadow, hooks);
-        if (!found && e.IsTrusted)
+        if (!found && LegacyType(e.Type, e.IsTrusted) is { } legacy)
         {
             string original = e.Type;
-            string? legacy = original switch
-            {
-                "animationend" => "webkitAnimationEnd",
-                "animationiteration" => "webkitAnimationIteration",
-                "animationstart" => "webkitAnimationStart",
-                "transitionend" => "webkitTransitionEnd",
-                _ => null,
-            };
-            if (legacy is not null)
-            {
-                e.SetTypeInternal(legacy);
-                InnerInvoke(e, list, capturing, inShadow, hooks);
-                e.SetTypeInternal(original);
-            }
+            e.SetTypeInternal(legacy);
+            InnerInvoke(e, list, capturing, inShadow, hooks);
+            e.SetTypeInternal(original);
         }
     }
+
+    // The name a target's listeners are tried under when it has none for the event's own type. DOM 2.9 "invoke" lists the four animation and
+    // transition names, for trusted events only. wheel to mousewheel is not in the Standard: browsers do it, for events made by script too.
+    private static string? LegacyType(string type, bool trusted) => type switch
+    {
+        "wheel" => "mousewheel",
+        "animationend" when trusted => "webkitAnimationEnd",
+        "animationiteration" when trusted => "webkitAnimationIteration",
+        "animationstart" when trusted => "webkitAnimationStart",
+        "transitionend" when trusted => "webkitTransitionEnd",
+        _ => null,
+    };
 
     private static bool InnerInvoke(DomEvent e, ListenerList list, bool capturing, bool inShadowTree, EventHostHooks hooks)
     {
@@ -511,6 +512,11 @@ public static class EventDispatcher
     public static bool HasListeners(EventTargetRef target, string type)
     {
         ArgumentNullException.ThrowIfNull(type);
+        return HasAny(target, type) || (LegacyType(type, true) is { } legacy && HasAny(target, legacy));
+    }
+
+    private static bool HasAny(EventTargetRef target, string type)
+    {
         if (target.IsHost)
         {
             for (HostEventTarget? h = target.Host; h is not null;)
@@ -577,7 +583,8 @@ public static class EventDispatcher
             {
                 EventTargetRef inv = path[i].Invocation;
                 ListenerList? l = inv.IsNode ? inv.Node.Document!.EventsOrNull?.Get(inv.Node) : inv.Host!.ListenersOrNull;
-                if (l is not null && l.HasType(e.Type, true))
+                if (l is not null && (l.HasType(e.Type, true)
+                    || (LegacyType(e.Type, e.IsTrusted) is { } legacy && !l.HasType(e.Type, false) && l.HasType(legacy, true))))
                 {
                     return true;
                 }

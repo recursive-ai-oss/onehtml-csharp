@@ -29,6 +29,9 @@ namespace RecursiveAI.OneHtml.Dom
         /// <summary>Parser bookkeeping: an option whose selectedness is true.</summary>
         public const ushort Selected = 2048;
 
+        /// <summary>The host asked for the element's style attribute to be ignored (see MutableDocument.SetStyleAttributeIgnored).</summary>
+        public const ushort StyleAttributeIgnored = 8192;
+
         public const ushort PublicMask = ImpliedStart | Cloned | Reparented | AttrsMerged | SelfClosing | TextMerged | Synthesized;
     }
 
@@ -74,6 +77,12 @@ namespace RecursiveAI.OneHtml
 
         /// <summary>True for an element.</summary>
         public bool IsElement => Document is not null && A.Kind[Index] == (byte)NodeKind.Element;
+
+        /// <summary>
+        /// True when the host has this element's <c>style</c> attribute ignored (<c>MutableDocument.SetStyleAttributeIgnored</c>): the cascade skips the
+        /// attribute, which still reads and matches as written. Always false for the null node and in a parsed document.
+        /// </summary>
+        public bool IsStyleAttributeIgnored => Document is not null && (A.Flags[Index] & Dom.F.StyleAttributeIgnored) != 0;
 
         /// <summary>
         /// The element's namespace. <see cref="ElementNamespace.Html"/> for anything that is not an element.

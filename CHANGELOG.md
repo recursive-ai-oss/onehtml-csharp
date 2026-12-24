@@ -32,6 +32,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   that mode, and gives the value to store (`style.top = "3"` in quirks mode stores `3px`).
 - `EventDispatcher.Dispatch` takes a target override, the DOM Standard's legacy target override flag: a host that fires `load` or `pageshow`
   at a window passes the document, which the listeners then see as the event's target.
+- A host can have an element's `style` attribute ignored, as Content Security Policy's `style-src-attr` asks:
+  `MutableDocument.SetStyleAttributeIgnored` and `IsStyleAttributeIgnored`, `Node.IsStyleAttributeIgnored` on snapshots and
+  `DocumentChanges.StyleAttributeIgnoredChanged`. The cascade, the accessibility tree and the checker leave the attribute out;
+  the attribute itself reads, matches and serializes as before.
 
 ### Changed
 
@@ -97,6 +101,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The
   `PopoverOpen`, `Modal` and `Fullscreen` states now come last, in the order they were set; one that was cleared and set again appears as `null`,
   then `true`.
+- Listeners for `mousewheel` now run: a `wheel` event is tried under that name on a target that has no `wheel` listener, as
+  browsers do, and `EventDispatcher.HasListeners` and `HasNonPassiveListeners` count the legacy names.
 
 ## [1.14.1] - 2026-12-24
 

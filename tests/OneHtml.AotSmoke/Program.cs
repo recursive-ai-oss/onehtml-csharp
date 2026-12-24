@@ -428,6 +428,19 @@ bool rtOk = rtHost.FirstChild.LocalName == "i" && rtFrag.FirstChild.LocalName ==
 Console.WriteLine($"scriptRuntimeDom={rtOk}");
 mutationOk = mutationOk && rtOk;
 
+// A style attribute the host refuses.
+var siDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><body><p id=p style=color:red>x</p></body>");
+DocumentStyles siStyles = DocumentStyles.Create(siDoc.Snapshot().Document);
+RecursiveAI.OneHtml.Mutation.MutableNode siP = siDoc.Root.QuerySelector("#p");
+siDoc.SetStyleAttributeIgnored(siP, true);
+RecursiveAI.OneHtml.Mutation.DocumentCommit siCommit = siDoc.Commit();
+RestyleResult siRestyle = siStyles.Restyle(siCommit);
+bool siOk = siDoc.IsStyleAttributeIgnored(siP) && siCommit.Snapshot.ToNode(siP).IsStyleAttributeIgnored
+    && siCommit.Changes.StyleAttributeIgnoredChanged.Count == 1
+    && siRestyle.Styles.GetStyle(siCommit.Snapshot.ToNode(siP)).GetPropertyValue("color") != "red";
+Console.WriteLine($"ignoredStyle={siOk}");
+mutationOk = mutationOk && siOk;
+
 Console.WriteLine($"mutation={mutationOk} version={mdoc.Version}");
 
 // Shadow DOM: a declarative root, named slots, the flat tree and serialization with roots.

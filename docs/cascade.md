@@ -68,6 +68,9 @@ Gathered in this order, each with an origin and a position in the cascade order:
    declarations, so CSS2 declarations-009 case `#c` gives red here (Chrome fails that file for the same reason). A cycle, or a chain deeper than `MaxImportDepth` (16), is reported
    (`ImportCycle`, `ImportDepthExceeded`) and skipped. A layered import establishes its layer even when the sheet is missing.
 6. **`style=""`** attributes, as an element-attached declaration source above all author rules of the same importance.
+   A host can have one element's attribute ignored (`MutableDocument.SetStyleAttributeIgnored`, for Content Security Policy's
+   `style-src-attr`): the cascade then takes no declaration from it, normal, important or custom. See the mutable layer,
+   section 16.
 
 Conditional group rules: `@media` (evaluated against the context's `MediaFeatures`), `@supports` (including
 `selector()`, which accepts `&`; a selector that starts with a combinator is not valid there), `@layer` (named, anonymous,

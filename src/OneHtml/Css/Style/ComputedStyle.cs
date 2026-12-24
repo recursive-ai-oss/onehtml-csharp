@@ -958,11 +958,11 @@ public sealed partial class ComputedStyle
         }
 
         return true;
-
-        // A shorthand that waits for var() holds its text in the declaration.
-        static string Written(StyleValue v) =>
-            v.Pending && v.Declaration is { ShorthandName: { } shorthand } d ? shorthand + ":" + d.FullValue.Raw.ToString() : v.Text;
     }
+
+    // A shorthand that waits for var() holds its text in the declaration.
+    internal static string Written(StyleValue v) =>
+        v.Pending && v.Declaration is { ShorthandName: { } shorthand } d ? shorthand + ":" + d.FullValue.Raw.ToString() : v.Text;
 
     private static bool SameContainer(ContainerBox? a, ContainerBox? b) =>
         ReferenceEquals(a, b) || (a is not null && b is not null && a.HasWidth == b.HasWidth && a.HasHeight == b.HasHeight

@@ -155,7 +155,8 @@ internal sealed class AncestorFilter
             {
                 Block from = BlockOf(parent);
                 from.Bits.AsSpan((parent & (BlockSize - 1)) * Words, Words).CopyTo(bits);
-                AddNamesOf(parent, bits);
+                var into = new IntoBits(bits);
+                Visit(new Node(_doc, parent), ref into);
             }
 
             block = BlockOf(node);
@@ -166,14 +167,51 @@ internal sealed class AncestorFilter
         return block;
     }
 
-    private void AddNamesOf(int element, Span<ulong> bits)
+    /// <summary>
+    /// Those of <paramref name="names"/> (hashes selectors require of an ancestor) that are on no element of the document, shadow trees
+    /// included. Allocates for the names asked about, not for those of the document.
+    /// </summary>
+    public static HashSet<uint> Missing(Document doc, HashSet<uint> names)
     {
-        var node = new Node(_doc, element);
-        Set(bits, Hash(node.LocalName, TagSalt));
+        var missing = new HashSet<uint>(names);
+        var into = new OutOfSet(missing);
+        Arena a = doc.Arena;
+        for (int i = 0; i < a.Count && missing.Count > 0; i++)
+        {
+            if (a.Kind[i] == (byte)NodeKind.Element)
+            {
+                Visit(new Node(doc, i), ref into);
+            }
+        }
+
+        return missing;
+    }
+
+    private interface INames
+    {
+        void Add(uint hash);
+    }
+
+    private readonly struct OutOfSet(HashSet<uint> names) : INames
+    {
+        public void Add(uint hash) => names.Remove(hash);
+    }
+
+    private ref struct IntoBits(Span<ulong> bits) : INames
+    {
+        private readonly Span<ulong> _bits = bits;
+
+        public readonly void Add(uint hash) => Set(_bits, hash);
+    }
+
+    private static void Visit<T>(Node node, ref T into)
+        where T : INames, allows ref struct
+    {
+        into.Add(Hash(node.LocalName, TagSalt));
         int at = node.FindAttr(N.Id);
         if (at >= 0)
         {
-            Set(bits, Hash(node.AttrValue(at), IdSalt));
+            into.Add(Hash(node.AttrValue(at), IdSalt));
         }
 
         at = node.FindAttr(N.Class);
@@ -199,7 +237,7 @@ internal sealed class AncestorFilter
 
             if (i > start)
             {
-                Set(bits, Hash(value[start..i], ClassSalt));
+                into.Add(Hash(value[start..i], ClassSalt));
             }
         }
     }

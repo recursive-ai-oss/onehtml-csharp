@@ -675,7 +675,8 @@ A change of the `body` element's `link` attribute recomputes every `a` and `area
 
 **What only inherits.** An element below a replaced style that is none of those above matches the same rules and has the same
 declarations of its own, so it is not matched again: its style is looked up, or built, from its old winning declarations under
-the new parent style. It is cascaded in full when the sheets were gathered again; when its old or new parent has another writing
+the new parent style. It is cascaded in full when the sheets were gathered again in a document with shadow trees, with
+`@container` rules or with `@keyframes` in a shadow tree; when its old or new parent has another writing
 mode or direction; when the element writes `writing-mode`, `direction` or `text-orientation` with `var()`; when its old style reads `cq` units or `env()`; when it is an `a` or `area` element and a `body` element has a
 `link` attribute; when an `@container` rule asks a `style()` query or compares a size with a function such as `var()`; and, with
 any `@container` rule, when a property other than a custom one changed on an ancestor. A change to custom properties near the
@@ -717,6 +718,25 @@ new rule lists (the *k*-th occurrence of a rule in one list paired with the *k*-
 before and after, so an element that matches no other rule cascades what it did. The rest were removed, added or moved.
 Several separate insertions, removals and edits in one restyle therefore reach what each of them reaches alone, and a sheet
 that moved reaches what its rules match.
+
+**Changed rules that change nothing.** An element that changed rules match is left alone, and is not cascaded, when its
+style would come out as it is:
+
+- every declaration the added rules give it is already the winning declared value of that property, with the same text, origin
+  and importance. A property that nothing declared before is new, even with the value the element had by inheritance or as the
+  initial value;
+- every removed rule that matched it leaves an identical rule that gives it the same: a later one, or an earlier one with no
+  rule between them, of the same origin, layer and specificity, that matches the element and gives one of those properties
+  another value.
+
+The element is cascaded after all where the text does not say what a value will be: `revert`, `revert-layer` and
+`revert-rule`, `attr()`, anything that may hold a URL, `position` and `display` inside `svg`, `animation-name` with
+`@keyframes` in a shadow tree, and for removed rules also logical properties, documents with shadow trees, and pages on which
+finding the rules in between would cost more than it saves. As after any restyle that finds equal values, `GetSource` of a
+kept style may name the earlier of two declarations that say the same.
+
+Before the elements are tried, a changed rule whose selector needs an ancestor id, class or type that no element of the
+document has is left out: it can match nothing.
 
 ### Gathering again
 

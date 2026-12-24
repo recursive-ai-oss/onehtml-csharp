@@ -18,6 +18,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The accessibility tree no longer shows content an SVG or MathML never renders: the text of `style` and `script` (the CSS of inline icons read as
+  page text), the contents of gradients and filters, and SVG `metadata` and `desc` text in names from contents. Computed styles are unchanged.
 - An element whose own `writing-mode` or `direction` is written with `var()` is restyled correctly when its parent's writing mode changes
   in the live styles.
 - A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and

@@ -109,7 +109,7 @@ landmarks or replacing a marquee all need the author.
   text or an image, media, control or embedded content that is rendered and exposed. The rule reports the topmost element
   that holds uncovered content and no landmark, and an element that has stray text of its own beside landmarks. Skip
   links, dialogs (`dialog`, `alertdialog`) and live regions count as covered. If nothing fails and there is content, the
-  `html` element passes.
+  `html` element passes. The text of SVG `desc` and `metadata` elements is not content: it is never drawn.
 - **bypass** (ACT cf77f2, axe, WCAG 2.4.1). Passes when the page has a heading, a main landmark, or a skip link (an `a`
   whose href is a fragment that names an element of the page, HTML 7.4.6.3) that is rendered. Fails otherwise.
 - **skip-link** (axe, best practice). An `a` with an in-page fragment href must name an element that exists and is

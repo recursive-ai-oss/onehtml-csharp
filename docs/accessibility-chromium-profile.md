@@ -659,9 +659,14 @@ The entries below belong to the accessibility tree (`docs/accessibility-tree.md`
 
 ## `svg-unrendered-elements`
 
-- **Topic:** style and script inside svg
-- **Choice:** The text of an SVG style or script element is never part of a name from contents: the elements are not rendered (SVG 2, rendering model).
-- **Matches:** Chrome 156 output: 176 links on 26 corpus pages whose svg held a style element; SVG 2 section Rendering order and elements that are never rendered.
+- **Topic:** SVG and MathML content that is never rendered
+- **Choice:**
+  - SVG and MathML `style` and `script` are hidden with the reason `display`, whatever `display` computes to (the computed value is not changed). They have no node, and their text is in no name from contents. An `aria-labelledby` reference to the `svg` around them does not read them either.
+  - SVG `metadata` text is in no name, except when the reference names the element itself. SVG `desc` text is in no name from contents; an `aria-labelledby` or `aria-describedby` reference to an element around it reads it.
+  - The contents of SVG `linearGradient`, `radialGradient` and `filter` get no nodes, and neither do the contents of a `foreignObject` inside `defs`, `symbol`, `clipPath`, `mask`, `marker` or `pattern`. Text directly inside one of these six has no node. Names are still computed from that content.
+  - Other elements inside those six containers keep their nodes, `title` still names its graphic, and `use` is not expanded.
+  - Where this differs from Chrome: Chrome also leaves links, buttons and roles inside `symbol` out of the tree, while showing them again under each `use` that refers to the symbol (not expanded here); and it reads MathML `style` through `aria-labelledby`, and shows it when an author style makes it a block.
+- **Matches:** Chrome 156 output on probe pages with each element, and 176 links on 26 corpus pages whose svg held a style element; SVG 2 section Rendering order and elements that are never rendered, and its user agent style sheet.
 - **Evidence:** **observed in Chrome output**
 
 ## `name-from-contents-roles`

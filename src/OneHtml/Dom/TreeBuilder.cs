@@ -374,6 +374,8 @@ internal sealed partial class TreeBuilder
             }
         }
 
+        LastStackSteps = _walked;
+        LastHostNameChars = _hostNameChars;
         int documentElement = -1;
         if (!_fragment)
         {
@@ -635,7 +637,7 @@ internal sealed partial class TreeBuilder
         Array.Copy(_stack, index + 1, _stack, index, _sp - index - 1);
         Array.Copy(_ttPrev, index + 1, _ttPrev, index, _sp - index - 1);
         _sp--;
-        _stackNames = null;
+        DropStackNames();
     }
 
     private void InsertStackAt(int index, int node)
@@ -658,7 +660,7 @@ internal sealed partial class TreeBuilder
         _sp++;
         _a.Flags[node] |= F.InStack;
         CountChange(node, 1);
-        _stackNames = null;
+        DropStackNames();
     }
 
     private int StackIndexOf(int node)
@@ -811,19 +813,21 @@ internal sealed partial class TreeBuilder
             return false;
         }
 
+        if (DeepStackNames() is { } names)
+        {
+            return names.InScope(scope, a, b, c);
+        }
+
         for (int i = _sp - 1; i >= 0; i--)
         {
             int node = _stack[i];
             byte ns = _a.Ns[node];
             int name = _a.Name[node];
-            if (ns == Html && (name == a || name == b || name == c))
+            bool found = ns == Html && (name == a || name == b || name == c);
+            if (found || IsScopeBoundary(scope, ns, name))
             {
-                return true;
-            }
-
-            if (IsScopeBoundary(scope, ns, name))
-            {
-                return false;
+                _walked += _sp - i;
+                return found;
             }
         }
 
@@ -832,38 +836,42 @@ internal sealed partial class TreeBuilder
 
     private bool HasHeadingInScope()
     {
+        if (DeepStackNames() is { } names)
+        {
+            return names.HeadingInScope();
+        }
+
         for (int i = _sp - 1; i >= 0; i--)
         {
             int node = _stack[i];
             byte ns = _a.Ns[node];
             int name = _a.Name[node];
-            if (ns == Html && name >= N.H1 && name <= N.H6)
+            bool found = ns == Html && name >= N.H1 && name <= N.H6;
+            if (found || IsScopeBoundary(Scope.Default, ns, name))
             {
-                return true;
-            }
-
-            if (IsScopeBoundary(Scope.Default, ns, name))
-            {
-                return false;
+                _walked += _sp - i;
+                return found;
             }
         }
 
         return false;
     }
 
+    /// <summary>Whether <paramref name="target"/>, an HTML element, is on the stack in the scope.</summary>
     private bool HasNodeInScope(Scope scope, int target)
     {
+        if (DeepStackNames() is { } names)
+        {
+            return names.NodeInScope(scope, _a.Name[target], target, _stack);
+        }
+
         for (int i = _sp - 1; i >= 0; i--)
         {
             int node = _stack[i];
-            if (node == target)
+            if (node == target || IsScopeBoundary(scope, _a.Ns[node], _a.Name[node]))
             {
-                return true;
-            }
-
-            if (IsScopeBoundary(scope, _a.Ns[node], _a.Name[node]))
-            {
-                return false;
+                _walked += _sp - i;
+                return node == target;
             }
         }
 
@@ -1344,8 +1352,11 @@ internal sealed partial class TreeBuilder
 
     private void ResetInsertionMode()
     {
-        for (int i = _sp - 1; ; i--)
+        // No element above the topmost one that decides the mode matters, so a deep stack starts there (or at the bottom).
+        int from = DeepStackNames() is { } names ? Math.Max(names.TopInsertionModeElement(), 0) : _sp - 1;
+        for (int i = from; ; i--)
         {
+            _walked++;
             bool last = i == 0;
             byte ns;
             int name;

@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Security
 
+- Small documents could take gigabytes or many seconds in the parser. Attributes added in turn to `html` and `body` by later tags
+  no longer leave a copy of all of them behind each time; copies into many `selectedcontent` elements that would pass `MaxNodes` or
+  `MaxTotalAttributes` are refused before the first one is made; the incremental parser fills only the `selectedcontent` it appends,
+  so it no longer runs into `MaxNodes` on pages `Document.Parse` accepts; a long element name is read once for any number of
+  declarative shadow root templates; and tags under thousands of open elements no longer walk all of them each time.
 - A few kilobytes of nested style rules could take gigabytes and minutes: each nested rule carries its parent's selector list, and
   nothing summed them. The sum is now bounded, at 4,194,304 characters or four times the length of the document's sheets when that
   is larger; nested rules past it are left out with a `LimitExceeded` diagnostic. A nested

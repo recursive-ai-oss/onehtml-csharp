@@ -196,7 +196,7 @@ public sealed partial class MutableDocument
         ArgumentNullException.ThrowIfNull(source);
         options ??= new MutableDocumentOptions();
         Arena a = source.Arena;
-        if (a.Count > options.MaxNodes || a.AttrTotal > options.MaxTotalAttributes)
+        if (a.Count > options.MaxNodes || a.AttrTotal - a.MovedAttributeRows > options.MaxTotalAttributes)
         {
             throw new DomException(DomExceptionKind.LimitExceeded, "The document is larger than MaxNodes or MaxTotalAttributes.");
         }

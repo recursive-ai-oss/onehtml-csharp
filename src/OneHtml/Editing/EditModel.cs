@@ -316,6 +316,7 @@ internal sealed partial class EditModel
         Array.Copy(s.AValOff, d.AValOff, a);
         Array.Copy(s.AValLen, d.AValLen, a);
         d.AttrTotal = a;
+        d.MovedAttributeRows = s.MovedAttributeRows;
         d.AppendSide(s.Side.AsSpan(0, s.SideLen));
         if (s.RefTargets is not null)
         {

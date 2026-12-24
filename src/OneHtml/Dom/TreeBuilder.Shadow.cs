@@ -50,12 +50,12 @@ internal sealed partial class TreeBuilder
 
         // DOM 4.2.14 "attach a shadow root": the host must be an HTML element with a valid shadow host name that has no shadow root yet.
         int host = Cur;
-        if (_a.Kind[host] != (byte)NodeKind.Element || _a.Ns[host] != Html || _a.Aux[host] >= 0 || !CanHostShadowRoot(_names.NameOf(_a.Name[host])))
+        if (_a.Kind[host] != (byte)NodeKind.Element || _a.Ns[host] != Html || _a.Aux[host] >= 0 || !CanHostShadowRoot(_a.Name[host]))
         {
             return false;
         }
 
-        if ((_doc?.CustomElementDisablesShadow ?? _options.CustomElementDisablesShadow) is { } disables && IsValidCustomElementName(_names.NameOf(_a.Name[host])) && disables(_names.NameOf(_a.Name[host])))
+        if ((_doc?.CustomElementDisablesShadow ?? _options.CustomElementDisablesShadow) is { } disables && _names.NameOf(_a.Name[host]).Contains('-', StringComparison.Ordinal) && disables(_names.NameOf(_a.Name[host])))
         {
             return false;
         }
@@ -133,6 +133,22 @@ internal sealed partial class TreeBuilder
         _sawShadowRoot = true;
         Push(template);
         return true;
+    }
+
+    // A name is judged once, however many template tags ask: judging reads all of it, and a name can be as long as the input.
+    private Dictionary<int, bool>? _hostNames;
+
+    private bool CanHostShadowRoot(int atom)
+    {
+        _hostNames ??= [];
+        if (!_hostNames.TryGetValue(atom, out bool can))
+        {
+            string name = _names.NameOf(atom);
+            _hostNameChars += name.Length;
+            _hostNames[atom] = can = CanHostShadowRoot(name);
+        }
+
+        return can;
     }
 
     /// <summary>DOM 4.2.14: a valid custom element name, or one of the listed HTML element names.</summary>

@@ -154,6 +154,7 @@ internal sealed partial class TreeBuilder
         for (int i = _sp - 1; i > 0; i--)
         {
             int node = _stack[i];
+            _walked++;
             if (NameEqualsIgnoreCase(_names.NameOf(_a.Name[node]), tagName))
             {
                 while (_sp > i)

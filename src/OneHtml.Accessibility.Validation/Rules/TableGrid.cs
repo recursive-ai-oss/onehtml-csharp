@@ -19,8 +19,10 @@ internal sealed class TableGrid
     private const int MaxHeaders = 16;
 
     private readonly Dictionary<string, Cell> _byId = new(StringComparer.Ordinal);
-    private Dictionary<int, List<Cell>>? _columnHeaders;
-    private Dictionary<int, List<Cell>>? _rowHeaders;
+    private readonly List<Cell> _columnCells = [];
+    private readonly List<Cell> _rowCells = [];
+    private HeaderIndex? _columnHeaders;
+    private HeaderIndex? _rowHeaders;
 
     private TableGrid(AxNode table) => Table = table;
 
@@ -88,7 +90,7 @@ internal sealed class TableGrid
             }
         }
 
-        var carry = new List<int>();
+        var spanned = new SpannedColumns();
         int total = 0;
         for (int r = 0; r < rows.Count; r++)
         {
@@ -102,10 +104,7 @@ internal sealed class TableGrid
                     return grid;
                 }
 
-                while (col < carry.Count && carry[col] > 0)
-                {
-                    col++;
-                }
+                col = spanned.FirstFree(col, r);
 
                 int cs = Span(cellNode, "colspan", "aria-colspan", 1, 1, 1000);
                 // rowspan="0" extends the cell to the end of the table here (HTML ends it at the row group; a close approximation).
@@ -122,26 +121,9 @@ internal sealed class TableGrid
                     grid._byId.TryAdd(id, cell);
                 }
 
-                while (carry.Count < col + cs)
-                {
-                    carry.Add(0);
-                }
-
-                for (int k = 0; k < cs; k++)
-                {
-                    carry[col + k] = Math.Max(carry[col + k], rs);
-                }
-
+                spanned.Hold(col, col + cs, r, Math.Min(r + rs, rows.Count));
                 col += cs;
                 grid.Columns = Math.Max(grid.Columns, col);
-            }
-
-            for (int i = 0; i < carry.Count; i++)
-            {
-                if (carry[i] > 0)
-                {
-                    carry[i]--;
-                }
             }
         }
 
@@ -215,80 +197,40 @@ internal sealed class TableGrid
 
         if (_columnHeaders is null)
         {
-            _columnHeaders = [];
-            _rowHeaders = [];
+            var columnHeaders = new List<HeaderIndex.Header>();
+            var rowHeaders = new List<HeaderIndex.Header>();
             foreach (Cell c in Cells)
             {
                 if (c.Node.Role == "columnheader")
                 {
-                    for (int k = 0; k < c.ColumnSpan; k++)
-                    {
-                        Add(_columnHeaders, c.Column + k, c);
-                    }
+                    columnHeaders.Add(new HeaderIndex.Header(c.Column, c.Column + c.ColumnSpan, c.Row));
+                    _columnCells.Add(c);
                 }
                 else if (c.Node.Role == "rowheader")
                 {
-                    for (int k = 0; k < Math.Min(c.RowSpan, Rows); k++)
-                    {
-                        Add(_rowHeaders, c.Row + k, c);
-                    }
+                    rowHeaders.Add(new HeaderIndex.Header(c.Row, c.Row + Math.Min(c.RowSpan, Rows), c.Column));
+                    _rowCells.Add(c);
                 }
             }
+
+            _columnHeaders = new HeaderIndex(columnHeaders, MaxHeaders, stopAtFirst: true);
+            _rowHeaders = new HeaderIndex(rowHeaders, MaxHeaders, stopAtFirst: true);
         }
 
-        var seen = new HashSet<Cell>();
-        int count = 0;
-        for (int k = 0; k < cell.ColumnSpan && count < MaxHeaders; k++)
+        var found = new List<int>();
+        _columnHeaders.Find(cell.Column, cell.Column + cell.ColumnSpan, cell.Row, found);
+        foreach (int h in found)
         {
-            if (_columnHeaders.TryGetValue(cell.Column + k, out List<Cell>? l))
-            {
-                foreach (Cell h in l)
-                {
-                    if (h.Row >= cell.Row || count >= MaxHeaders)
-                    {
-                        break;
-                    }
-
-                    if (seen.Add(h))
-                    {
-                        result.Add(h);
-                        count++;
-                    }
-                }
-            }
+            result.Add(_columnCells[h]);
         }
 
-        count = 0;
-        for (int k = 0; k < Math.Min(cell.RowSpan, Rows) && count < MaxHeaders; k++)
+        found.Clear();
+        _rowHeaders!.Find(cell.Row, cell.Row + Math.Min(cell.RowSpan, Rows), cell.Column, found);
+        foreach (int h in found)
         {
-            if (_rowHeaders!.TryGetValue(cell.Row + k, out List<Cell>? l))
-            {
-                foreach (Cell h in l)
-                {
-                    if (h.Column >= cell.Column || count >= MaxHeaders)
-                    {
-                        break;
-                    }
-
-                    if (seen.Add(h))
-                    {
-                        result.Add(h);
-                        count++;
-                    }
-                }
-            }
+            result.Add(_rowCells[h]);
         }
 
         return result;
-    }
-
-    private static void Add(Dictionary<int, List<Cell>> map, int key, Cell c)
-    {
-        if (!map.TryGetValue(key, out List<Cell>? l))
-        {
-            map[key] = l = [];
-        }
-
-        l.Add(c);
     }
 }

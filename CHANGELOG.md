@@ -74,6 +74,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   kept relative units or their unsimplified text; their lengths are now absolute pixels.
 - On the root element, `rem`, `rex`, `rcap`, `rch`, `ric` and `rlh` outside `font-size` used a 16px font instead of the root's own: under
   `html{font-size:62.5%; line-height:1.5rem}` the line height was `24px`, for the whole page where it is inherited, and is now `15px`.
+- Tables with many or wide column and row spans no longer take minutes or run out of memory in the accessibility tree, the reading view,
+  navigation lists and the table rules. Results are unchanged.
+- An `aria-colindex` of 2147483647 with a column span no longer throws from `AccessibilityTree.Build`.
 - The accessibility tree and `PageOutline` no longer take minutes on deeply nested elements that are named from their contents, such as
   headings inside headings. Names are unchanged; equal long names now share one string.
 - A `@layer` name of very many parts no longer takes memory quadratic in its length.

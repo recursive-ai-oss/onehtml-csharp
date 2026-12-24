@@ -27,6 +27,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Generated locators no longer anchor on an id, test hook, `name`, `role` or `aria-label` value of more than 1,024 characters, and write
+  elements with a tag name of more than 128 characters as `*:nth-child(n)`. Locators change only on pages with such values; saved ones
+  still replay. Every element below such a value repeated it, so a 100 KB page could make hundreds of megabytes of results.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document
   again, which took up to a second on a large page with many state selectors.
@@ -48,6 +51,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their
   search at the same place share the answer.
+- The colour contrast rules no longer take time quadratic in the number of positioned boxes on a page.
+- Checking a page with many results deep in one tree no longer walks to the root once for each of them.
+- Generating locators for many elements deep in one tree no longer works out the same ancestors again for each of them.
 - A computed math function whose terms all share a relative unit gave the number as pixels: `padding-top: calc(.75rem + .25rem)` read
   `1px` and now reads `16px`. This affected `calc()`, `min()`, `max()`, `clamp()`, `round()` and others with font, line-height,
   viewport and container units, in `padding`, `margin`, `width`, `gap`, `border-radius`, `letter-spacing`, `text-indent` and more.

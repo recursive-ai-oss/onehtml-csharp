@@ -34,15 +34,37 @@ internal static class TaskImpactAnalyzer
             return (TaskImpact.BlocksTask, "interactive");
         }
 
+        return Container(context, node) is { } container ? (TaskImpact.BlocksTask, container) : (TaskImpact.Cosmetic, null);
+    }
+
+    // The nearest form or dialog at or above the node. Remembered for every node passed on the way up, so that many results
+    // deep in one tree walk it once.
+    private static string? Container(CheckContext context, AxNode node)
+    {
+        Dictionary<AxNode, string?> known = context.Memo("task-container", static () => new Dictionary<AxNode, string?>(ReferenceEqualityComparer.Instance));
+        var passed = new List<AxNode>();
+        string? container = null;
         for (AxNode? a = node; a is not null; a = a.Parent)
         {
+            if (known.TryGetValue(a, out container))
+            {
+                break;
+            }
+
+            passed.Add(a);
             if (a.Kind == AxNodeKind.Element && ((a.AriaRole is { } ar && s_containerRoles.Contains(ar.Name)) || a.DomNode.LocalName == "form" && a.DomNode.NamespaceURI == "http://www.w3.org/1999/xhtml"))
             {
-                return (TaskImpact.BlocksTask, a.AriaRole?.Name is "dialog" or "alertdialog" ? "dialog" : "form");
+                container = a.AriaRole?.Name is "dialog" or "alertdialog" ? "dialog" : "form";
+                break;
             }
         }
 
-        return (TaskImpact.Cosmetic, null);
+        foreach (AxNode a in passed)
+        {
+            known[a] = container;
+        }
+
+        return container;
     }
 }
 

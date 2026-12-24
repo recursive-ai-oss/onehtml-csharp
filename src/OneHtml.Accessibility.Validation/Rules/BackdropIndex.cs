@@ -35,7 +35,12 @@ internal sealed class BackdropIndex
     private readonly Dictionary<int, List<int>> _bands = [];
 
     // Static mode: candidates by the node whose subtree they can reach (-1 is the whole page).
-    private readonly Dictionary<int, List<(int Node, bool Image, bool Solid)>> _scoped = [];
+    private readonly Dictionary<int, (int Images, int Solids)> _scoped = [];
+    private readonly Dictionary<int, (int Scope, bool Image, bool Solid)> _candidates = [];
+    private readonly Dictionary<int, Overlap> _answers = [];
+
+    // For each ancestor passed: the nearest one at or above it that can be the containing box of an absolute box, or -1.
+    private readonly Dictionary<int, int> _containing = [];
 
     internal BackdropIndex(CheckContext context, PaintCalculator paint)
     {
@@ -137,16 +142,7 @@ internal sealed class BackdropIndex
         }
         else if (pos.Equals("absolute", StringComparison.OrdinalIgnoreCase))
         {
-            scope = -1;
-            for (Node a = FlatTree.ParentElement(x); !a.IsNull; a = FlatTree.ParentElement(a))
-            {
-                ComputedStyle p = _context.Styles.GetStyle(a);
-                if (!IsStatic(p) || NotNone(p, "transform") || NotNone(p, "filter") || NotNone(p, "perspective"))
-                {
-                    scope = a.Index;
-                    break;
-                }
-            }
+            scope = ContainingBox(x);
         }
         else if (NotNone(s, "transform") || (image && (HasNegativeMargin(s) || HasRelativeOffset(s, pos))))
         {
@@ -157,12 +153,38 @@ internal sealed class BackdropIndex
             return;
         }
 
-        if (!_scoped.TryGetValue(scope, out List<(int, bool, bool)>? list))
+        _scoped.TryGetValue(scope, out (int Images, int Solids) count);
+        _scoped[scope] = (count.Images + (image ? 1 : 0), count.Solids + (solid ? 1 : 0));
+        _candidates[x.Index] = (scope, image, solid);
+    }
+
+    private int ContainingBox(Node x)
+    {
+        var passed = new List<int>();
+        int found = -1;
+        for (Node a = FlatTree.ParentElement(x); !a.IsNull; a = FlatTree.ParentElement(a))
         {
-            _scoped[scope] = list = [];
+            if (_containing.TryGetValue(a.Index, out int above))
+            {
+                found = above;
+                break;
+            }
+
+            passed.Add(a.Index);
+            ComputedStyle p = _context.Styles.GetStyle(a);
+            if (!IsStatic(p) || NotNone(p, "transform") || NotNone(p, "filter") || NotNone(p, "perspective"))
+            {
+                found = a.Index;
+                break;
+            }
         }
 
-        list.Add((x.Index, image, solid));
+        foreach (int index in passed)
+        {
+            _containing[index] = found;
+        }
+
+        return found;
     }
 
     private Overlap QueryFacts(RenderedFacts facts, Node element, bool useElementBox)
@@ -285,6 +307,8 @@ internal sealed class BackdropIndex
     private static bool Meets(LayoutRect a, LayoutRect b) =>
         a.X < b.Right - Tolerance && b.X < a.Right - Tolerance && a.Y < b.Bottom - Tolerance && b.Y < a.Bottom - Tolerance;
 
+    // Every candidate that is not the element or an ancestor of it, taken scope by scope: the whole page first, then the
+    // element and its ancestors. After the first scope that shows an image, no further ancestor is looked at.
     private Overlap QueryStatic(Node element)
     {
         if (_scoped.Count == 0)
@@ -292,32 +316,51 @@ internal sealed class BackdropIndex
             return default;
         }
 
-        var chain = new HashSet<int>();
-        for (Node a = element; !a.IsNull; a = FlatTree.ParentElement(a))
+        // An element that is neither a candidate nor a scope has the same answer as its parent.
+        Node from = element;
+        while (!from.IsNull && !_candidates.ContainsKey(from.Index) && !_scoped.ContainsKey(from.Index))
         {
-            chain.Add(a.Index);
+            from = FlatTree.ParentElement(from);
+        }
+
+        int key = from.IsNull ? -1 : from.Index;
+        if (_answers.TryGetValue(key, out Overlap known))
+        {
+            return known;
+        }
+
+        // The candidates on the chain are not counted. Each sits below its scope, so one walk upward meets them first.
+        Dictionary<int, (int Images, int Solids)> own = [];
+        List<int> scopes = [];
+        for (Node a = from; !a.IsNull; a = FlatTree.ParentElement(a))
+        {
+            if (_candidates.TryGetValue(a.Index, out (int Scope, bool Image, bool Solid) c))
+            {
+                own.TryGetValue(c.Scope, out (int Images, int Solids) n);
+                own[c.Scope] = (n.Images + (c.Image ? 1 : 0), n.Solids + (c.Solid ? 1 : 0));
+            }
+
+            if (_scoped.ContainsKey(a.Index))
+            {
+                scopes.Add(a.Index);
+            }
         }
 
         bool image = false, solid = false;
         void Scan(int scope)
         {
-            if (!_scoped.TryGetValue(scope, out List<(int Node, bool Image, bool Solid)>? list))
+            if (!_scoped.TryGetValue(scope, out (int Images, int Solids) all))
             {
                 return;
             }
 
-            foreach ((int node, bool img, bool sol) in list)
-            {
-                if (!chain.Contains(node))
-                {
-                    image |= img;
-                    solid |= sol;
-                }
-            }
+            own.TryGetValue(scope, out (int Images, int Solids) chain);
+            image |= all.Images > chain.Images;
+            solid |= all.Solids > chain.Solids;
         }
 
         Scan(-1);
-        foreach (int a in chain)
+        foreach (int a in scopes)
         {
             if (!image)
             {
@@ -325,7 +368,9 @@ internal sealed class BackdropIndex
             }
         }
 
-        return new Overlap(image, solid ? "overlapped by a positioned box with its own background" : null);
+        var answer = new Overlap(image, solid ? "overlapped by a positioned box with its own background" : null);
+        _answers[key] = answer;
+        return answer;
     }
 
     private static bool IsImageLike(Node x, ComputedStyle s)

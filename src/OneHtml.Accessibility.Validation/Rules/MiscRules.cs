@@ -78,10 +78,11 @@ internal sealed class HiddenContentRule : StructureRule
 
     public override void Evaluate(CheckContext context, RuleReporter reporter)
     {
+        var skipped = new Dictionary<int, bool>();
         foreach (Node e in Elements(context))
         {
             reporter.CancellationToken.ThrowIfCancellationRequested();
-            if (!e.IsElement || e.Namespace != ElementNamespace.Html || s_skip.Contains(e.LocalName) || InSkipped(e))
+            if (!e.IsElement || e.Namespace != ElementNamespace.Html || s_skip.Contains(e.LocalName) || InSkipped(e, skipped))
             {
                 continue;
             }
@@ -137,17 +138,33 @@ internal sealed class HiddenContentRule : StructureRule
 
     private static bool IsEmbedded(Node e) => e.LocalName is "img" or "iframe" or "video" or "audio" or "object" or "embed" or "canvas";
 
-    private static bool InSkipped(Node e)
+    // Whether an ancestor is one whose content is not looked at. The answer for each ancestor is kept.
+    private static bool InSkipped(Node e, Dictionary<int, bool> known)
     {
+        var passed = new List<int>();
+        bool skipped = false;
         for (Node p = FlatTree.ParentElement(e); !p.IsNull; p = FlatTree.ParentElement(p))
         {
+            if (known.TryGetValue(p.Index, out bool above))
+            {
+                skipped = above;
+                break;
+            }
+
+            passed.Add(p.Index);
             if (p.LocalName != "noscript" && s_skip.Contains(p.LocalName))
             {
-                return true;
+                skipped = true;
+                break;
             }
         }
 
-        return false;
+        foreach (int index in passed)
+        {
+            known[index] = skipped;
+        }
+
+        return skipped;
     }
 }
 

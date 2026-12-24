@@ -141,9 +141,18 @@ public sealed class LocatorGenerator
 
     private const int MaxSteps = 120;
 
+    // An anchor's text is repeated in the locator of every element below it, so a longer value is not used as one.
+    private const int MaxAnchorValueLength = 1024;
+
+    // A step's tag name is repeated the same way, up to MaxSteps times in one locator. A longer name is written as "*".
+    private const int MaxStepTagLength = 128;
+
     private readonly Document _document;
     private readonly bool _foldIds;
     private Dictionary<string, int>? _counts;
+
+    // The anchor of each element asked about, or null: a deep tree asks the same ancestors once per element below them.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string?> _anchors = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, Dictionary<string, int>> _rootCounts = new();
 
     /// <summary>Creates a generator for one document.</summary>
@@ -250,7 +259,12 @@ public sealed class LocatorGenerator
         string? anchor = null;
         for (int x = element.Index; x >= 0 && a.Kind[x] == (byte)NodeKind.Element; x = a.Parent[x])
         {
-            anchor = AnchorFor(new Node(_document, x), counts);
+            if (!_anchors.TryGetValue(x, out anchor))
+            {
+                // An element is in one tree, so the counts it is judged by never differ between calls.
+                anchor = _anchors[x] = AnchorFor(new Node(_document, x), counts);
+            }
+
             if (anchor is not null)
             {
                 break;
@@ -340,7 +354,13 @@ public sealed class LocatorGenerator
     private string Step(int x)
     {
         Arena a = _document.Arena;
-        string tag = CssText.Ident(_document.Names.NameOf(a.Name[x]));
+        string name = _document.Names.NameOf(a.Name[x]);
+        if (name.Length > MaxStepTagLength)
+        {
+            return "*:nth-child(" + _document.Index.Siblings.Position[x].ToString(CultureInfo.InvariantCulture) + ")";
+        }
+
+        string tag = CssText.Ident(name);
         int parent = a.Parent[x];
         bool plain = a.Ns[x] == (byte)ElementNamespace.Html && (parent < 0 || a.Kind[parent] == (byte)NodeKind.Document || a.Kind[parent] == (byte)NodeKind.ShadowRoot || a.Ns[parent] == (byte)ElementNamespace.Html);
         DocumentIndex.SiblingTable types = _document.Index.Types;
@@ -379,7 +399,7 @@ public sealed class LocatorGenerator
 
         // 1. id
         int idAt = el.FindAttr(N.Id);
-        if (idAt >= 0)
+        if (idAt >= 0 && el.AttrValue(idAt).Length <= MaxAnchorValueLength)
         {
             string id = el.AttrValue(idAt).ToString();
             if (id.Length > 0 && !GeneratedNames.IsHashLike(id))
@@ -399,7 +419,7 @@ public sealed class LocatorGenerator
             for (int i = 0; i < attrs.Count; i++)
             {
                 Attr at = attrs[i];
-                if (at.Namespace == AttributeNamespace.None && at.LocalName == hook && at.Value.Length > 0)
+                if (at.Namespace == AttributeNamespace.None && at.LocalName == hook && at.Value.Length is > 0 and <= MaxAnchorValueLength)
                 {
                     string v = at.Value.ToString();
                     string text = "[" + hook + "=" + CssSerializer.SerializeString(v) + "]";
@@ -413,7 +433,7 @@ public sealed class LocatorGenerator
 
         // 3. name on form controls and similar
         string? name = el.GetAttribute(AttributeNamespace.None, "name");
-        if (!string.IsNullOrEmpty(name))
+        if (name is { Length: > 0 and <= MaxAnchorValueLength } && local.Length <= MaxStepTagLength)
         {
             if (visit("n" + tagKey + "[name=" + name + "]", tagText + "[name=" + CssSerializer.SerializeString(name) + "]"))
             {
@@ -424,8 +444,8 @@ public sealed class LocatorGenerator
         // 4. landmark and ARIA hooks
         string? role = el.GetAttribute(AttributeNamespace.None, "role");
         string? label = el.GetAttribute(AttributeNamespace.None, "aria-label");
-        bool hasRole = !string.IsNullOrEmpty(role);
-        bool hasLabel = !string.IsNullOrEmpty(label);
+        bool hasRole = role is { Length: > 0 and <= MaxAnchorValueLength };
+        bool hasLabel = label is { Length: > 0 and <= MaxAnchorValueLength };
         if (hasRole && hasLabel)
         {
             if (visit("r" + role + "\0" + label, "[role=" + CssSerializer.SerializeString(role!) + "][aria-label=" + CssSerializer.SerializeString(label!) + "]"))
@@ -451,7 +471,10 @@ public sealed class LocatorGenerator
         }
 
         // 5. the tag name, when only one element has it (html, head, body, title, main, …)
-        visit("t" + tagKey, tagText);
+        if (local.Length <= MaxStepTagLength)
+        {
+            visit("t" + tagKey, tagText);
+        }
     }
 
     private Dictionary<string, int> Counts => System.Threading.Volatile.Read(ref _counts) ?? BuildCounts();

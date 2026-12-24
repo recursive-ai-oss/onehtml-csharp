@@ -225,7 +225,20 @@ public sealed class CheckContext
         return (T)v;
     }
 
-    internal string? LocatorOf(Node node) => _locators.Value.TryGenerate(node, out string? l) ? l : null;
+    // Several rules report the same element; its results share one locator string.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string?> _located = new();
+
+    internal string? LocatorOf(Node node)
+    {
+        if (!ReferenceEquals(node.Document, Document))
+        {
+            return null;
+        }
+
+        return _located.TryGetValue(node.Index, out string? known)
+            ? known
+            : _located.GetOrAdd(node.Index, _locators.Value.TryGenerate(node, out string? l) ? l : null);
+    }
 }
 
 /// <summary>Collects a rule's results. Created by the <see cref="Checker"/>.</summary>

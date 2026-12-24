@@ -37,6 +37,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
+  results.
 - The incremental parser no longer takes time quadratic in the number of options of a select with a selectedcontent element (over 90 s to\n  under 4 s for 1 MB).
 - A run of end tags that match nothing, under thousands of open elements, no longer walks them all each time (13 s to 0.3 s for 1 MB).
 - The colour contrast rules no longer take time quadratic in the number of positioned boxes on a page.

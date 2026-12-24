@@ -4,6 +4,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
+  not lay out or paint again for their other properties.
+
+### Changed
+
+- A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
+  they stayed and applied again when the element was put back. `MoveBefore` keeps them.
+
+### Fixed
+
+- `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The
+  `PopoverOpen`, `Modal` and `Fullscreen` states now come last, in the order they were set; one that was cleared and set again appears as `null`,
+  then `true`.
+
 ## [1.14.0] - 2026-12-24
 
 ### Added
@@ -12,21 +28,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `FormStateChange.Fullscreen` and `FormStateOverrides.WithFullscreen`, on any number of elements; it keeps their order itself. Such an element
   matches `:modal`, is in the top layer and gets the Fullscreen Standard's user-agent styles and `::backdrop`; the shadow hosts above it match
   `:fullscreen`. A `MutableDocument` ends the state when the element or an ancestor is removed; `MoveBefore` keeps it.
-- `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
-  not lay out or paint again for their other properties.
 
 ### Changed
 
-- A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
-  they stayed and applied again when the element was put back. `MoveBefore` keeps them.
 - `Restyle` no longer matches the rules again for an element that only inherits something new, so a change to one custom property near the
   root costs a small fraction of what it did.
 
 ### Fixed
 
-- `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The
-  `PopoverOpen`, `Modal` and `Fullscreen` states now come last, in the order they were set; one that was cleared and set again appears as `null`,
-  then `true`.
 - An element whose own `writing-mode` or `direction` is written with `var()` is restyled correctly when its parent's writing mode changes
   in the live styles.
 - A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and

@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Deeply nested selectors could overflow the stack, which ends the process. Matching a selector thousands of compounds deep, which a
   few kilobytes of nested style rules make, on a thread with little stack now throws `InsufficientExecutionStackException`; parsing a
   selector nested past the stack, under a raised `MaxNesting`, throws `SelectorLimitExceededException`.
+- A `repeat()` nested thousands deep in a `grid-lanes` value, under a raised `MaxNestingDepth`, overflowed the stack.
 
 ### Added
 

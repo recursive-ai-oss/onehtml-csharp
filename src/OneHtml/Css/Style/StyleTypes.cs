@@ -110,6 +110,10 @@ public sealed class StyleSourceOptions
     /// <summary>The most style rules (nested rules and declaration runs count) taken into one document. Default 2,000,000.</summary>
     public int MaxRules { get; init; } = 2_000_000;
 
+    // Bounds the selector text that nested style rules add up to in one document's author and user sheets, in characters; four times the
+    // characters of those sheets when that is more (docs/cascade.md, "Limits").
+    internal int MaxNestedSelectorLength { get; init; } = 1 << 22;
+
     /// <summary>The most cascade layers per origin. Default 65,536.</summary>
     public int MaxLayers { get; init; } = 1 << 16;
 
@@ -148,6 +152,7 @@ public sealed class StyleSourceOptions
         MaxSheets = MaxSheets,
         MaxRules = MaxRules,
         MaxLayers = MaxLayers,
+        MaxNestedSelectorLength = MaxNestedSelectorLength,
         DeclarationValidator = DeclarationValidator,
     };
 }

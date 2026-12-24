@@ -1039,6 +1039,10 @@ internal sealed class RuleGatherer
     private int _order;
     private int _ruleCount;
     private bool _limitReported;
+    private const int CssPerNested = 4;
+    private long _nestedLength;
+    private long _cssLength;
+    private bool _nestedLimitReported;
 
     // The tree whose sheets are being gathered: the shadow root's arena index (-1 for the document), its rank in shadow-including tree order,
     // and the layer node that holds its layers, so each tree has its own layer names (CSS Cascade 5 §6.1: layers are per tree context).
@@ -1062,7 +1066,7 @@ internal sealed class RuleGatherer
     private bool SelectorSupported(string text)
     {
         var sb = new StringBuilder();
-        AppendReplacingAmpersand(sb, text, ":scope");
+        AppendReplacingAmpersand(sb, text, ":scope", MaxNestedText);
         string t = sb.ToString();
         return SelectorList.IsValidComplexSelector(t);
     }
@@ -1100,6 +1104,9 @@ internal sealed class RuleGatherer
         public SelectorList? ParentList;
         public CssNode ParentRule;
         public List<CssNode>? Run;
+
+        /// <summary>A style rule's body before its first declarations: that run is the rule itself and names no selector anew.</summary>
+        public bool OwnRun;
         public bool SawNonImport;
 
         /// <summary>The condition of the innermost enclosing <c>@container</c> rule.</summary>
@@ -1116,6 +1123,7 @@ internal sealed class RuleGatherer
             ParentList = null;
             ParentRule = default;
             Run = null;
+            OwnRun = false;
             SawNonImport = false;
             Container = null;
         }
@@ -1163,7 +1171,7 @@ internal sealed class RuleGatherer
         _db.UserAgentMedia = (_ctx.Media.Scripting != "none", _ctx.Media.ForcedColors);
         _baseUrl = ResolveBase();
         _db.Rules.EnsureCapacity(_before?.Rules.Count ?? 0);
-        _db.GatheredWith = new GatherOptions(_opts.DeclarationValidator, _opts.MaxRules, _opts.MaxSheets, _opts.MaxLayers, _opts.MaxImportDepth, _opts.IncludeUserAgentSheet);
+        _db.GatheredWith = new GatherOptions(_opts.DeclarationValidator, _opts.MaxRules, _opts.MaxSheets, _opts.MaxLayers, _opts.MaxImportDepth, _opts.IncludeUserAgentSheet, _opts.MaxNestedSelectorLength);
         var frames = new Stack<Frame>();
 
         if (_opts.IncludeUserAgentSheet)
@@ -1737,6 +1745,11 @@ internal sealed class RuleGatherer
     {
         _sheetCount++;
         _db.Sheets.Add(new StyleSheetInfo(sheet, origin, owner, url, parent is not null));
+        if (origin != StyleOrigin.UserAgent)
+        {
+            _cssLength += sheet.Text.Length;
+        }
+
         var sc = new SheetCtx { Origin = origin, Sheet = sheet, Owner = owner, Url = url, Parent = parent, Depth = parent is null ? 0 : parent.Depth + 1, Constructed = _constructed || (parent?.Constructed ?? false) };
         Dictionary<string, string>? ns = null;
         foreach (CssNode n in sheet.Rules)
@@ -1808,9 +1821,17 @@ internal sealed class RuleGatherer
     {
         if (f.Run is { Count: > 0 } run && f.ParentList is not null)
         {
+            // Declarations after a nested rule, or inside a nested group, are a rule of their own that matches the whole parent list again.
+            bool own = f.OwnRun;
+            f.OwnRun = false;
+            bool counted = own || ChargeNested(f.Sheet, f.ParentText!.Length);
             List<CssNode>? earlier = EarlierFor(f.Sheet.Sheet)?.SameDeclarations(f.ParentRule, run);
-            AddRule(f.Sheet, f.ParentRule, f.ParentList, f.ParentText!, f.Layer, earlier ?? run, f.Container);
-            if (earlier is not null)
+            if (counted)
+            {
+                AddRule(f.Sheet, f.ParentRule, f.ParentList, f.ParentText!, f.Layer, earlier ?? run, f.Container);
+            }
+
+            if (earlier is not null || !counted)
             {
                 run.Clear();
                 _spareRuns.Push(run);
@@ -1865,6 +1886,11 @@ internal sealed class RuleGatherer
 
     private bool StyleRuleNode(Stack<Frame> frames, Frame f, CssNode n)
     {
+        if (f.ParentText is { } parent && !ChargeNested(f.Sheet, n, parent))
+        {
+            return false;
+        }
+
         ParsedPrelude parsed = default;
         if (EarlierFor(f.Sheet.Sheet) is not { } before || !before.TryGetPrelude(n, out parsed))
         {
@@ -1887,6 +1913,7 @@ internal sealed class RuleGatherer
 
         Frame body = TakeFrame();
         body.Kind = FrameKind.Body;
+        body.OwnRun = true;
         body.Children = n.Children.GetEnumerator();
         body.Sheet = f.Sheet;
         body.Layer = f.Layer;
@@ -1896,6 +1923,47 @@ internal sealed class RuleGatherer
         body.Container = f.Container;
         frames.Push(body);
         return true;
+    }
+
+    // Counts a nested rule towards MaxNestedSelectorLength from its prelude and its parent's text alone, before anything is built, so the
+    // answer is the same whether the prelude is parsed or taken over from an earlier gather.
+    private bool ChargeNested(SheetCtx sc, CssNode n, string parent)
+    {
+        ReadOnlySpan<char> prelude = n.Prelude.Trimmed().Raw;
+        return ChargeNested(sc, Math.Min(prelude.Length + ((long)parent.Length * Math.Max(1, prelude.Count('&'))), MaxNestedText));
+    }
+
+    // Honest sheets repeat short parents and grow with the CSS they are written in; a sheet that names its parent's long list over and over
+    // does not, so the limit is a floor and the CSS gathered so far raises it.
+    private long NestedBudget => Math.Max(_opts.MaxNestedSelectorLength, CssPerNested * _cssLength);
+
+    private bool ChargeNested(SheetCtx sc, long length)
+    {
+        if (sc.Origin == StyleOrigin.UserAgent)
+        {
+            return true;
+        }
+
+        _nestedLength += length;
+        if (_segment is { } segment)
+        {
+            segment.NestedLength += length;
+        }
+
+        // Once a rule has been left out, so are the later ones, whatever CSS follows.
+        if (!_nestedLimitReported && _nestedLength <= NestedBudget)
+        {
+            return true;
+        }
+
+        if (!_nestedLimitReported)
+        {
+            _nestedLimitReported = true;
+            Report(StyleDiagnosticKind.LimitExceeded, "The selectors of nested style rules exceed MaxNestedSelectorLength; the rest of the nested rules are ignored.");
+        }
+
+        NotReusable();
+        return false;
     }
 
     private static bool HasDeclaration(CssNode rule)
@@ -1954,6 +2022,8 @@ internal sealed class RuleGatherer
     /// (<c>:scope</c> at the top level), and an item without <c>&amp;</c> is relative to the parent, a descendant unless it
     /// starts with a combinator. Specificity follows because <c>:is()</c> takes its most specific argument.
     /// </summary>
+    private const int MaxNestedText = 1 << 16;
+
     private static string? NestSelectors(ComponentValueList prelude, string? parent)
     {
         string text = prelude.Raw.ToString();
@@ -1983,10 +2053,10 @@ internal sealed class RuleGatherer
             }
             else
             {
-                AppendReplacingAmpersand(sb, t, amp);
+                AppendReplacingAmpersand(sb, t, amp, MaxNestedText);
             }
 
-            if (sb.Length > (1 << 16))
+            if (sb.Length > MaxNestedText)
             {
                 return null;
             }
@@ -2025,10 +2095,11 @@ internal sealed class RuleGatherer
         return false;
     }
 
-    private static void AppendReplacingAmpersand(StringBuilder sb, string t, string amp)
+    // Stops once the text is past the limit: what is left could repeat the parent without end.
+    private static void AppendReplacingAmpersand(StringBuilder sb, string t, string amp, int limit)
     {
         char quote = '\0';
-        for (int i = 0; i < t.Length; i++)
+        for (int i = 0; i < t.Length && sb.Length <= limit; i++)
         {
             char c = t[i];
             if (c == '\\' && i + 1 < t.Length)
@@ -2575,6 +2646,7 @@ internal sealed class RuleGatherer
         GatherSegment s = _before!.Segments[place];
         if (_db.Rules.Count + s.Rules.Length > _opts.MaxRules || _sheetCount + s.Sheets.Count > _opts.MaxSheets
             || _db.KeyframeEntries.Count + s.Keyframes.Count > _opts.MaxRules || _db.CounterStyleEntries.Count + s.CounterStyles.Count > _opts.MaxRules
+            || (s.NestedLength > 0 && (_nestedLimitReported || _nestedLength + s.NestedLength > NestedBudget))
             || s.LayerPath != _db.Layers.PathOf(key.Layer) || !_db.Layers.CanReplay(s.Layers, _opts.MaxLayers))
         {
             return false;
@@ -2590,6 +2662,7 @@ internal sealed class RuleGatherer
 
         places.Dequeue();
         _lastReused = place;
+        _nestedLength += s.NestedLength;
         _db.Layers.Replay(s.Layers);
         foreach (StyleRule r in s.Rules)
         {
@@ -2599,6 +2672,10 @@ internal sealed class RuleGatherer
         foreach ((Stylesheet sheet, string? url, bool isImport) in s.Sheets)
         {
             _db.Sheets.Add(new StyleSheetInfo(sheet, key.Origin, owner, url, isImport));
+            if (key.Origin != StyleOrigin.UserAgent)
+            {
+                _cssLength += sheet.Text.Length;
+            }
         }
 
         foreach (StyleDiagnostic d in s.Diagnostics)

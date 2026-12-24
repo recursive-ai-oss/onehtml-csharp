@@ -131,4 +131,4 @@ internal sealed class EarlierRules
 
 /// <summary>What the gather was told that decides what a sheet flattens to.</summary>
 internal sealed record GatherOptions(
-    DeclarationValidator? Validator, int MaxRules, int MaxSheets, int MaxLayers, int MaxImportDepth, bool UserAgent);
+    DeclarationValidator? Validator, int MaxRules, int MaxSheets, int MaxLayers, int MaxImportDepth, bool UserAgent, int MaxNestedSelectorLength);

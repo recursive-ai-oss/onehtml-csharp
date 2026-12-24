@@ -904,6 +904,15 @@ reported as a diagnostic (`LimitExceeded`, `ImportDepthExceeded`) and the excess
 No loop follows input depth: gathering uses an explicit stack, ancestor chains and the restyle worklist are iterative, and
 `var()` substitution has step and size limits. Selector complexity limits are those of `selectors.md`.
 
+**Nested rules.** A nested selector stands for its parent's selector list at every `&`, written or implied, so a small sheet can name
+very large selectors. Their sum over the author and user sheets of a document is bounded: the limit is 4,194,304 characters or four
+times the characters of those sheets gathered so far, whichever is larger, so a sheet that is large because much is written in it
+stays inside. Each nested style rule counts its prelude's length plus its parent's resolved selector
+text once for every `&` in the prelude (at least once), at most 65,536; each further group of declarations (after a nested rule, or
+inside a nested `@media` and the like) counts the parent's text once. The rule that takes the sum past the limit, and every nested
+rule after it in the order the sheets apply, is left out together with the rules inside it; rules that are not nested still apply.
+`DocumentStyles.Diagnostics` then holds one `LimitExceeded` entry naming `MaxNestedSelectorLength`.
+
 ## Container queries
 
 There is no layout, so the caller measures the containers and hands the sizes in (CSS Conditional 5 section 5, CSS Containment 3).

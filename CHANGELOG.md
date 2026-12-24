@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Security
+
+- A few kilobytes of nested style rules could take gigabytes and minutes: each nested rule carries its parent's selector list, and
+  nothing summed them. The sum is now bounded, at 4,194,304 characters or four times the length of the document's sheets when that
+  is larger; nested rules past it are left out with a `LimitExceeded` diagnostic. A nested
+  selector of many `&` also stops being built once it is too long.
+
 ### Fixed
 
 - A computed math function whose terms all share a relative unit gave the number as pixels: `padding-top: calc(.75rem + .25rem)` read

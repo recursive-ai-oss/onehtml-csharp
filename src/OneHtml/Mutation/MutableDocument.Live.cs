@@ -213,7 +213,7 @@ public sealed partial class MutableDocument
         }
 
         _formStates = null;
-        _formOverrides = null;
+        ForgetFormOverrides();
         _formDirty = null;
         _formValues = null;
         _endsOnRemoval?.Clear();
@@ -304,7 +304,7 @@ public sealed partial class MutableDocument
             NoteEndable(key, kind, value is true);
         }
 
-        _formOverrides = null;
+        ForgetFormOverrides();
         NoteFormChange(key);
     }
 
@@ -509,7 +509,7 @@ public sealed partial class MutableDocument
     private FormStateOverrides BuildFormOverrides() => BuildFormOverrides(_liveDoc!, null);
 
     // The overrides as a document's nodes see them: through a snapshot's map when one is given, else by slot on the live view.
-    private FormStateOverrides BuildFormOverrides(Document doc, WorkingSnapshot? via)
+    internal FormStateOverrides BuildFormOverrides(Document doc, WorkingSnapshot? via)
     {
         var changes = new List<FormStateChange>();
         foreach (KeyValuePair<ulong, uint> kv in _formStates!)

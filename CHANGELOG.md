@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
   not lay out or paint again for their other properties.
+- `EventDispatcher.Dispatch` takes a target override, the DOM Standard's legacy target override flag: a host that fires `load` or `pageshow`
+  at a window passes the document, which the listeners then see as the event's target.
 
 ### Changed
 
@@ -23,6 +25,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A change of the `body` element's `link` attribute restyles the links, in restyled and in live styles.
 - A shadow host that moved past a style sheet now takes the sheets of its tree along in restyled styles, which kept the old order of `Sheets`.
 - After a restyle or a change of the context, `GetSource` names the declaration that wins now, also where the value stayed the same.
+- `MutableDocument.GetFormStateOverrides` built its result again on every call (about 150 bytes per element with state). For one snapshot it now
+  returns the same instance, without allocating, until the form state changes.
 - The accessibility tree no longer shows content an SVG or MathML never renders: the text of `style` and `script` (the CSS of inline icons read as
   page text), the contents of gradients and filters, and SVG `metadata` and `desc` text in names from contents. Computed styles are unchanged.
 - `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The

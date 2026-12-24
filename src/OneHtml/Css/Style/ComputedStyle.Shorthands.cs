@@ -14,6 +14,12 @@ public sealed partial class ComputedStyle
         return v.Length == 0 ? initial : v;
     }
 
+    private string ReadLonghand(int propertyId, string initial)
+    {
+        string v = GetPropertyValue(propertyId).Trim();
+        return v.Length == 0 ? initial : v;
+    }
+
     // The alignment, grid placement, multi-column and font-feature shorthands written back from their longhands, in the shortest form that
     // reads as the same values (CSSOM 6.7.2 "serialize a CSS declaration block", shorthand step). Null for any other property. An empty string
     // means the longhands cannot be written as one value.
@@ -37,8 +43,8 @@ public sealed partial class ComputedStyle
             {
                 // CSS Overflow 3 section 3.1: two equal values serialize as one. Section 3.2: when one axis is neither visible nor clip, a visible
                 // value computes to auto (a clip value stays, as in the WPT computed-value tests).
-                string x = ReadLonghand("overflow-x", "visible");
-                string y = ReadLonghand("overflow-y", "visible");
+                string x = ReadLonghand(PropertyIds.OverflowX, "visible");
+                string y = ReadLonghand(PropertyIds.OverflowY, "visible");
                 // The legacy keyword `overlay` computes as `auto` (CSS Overflow 3 section 3.1).
                 x = x == "overlay" ? "auto" : x;
                 y = y == "overlay" ? "auto" : y;
@@ -54,19 +60,19 @@ public sealed partial class ComputedStyle
 
             case "text-decoration":
                 // CSS Text Decoration 4 section 2: line, style and colour; the thickness is left out while it is auto.
-                return ReadLonghand("text-decoration-line", "none") + " " + ReadLonghand("text-decoration-style", "solid") + " " + ReadLonghand("text-decoration-color", "currentcolor")
-                    + (ReadLonghand("text-decoration-thickness", "auto") is { } t && t != "auto" ? " " + t : string.Empty);
+                return ReadLonghand(PropertyIds.TextDecorationLine, "none") + " " + ReadLonghand(PropertyIds.TextDecorationStyle, "solid") + " " + ReadLonghand(PropertyIds.TextDecorationColor, "currentcolor")
+                    + (ReadLonghand(PropertyIds.TextDecorationThickness, "auto") is { } t && t != "auto" ? " " + t : string.Empty);
             case "columns":
             {
-                string w = ReadLonghand("column-width", "auto");
-                string c = ReadLonghand("column-count", "auto");
-                string h = ReadLonghand("column-height", "auto");
+                string w = ReadLonghand(PropertyIds.ColumnWidth, "auto");
+                string c = ReadLonghand(PropertyIds.ColumnCount, "auto");
+                string h = ReadLonghand(PropertyIds.ColumnHeight, "auto");
                 string left = w == "auto" && c == "auto" ? "auto" : (w == "auto" ? string.Empty : w) + (w != "auto" && c != "auto" ? " " : string.Empty) + (c == "auto" ? string.Empty : c);
                 return h == "auto" ? left : left + " / " + h;
             }
 
             case "border-radius":
-                return Shorthands.SerializeBorderRadius(ReadLonghand("border-top-left-radius", "0"), ReadLonghand("border-top-right-radius", "0"), ReadLonghand("border-bottom-right-radius", "0"), ReadLonghand("border-bottom-left-radius", "0"));
+                return Shorthands.SerializeBorderRadius(ReadLonghand(PropertyIds.BorderTopLeftRadius, "0"), ReadLonghand(PropertyIds.BorderTopRightRadius, "0"), ReadLonghand(PropertyIds.BorderBottomRightRadius, "0"), ReadLonghand(PropertyIds.BorderBottomLeftRadius, "0"));
             case "border-image":
                 return SerializeBorderImage(n => GetPropertyValue(n).Trim());
             case "text-box":
@@ -185,10 +191,10 @@ public sealed partial class ComputedStyle
 
     private string GridArea()
     {
-        string rs = ReadLonghand("grid-row-start", "auto");
-        string cs = ReadLonghand("grid-column-start", "auto");
-        string re = ReadLonghand("grid-row-end", "auto");
-        string ce = ReadLonghand("grid-column-end", "auto");
+        string rs = ReadLonghand(PropertyIds.GridRowStart, "auto");
+        string cs = ReadLonghand(PropertyIds.GridColumnStart, "auto");
+        string re = ReadLonghand(PropertyIds.GridRowEnd, "auto");
+        string ce = ReadLonghand(PropertyIds.GridColumnEnd, "auto");
         bool ceOmit = IsLoneIdent(cs) ? ce == cs : ce == "auto";
         bool reOmit = ceOmit && (IsLoneIdent(rs) ? re == rs : re == "auto");
         bool csOmit = reOmit && (IsLoneIdent(rs) ? cs == rs : cs == "auto");
@@ -217,8 +223,8 @@ public sealed partial class ComputedStyle
 
     private string SerializeTextBox()
     {
-        string trim = ReadLonghand("text-box-trim", "none");
-        string edge = ReadLonghand("text-box-edge", "auto");
+        string trim = ReadLonghand(PropertyIds.TextBoxTrim, "none");
+        string edge = ReadLonghand(PropertyIds.TextBoxEdge, "auto");
         if (edge == "auto")
         {
             return trim == "none" ? "normal" : trim;
@@ -229,11 +235,11 @@ public sealed partial class ComputedStyle
 
     private string SerializeOffset()
     {
-        string position = ReadLonghand("offset-position", "normal");
-        string path = ReadLonghand("offset-path", "none");
-        string distance = ReadLonghand("offset-distance", "0");
-        string rotate = ReadLonghand("offset-rotate", "auto");
-        string anchor = ReadLonghand("offset-anchor", "auto");
+        string position = ReadLonghand(PropertyIds.OffsetPosition, "normal");
+        string path = ReadLonghand(PropertyIds.OffsetPath, "none");
+        string distance = ReadLonghand(PropertyIds.OffsetDistance, "0");
+        string rotate = ReadLonghand(PropertyIds.OffsetRotate, "auto");
+        string anchor = ReadLonghand(PropertyIds.OffsetAnchor, "auto");
         bool zero = distance is "0" or "0px" or "0%";
         var parts = new List<string>();
         if (position != "normal")
@@ -330,8 +336,8 @@ public sealed partial class ComputedStyle
 
     private string SerializeMask()
     {
-        if (ReadLonghand("mask-border-source", "none") != "none" || ReadLonghand("mask-border-slice", "0") != "0" || ReadLonghand("mask-border-width", "auto") != "auto"
-            || ReadLonghand("mask-border-outset", "0") != "0" || ReadLonghand("mask-border-repeat", "stretch") != "stretch")
+        if (ReadLonghand(PropertyIds.MaskBorderSource, "none") != "none" || ReadLonghand(PropertyIds.MaskBorderSlice, "0") != "0" || ReadLonghand(PropertyIds.MaskBorderWidth, "auto") != "auto"
+            || ReadLonghand(PropertyIds.MaskBorderOutset, "0") != "0" || ReadLonghand(PropertyIds.MaskBorderRepeat, "stretch") != "stretch")
         {
             return string.Empty;
         }
@@ -401,12 +407,12 @@ public sealed partial class ComputedStyle
         List<string>[]? l = LayerLists(
             ["background-image", "background-position-x", "background-position-y", "background-size", "background-repeat", "background-attachment", "background-origin", "background-clip"],
             ["none", "0%", "0%", "auto", "repeat", "scroll", "padding-box", "border-box"]);
-        if (l is null || ReadLonghand("background-blend-mode", "normal") != "normal")
+        if (l is null || ReadLonghand(PropertyIds.BackgroundBlendMode, "normal") != "normal")
         {
             return string.Empty;
         }
 
-        string color = ReadLonghand("background-color", "transparent");
+        string color = ReadLonghand(PropertyIds.BackgroundColor, "transparent");
         var layers = new List<string>();
         for (int i = 0; i < l[0].Count; i++)
         {
@@ -526,9 +532,9 @@ public sealed partial class ComputedStyle
 
     private string SerializeGridTemplate()
     {
-        string rows = ReadLonghand("grid-template-rows", "none");
-        string columns = ReadLonghand("grid-template-columns", "none");
-        string areas = ReadLonghand("grid-template-areas", "none");
+        string rows = ReadLonghand(PropertyIds.GridTemplateRows, "none");
+        string columns = ReadLonghand(PropertyIds.GridTemplateColumns, "none");
+        string areas = ReadLonghand(PropertyIds.GridTemplateAreas, "none");
         if (areas == "none")
         {
             return rows == "none" && columns == "none" ? "none" : rows + " / " + columns;
@@ -571,9 +577,9 @@ public sealed partial class ComputedStyle
 
     private string SerializeGrid()
     {
-        string autoRows = ReadLonghand("grid-auto-rows", "auto");
-        string autoColumns = ReadLonghand("grid-auto-columns", "auto");
-        string flow = ReadLonghand("grid-auto-flow", "row");
+        string autoRows = ReadLonghand(PropertyIds.GridAutoRows, "auto");
+        string autoColumns = ReadLonghand(PropertyIds.GridAutoColumns, "auto");
+        string flow = ReadLonghand(PropertyIds.GridAutoFlow, "row");
         bool dense = flow.Contains("dense", StringComparison.Ordinal);
         bool column = flow.StartsWith("column", StringComparison.Ordinal);
         if (autoRows == "auto" && autoColumns == "auto" && !column && !dense)
@@ -581,9 +587,9 @@ public sealed partial class ComputedStyle
             return SerializeGridTemplate();
         }
 
-        string rows = ReadLonghand("grid-template-rows", "none");
-        string columns = ReadLonghand("grid-template-columns", "none");
-        if (ReadLonghand("grid-template-areas", "none") != "none")
+        string rows = ReadLonghand(PropertyIds.GridTemplateRows, "none");
+        string columns = ReadLonghand(PropertyIds.GridTemplateColumns, "none");
+        if (ReadLonghand(PropertyIds.GridTemplateAreas, "none") != "none")
         {
             return string.Empty;
         }

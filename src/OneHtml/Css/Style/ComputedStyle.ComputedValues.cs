@@ -326,7 +326,7 @@ public sealed partial class ComputedStyle
     // computed form.
     private List<string> BackgroundLayers(string longhand)
     {
-        int n = SplitLayers(ReadLonghand("background-image", "none")).Count;
+        int n = SplitLayers(ReadLonghand(PropertyIds.BackgroundImage, "none")).Count;
         string initial = longhand switch
         {
             "background-repeat" => "repeat",
@@ -361,7 +361,7 @@ public sealed partial class ComputedStyle
     // layer only (CSS Backgrounds 3 section 2.1: the color belongs to the final layer).
     private string SerializeBackgroundComputed()
     {
-        List<string> images = SplitLayers(GetComputedValue("background-image"));
+        List<string> images = SplitLayers(GetComputedValue(PropertyIds.BackgroundImage));
         List<string> repeat = BackgroundLayers("background-repeat"), attachment = BackgroundLayers("background-attachment"), size = BackgroundLayers("background-size"),
             origin = BackgroundLayers("background-origin"), clip = BackgroundLayers("background-clip"), x = BackgroundLayers("background-position-x"),
             y = BackgroundLayers("background-position-y");
@@ -369,7 +369,7 @@ public sealed partial class ComputedStyle
         for (int i = 0; i < images.Count; i++)
         {
             string layer = images[i] + " " + repeat[i] + " " + attachment[i] + " " + x[i] + " " + y[i] + " / " + size[i] + " " + origin[i] + " " + clip[i];
-            layers.Add(i == images.Count - 1 ? GetComputedValue("background-color") + " " + layer : layer);
+            layers.Add(i == images.Count - 1 ? GetComputedValue(PropertyIds.BackgroundColor) + " " + layer : layer);
         }
 
         return string.Join(", ", layers);

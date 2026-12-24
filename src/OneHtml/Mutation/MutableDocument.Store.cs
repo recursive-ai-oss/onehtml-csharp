@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Editing;
@@ -352,6 +353,7 @@ public sealed partial class MutableDocument
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal MutableNode Make(int slot) => slot < 0 ? default : new MutableNode(this, slot, _gen[slot]);
 
     internal static ulong Pack(int slot, int gen) => ((ulong)(uint)gen << 32) | (uint)slot;
@@ -1383,7 +1385,16 @@ public sealed partial class MutableDocument
         return Check(node);
     }
 
-    internal int Check(MutableNode node)
+    internal int Check(MutableNode node) =>
+        ReferenceEquals(node.Document, this) && IsLiveSlot(node.RawSlot, node.Generation) ? node.RawSlot : Refuse(node);
+
+    // Whether a slot still holds the node of this generation. The slot of a handle is never negative.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool IsLiveSlot(int slot, int generation) => slot < _count && _gen[slot] == generation && (_flags[slot] & FLive) != 0;
+
+    // Kept apart from Check so that the usual case stays small.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int Refuse(MutableNode node)
     {
         if (node.IsNull)
         {
@@ -1395,11 +1406,6 @@ public sealed partial class MutableDocument
             throw new DomException(DomExceptionKind.WrongDocument, "The node belongs to another MutableDocument; use Import.");
         }
 
-        if (node.Slot >= _count || _gen[node.Slot] != node.Generation || (_flags[node.Slot] & FLive) == 0)
-        {
-            throw new DomException(DomExceptionKind.StaleNode, "The node was released.");
-        }
-
-        return node.Slot;
+        throw new DomException(DomExceptionKind.StaleNode, "The node was released.");
     }
 }

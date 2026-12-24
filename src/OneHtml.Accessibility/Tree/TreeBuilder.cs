@@ -45,7 +45,7 @@ internal sealed partial class TreeBuilder
         _ct = ct;
         _layout = options.Facts is { } facts ? new LayoutRules(facts, styles) : null;
         // Made once per build, not per element: a lambda or method group converted for each call allocates each time.
-        _selectValue = e => TreeText.ApplyTextTransform(NameComputer.SelectedOptionsText(e, _styles.Context.HasFormState ? _styles.Context.FormState : null), _styles.GetStyle(e).GetPropertyValue("text-transform"));
+        _selectValue = e => TreeText.ApplyTextTransform(NameComputer.SelectedOptionsText(e, _styles.Context.HasFormState ? _styles.Context.FormState : null), _styles.GetStyle(e).GetPropertyValue(CssIds.TextTransform));
         _optionSelected = OptionSelected;
     }
 
@@ -990,7 +990,7 @@ internal sealed partial class TreeBuilder
         n.Role = "StaticText";
         n.Hidden = _hidden.Get(n.DomNode);
         // The static text is the rendered text, so text-transform applies (profile entry text-transform-static-text).
-        string transform = n.DomNode.FlatParent.IsElement ? _styles.GetStyle(n.DomNode.FlatParent).GetPropertyValue("text-transform") : string.Empty;
+        string transform = n.DomNode.FlatParent.IsElement ? _styles.GetStyle(n.DomNode.FlatParent).GetPropertyValue(CssIds.TextTransform) : string.Empty;
         string text = TreeText.ApplyTextTransform(TreeText.Collapse(n.DomNode.Data), transform);
         bool onlyWhiteSpace = text.Length == 0;
         // Collapsed white space keeps one space at an end only where an inline neighbour follows or precedes.

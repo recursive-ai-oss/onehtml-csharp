@@ -73,7 +73,7 @@ public sealed partial class ComputedStyle
 
             if (d.Kind == DisplayKind.Box && d.Outside != DisplayOutside.Block || d.Kind == DisplayKind.Internal)
             {
-                if (Position is PositionValue.Absolute or PositionValue.Fixed || GetPropertyValue("float") is { } fl && fl.Length > 0 && fl != "none")
+                if (Position is PositionValue.Absolute or PositionValue.Fixed || GetPropertyValue(PropertyIds.Float) is { } fl && fl.Length > 0 && fl != "none")
                 {
                     return d.Blockified();
                 }
@@ -104,13 +104,13 @@ public sealed partial class ComputedStyle
     /// The element's <c>zoom</c> (CSS Viewport 1, "zoom"): a number, with a percentage converted to the equivalent number; 1 by default. The property does
     /// not inherit. Its effect on box sizes (the effective zoom a box is laid out at) belongs to layout, which this library does not do.
     /// </summary>
-    public double Zoom => Parse<double>(PropertyIds.Get("zoom"), KZoom, TypedProperties.TryParseZoom, 1, "1");
+    public double Zoom => Parse<double>(PropertyIds.Zoom, KZoom, TypedProperties.TryParseZoom, 1, "1");
 
     /// <summary>
     /// The element's <c>position</c>. <c>running(&lt;custom-ident&gt;)</c> (CSS GCPM 3 §1) is <see cref="PositionValue.Running"/>, with the name
-    /// in <see cref="RunningName"/>; <see cref="GetPropertyValue"/> gives its text, <c>running(name)</c>.
+    /// in <see cref="RunningName"/>; <see cref="GetPropertyValue(string)"/> gives its text, <c>running(name)</c>.
     /// </summary>
-    public PositionValue Position => Parse<PositionValue>(PropertyIds.Get("position"), KPosition, TypedProperties.TryParsePosition, default, "static");
+    public PositionValue Position => Parse<PositionValue>(PropertyIds.Position, KPosition, TypedProperties.TryParsePosition, default, "static");
 
     /// <summary>The name of a running element: the identifier of <c>position: running(name)</c>, case-sensitive; null when <see cref="Position"/> is not <see cref="PositionValue.Running"/>.</summary>
     public string? RunningName
@@ -126,7 +126,7 @@ public sealed partial class ComputedStyle
             if (Volatile.Read(ref cache[KRunningName]) is not string name)
             {
                 string? parsed = null;
-                if (!TypedProperties.TryParsePosition(Get(PropertyIds.Get("position")).Tokens, out _, out parsed))
+                if (!TypedProperties.TryParsePosition(Get(PropertyIds.Position).Tokens, out _, out parsed))
                 {
                     parsed = null;
                 }
@@ -139,61 +139,61 @@ public sealed partial class ComputedStyle
     }
 
     /// <summary>The <c>top</c> offset as specified (percentages and <c>auto</c> are not resolved).</summary>
-    public LengthPercentageOrAuto Top => Parse<LengthPercentageOrAuto>(PropertyIds.Get("top"), KTop, TypedProperties.TryParseOffset, default, "auto");
+    public LengthPercentageOrAuto Top => Parse<LengthPercentageOrAuto>(PropertyIds.Top, KTop, TypedProperties.TryParseOffset, default, "auto");
 
     /// <summary>The <c>right</c> offset as specified.</summary>
-    public LengthPercentageOrAuto Right => Parse<LengthPercentageOrAuto>(PropertyIds.Get("right"), KRight, TypedProperties.TryParseOffset, default, "auto");
+    public LengthPercentageOrAuto Right => Parse<LengthPercentageOrAuto>(PropertyIds.Right, KRight, TypedProperties.TryParseOffset, default, "auto");
 
     /// <summary>The <c>bottom</c> offset as specified.</summary>
-    public LengthPercentageOrAuto Bottom => Parse<LengthPercentageOrAuto>(PropertyIds.Get("bottom"), KBottom, TypedProperties.TryParseOffset, default, "auto");
+    public LengthPercentageOrAuto Bottom => Parse<LengthPercentageOrAuto>(PropertyIds.Bottom, KBottom, TypedProperties.TryParseOffset, default, "auto");
 
     /// <summary>The <c>left</c> offset as specified.</summary>
-    public LengthPercentageOrAuto Left => Parse<LengthPercentageOrAuto>(PropertyIds.Get("left"), KLeft, TypedProperties.TryParseOffset, default, "auto");
+    public LengthPercentageOrAuto Left => Parse<LengthPercentageOrAuto>(PropertyIds.Left, KLeft, TypedProperties.TryParseOffset, default, "auto");
 
     /// <summary>The <c>overflow-x</c> keyword.</summary>
-    public OverflowValue OverflowX => Parse<OverflowValue>(PropertyIds.Get("overflow-x"), KOverflowX, TypedProperties.TryParseOverflow, default, "visible");
+    public OverflowValue OverflowX => Parse<OverflowValue>(PropertyIds.OverflowX, KOverflowX, TypedProperties.TryParseOverflow, default, "visible");
 
     /// <summary>The <c>overflow-y</c> keyword.</summary>
-    public OverflowValue OverflowY => Parse<OverflowValue>(PropertyIds.Get("overflow-y"), KOverflowY, TypedProperties.TryParseOverflow, default, "visible");
+    public OverflowValue OverflowY => Parse<OverflowValue>(PropertyIds.OverflowY, KOverflowY, TypedProperties.TryParseOverflow, default, "visible");
 
     /// <summary>The <c>pointer-events</c> keyword.</summary>
-    public PointerEventsValue PointerEvents => Parse<PointerEventsValue>(PropertyIds.Get("pointer-events"), KPointerEvents, TypedProperties.TryParsePointerEvents, default, "auto");
+    public PointerEventsValue PointerEvents => Parse<PointerEventsValue>(PropertyIds.PointerEvents, KPointerEvents, TypedProperties.TryParsePointerEvents, default, "auto");
 
     /// <summary>
     /// The computed <c>forced-color-adjust</c> (CSS Color Adjust 1 section 3.1): inherited, <c>auto</c> by default. A renderer's forced-colors pass leaves an element
     /// alone unless this is <see cref="ForcedColorAdjustValue.Auto"/>.
     /// </summary>
-    public ForcedColorAdjustValue ForcedColorAdjust => Parse<ForcedColorAdjustValue>(PropertyIds.Get("forced-color-adjust"), KForcedColorAdjust, TypedProperties.TryParseForcedColorAdjust, default, "auto");
+    public ForcedColorAdjustValue ForcedColorAdjust => Parse<ForcedColorAdjustValue>(PropertyIds.ForcedColorAdjust, KForcedColorAdjust, TypedProperties.TryParseForcedColorAdjust, default, "auto");
 
     /// <summary>The <c>app-region</c> of the element (non-standard; see <see cref="AppRegionValue"/>). Not inherited; <see cref="AppRegionValue.None"/> by default.</summary>
-    public AppRegionValue AppRegion => Parse<AppRegionValue>(PropertyIds.Get("app-region"), KAppRegion, TypedProperties.TryParseAppRegion, default, "none");
+    public AppRegionValue AppRegion => Parse<AppRegionValue>(PropertyIds.AppRegion, KAppRegion, TypedProperties.TryParseAppRegion, default, "none");
 
     /// <summary>The <c>speak</c> keyword (<c>auto</c>, <c>never</c> or <c>always</c>).</summary>
-    public string Speak => Parse<string>(PropertyIds.Get("speak"), KSpeak, TypedProperties.TryParseSpeak, "auto", "auto");
+    public string Speak => Parse<string>(PropertyIds.Speak, KSpeak, TypedProperties.TryParseSpeak, "auto", "auto");
 
     /// <summary>The <c>content</c> value, or null when the stored value does not parse.</summary>
-    public ContentValue? Content => Parse<ContentValue?>(PropertyIds.Get("content"), KContent, ContentValue.TryParse, null, "normal");
+    public ContentValue? Content => Parse<ContentValue?>(PropertyIds.Content, KContent, ContentValue.TryParse, null, "normal");
 
     /// <summary>The <c>clip</c> value.</summary>
-    public ClipValue Clip => Parse<ClipValue>(PropertyIds.Get("clip"), KClip, TypedProperties.TryParseClip, default, "auto");
+    public ClipValue Clip => Parse<ClipValue>(PropertyIds.Clip, KClip, TypedProperties.TryParseClip, default, "auto");
 
     /// <summary>The kind of shape the <c>clip-path</c> names.</summary>
-    public ClipPathKind ClipPath => Parse<ClipPathKind>(PropertyIds.Get("clip-path"), KClipPath, TypedProperties.TryParseClipPath, default, "none");
+    public ClipPathKind ClipPath => Parse<ClipPathKind>(PropertyIds.ClipPath, KClipPath, TypedProperties.TryParseClipPath, default, "none");
 
     /// <summary>The kinds of the <c>background-image</c> layers.</summary>
-    public IReadOnlyList<ImageKind> BackgroundImage => Parse<ImageKind[]>(PropertyIds.Get("background-image"), KBackgroundImage, TypedProperties.TryParseBackgroundImage, [], "none");
+    public IReadOnlyList<ImageKind> BackgroundImage => Parse<ImageKind[]>(PropertyIds.BackgroundImage, KBackgroundImage, TypedProperties.TryParseBackgroundImage, [], "none");
 
     /// <summary>The <c>speak-as</c> value.</summary>
-    public SpeakAsValue SpeakAs => Parse<SpeakAsValue>(PropertyIds.Get("speak-as"), KSpeakAs, TypedProperties.TryParseSpeakAs, default, "normal");
+    public SpeakAsValue SpeakAs => Parse<SpeakAsValue>(PropertyIds.SpeakAs, KSpeakAs, TypedProperties.TryParseSpeakAs, default, "normal");
 
     /// <summary>The <c>font-style</c> value.</summary>
-    public FontStyleValue FontStyle => Parse<FontStyleValue>(PropertyIds.Get("font-style"), KFontStyle, TypedProperties.TryParseFontStyle, default, "normal");
+    public FontStyleValue FontStyle => Parse<FontStyleValue>(PropertyIds.FontStyle, KFontStyle, TypedProperties.TryParseFontStyle, default, "normal");
 
     /// <summary>The <c>font-family</c> list, or null when the stored value does not parse.</summary>
-    public FontFamilyValue? FontFamily => Parse<FontFamilyValue?>(PropertyIds.Get("font-family"), KFontFamily, TypedProperties.TryParseFontFamily, null, string.Empty);
+    public FontFamilyValue? FontFamily => Parse<FontFamilyValue?>(PropertyIds.FontFamily, KFontFamily, TypedProperties.TryParseFontFamily, null, string.Empty);
 
     /// <summary>The <c>outline-style</c> keyword.</summary>
-    public string OutlineStyle => Parse<string>(PropertyIds.Get("outline-style"), KOutlineStyle, TypedProperties.TryParseOutlineStyle, "none", "none");
+    public string OutlineStyle => Parse<string>(PropertyIds.OutlineStyle, KOutlineStyle, TypedProperties.TryParseOutlineStyle, "none", "none");
 
     /// <summary>The used <c>outline-width</c> in px (a style of <c>none</c> or <c>hidden</c> makes it 0, CSS UI 4 §5.1).</summary>
     public double OutlineWidthPx
@@ -206,7 +206,7 @@ public sealed partial class ComputedStyle
                 return 0;
             }
 
-            LineWidthValue? w = Parse<LineWidthValue?>(PropertyIds.Get("outline-width"), KOutlineWidth, TypedProperties.TryParseLineWidth, null, "medium");
+            LineWidthValue? w = Parse<LineWidthValue?>(PropertyIds.OutlineWidth, KOutlineWidth, TypedProperties.TryParseLineWidth, null, "medium");
             return w?.ResolvePx(LengthContextFor(FontSizePx)) ?? 3;
         }
     }
@@ -225,13 +225,13 @@ public sealed partial class ComputedStyle
                 return w == 0 ? 0 : -w;
             }
 
-            CssQuantity q = Parse<CssQuantity>(PropertyIds.Get("outline-offset"), KOutlineOffset, TypedProperties.TryParseOutlineOffset, default, "0");
+            CssQuantity q = Parse<CssQuantity>(PropertyIds.OutlineOffset, KOutlineOffset, TypedProperties.TryParseOutlineOffset, default, "0");
             return q.Resolve(LengthContextFor(FontSizePx));
         }
     }
 
     /// <summary>True when <c>outline-offset</c> is the keyword <c>inset</c>, which computes to itself (CSS UI 4 section 3.5) and is not an absolute length.</summary>
-    public bool OutlineOffsetIsInset => Parse<bool>(PropertyIds.Get("outline-offset"), KOutlineOffsetInset, TryParseInsetOffset, false, string.Empty);
+    public bool OutlineOffsetIsInset => Parse<bool>(PropertyIds.OutlineOffset, KOutlineOffsetInset, TryParseInsetOffset, false, string.Empty);
 
     private static bool TryParseInsetOffset(ComponentValueList value, out bool inset)
     {
@@ -243,7 +243,7 @@ public sealed partial class ComputedStyle
     /// True when <c>outline-color</c> is <c>auto</c> and <c>outline-style</c> is <c>auto</c>: the colour then computes to <c>auto</c> and stands for the accent colour
     /// (CSS UI 4 section 3.4). With any other style, <c>auto</c> computes to <c>currentcolor</c>, which <see cref="OutlineColor"/> gives.
     /// </summary>
-    public bool OutlineColorIsAuto => OutlineStyle == "auto" && Parse<bool>(PropertyIds.Get("outline-color"), KOutlineColorAuto, TryParseAutoColor, false, string.Empty);
+    public bool OutlineColorIsAuto => OutlineStyle == "auto" && Parse<bool>(PropertyIds.OutlineColor, KOutlineColorAuto, TryParseAutoColor, false, string.Empty);
 
     private static bool TryParseAutoColor(ComponentValueList value, out bool isAuto)
     {
@@ -428,7 +428,7 @@ public sealed partial class ComputedStyle
     public CssColor BackgroundColor => ResolvedColor(PropertyIds.BackgroundColor, KBackgroundColor, CssColor.Transparent);
 
     /// <summary>The computed <c>outline-color</c> with <c>currentcolor</c> replaced by <see cref="Color"/>.</summary>
-    public CssColor OutlineColor => ResolvedColor(PropertyIds.Get("outline-color"), KOutlineColor, CssColor.CurrentColor);
+    public CssColor OutlineColor => ResolvedColor(PropertyIds.OutlineColor, KOutlineColor, CssColor.CurrentColor);
 
     private CssColor ResolvedColor(int propertyId, int key, CssColor fallback)
     {
@@ -466,16 +466,30 @@ public sealed partial class ComputedStyle
 
     private bool _keepsLongValues;
 
+    /// <summary>
+    /// As <see cref="GetComputedValue(string)"/> of the property's name, by id (<see cref="PropertyTable.IdOf"/>): no name is looked up.
+    /// </summary>
+    /// <param name="propertyId">An id from <see cref="PropertyTable.IdOf"/>.</param>
+    /// <returns>The text, or the empty string for an id that is not a property.</returns>
+    public string GetComputedValue(int propertyId) =>
+        (uint)propertyId < (uint)PropertyIds.Count ? ComputedText(propertyId, PropertyIds.Info[propertyId].Name, concreteColors: true) : string.Empty;
+
     internal string GetComputedValue(string property, bool concreteColors)
     {
         ArgumentNullException.ThrowIfNull(property);
+        return ComputedText(PropertyIds.Get(property), property, concreteColors);
+    }
+
+    // The id is -1 for a custom property and for an unknown name.
+    private string ComputedText(int id, string property, bool concreteColors)
+    {
         if (_keepsLongValues && Basis.LongValues.TryGet((this, property, concreteColors), out string kept))
         {
             return kept;
         }
 
-        string value = WriteComputedValue(property, concreteColors);
-        if (value.Length > LongValue || (PropertyIds.Get(property) is var id and >= 0 && Get(id).Tokens.Raw.Length > LongValue))
+        string value = WriteComputedValue(id, property, concreteColors);
+        if (value.Length > LongValue || (id >= 0 && Get(id).Tokens.Raw.Length > LongValue))
         {
             Basis.LongValues.Add((this, property, concreteColors), value);
             _keepsLongValues = true;
@@ -484,23 +498,22 @@ public sealed partial class ComputedStyle
         return value;
     }
 
-    private string WriteComputedValue(string property, bool concreteColors)
+    private string WriteComputedValue(int pid, string property, bool concreteColors)
     {
-        if (property.StartsWith("--", StringComparison.Ordinal))
+        if (pid < 0)
         {
-            return TryGetCustomProperty(property, out string cv) ? cv : string.Empty;
+            return property.StartsWith("--", StringComparison.Ordinal) && TryGetCustomProperty(property, out string cv) ? cv : string.Empty;
         }
 
         // Colors and numbers in a computed value are written as Chrome writes them (the used color forms, six significant digits); a keyframe keeps the
         // author's text.
-        string text = ComputeValue(property, concreteColors);
+        string text = ComputeValue(pid, concreteColors);
         if (!concreteColors)
         {
             return text;
         }
 
-        int pid = PropertyIds.Get(property);
-        string pname = pid < 0 ? string.Empty : PropertyIds.Info[pid].Name;
+        string pname = PropertyIds.Info[pid].Name;
         text = pname switch
         {
             "box-shadow" => ShadowText(text, true),
@@ -513,15 +526,8 @@ public sealed partial class ComputedStyle
         return ComputedNumbers.Round(text);
     }
 
-    private string ComputeValue(string property, bool concreteColors)
+    private string ComputeValue(int id, bool concreteColors)
     {
-
-        int id = PropertyIds.Get(property);
-        if (id < 0)
-        {
-            return string.Empty;
-        }
-
         id = LogicalMap.Physical(id, Mode) is var p and >= 0 ? p : id;
         string name = PropertyIds.Info[id].Name;
         if (concreteColors && ComputedBorderShorthand(name) is { } border)
@@ -534,7 +540,7 @@ public sealed partial class ComputedStyle
             return ComputedNumbers.Round(form);
         }
 
-        if (SerializeShorthand(name) is { } serialized)
+        if (ShorthandText(id, name) is { } serialized)
         {
             return serialized;
         }
@@ -592,15 +598,15 @@ public sealed partial class ComputedStyle
             case "outline-width":
                 // CSS Values 4 §7.4 / CSS UI 4 §4.1: a line width is never negative and snaps down to whole device pixels (at least 1). Chrome keeps the
                 // width when the style is `none` (the used width is zero then), so a computed value does not show the style.
-                return LineWidthText("outline-width", null);
+                return LineWidthText(PropertyIds.OutlineWidth, -1);
             case "border-top-width" when concreteColors:
-                return LineWidthText("border-top-width", "border-top-style");
+                return LineWidthText(PropertyIds.BorderTopWidth, PropertyIds.BorderTopStyle);
             case "border-right-width" when concreteColors:
-                return LineWidthText("border-right-width", "border-right-style");
+                return LineWidthText(PropertyIds.BorderRightWidth, PropertyIds.BorderRightStyle);
             case "border-bottom-width" when concreteColors:
-                return LineWidthText("border-bottom-width", "border-bottom-style");
+                return LineWidthText(PropertyIds.BorderBottomWidth, PropertyIds.BorderBottomStyle);
             case "border-left-width" when concreteColors:
-                return LineWidthText("border-left-width", "border-left-style");
+                return LineWidthText(PropertyIds.BorderLeftWidth, PropertyIds.BorderLeftStyle);
             case "border-top-color" or "border-right-color" or "border-bottom-color" or "border-left-color" or "column-rule-color" or "text-decoration-color"
                 or "text-emphasis-color" or "-webkit-text-fill-color" or "-webkit-text-stroke-color" or "caret-color" or "accent-color" or "fill" or "stroke"
                 or "flood-color" or "stop-color" or "lighting-color" when concreteColors:
@@ -608,7 +614,7 @@ public sealed partial class ComputedStyle
             case "scrollbar-color" when concreteColors:
                 return ScrollbarColorText(Get(id), concreteColors);
             case "column-rule-width" when concreteColors:
-                return LineWidthText("column-rule-width", null);
+                return LineWidthText(PropertyIds.ColumnRuleWidth, -1);
             case "line-height" when concreteColors:
                 return LineHeightText(Get(id));
             case "-webkit-border-horizontal-spacing" or "-webkit-border-vertical-spacing" when concreteColors:
@@ -717,14 +723,14 @@ public sealed partial class ComputedStyle
 
     // A border or outline width: a keyword or length, in px, snapped down to a whole pixel and at least one for any visible width (CSS Backgrounds 3 section 4.2);
     // a border whose style is `none` or `hidden` has no width.
-    private string LineWidthText(string property, string? zeroWhenNone)
+    private string LineWidthText(int propertyId, int zeroWhenNone)
     {
-        if (zeroWhenNone is not null && Get(PropertyIds.Get(zeroWhenNone)).Text.Trim() is { } st && (st.Equals("none", StringComparison.OrdinalIgnoreCase) || st.Equals("hidden", StringComparison.OrdinalIgnoreCase)))
+        if (zeroWhenNone >= 0 && Get(zeroWhenNone).Text.Trim() is { } st && (st.Equals("none", StringComparison.OrdinalIgnoreCase) || st.Equals("hidden", StringComparison.OrdinalIgnoreCase)))
         {
             return "0px";
         }
 
-        StyleValue v = Get(PropertyIds.Get(property));
+        StyleValue v = Get(propertyId);
         if (!TypedProperties.TryParseLineWidth(v.Tokens, out LineWidthValue? w) || w is null)
         {
             return v.Text;

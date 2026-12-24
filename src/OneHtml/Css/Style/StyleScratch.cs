@@ -39,7 +39,7 @@ public readonly struct ResolvedValue
     /// <summary>The value when <see cref="HasTypedValue"/>: the value the property has after <c>var()</c> is substituted, for a custom property its computed value (a length in px).</summary>
     public TypedCustomValue Typed { get; }
 
-    /// <summary>The value as the style stores it (<see cref="ComputedStyle.GetPropertyValue"/>) when not <see cref="HasTypedValue"/>; null when a custom property is no longer set (guaranteed-invalid) for the element.</summary>
+    /// <summary>The value as the style stores it (<see cref="ComputedStyle.GetPropertyValue(string)"/>) when not <see cref="HasTypedValue"/>; null when a custom property is no longer set (guaranteed-invalid) for the element.</summary>
     public string? Text { get; }
 
     /// <summary>The value as CSS text, whichever form it has. Allocates for a typed value.</summary>

@@ -105,6 +105,9 @@ public sealed class CssTree
     // What MediaQueryList.Parse made of ranges of this tree's tokens, for the same reason: a renderer reads every @media prelude on every build.
     internal ConcurrentDictionary<(int From, int To), MediaQueryList>? MediaLists;
 
+    // All tokens: the main ones, then those of the values that were tokenized a second time.
+    internal int TokenTotal { get; init; }
+
     internal CssTree(string text, Token[] tokens, int mainCount, int[] match, int[] comments, int commentInts,
         Item[] items, int itemCount, CssParseError error, int valuesFrom, int valuesTo, int[]? groups)
     {

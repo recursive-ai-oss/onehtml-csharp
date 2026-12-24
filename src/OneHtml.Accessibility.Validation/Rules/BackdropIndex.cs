@@ -74,7 +74,7 @@ internal sealed class BackdropIndex
 
             ComputedStyle s = _context.Styles.GetStyle(x);
             bool image = IsImageLike(x, s);
-            bool solid = !image && s.BackgroundColor.ToRgba8().A > 0 && (!IsStatic(s) || NotNone(s, "transform"));
+            bool solid = !image && s.BackgroundColor.ToRgba8().A > 0 && (!IsStatic(s) || NotNone(s, CssIds.Transform));
             if (!image && !solid)
             {
                 continue;
@@ -134,7 +134,7 @@ internal sealed class BackdropIndex
             return;
         }
 
-        string pos = s.GetPropertyValue("position").Trim();
+        string pos = s.GetPropertyValue(CssIds.Position).Trim();
         int scope;
         if (pos.Equals("fixed", StringComparison.OrdinalIgnoreCase))
         {
@@ -144,7 +144,7 @@ internal sealed class BackdropIndex
         {
             scope = ContainingBox(x);
         }
-        else if (NotNone(s, "transform") || (image && (HasNegativeMargin(s) || HasRelativeOffset(s, pos))))
+        else if (NotNone(s, CssIds.Transform) || (image && (HasNegativeMargin(s) || HasRelativeOffset(s, pos))))
         {
             scope = FlatTree.ParentElement(x).IsNull ? -1 : FlatTree.ParentElement(x).Index;
         }
@@ -172,7 +172,7 @@ internal sealed class BackdropIndex
 
             passed.Add(a.Index);
             ComputedStyle p = _context.Styles.GetStyle(a);
-            if (!IsStatic(p) || NotNone(p, "transform") || NotNone(p, "filter") || NotNone(p, "perspective"))
+            if (!IsStatic(p) || NotNone(p, CssIds.Transform) || NotNone(p, CssIds.Filter) || NotNone(p, CssIds.Perspective))
             {
                 found = a.Index;
                 break;
@@ -390,13 +390,13 @@ internal sealed class BackdropIndex
             return true;
         }
 
-        return NotNone(s, "background-image") && !s.GetPropertyValue("background-clip").Contains("text", StringComparison.OrdinalIgnoreCase);
+        return NotNone(s, CssIds.BackgroundImage) && !s.GetPropertyValue(CssIds.BackgroundClip).Contains("text", StringComparison.OrdinalIgnoreCase);
     }
 
     // A running element (position: running(name), GCPM 3) is not positioned: Chrome ignores the declaration, so the page it renders has the element in flow.
     private static bool IsStatic(ComputedStyle s) => s.Position is PositionValue.Static or PositionValue.Running;
 
-    private static bool NotNone(ComputedStyle s, string property)
+    private static bool NotNone(ComputedStyle s, int property)
     {
         string v = s.GetPropertyValue(property).Trim();
         return v.Length > 0 && !v.Equals("none", StringComparison.OrdinalIgnoreCase);
@@ -404,7 +404,7 @@ internal sealed class BackdropIndex
 
     private static bool HasNegativeMargin(ComputedStyle s)
     {
-        foreach (string side in new[] { "top", "right", "bottom", "left" })
+        foreach (int side in (ReadOnlySpan<int>)[CssIds.Top, CssIds.Right, CssIds.Bottom, CssIds.Left])
         {
             if (CssLength.TryPx(s.GetPropertyValue("margin-" + side), s.FontSizePx, out double px) && px < 0)
             {
@@ -422,7 +422,7 @@ internal sealed class BackdropIndex
             return false;
         }
 
-        foreach (string side in new[] { "top", "right", "bottom", "left" })
+        foreach (int side in (ReadOnlySpan<int>)[CssIds.Top, CssIds.Right, CssIds.Bottom, CssIds.Left])
         {
             string v = s.GetPropertyValue(side).Trim();
             if (v.Length > 0 && !v.Equals("auto", StringComparison.OrdinalIgnoreCase) && !(CssLength.TryPx(v, s.FontSizePx, out double px) && px == 0))

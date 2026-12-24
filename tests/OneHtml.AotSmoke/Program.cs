@@ -720,7 +720,13 @@ RecursiveAI.OneHtml.Mutation.MutableDocument cssomDoc = RecursiveAI.OneHtml.Muta
 RecursiveAI.OneHtml.Mutation.DocumentCommit cssomFirst = cssomDoc.Commit();
 RecursiveAI.OneHtml.Css.DocumentStyles cssomBefore = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomFirst.Snapshot.Document, null, cssomDoc.CreateStyleSourceOptions(cssomFirst.Snapshot));
 RecursiveAI.OneHtml.Mutation.MutableNode cssomStyle = cssomDoc.Root.QuerySelector("#s");
-cssomStyle.OwnSheet = RecursiveAI.OneHtml.Css.ElementSheet.FromText("p{color:green}");
+cssomStyle.OwnSheet = RecursiveAI.OneHtml.Css.ElementSheet.FromSheet(
+    Stylesheet.Parse("p{color:red}").InsertRule("p{color:green}", 1).InsertRule("a{}", 0).ReplaceRule("b{}", 0).DeleteRule(0));
+if (RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("@media print{}").InsertRule("a{}", 0, [0]).DeleteRule(0, [0]).Text != "@media print{}"
+    || Stylesheet.Parse("a{}").CountRules() != 1)
+{
+    throw new InvalidOperationException("insertRule");
+}
 RecursiveAI.OneHtml.Mutation.DocumentCommit cssomCommit = cssomDoc.Commit();
 RecursiveAI.OneHtml.Css.RestyleResult cssomRestyle = cssomBefore.Restyle(cssomCommit);
 bool cssomSheetOk = cssomStyle.TextContent == "p{color:red}" && cssomRestyle.Styles.GetStyle(cssomCommit.Snapshot.Document.GetElementById("a")).GetComputedValue("color") == "rgb(0, 128, 0)";
@@ -939,7 +945,9 @@ Console.WriteLine($"attr: {attrOk}");
 // An explicit inherit takes the parent's computed length; outline-offset inset and outline-color auto are typed.
 RecursiveAI.OneHtml.Document inhDoc = RecursiveAI.OneHtml.Document.Parse("<div style='font-size:10px;outline-style:auto;outline-width:1em;outline-offset:inset'><div id=i style='font-size:5px;outline-style:auto;outline-width:inherit;outline-offset:inherit'></div></div>");
 var inhStyle = RecursiveAI.OneHtml.Css.DocumentStyles.Create(inhDoc).GetStyle(inhDoc.GetElementById("i"));
-bool inhOk = inhStyle.GetComputedValue("outline-width") == "10px" && inhStyle.GetValue("outline-width")!.IsInherited && inhStyle.OutlineOffsetIsInset && inhStyle.OutlineOffsetPx == -10 && inhStyle.OutlineColorIsAuto;
+bool inhOk = inhStyle.GetComputedValue("outline-width") == "10px" && inhStyle.GetValue("outline-width")!.IsInherited && inhStyle.OutlineOffsetIsInset && inhStyle.OutlineOffsetPx == -10 && inhStyle.OutlineColorIsAuto
+    && inhStyle.GetComputedValue(PropertyTable.IdOf("outline-width")) == "10px" && inhStyle.GetPropertyValue(PropertyTable.IdOf("outline-width")) == inhStyle.GetPropertyValue("outline-width")
+    && inhStyle.IsDeclared(PropertyTable.IdOf("outline-width")) == inhStyle.IsDeclared("outline-width") && inhStyle.IsExplicitInherit(PropertyTable.IdOf("outline-width")) && inhStyle.GetSource(PropertyTable.IdOf("outline-width")) == inhStyle.GetSource("outline-width");
 Console.WriteLine($"inherit: {inhOk}");
 
 // Highlight pseudo-element styles by name, and the legacy -webkit-box display.

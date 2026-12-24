@@ -428,7 +428,7 @@ internal static class KeyframeResolver
     public static List<string?> AnimationNames(ComputedStyle style)
     {
         var names = new List<string?>();
-        string text = style.GetPropertyValue("animation-name");
+        string text = style.GetPropertyValue(PropertyIds.AnimationName);
         if (string.IsNullOrWhiteSpace(text))
         {
             return names;
@@ -458,9 +458,9 @@ internal static class KeyframeResolver
         return names;
     }
 
-    private static string ListItem(ComputedStyle style, string property, int index, string fallback)
+    private static string ListItem(ComputedStyle style, int propertyId, int index, string fallback)
     {
-        string text = style.GetPropertyValue(property);
+        string text = style.GetPropertyValue(propertyId);
         if (string.IsNullOrWhiteSpace(text))
         {
             return fallback;
@@ -495,10 +495,10 @@ internal static class KeyframeResolver
             return null;
         }
 
-        string defaultTf = ListItem(style, "animation-timing-function", animationIndex, "ease");
-        string defaultComp = ListItem(style, "animation-composition", animationIndex, "replace");
+        string defaultTf = ListItem(style, PropertyIds.AnimationTimingFunction, animationIndex, "ease");
+        string defaultComp = ListItem(style, PropertyIds.AnimationComposition, animationIndex, "replace");
         string defaultKey = NormalizeText(defaultTf);
-        int mode = LogicalMap.ModeIndex(style.GetPropertyValue("writing-mode").Trim().AsciiLower(), style.GetPropertyValue("direction").Trim().AsciiLower() == "rtl", style.GetPropertyValue("text-orientation").Trim().AsciiLower());
+        int mode = LogicalMap.ModeIndex(style.GetPropertyValue(PropertyIds.WritingMode).Trim().AsciiLower(), style.GetPropertyValue(PropertyIds.Direction).Trim().AsciiLower() == "rtl", style.GetPropertyValue(PropertyIds.TextOrientation).Trim().AsciiLower());
 
         KeyframeBlockData[] data = rule!.Data;
         var expansions = new Dictionary<ParsedDeclaration, ShorthandExpansion?>();

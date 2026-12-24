@@ -15,7 +15,10 @@ namespace RecursiveAI.OneHtml.Accessibility.Validation.Rules;
 // the parent's value on (inherit, unset), or when the cascade took the value from somewhere else.
 internal sealed class AvoidInlineSpacingRule : AriaRule
 {
-    private readonly record struct Spacing(string Property, double Factor, string ActId);
+    private readonly record struct Spacing(string Property, double Factor, string ActId)
+    {
+        public int Id { get; } = PropertyTable.IdOf(Property);
+    }
 
     private static readonly Spacing[] s_properties =
     [
@@ -92,7 +95,7 @@ internal sealed class AvoidInlineSpacingRule : AriaRule
 
                 // ACT 24afc2 "cascade": another rule's important declaration won, so the style attribute does not set the value.
                 // (A CSS-wide keyword has no winning declaration recorded; the attribute's own last important one is the candidate then.)
-                if (style.GetSource(sp.Property) is { Kind: not DeclarationKind.InlineStyle })
+                if (style.GetSource(sp.Id) is { Kind: not DeclarationKind.InlineStyle })
                 {
                     continue;
                 }
@@ -118,7 +121,7 @@ internal sealed class AvoidInlineSpacingRule : AriaRule
                     continue;
                 }
 
-                string value = style.GetPropertyValue(sp.Property).Trim();
+                string value = style.GetPropertyValue(sp.Id).Trim();
                 double font = style.FontSizePx;
                 if (!TryUsedPx(sp.Property, value, font, out double px))
                 {
@@ -148,7 +151,7 @@ internal sealed class AvoidInlineSpacingRule : AriaRule
                             continue;
                         }
                     }
-                    else if (style.GetPropertyValue("white-space").StartsWith("nowrap", StringComparison.OrdinalIgnoreCase) || style.GetPropertyValue("white-space").StartsWith("pre", StringComparison.OrdinalIgnoreCase) && !style.GetPropertyValue("white-space").Contains("wrap", StringComparison.OrdinalIgnoreCase))
+                    else if (style.GetPropertyValue(CssIds.WhiteSpace).StartsWith("nowrap", StringComparison.OrdinalIgnoreCase) || style.GetPropertyValue(CssIds.WhiteSpace).StartsWith("pre", StringComparison.OrdinalIgnoreCase) && !style.GetPropertyValue(CssIds.WhiteSpace).Contains("wrap", StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
@@ -290,8 +293,8 @@ internal sealed class CssOrientationLockRule : AriaRule
             }
 
             ComputedStyle l = landscape.GetStyle(element), p = portrait.GetStyle(element);
-            string lt = l.GetPropertyValue("transform") + "|" + l.GetPropertyValue("rotate");
-            string pt = p.GetPropertyValue("transform") + "|" + p.GetPropertyValue("rotate");
+            string lt = l.GetPropertyValue(CssIds.Transform) + "|" + l.GetPropertyValue(CssIds.Rotate);
+            string pt = p.GetPropertyValue(CssIds.Transform) + "|" + p.GetPropertyValue(CssIds.Rotate);
             if (lt == pt)
             {
                 continue;
@@ -311,8 +314,8 @@ internal sealed class CssOrientationLockRule : AriaRule
             double diff = Math.Abs(al - ap) % 180;
             var findings = new List<Finding>
             {
-                new("transform", l.GetPropertyValue("transform"), "In a landscape viewport (rotation " + al.ToString("0.##", CultureInfo.InvariantCulture) + " degrees)."),
-                new("transform", p.GetPropertyValue("transform"), "In a portrait viewport (rotation " + ap.ToString("0.##", CultureInfo.InvariantCulture) + " degrees)."),
+                new("transform", l.GetPropertyValue(CssIds.Transform), "In a landscape viewport (rotation " + al.ToString("0.##", CultureInfo.InvariantCulture) + " degrees)."),
+                new("transform", p.GetPropertyValue(CssIds.Transform), "In a portrait viewport (rotation " + ap.ToString("0.##", CultureInfo.InvariantCulture) + " degrees)."),
             };
             if (Math.Abs(diff - 90) <= 1)
             {
@@ -340,7 +343,7 @@ internal sealed class CssOrientationLockRule : AriaRule
 
     private static bool Rotates(ComputedStyle s)
     {
-        string t = s.GetPropertyValue("transform");
+        string t = s.GetPropertyValue(CssIds.Transform);
         foreach (string fn in new[] { "rotate(", "rotate3d(", "rotatez(", "matrix(", "matrix3d(" })
         {
             if (t.Contains(fn, StringComparison.OrdinalIgnoreCase))
@@ -349,7 +352,7 @@ internal sealed class CssOrientationLockRule : AriaRule
             }
         }
 
-        string r = s.GetPropertyValue("rotate").Trim();
+        string r = s.GetPropertyValue(CssIds.Rotate).Trim();
         return r.Length > 0 && !r.Equals("none", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -357,7 +360,7 @@ internal sealed class CssOrientationLockRule : AriaRule
     internal static double AngleDegrees(ComputedStyle s)
     {
         double total = 0;
-        string individual = s.GetPropertyValue("rotate").Trim();
+        string individual = s.GetPropertyValue(CssIds.Rotate).Trim();
         if (individual.Length > 0 && !individual.Equals("none", StringComparison.OrdinalIgnoreCase))
         {
             List<string> words = CssText.SplitTopLevel(individual, ' ');
@@ -372,7 +375,7 @@ internal sealed class CssOrientationLockRule : AriaRule
             }
         }
 
-        string t = s.GetPropertyValue("transform");
+        string t = s.GetPropertyValue(CssIds.Transform);
         int i = 0;
         while (i < t.Length)
         {
@@ -444,11 +447,11 @@ internal sealed class TargetSizeRule : AriaRule
 
     internal static readonly string[] MissingFacts = ["border box of the target", "border boxes of the targets near it"];
 
-    private static readonly string[] s_authorSized =
-    [
+    private static readonly int[] s_authorSized = Array.ConvertAll(new[]
+    {
         "width", "height", "min-width", "min-height", "padding-top", "padding-right", "padding-bottom", "padding-left",
         "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "font-size", "line-height", "appearance", "zoom",
-    ];
+    }, static n => PropertyTable.IdOf(n));
 
     public TargetSizeRule()
         : base("target-size", "A pointer target should be at least 24 by 24 CSS pixels, or have enough space around it.",
@@ -625,7 +628,7 @@ internal sealed class TargetSizeRule : AriaRule
     {
         ComputedStyle style = context.Styles.GetStyle(element);
         if (!facts.TryGet(element, out NodeFacts nf) || !nf.HasLayout || nf.Layout.BorderBox.IsEmpty || paint.Of(element).Opacity <= 0
-            || style.GetPropertyValue("pointer-events").Trim().Equals("none", StringComparison.OrdinalIgnoreCase))
+            || style.GetPropertyValue(CssIds.PointerEvents).Trim().Equals("none", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
@@ -660,7 +663,7 @@ internal sealed class TargetSizeRule : AriaRule
                 return false;
             }
 
-            bool positioned = s.Position is not (PositionValue.Static or PositionValue.Running) || !s.GetPropertyValue("transform").Equals("none", StringComparison.OrdinalIgnoreCase);
+            bool positioned = s.Position is not (PositionValue.Static or PositionValue.Running) || !s.GetPropertyValue(CssIds.Transform).Equals("none", StringComparison.OrdinalIgnoreCase);
             if (outOfFlow && !positioned)
             {
                 if (atUntil)
@@ -678,7 +681,7 @@ internal sealed class TargetSizeRule : AriaRule
 
             // The root element and body hand their overflow to the viewport, which scrolls: their box does not cut content off.
             bool isRoot = a.LocalName is "html" or "body" && a.NamespaceURI == TextSupport.Html;
-            bool clipX = !isRoot && Clips(s.GetPropertyValue("overflow-x")), clipY = !isRoot && Clips(s.GetPropertyValue("overflow-y"));
+            bool clipX = !isRoot && Clips(s.GetPropertyValue(CssIds.OverflowX)), clipY = !isRoot && Clips(s.GetPropertyValue(CssIds.OverflowY));
             if ((clipX || clipY) && facts.TryGet(a, out NodeFacts af) && af.HasLayout)
             {
                 LayoutRect ab = af.Layout.BorderBox;
@@ -712,7 +715,7 @@ internal sealed class TargetSizeRule : AriaRule
 
     private static bool IsOutOfFlow(ComputedStyle s)
     {
-        string pos = s.GetPropertyValue("position");
+        string pos = s.GetPropertyValue(CssIds.Position);
         return pos.Equals("absolute", StringComparison.OrdinalIgnoreCase) || pos.Equals("fixed", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -749,7 +752,7 @@ internal sealed class TargetSizeRule : AriaRule
         }
 
         ComputedStyle s = context.Styles.GetStyle(element);
-        foreach (string property in s_authorSized)
+        foreach (int property in s_authorSized)
         {
             if (s.GetSource(property) is { Origin: not StyleOrigin.UserAgent })
             {
@@ -762,7 +765,7 @@ internal sealed class TargetSizeRule : AriaRule
         if (FlatTree.ParentElement(element) is { IsNull: false } parent)
         {
             ComputedStyle ps = context.Styles.GetStyle(parent);
-            if (ps.GetSource("font-size") is { Origin: not StyleOrigin.UserAgent } || ps.GetSource("line-height") is { Origin: not StyleOrigin.UserAgent })
+            if (ps.GetSource(CssIds.FontSize) is { Origin: not StyleOrigin.UserAgent } || ps.GetSource(CssIds.LineHeight) is { Origin: not StyleOrigin.UserAgent })
             {
                 return false;
             }
@@ -860,8 +863,8 @@ internal sealed class TargetSizeRule : AriaRule
             for (Node e = element; !e.IsNull; e = FlatTree.ParentElement(e))
             {
                 ComputedStyle s = _context.Styles.GetStyle(e);
-                if (s.Position is not (PositionValue.Static or PositionValue.Running) || !s.GetPropertyValue("float").Equals("none", StringComparison.OrdinalIgnoreCase)
-                    || !s.GetPropertyValue("transform").Equals("none", StringComparison.OrdinalIgnoreCase))
+                if (s.Position is not (PositionValue.Static or PositionValue.Running) || !s.GetPropertyValue(CssIds.Float).Equals("none", StringComparison.OrdinalIgnoreCase)
+                    || !s.GetPropertyValue(CssIds.Transform).Equals("none", StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
@@ -889,7 +892,7 @@ internal sealed class TargetSizeRule : AriaRule
                 if (_facts.TryGet(e, out NodeFacts f) && f.HasLayout && !f.Layout.BorderBox.IsEmpty && f.Layout.PaintOrder is { } paint)
                 {
                     ComputedStyle s = _context.Styles.GetStyle(e);
-                    if (s.Visibility == VisibilityValue.Visible && !s.GetPropertyValue("pointer-events").Trim().Equals("none", StringComparison.OrdinalIgnoreCase))
+                    if (s.Visibility == VisibilityValue.Visible && !s.GetPropertyValue(CssIds.PointerEvents).Trim().Equals("none", StringComparison.OrdinalIgnoreCase))
                     {
                         _covers.Add((e, f.Layout.BorderBox, paint));
                     }

@@ -44,6 +44,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   before).
 - `MutableNode.DataLength` and `IsDataWhitespace`, and the same on `Node`: the length of character data, and whether it is only ASCII
   whitespace, without making a string.
+- `ComputedStyle.GetPropertyValue(int)`, `GetComputedValue(int)`, `GetSource(int)`, `IsDeclared(int)` and `IsExplicitInherit(int)` read by
+  property id, as `GetValue(int)` and `GetSpecified(int)` already did: look a name up once with `PropertyTable.IdOf`.
+- Reading a computed value costs less: names are found several times as fast (lower-case names most of all), the typed properties and the
+  library's own reads look no name up, and the tree reads of `MutableNode` are inlined.
+- `Stylesheet.InsertRule`, `DeleteRule`, `ReplaceRule` and `CountRules` (CSSOM `insertRule` and `deleteRule`, also inside `@media`,
+  `@supports`, `@layer` and `@container`), the same three changes on `ConstructedStyleSheet`, and `ElementSheet.FromSheet` and
+  `StylesheetResource.FromSheet` to give the cascade a parsed sheet. Only the new rule is parsed, instead of the whole sheet's text.
 
 ### Changed
 

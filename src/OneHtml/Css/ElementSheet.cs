@@ -22,6 +22,11 @@ public sealed class ElementSheet
     /// <exception cref="ArgumentNullException"><paramref name="cssText"/> is null.</exception>
     public static ElementSheet FromText(string cssText) => new(new StylesheetResource(cssText));
 
+    /// <summary>A sheet that is already parsed (<see cref="StylesheetResource.FromSheet"/>): nothing is parsed again.</summary>
+    /// <param name="sheet">The sheet.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="sheet"/> is null.</exception>
+    public static ElementSheet FromSheet(Stylesheet sheet) => new(StylesheetResource.FromSheet(sheet));
+
     /// <summary>The replacement sheet, or null to use the element's text or the resolved resource.</summary>
     public StylesheetResource? Resource { get; }
 

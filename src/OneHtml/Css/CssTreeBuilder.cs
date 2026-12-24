@@ -127,6 +127,7 @@ internal sealed class CssTreeBuilder
         {
             NestingLimitReached = NestingLimitReached,
             NestingOverflowAt = _firstOverflow,
+            TokenTotal = _total,
         };
     }
 

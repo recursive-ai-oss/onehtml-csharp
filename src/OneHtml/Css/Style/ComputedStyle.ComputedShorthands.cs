@@ -18,39 +18,39 @@ public sealed partial class ComputedStyle
             case "margin" or "padding" or "scroll-margin" or "scroll-padding":
                 return Shorthands.Shortest([Read(name + "-top"), Read(name + "-right"), Read(name + "-bottom"), Read(name + "-left")]);
             case "inset":
-                return Shorthands.Shortest([Read("top"), Read("right"), Read("bottom"), Read("left")]);
+                return Shorthands.Shortest([GetComputedValue(PropertyIds.Top), GetComputedValue(PropertyIds.Right), GetComputedValue(PropertyIds.Bottom), GetComputedValue(PropertyIds.Left)]);
             case "margin-block" or "margin-inline" or "padding-block" or "padding-inline" or "inset-block" or "inset-inline" or "scroll-margin-block"
                 or "scroll-margin-inline" or "scroll-padding-block" or "scroll-padding-inline":
                 return Pair2(Read(name + "-start"), Read(name + "-end"));
             case "border-spacing":
-                return Pair2(Read("-webkit-border-horizontal-spacing"), Read("-webkit-border-vertical-spacing"));
+                return Pair2(GetComputedValue(PropertyIds.WebkitBorderHorizontalSpacing), GetComputedValue(PropertyIds.WebkitBorderVerticalSpacing));
             case "gap" or "grid-gap":
-                return Pair2(Read("row-gap"), Read("column-gap"));
+                return Pair2(GetComputedValue(PropertyIds.RowGap), GetComputedValue(PropertyIds.ColumnGap));
             case "overscroll-behavior":
-                return Pair2(Read("overscroll-behavior-x"), Read("overscroll-behavior-y"));
+                return Pair2(GetComputedValue(PropertyIds.OverscrollBehaviorX), GetComputedValue(PropertyIds.OverscrollBehaviorY));
             case "contain-intrinsic-size":
-                return Pair2(Read("contain-intrinsic-width"), Read("contain-intrinsic-height"));
+                return Pair2(GetComputedValue(PropertyIds.ContainIntrinsicWidth), GetComputedValue(PropertyIds.ContainIntrinsicHeight));
             case "flex":
-                return Read("flex-grow") + " " + Read("flex-shrink") + " " + Read("flex-basis");
+                return GetComputedValue(PropertyIds.FlexGrow) + " " + GetComputedValue(PropertyIds.FlexShrink) + " " + GetComputedValue(PropertyIds.FlexBasis);
             case "flex-flow":
-                return Read("flex-direction") + " " + Read("flex-wrap");
+                return GetComputedValue(PropertyIds.FlexDirection) + " " + GetComputedValue(PropertyIds.FlexWrap);
             case "outline":
                 // Chrome writes the color first and leaves nothing out, even a `none` style.
-                return Read("outline-color") + " " + Read("outline-style") + " " + Read("outline-width");
+                return GetComputedValue(PropertyIds.OutlineColor) + " " + GetComputedValue(PropertyIds.OutlineStyle) + " " + GetComputedValue(PropertyIds.OutlineWidth);
             case "column-rule":
             {
-                string style = Read("column-rule-style");
-                return Read("column-rule-width") + (style == "none" ? string.Empty : " " + style) + " " + Read("column-rule-color");
+                string style = GetComputedValue(PropertyIds.ColumnRuleStyle);
+                return GetComputedValue(PropertyIds.ColumnRuleWidth) + (style == "none" ? string.Empty : " " + style) + " " + GetComputedValue(PropertyIds.ColumnRuleColor);
             }
 
             case "list-style":
-                return Read("list-style-position") + " " + Read("list-style-image") + " " + Read("list-style-type");
+                return GetComputedValue(PropertyIds.ListStylePosition) + " " + GetComputedValue(PropertyIds.ListStyleImage) + " " + GetComputedValue(PropertyIds.ListStyleType);
             case "text-decoration":
                 return SerializeTextDecoration();
             case "container":
             {
-                string type = Read("container-type");
-                return Read("container-name") + (type == "normal" ? string.Empty : " / " + type);
+                string type = GetComputedValue(PropertyIds.ContainerType);
+                return GetComputedValue(PropertyIds.ContainerName) + (type == "normal" ? string.Empty : " / " + type);
             }
 
             case "animation":
@@ -65,7 +65,7 @@ public sealed partial class ComputedStyle
                 return BackgroundPositionText();
             case "columns":
             {
-                string w = Read("column-width"), c = Read("column-count");
+                string w = GetComputedValue(PropertyIds.ColumnWidth), c = GetComputedValue(PropertyIds.ColumnCount);
                 return w == "auto" && c == "auto" ? "auto" : string.Join(' ', new[] { w, c }.Where(v => v != "auto"));
             }
 
@@ -81,7 +81,7 @@ public sealed partial class ComputedStyle
     // CSS Text Decoration 3 section 2: line, then the style, thickness and color, each left out at its initial value; `none` when nothing is left.
     private string SerializeTextDecoration()
     {
-        string line = GetComputedValue("text-decoration-line");
+        string line = GetComputedValue(PropertyIds.TextDecorationLine);
         if (line.Contains("spelling-error", StringComparison.Ordinal) || line.Contains("grammar-error", StringComparison.Ordinal))
         {
             return string.Empty;
@@ -93,22 +93,22 @@ public sealed partial class ComputedStyle
             parts.Add(line);
         }
 
-        string style = GetComputedValue("text-decoration-style");
+        string style = GetComputedValue(PropertyIds.TextDecorationStyle);
         if (style != "solid")
         {
             parts.Add(style);
         }
 
-        string thickness = GetComputedValue("text-decoration-thickness");
+        string thickness = GetComputedValue(PropertyIds.TextDecorationThickness);
         if (thickness != "auto")
         {
             parts.Add(thickness);
         }
 
-        string colorText = Get(PropertyIds.Get("text-decoration-color")).Text.Trim();
+        string colorText = Get(PropertyIds.TextDecorationColor).Text.Trim();
         if (colorText.Length != 0 && !colorText.Equals("currentcolor", StringComparison.OrdinalIgnoreCase))
         {
-            parts.Add(GetComputedValue("text-decoration-color"));
+            parts.Add(GetComputedValue(PropertyIds.TextDecorationColor));
         }
 
         return parts.Count == 0 ? "none" : string.Join(' ', parts);
@@ -127,13 +127,13 @@ public sealed partial class ComputedStyle
     // resets cannot be written, so the value is empty then.
     private string SerializeAnimation()
     {
-        if (ReadLonghand("animation-timeline", "auto") != "auto" || ReadLonghand("animation-range-start", "normal") != "normal"
-            || ReadLonghand("animation-range-end", "normal") != "normal")
+        if (ReadLonghand(PropertyIds.AnimationTimeline, "auto") != "auto" || ReadLonghand(PropertyIds.AnimationRangeStart, "normal") != "normal"
+            || ReadLonghand(PropertyIds.AnimationRangeEnd, "normal") != "normal")
         {
             return string.Empty;
         }
 
-        List<string> names = SplitLayers(ReadLonghand("animation-name", "none"));
+        List<string> names = SplitLayers(ReadLonghand(PropertyIds.AnimationName, "none"));
         int n = names.Count;
         List<string> duration = ListOf("animation-duration", "auto", n), timing = ListOf("animation-timing-function", "ease", n),
             delay = ListOf("animation-delay", "0s", n), count = ListOf("animation-iteration-count", "1", n), direction = ListOf("animation-direction", "normal", n),
@@ -180,7 +180,7 @@ public sealed partial class ComputedStyle
     // nothing is left.
     private string SerializeTransition()
     {
-        List<string> props = SplitLayers(ReadLonghand("transition-property", "all"));
+        List<string> props = SplitLayers(ReadLonghand(PropertyIds.TransitionProperty, "all"));
         int n = props.Count;
         List<string> duration = ListOf("transition-duration", "0s", n), timing = ListOf("transition-timing-function", "ease", n),
             delay = ListOf("transition-delay", "0s", n), behavior = ListOf("transition-behavior", "normal", n);
@@ -358,13 +358,13 @@ public sealed partial class ComputedStyle
             }
         }
 
-        string caps = ReadLonghand("font-variant-caps", "normal");
+        string caps = ReadLonghand(PropertyIds.FontVariantCaps, "normal");
         if (caps is not ("normal" or "small-caps"))
         {
             return string.Empty;
         }
 
-        string stretch = GetComputedValue("font-stretch");
+        string stretch = GetComputedValue(PropertyIds.FontStretch);
         string? stretchKeyword = stretch switch
         {
             "100%" => null,
@@ -384,7 +384,7 @@ public sealed partial class ComputedStyle
         }
 
         var parts = new List<string>();
-        string style = GetComputedValue("font-style");
+        string style = GetComputedValue(PropertyIds.FontStyle);
         if (style != "normal")
         {
             parts.Add(style);
@@ -395,7 +395,7 @@ public sealed partial class ComputedStyle
             parts.Add(caps);
         }
 
-        string weight = GetComputedValue("font-weight");
+        string weight = GetComputedValue(PropertyIds.FontWeight);
         if (weight != "400")
         {
             parts.Add(weight);
@@ -406,9 +406,9 @@ public sealed partial class ComputedStyle
             parts.Add(stretchKeyword);
         }
 
-        string lineHeight = GetComputedValue("line-height");
-        parts.Add(GetComputedValue("font-size") + (lineHeight == "normal" ? string.Empty : " / " + lineHeight));
-        parts.Add(GetComputedValue("font-family"));
+        string lineHeight = GetComputedValue(PropertyIds.LineHeight);
+        parts.Add(GetComputedValue(PropertyIds.FontSize) + (lineHeight == "normal" ? string.Empty : " / " + lineHeight));
+        parts.Add(GetComputedValue(PropertyIds.FontFamily));
         return string.Join(' ', parts);
     }
 

@@ -144,11 +144,11 @@ internal sealed class HiddenMap
                     own |= HiddenReasons.Template;
                 }
                 else if (hidden is not null && !string.Equals(hidden, "until-found", StringComparison.OrdinalIgnoreCase)
-                    && style.GetSource("display") is { Origin: StyleOrigin.UserAgent })
+                    && style.GetSource(CssIds.Display) is { Origin: StyleOrigin.UserAgent })
                 {
                     own |= HiddenReasons.HiddenAttribute;
                 }
-                else if (!(html && n.LocalName == "area" && style.GetSource("display") is { Origin: StyleOrigin.UserAgent } && HasMapAncestor(n)))
+                else if (!(html && n.LocalName == "area" && style.GetSource(CssIds.Display) is { Origin: StyleOrigin.UserAgent } && HasMapAncestor(n)))
                 {
                     // An area of an image map is exposed although the rendering rules give it display: none.
                     own |= HiddenReasons.DisplayNone;

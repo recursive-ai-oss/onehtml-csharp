@@ -2,6 +2,7 @@ using System;
 using RecursiveAI.OneHtml.Css;
 using System.Collections;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace RecursiveAI.OneHtml.Mutation;
 
@@ -39,10 +40,18 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
 
     internal int Generation => _gen;
 
+    // The slot of a node known not to be the null node.
+    internal int RawSlot => _slot;
+
     /// <summary>True when the node was released (or is the null node).</summary>
     public bool IsStale => _doc is null || !_doc.Alive(Key);
 
-    private int S => _doc is null ? throw new ArgumentException("The node is the null node.") : _doc.Check(this);
+    // Every read goes through this, so the usual case is small enough to be inlined into the reading member; what refuses a node is
+    // kept out of it.
+    private int S => _doc is not null && _doc.IsLiveSlot(_slot, _gen) ? _slot : Refuse();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int Refuse() => _doc is null ? throw new ArgumentException("The node is the null node.") : _doc.Check(this);
 
     private MutableDocument D => _doc!;
 

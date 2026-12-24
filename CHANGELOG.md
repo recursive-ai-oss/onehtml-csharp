@@ -21,6 +21,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A host can have an element's `style` attribute ignored, as Content Security Policy's `style-src-attr` asks:
+  `MutableDocument.SetStyleAttributeIgnored` and `IsStyleAttributeIgnored`, `Node.IsStyleAttributeIgnored` on snapshots and
+  `DocumentChanges.StyleAttributeIgnoredChanged`. The cascade, the accessibility tree and the checker leave the attribute out;
+  the attribute itself reads, matches and serializes as before.
 - `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
   rules add up to.
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need

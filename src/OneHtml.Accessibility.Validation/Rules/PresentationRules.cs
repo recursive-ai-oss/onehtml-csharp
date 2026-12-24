@@ -45,7 +45,7 @@ internal sealed class AvoidInlineSpacingRule : AriaRule
                 reporter.CancellationToken.ThrowIfCancellationRequested();
             }
 
-            if (element.NamespaceURI != TextSupport.Html || element.GetAttribute("style") is not { Length: > 0 } attr)
+            if (element.NamespaceURI != TextSupport.Html || element.GetAttribute("style") is not { Length: > 0 } attr || element.IsStyleAttributeIgnored)
             {
                 continue;
             }

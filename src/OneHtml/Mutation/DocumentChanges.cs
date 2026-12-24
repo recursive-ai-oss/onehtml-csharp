@@ -153,6 +153,7 @@ public sealed class DocumentChanges
             ShadowRootsAttached = ShadowRootsAttached,
             AdoptedStyleSheetsChanged = holders,
             CustomElementsChanged = CustomElementsChanged,
+            StyleAttributeIgnoredChanged = StyleAttributeIgnoredChanged,
         };
 
     /// <summary>
@@ -161,6 +162,23 @@ public sealed class DocumentChanges
     /// element whose attributes may have changed.
     /// </summary>
     public IReadOnlyList<MutableNode> CustomElementsChanged { get; internal set; } = [];
+
+    /// <summary>
+    /// Elements whose style attribute was set to be ignored, or no longer (<see cref="MutableDocument.SetStyleAttributeIgnored"/>). The mark is not
+    /// an attribute, so <see cref="Attributes"/> says nothing of it: read each element's state with <see cref="MutableDocument.IsStyleAttributeIgnored"/>.
+    /// </summary>
+    public IReadOnlyList<MutableNode> StyleAttributeIgnoredChanged { get; internal set; } = [];
+
+    internal DocumentChanges WithStyleAttributeIgnored(IReadOnlyList<MutableNode> elements) =>
+        new(FromVersion, ToVersion, Inserted, Removed, Moved, Attributes, Classes, InlineStyles, Text, ChildListChanged, Impact | StyleImpact.Attributes, IsApproximate)
+        {
+            FlatChildrenChanged = FlatChildrenChanged,
+            SlotsChanged = SlotsChanged,
+            ShadowRootsAttached = ShadowRootsAttached,
+            CustomElementsChanged = CustomElementsChanged,
+            AdoptedStyleSheetsChanged = AdoptedStyleSheetsChanged,
+            StyleAttributeIgnoredChanged = elements,
+        };
 
     internal static DocumentChanges Empty(long version) => new(version, version, [], [], [], [], [], [], [], [], StyleImpact.None, false);
 
@@ -172,6 +190,7 @@ public sealed class DocumentChanges
             ShadowRootsAttached = roots,
             AdoptedStyleSheetsChanged = AdoptedStyleSheetsChanged,
             CustomElementsChanged = CustomElementsChanged,
+            StyleAttributeIgnoredChanged = StyleAttributeIgnoredChanged,
         };
 
     internal DocumentChanges WithCustomElements(IReadOnlyList<MutableNode> custom) =>
@@ -181,6 +200,7 @@ public sealed class DocumentChanges
             SlotsChanged = SlotsChanged,
             ShadowRootsAttached = ShadowRootsAttached,
             CustomElementsChanged = custom,
+            StyleAttributeIgnoredChanged = StyleAttributeIgnoredChanged,
             AdoptedStyleSheetsChanged = AdoptedStyleSheetsChanged,
         };
 
@@ -191,7 +211,7 @@ public sealed class DocumentChanges
     public long ToVersion { get; }
 
     /// <summary>True when nothing is listed and <see cref="IsApproximate"/> is false.</summary>
-    public bool IsEmpty => !IsApproximate && Inserted.Count == 0 && Removed.Count == 0 && Moved.Count == 0 && Attributes.Count == 0 && Text.Count == 0 && ChildListChanged.Count == 0 && FlatChildrenChanged.Count == 0 && SlotsChanged.Count == 0 && ShadowRootsAttached.Count == 0 && AdoptedStyleSheetsChanged.Count == 0 && CustomElementsChanged.Count == 0;
+    public bool IsEmpty => !IsApproximate && Inserted.Count == 0 && Removed.Count == 0 && Moved.Count == 0 && Attributes.Count == 0 && Text.Count == 0 && ChildListChanged.Count == 0 && FlatChildrenChanged.Count == 0 && SlotsChanged.Count == 0 && ShadowRootsAttached.Count == 0 && AdoptedStyleSheetsChanged.Count == 0 && CustomElementsChanged.Count == 0 && StyleAttributeIgnoredChanged.Count == 0;
 
     /// <summary>What the changes mean for style.</summary>
     public StyleImpact Impact { get; internal set; }
@@ -287,6 +307,12 @@ public sealed class DocumentChanges
         foreach (MutableNode c in CustomElementsChanged)
         {
             Add(c, NodeChanges.Attributes);
+        }
+
+        // What reads the style attribute itself (the checker's text spacing rule) must look again.
+        foreach (MutableNode e in StyleAttributeIgnoredChanged)
+        {
+            Add(e, NodeChanges.Attributes);
         }
 
         foreach (TextChange t in Text)

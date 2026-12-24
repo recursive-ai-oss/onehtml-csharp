@@ -451,6 +451,7 @@ public sealed partial class MutableDocument
 
         if (ch.IsApproximate || ch.Inserted.Count != 0 || ch.Removed.Count != 0 || ch.Moved.Count != 0 || ch.ChildListChanged.Count != 0 || ch.FlatChildrenChanged.Count != 0
             || ch.SlotsChanged.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.CustomElementsChanged.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
+            || ch.StyleAttributeIgnoredChanged.Count != 0
             || _rootCount != 0 || !LiveSerializable() || (_manualLists is not null && _manualLists.Count != 0))
         {
             return null;
@@ -695,7 +696,7 @@ public sealed partial class MutableDocument
             a.Last[i] = Map(idx, dict, _last[s]);
             a.Next[i] = s == root ? -1 : Map(idx, dict, _next[s]);
             a.Prev[i] = s == root ? -1 : Map(idx, dict, _prev[s]);
-            ushort flags = F.Synthesized;
+            var flags = (ushort)(F.Synthesized | (_flags[s] & F.StyleAttributeIgnored));
             if ((_flags[s] & FIntegration) != 0)
             {
                 flags |= F.IntegrationPoint;
@@ -842,6 +843,12 @@ public sealed partial class MutableDocument
             changes.CustomElementsChanged = CeTakeChanged();
         }
 
+        if (_styleIgnoredTxn is { Count: > 0 })
+        {
+            changes.StyleAttributeIgnoredChanged = TakeStyleIgnoredTxn();
+            changes.Impact |= StyleImpact.Attributes;
+        }
+
         WorkingSnapshot? previous = _latest;
         _patchBasis = previous;
         _patchChanges = changes;
@@ -975,6 +982,7 @@ public sealed partial class MutableDocument
         var slotUnion = new List<MutableNode>();
         var rootUnion = new List<MutableNode>();
         var customUnion = new List<MutableNode>();
+        var styleUnion = new List<MutableNode>();
         var unionSeen = new HashSet<(int, ulong)>();
         var adoptedUnion = new List<MutableNode>();
         long expected = earlier.Version + 1;
@@ -1023,6 +1031,14 @@ public sealed partial class MutableDocument
                 }
             }
 
+            foreach (MutableNode n in changesOfCommit.StyleAttributeIgnoredChanged)
+            {
+                if (unionSeen.Add((5, n.Key)) && Alive(n.Key))
+                {
+                    styleUnion.Add(n);
+                }
+            }
+
             foreach (MutableNode n in changesOfCommit.ShadowRootsAttached)
             {
                 if (unionSeen.Add((2, n.Key)) && Alive(n.Key))
@@ -1045,6 +1061,11 @@ public sealed partial class MutableDocument
         if (customUnion.Count > 0)
         {
             result = result.WithCustomElements(customUnion);
+        }
+
+        if (styleUnion.Count > 0)
+        {
+            result = result.WithStyleAttributeIgnored(styleUnion);
         }
 
         return adoptedUnion.Count == 0 ? result : result.WithAdopted(adoptedUnion);

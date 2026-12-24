@@ -62,6 +62,9 @@ public static class DocumentStylesMutation
     // Stands for "the custom element state changed" in the list of changed attribute names; no attribute selector can name it.
     private static readonly string[] s_customName = ["\u0001custom-state"];
 
+    // An ignored or restored style attribute restyles like a changed one.
+    private static readonly string[] s_styleName = ["style"];
+
     internal static StyleChange ToStyleChange(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to)
     {
         Document doc = to.Document;
@@ -112,6 +115,15 @@ public static class DocumentStylesMutation
             if (i >= 0 && a.Kind[i] == (byte)NodeKind.Element)
             {
                 elements.Add(new ElementChange(i, s_customName));
+            }
+        }
+
+        foreach (MutableNode e in changes.StyleAttributeIgnoredChanged)
+        {
+            int i = Idx(e);
+            if (i >= 0 && a.Kind[i] == (byte)NodeKind.Element)
+            {
+                elements.Add(new ElementChange(i, s_styleName));
             }
         }
 

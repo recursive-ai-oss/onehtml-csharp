@@ -1103,7 +1103,7 @@ internal sealed partial class StyleEngine
         int i = el.Index;
         if ((Volatile.Read(ref t.State[i]) & 2) == 0)
         {
-            t.Styles[i] = el.GetAttribute("style") is { Length: > 0 } text ? InlineRule(text, DeclarationKind.InlineStyle) : null;
+            t.Styles[i] = el.GetAttribute("style") is { Length: > 0 } text && !el.IsStyleAttributeIgnored ? InlineRule(text, DeclarationKind.InlineStyle) : null;
             Interlocked.Or(ref t.State[i], 2);
         }
 

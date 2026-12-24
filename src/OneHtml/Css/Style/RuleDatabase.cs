@@ -418,6 +418,46 @@ internal sealed class RuleIndex
         return l;
     }
 
+    /// <summary>Puts each replaced rule's successor where the rule is filed; for an index derived for an edit.</summary>
+    public void Substitute(Dictionary<StyleRule, StyleRule> replaced)
+    {
+        var keys = new List<string>();
+        foreach (Dictionary<string, List<RuleSel>> buckets in (ReadOnlySpan<Dictionary<string, List<RuleSel>>>)[_byId, _byClass, _byTag, _byAttribute])
+        {
+            keys.Clear();
+            foreach ((string key, List<RuleSel> bucket) in buckets)
+            {
+                foreach (RuleSel rs in bucket)
+                {
+                    if (replaced.ContainsKey(rs.Rule))
+                    {
+                        keys.Add(key);
+                        break;
+                    }
+                }
+            }
+
+            foreach (string key in keys)
+            {
+                Replace(Bucket(buckets, key));
+            }
+        }
+
+        Replace(_generic);
+        Replace(_documentElement);
+
+        void Replace(List<RuleSel> bucket)
+        {
+            for (int i = 0; i < bucket.Count; i++)
+            {
+                if (replaced.TryGetValue(bucket[i].Rule, out StyleRule? now))
+                {
+                    bucket[i] = bucket[i] with { Rule = now };
+                }
+            }
+        }
+    }
+
     /// <summary>Adds the candidate selectors for an element: those whose key it could satisfy. The caller still matches each. Allocation-free.</summary>
     public void Collect(Node element, List<RuleSel> into)
     {
@@ -612,6 +652,9 @@ internal sealed class RuleDatabase
     /// </summary>
     public RuleDatabase? Shared;
 
+    /// <summary>The work the gather that made this database did: rules whose selectors were parsed, filed in the indexes and read for the invalidation map.</summary>
+    public int RulesParsed, RulesIndexed, RulesMapped;
+
     /// <summary>On a shared database: what <see cref="StyleEngine.Summarize"/> found in its rules.</summary>
     public StyleEngine.RuleSummary? Summary;
 
@@ -668,11 +711,19 @@ internal sealed class RuleDatabase
     /// <summary>The layer names of each tree (0 is the document and the sheets outside every tree), for telling whether a tree's layer order changed.</summary>
     public readonly Dictionary<int, string> LayerSignatures = [];
 
-    /// <summary>The rank of each shadow tree in shadow-including tree order (see <see cref="StyleRule.ContextRank"/>), by the root's arena index. The document is 0 and is not listed.</summary>
+    /// <summary>
+    /// The rank of each shadow tree in shadow-including tree order, by the tree's number (CSS Cascade 5 §6.1 "context": of two normal declarations the one
+    /// from the earlier tree wins; of two important ones, the later). The document is 0 and is not listed.
+    /// </summary>
     public readonly Dictionary<int, int> ContextRanks = [];
 
+    public int RankOfTree(int tree) => tree >= 0 && ContextRanks.TryGetValue(tree, out int rank) ? rank : 0;
+
+    /// <summary>Where the trees were in the document that was gathered; null when it had none.</summary>
+    public TreeFrame? Frame;
+
     /// <summary>
-    /// Selectors of shadow-tree style sheets that need more than the rightmost-key index, by the arena index of the root the sheet belongs to (-1 for the document,
+    /// Selectors of shadow-tree style sheets that need more than the rightmost-key index, by the number of the tree the sheet belongs to (-1 for the document,
     /// for <c>::part()</c>): those whose subject mentions <c>:host</c>, those ending in <c>::slotted()</c>, and those ending in <c>::part()</c>.
     /// </summary>
     public readonly Dictionary<int, List<RuleSel>> HostRules = [];
@@ -680,7 +731,7 @@ internal sealed class RuleDatabase
     public readonly Dictionary<int, List<RuleSel>> SlottedRules = [];
     public readonly Dictionary<int, List<RuleSel>> PartRules = [];
 
-    /// <summary>As <see cref="SlottedRules"/> and <see cref="PartRules"/> for a selector that goes on to a pseudo-element, by root and the pseudo-element's canonical name.</summary>
+    /// <summary>As <see cref="SlottedRules"/> and <see cref="PartRules"/> for a selector that goes on to a pseudo-element, by tree and the pseudo-element's canonical name.</summary>
     public readonly Dictionary<(int Root, string Pseudo), List<RuleSel>> ScopedPseudoRules = [];
 
     public bool HasScopedRules;
@@ -736,7 +787,7 @@ internal sealed class RuleDatabase
 
     public readonly List<StyleSheetInfo> Sheets = [];
     public readonly List<StyleDiagnostic> Diagnostics = [];
-    public readonly LayerTree Layers = new();
+    public LayerTree Layers = new();
 
     /// <summary>Every <c>@keyframes</c> rule that applies, in document order.</summary>
     public readonly List<KeyframeEntry> KeyframeEntries = [];
@@ -948,7 +999,7 @@ internal sealed class RuleDatabase
         }
     }
 
-    /// <summary>The <c>@keyframes</c> rules of shadow trees, by the root's arena index and the name. A root's names are visible in its own tree and, for rules from it, nowhere else.</summary>
+    /// <summary>The <c>@keyframes</c> rules of shadow trees, by the tree's number and the name. A root's names are visible in its own tree and, for rules from it, nowhere else.</summary>
     public readonly Dictionary<(int Root, string Name), KeyframesRule> ScopedKeyframeWinners = [];
 
     public bool HasScopedKeyframes;
@@ -959,7 +1010,7 @@ internal sealed class RuleDatabase
     /// </summary>
     public bool FindKeyframes(int scope, string name, out KeyframesRule? rule)
     {
-        for (int s = TreeRoots.TryGetValue(scope, out int root) ? root : -1, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
+        for (int s = scope, guard = 0; s >= 0 && guard < 4096; s = OuterScope(s), guard++)
         {
             if (ScopedKeyframeWinners.TryGetValue((s, name), out rule))
             {
@@ -970,7 +1021,7 @@ internal sealed class RuleDatabase
         return KeyframeWinners.TryGetValue(name, out rule);
     }
 
-    /// <summary>For a root, the root of the tree that holds its host, or -1 for the document.</summary>
+    /// <summary>For a tree, the number of the tree that holds its host, or -1 for the document.</summary>
     public readonly Dictionary<int, int> OuterScopes = [];
 
     private int OuterScope(int root) => OuterScopes.TryGetValue(root, out int o) ? o : -1;
@@ -1040,17 +1091,13 @@ internal sealed class RuleDatabase
         }
     }
 
-    // Carries what an earlier database had built of its map over to this one, which differs from it by these rules.
-    public void DeriveInvalidation(RuleDatabase earlier, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming)
-    {
-        InvalidationMap? built;
-        lock (earlier)
-        {
-            built = earlier._invalidation;
-        }
+    // For a database whose rules are the earlier one's: the map lists the same selectors.
+    public void ShareInvalidation(RuleDatabase earlier) => _invalidation = earlier.Invalidation.For(this);
 
-        _invalidation = built?.Derive(this, leaving, coming);
-    }
+    // Carries the earlier database's map over to this one, which differs from it by these rules. The restyle that follows reads the
+    // earlier map, so making it here costs nothing more, and each later change of the sheets starts from this one.
+    public void DeriveInvalidation(RuleDatabase earlier, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming, Dictionary<StyleRule, StyleRule> replaced) =>
+        _invalidation = earlier.Invalidation.Derive(this, leaving, coming, replaced);
 
     private Invalidation? _hasSlotted;
 
@@ -1124,7 +1171,7 @@ internal sealed class RuleGatherer
     // The tree whose sheets are being gathered: the shadow root's arena index (-1 for the document), its rank in shadow-including tree order,
     // and the layer node that holds its layers, so each tree has its own layer names (CSS Cascade 5 §6.1: layers are per tree context).
     private int _scopeRoot = -1;
-    private int _scopeRank;
+    private int _scopeTree = -1;
     private int _scopeLayer = -1;
     private bool _constructed;
     private readonly Dictionary<int, int> _scopeLayers = [];
@@ -1215,9 +1262,10 @@ internal sealed class RuleGatherer
 
     /// <summary>
     /// Makes this gather follow an earlier one of the same document: a shadow tree that is still there keeps its number, and a
-    /// sheet with the same content as then is not parsed again, nor are its selectors. <paramref name="oldToNew"/> maps the earlier document's node indices; null when they are the same.
+    /// sheet with the same content as then is not parsed again, nor are its selectors. <paramref name="rootOfTree"/> gives, by tree number, the index in this
+    /// document of that tree's root (-1 for a tree that is gone); null when they are where the earlier database has them.
     /// </summary>
-    public RuleGatherer Follow(RuleDatabase earlier, int[]? oldToNew)
+    public RuleGatherer Follow(RuleDatabase earlier, int[]? rootOfTree)
     {
         if (earlier.ParseLimits == ParseLimits)
         {
@@ -1225,9 +1273,9 @@ internal sealed class RuleGatherer
         }
 
         _db.NextTreeId = earlier.NextTreeId;
-        foreach ((int root, int id) in earlier.TreeIds)
+        foreach ((int id, int root) in earlier.TreeRoots)
         {
-            int now = oldToNew is null ? root : root < oldToNew.Length ? oldToNew[root] : -1;
+            int now = rootOfTree is null ? root : id < rootOfTree.Length ? rootOfTree[id] : -1;
             if (now >= 0)
             {
                 _carriedIds[now] = id;
@@ -1285,10 +1333,20 @@ internal sealed class RuleGatherer
         }
 
         _db.Layers.Rank();
+        _db.Frame = _db.TreeRoots.Count > 0 ? TreeFrame.Of(_db.TreeRoots) : null;
         _db.BuildKeyframeWinners();
         _db.BuildCounterStyleWinners();
         BuildOrder();
         BuildIndexes();
+        foreach (GatherSegment s in _db.Segments)
+        {
+            // A rule taken over moves to this gather's layer tree, which numbers its layers as before, so that the earlier tree can be collected.
+            foreach (StyleRule r in s.Rules)
+            {
+                r.Layers = _db.Layers;
+            }
+        }
+
         return _db;
     }
 
@@ -1468,8 +1526,8 @@ internal sealed class RuleGatherer
             int shadow = a.Aux[i];
             if (shadow >= 0 && a.Kind[shadow] == (byte)NodeKind.ShadowRoot)
             {
-                _db.ContextRanks[shadow] = ++nextRank;
                 int id = _carriedIds.TryGetValue(shadow, out int kept) ? kept : _db.NextTreeId++;
+                _db.ContextRanks[id] = ++nextRank;
                 _db.TreeIds[shadow] = id;
                 _db.TreeRoots[id] = shadow;
                 _db.HasScopedRules = true;
@@ -1484,14 +1542,14 @@ internal sealed class RuleGatherer
     {
         if (root == docRoot)
         {
-            (_scopeRoot, _scopeRank, _scopeLayer) = (-1, 0, -1);
+            (_scopeRoot, _scopeTree, _scopeLayer) = (-1, -1, -1);
             return;
         }
 
         _scopeRoot = root;
-        _scopeRank = _db.ContextRanks[root];
+        _scopeTree = _db.TreeIds[root];
         int hostTree = Node.RootIndex(_doc.Arena, _doc.Arena.Aux[root]);
-        _db.OuterScopes[root] = _doc.Arena.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? hostTree : -1;
+        _db.OuterScopes[_scopeTree] = _doc.Arena.Kind[hostTree] == (byte)NodeKind.ShadowRoot ? _db.TreeIds[hostTree] : -1;
         if (!_scopeLayers.TryGetValue(root, out int layer))
         {
             layer = _db.Layers.CreateTree(LayerTree.RootOf(StyleOrigin.Author), _db.TreeIds[root], _opts.MaxLayers);
@@ -1594,14 +1652,13 @@ internal sealed class RuleGatherer
             return;
         }
 
-        string text = e.TextContent ?? string.Empty;
         Stylesheet sheet;
         try
         {
             // A sheet the host set directly (CSSOM) stands in for the element's own text.
             sheet = set?.Resource is { } res
                 ? ParseResource(res, null, null)
-                : ParseText(text);
+                : ParseText(e);
         }
         catch (CssLimitExceededException ex)
         {
@@ -1705,14 +1762,26 @@ internal sealed class RuleGatherer
         return false;
     }
 
-    private Stylesheet ParseText(string text)
+    // The text of a style element with one text child, which is nearly every one, is looked up where it lies: a gather that finds the sheet
+    // parsed already copies nothing.
+    private Stylesheet ParseText(Node style)
     {
-        if (_db.ParsedSheets.TryGetValue(text, out Stylesheet? sheet) || (_before?.ParsedSheets.TryGetValue(text, out sheet) ?? false))
+        Node child = style.FirstChild;
+        ReadOnlySpan<char> text = child.IsNull ? default
+            : child.Kind == NodeKind.Text && child.NextSibling.IsNull ? child.Data
+            : style.TextContent ?? string.Empty;
+        if (_db.ParsedSheets.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(text, out Stylesheet? sheet))
         {
-            return _db.ParsedSheets[text] = sheet!;
+            return sheet;
         }
 
-        return _db.ParsedSheets[text] = Stylesheet.Parse(text, null, _parse, _ct);
+        if (_before is not null && _before.ParsedSheets.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(text, out string? known, out sheet))
+        {
+            return _db.ParsedSheets[known] = sheet;
+        }
+
+        string copy = text.ToString();
+        return _db.ParsedSheets[copy] = Stylesheet.Parse(copy, null, _parse, _ct);
     }
 
     private Stylesheet ParseResource(StylesheetResource res, string? url, string? charsetHint)
@@ -1781,12 +1850,15 @@ internal sealed class RuleGatherer
             return;
         }
 
-        var key = new SegmentKey(sheet, origin, url, _baseUrl, _scopeRoot, _scopeRank, layer, _constructed);
+        var key = new SegmentKey(sheet, origin, url, _baseUrl, _scopeTree, layer, _constructed);
         if (TryReuse(key, owner))
         {
             return;
         }
 
+        int earlier = Predecessor(key);
+        _predecessor = earlier;
+        int firstId = _db.NextRuleId;
         var segment = new GatherSegment { Key = key, Owner = owner, Slot = _db.NextSlot++, LayerPath = _db.Layers.PathOf(layer) };
         int rules = _db.Rules.Count, keyframes = _db.KeyframeEntries.Count, counters = _db.CounterStyleEntries.Count, sheets = _db.Sheets.Count;
         _segment = segment;
@@ -1814,9 +1886,122 @@ internal sealed class RuleGatherer
             segment.Sheets.Add((_db.Sheets[i].Sheet, _db.Sheets[i].Url, _db.Sheets[i].IsImport));
         }
 
+        _predecessor = -1;
+        if (earlier >= 0 && Pair(_before!.Segments[earlier], segment, firstId) is { } successor)
+        {
+            _successors.Add(_db.Segments.Count, successor);
+            _lastReused = earlier;
+            _reusedFrom.Add(earlier);
+        }
+        else
+        {
+            _reusedFrom.Add(-1);
+        }
+
         _db.Segments.Add(segment);
         _orderBases.Add(_segmentOrder);
-        _reusedFrom.Add(-1);
+    }
+
+    // Read once for each earlier segment, however many new sheets ask.
+    private EarlierPreludes? PreludesOfPredecessor()
+    {
+        if (_predecessor < 0)
+        {
+            return null;
+        }
+
+        _preludes ??= [];
+        if (!_preludes.TryGetValue(_predecessor, out EarlierPreludes? preludes))
+        {
+            _preludes[_predecessor] = preludes = new EarlierPreludes(_before!.Segments[_predecessor]);
+        }
+
+        return preludes;
+    }
+
+    // The earlier segment a sheet that was not there before stands in for: the next one from the same place (tree, origin, URL and layer).
+    private int Predecessor(SegmentKey key)
+    {
+        if (_candidates is null)
+        {
+            return -1;
+        }
+
+        if (_bySource is null)
+        {
+            _bySource = [];
+            for (int i = 0; i < _before!.Segments.Count; i++)
+            {
+                GatherSegment s = _before.Segments[i];
+                if (s.Reusable && s.Rules.Length > 0)
+                {
+                    SegmentKey from = SourceOf(s.Key);
+                    if (!_bySource.TryGetValue(from, out Queue<int>? list))
+                    {
+                        _bySource[from] = list = new Queue<int>(1);
+                    }
+
+                    list.Enqueue(i);
+                }
+            }
+        }
+
+        if (!_bySource.TryGetValue(SourceOf(key), out Queue<int>? places))
+        {
+            return -1;
+        }
+
+        while (places.TryPeek(out int passed) && passed <= _lastReused)
+        {
+            places.Dequeue();
+        }
+
+        return places.TryPeek(out int place) ? place : -1;
+
+        static SegmentKey SourceOf(SegmentKey k) => k with { Sheet = null!, BaseUrl = null };
+    }
+
+    // Takes the earlier segment's rules over into the new one where they say the same thing, when at least half of them do: a sheet that shares
+    // less is another sheet, and the earlier one may still come further on.
+    private Successor? Pair(GatherSegment earlier, GatherSegment segment, int firstId)
+    {
+        // A sheet with under half as many rules cannot share half of them, and comparing each of many small new sheets with a large one adds up.
+        if (segment.Rules.Length == 0 || 2 * segment.Rules.Length < earlier.Rules.Length || earlier.Key.BaseUrl != segment.Key.BaseUrl)
+        {
+            return null;
+        }
+
+        RuleChanges changes = RuleChanges.Between([.. earlier.Rules], [.. segment.Rules]);
+        int count = segment.Rules.Length - changes.Added.Count;
+        if (count == 0 || 2 * count < earlier.Rules.Length)
+        {
+            return null;
+        }
+
+        var removed = new HashSet<StyleRule>(changes.Removed);
+        var added = new HashSet<StyleRule>(changes.Added);
+        var kept = new Dictionary<StyleRule, StyleRule>(count);
+        int old = 0, id = firstId;
+        foreach (StyleRule rule in segment.Rules)
+        {
+            if (added.Contains(rule))
+            {
+                rule.Id = id++;
+                continue;
+            }
+
+            while (removed.Contains(earlier.Rules[old]))
+            {
+                old++;
+            }
+
+            // The rule keeps its number, so that a sheet that changes again and again does not run through them.
+            rule.Id = earlier.Rules[old].Id;
+            kept.Add(earlier.Rules[old++], rule);
+        }
+
+        _db.NextRuleId = id;
+        return new Successor(earlier, [.. changes.Removed], [.. changes.Added], kept);
     }
 
     private void PushSheet(Stack<Frame> frames, Stylesheet sheet, StyleOrigin origin, Node owner, string? url, SheetCtx? parent, int layer)
@@ -1953,8 +2138,7 @@ internal sealed class RuleGatherer
             Quirks = _db.Quirks && sc.Origin != StyleOrigin.UserAgent,
             Container = container,
             Validator = _opts.DeclarationValidator,
-            ScopeRoot = sc.Origin == StyleOrigin.Author ? _scopeRoot : StyleRule.EveryTree,
-            ContextRank = sc.Origin == StyleOrigin.Author ? _scopeRank : 0,
+            ScopeRoot = sc.Origin == StyleOrigin.Author ? _scopeTree : StyleRule.EveryTree,
         };
         _db.Rules.Add(rule);
     }
@@ -1972,7 +2156,11 @@ internal sealed class RuleGatherer
         ParsedPrelude parsed = default;
         if (EarlierFor(f.Sheet.Sheet) is not { } before || !before.TryGetPrelude(n, out parsed))
         {
-            parsed = ParsePrelude(f, n);
+            if (PreludesOfPredecessor() is not { } preludes || !preludes.TryGet(f.Sheet.Sheet, f.ParentText, n, out parsed))
+            {
+                parsed = ParsePrelude(f, n);
+                _db.RulesParsed++;
+            }
         }
 
         SelectorList? list = parsed.List;
@@ -2395,7 +2583,7 @@ internal sealed class RuleGatherer
             Node = n,
             Owner = f.Sheet.Owner,
             Url = f.Sheet.Url,
-            ScopeRoot = f.Sheet.Origin == StyleOrigin.Author ? _scopeRoot : -1,
+            ScopeRoot = f.Sheet.Origin == StyleOrigin.Author ? _scopeTree : -1,
             Descriptors = descriptors,
         });
     }
@@ -2441,7 +2629,7 @@ internal sealed class RuleGatherer
             Url = f.Sheet.Url,
             Sheet = f.Sheet.Sheet,
             Validator = f.Sheet.Origin != StyleOrigin.UserAgent ? _opts.DeclarationValidator : null,
-            ScopeRoot = f.Sheet.Origin == StyleOrigin.Author ? _scopeRoot : -1,
+            ScopeRoot = f.Sheet.Origin == StyleOrigin.Author ? _scopeTree : -1,
         });
     }
 
@@ -2664,6 +2852,10 @@ internal sealed class RuleGatherer
     private Dictionary<SegmentKey, Queue<int>>? _candidates;
     private int _lastReused = -1;
     private Dictionary<Stylesheet, EarlierRules>? _earlier;
+    private int _predecessor = -1;
+    private Dictionary<int, EarlierPreludes>? _preludes;
+    private Dictionary<SegmentKey, Queue<int>>? _bySource;
+    private readonly Dictionary<int, Successor> _successors = [];
 
     // The rules of older documents stay reachable through their owner elements; beyond this many, the sheets of the documents with the
     // fewest rules are flattened again, so a page that keeps changing does not keep every document it went through.
@@ -2681,7 +2873,7 @@ internal sealed class RuleGatherer
     {
         // Ids are not reused while segments are, so start over once most of them belong to rules that are gone.
         if (_before is not { } before || before.Quirks != _db.Quirks || before.GatheredWith != _db.GatheredWith || before.UserAgentMedia != _db.UserAgentMedia
-            || !ReferenceEquals(before.Shared, _db.Shared) || before.NextRuleId > (2 * before.Rules.Count) + 4096 || before.NextSlot > (4 * before.Segments.Count) + 1024
+            || !ReferenceEquals(before.Shared, _db.Shared) || before.NextRuleId > (2 * before.Rules.Count) + 4096 || before.NextSlot > (4 * before.Segments.Count) + 1024 || before.Layers.Numbers > (2 * before.Layers.Count) + 256
             || !(before.GatheredMedia!.Equals(_ctx.Media) || before.AnswersAlike(_ctx.Media)))
         {
             return;
@@ -2708,6 +2900,7 @@ internal sealed class RuleGatherer
             }
         }
 
+        _db.Layers = new LayerTree(before.Layers);
         _candidates = [];
         for (int i = 0; i < before.Segments.Count; i++)
         {
@@ -2884,9 +3077,10 @@ internal sealed class RuleGatherer
     public RuleChanges? Changes { get; private set; }
 
     // The rules that left the database and those that came to it, when most of it was taken over from the earlier one.
-    private (List<StyleRule> Leaving, List<GatherSegment> Coming)? Difference()
+    private (List<StyleRule> Leaving, List<GatherSegment> Coming, Dictionary<StyleRule, StyleRule> Kept)? Difference()
     {
-        if (_lastReused < 0)
+        // Anchors of rules that left stay in their list, so the indexes start over once those are most of it.
+        if (_lastReused < 0 || _before!.FocusAnchors!.Count > (2 * _before.FocusAnchorIndex!.Count) + 256)
         {
             return null;
         }
@@ -2897,6 +3091,7 @@ internal sealed class RuleGatherer
         var added = new List<StyleRule>();
         var oldRun = new List<StyleRule>();
         var newRun = new List<StyleRule>();
+        var replaced = new Dictionary<StyleRule, StyleRule>();
         int next = 0, fresh = 0;
         for (int i = 0; i <= _db.Segments.Count; i++)
         {
@@ -2907,6 +3102,12 @@ internal sealed class RuleGatherer
                 newRun.AddRange(_db.Segments[i].Rules);
                 fresh += _db.Segments[i].Rules.Length;
                 continue;
+            }
+
+            Successor? successor = null;
+            if (!end)
+            {
+                _successors.TryGetValue(i, out successor);
             }
 
             int upTo = end ? _before!.Segments.Count : _reusedFrom[i];
@@ -2925,10 +3126,23 @@ internal sealed class RuleGatherer
                 oldRun.Clear();
                 newRun.Clear();
             }
+
+            if (successor is not null)
+            {
+                coming.Add(_db.Segments[i]);
+                removed.AddRange(successor.Removed);
+                added.AddRange(successor.Added);
+                leaving.AddRange(successor.Removed);
+                fresh += successor.Added.Length;
+                foreach ((StyleRule earlier, StyleRule now) in successor.Kept)
+                {
+                    replaced.Add(earlier, now);
+                }
+            }
         }
 
         Changes = new RuleChanges(removed, added);
-        return 2 * (leaving.Count + fresh) > _db.Rules.Count ? null : (leaving, coming);
+        return 2 * (leaving.Count + fresh) > _db.Rules.Count ? null : (leaving, coming, replaced);
     }
 
     // ---- index ----
@@ -2981,6 +3195,7 @@ internal sealed class RuleGatherer
     private SegmentFacts Index(StyleRule[] rules)
     {
         var facts = new RuleFacts();
+        _db.RulesIndexed += rules.Length;
         List<StyleRule>? scopedRules = null;
         foreach (StyleRule r in rules)
         {
@@ -3131,9 +3346,9 @@ internal sealed class RuleGatherer
         }
         else
         {
-            if (Difference() is var (leaving, coming))
+            if (Difference() is var (leaving, coming, replaced))
             {
-                DeriveIndexes(leaving, coming);
+                DeriveIndexes(leaving, coming, replaced);
             }
             else
             {
@@ -3176,7 +3391,7 @@ internal sealed class RuleGatherer
         }
     }
 
-    private void DeriveIndexes(List<StyleRule> leaving, List<GatherSegment> coming)
+    private void DeriveIndexes(List<StyleRule> leaving, List<GatherSegment> coming, Dictionary<StyleRule, StyleRule> replaced)
     {
         RuleDatabase before = _before!;
         _all = before.Index;
@@ -3190,7 +3405,32 @@ internal sealed class RuleGatherer
         }
 
         var gone = new HashSet<StyleRule>(leaving);
-        _db.DeriveInvalidation(before, gone, coming.SelectMany(s => s.Rules));
+        var added = new List<(GatherSegment Segment, StyleRule[] Rules, Successor? Successor)>(coming.Count);
+        foreach (GatherSegment s in coming)
+        {
+            Successor? successor = null;
+            foreach ((int at, Successor candidate) in _successors)
+            {
+                if (ReferenceEquals(_db.Segments[at], s))
+                {
+                    successor = candidate;
+                    break;
+                }
+            }
+
+            added.Add((s, successor?.Added ?? s.Rules, successor));
+        }
+
+        // Nothing came or went: the indexes and the map are the earlier ones.
+        if (gone.Count == 0 && replaced.Count == 0 && added.TrueForAll(a => a.Rules.Length == 0))
+        {
+            _db.ShareInvalidation(before);
+        }
+        else
+        {
+            _db.DeriveInvalidation(before, gone, added.SelectMany(a => a.Rules), replaced);
+        }
+
         _edit = new IndexEdit(gone, _db);
         var facts = new RuleFacts();
         foreach (StyleRule r in leaving)
@@ -3199,10 +3439,27 @@ internal sealed class RuleGatherer
         }
 
         _edit.Removing = false;
-        _anchors = [.. _anchors];
-        foreach (GatherSegment s in coming)
+        if (replaced.Count > 0)
         {
-            s.Facts = Index(s.Rules);
+            Touch(ref _all).Substitute(replaced);
+            Touch(ref _dynamic).Substitute(replaced);
+            Touch(ref _nested).Substitute(replaced);
+            Touch(ref _anchorIndex).Substitute(replaced);
+            foreach (string name in _db.PseudoIndex.Keys.ToArray())
+            {
+                PseudoIndexOf(name).Substitute(replaced);
+            }
+        }
+
+        if (added.Exists(a => a.Rules.Length > 0))
+        {
+            _anchors = [.. _anchors];
+        }
+
+        foreach ((GatherSegment s, StyleRule[] rules, Successor? successor) in added)
+        {
+            SegmentFacts found = Index(rules);
+            s.Facts = successor is null ? found : Carried(successor, s.Rules, found);
         }
 
         _edit.Finish();
@@ -3214,6 +3471,28 @@ internal sealed class RuleGatherer
                 _db.PseudoIndex.Remove(name);
             }
         }
+    }
+
+    // The facts of a segment that took rules over: those of the added rules, with what the earlier segment found. A flag a removed rule set
+    // stays set, which only costs a restyle some looking.
+    private static SegmentFacts Carried(Successor successor, StyleRule[] rules, SegmentFacts added)
+    {
+        SegmentFacts before = successor.Earlier.Facts;
+        var scoped = new List<StyleRule>(added.Scoped);
+        foreach (StyleRule r in before.Scoped)
+        {
+            if (successor.Kept.TryGetValue(r, out StyleRule? now))
+            {
+                scoped.Add(now);
+            }
+        }
+
+        // The scoped lists are read in cascade order.
+        scoped.Sort(static (a, b) => a.Order.CompareTo(b.Order));
+        return new SegmentFacts(
+            StyleEngine.Summarize(rules, 0, new StyleEngine.RuleSummary()), before.StateNestedReach || added.StateNestedReach,
+            before.PseudoElementDynamic || added.PseudoElementDynamic, before.PseudoAnyDynamic || added.PseudoAnyDynamic,
+            before.SidewaysFocus || added.SidewaysFocus, [.. scoped]);
     }
 
     // The flags and the scoped lists of the database, from the shared rules and each segment's.

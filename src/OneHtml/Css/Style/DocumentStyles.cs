@@ -1566,7 +1566,7 @@ public sealed partial class DocumentStyles
         var rules = new Dictionary<(int, string), string>();
         foreach (((int root, string name), KeyframesRule rule) in db.ScopedKeyframeWinners)
         {
-            rules[(db.TreeIds[root], name)] = rule.Signature;
+            rules[(root, name)] = rule.Signature;
         }
 
         return rules;
@@ -1680,7 +1680,7 @@ public sealed partial class DocumentStyles
         RuleChanges? gathered = null;
         if (gather)
         {
-            RuleGatherer gatherer = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, oldToNew);
+            RuleGatherer gatherer = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, Compose(engine.FrameOf(_doc)?.RootOfKey, oldToNew));
             newDb = gatherer.Build();
             gathered = gatherer.Changes;
             engine = new StyleEngine(newDocument, newContext, newDb, options, _engine);
@@ -1709,6 +1709,8 @@ public sealed partial class DocumentStyles
             fallback = Remapped(newDocument, newContext, engine, newToOld);
         }
 
+        // The old rules are also matched against the new document. A tree has one number in both rule sets, so the view's map of numbers to
+        // roots serves them both.
         var view = new DocumentStyles(newDocument, newContext, options, engine, fallback);
         if (view._match.BulkCache is { } bulk)
         {
@@ -1716,10 +1718,6 @@ public sealed partial class DocumentStyles
             bulk.HasWalked = [];
         }
 
-        // Below, the old rules are also matched against the new document, where their shadow trees' roots have other indices.
-        int[]? newRulesMap = view._match.TreeMap;
-        int[]? oldRulesMap = newDb is not null && reindexed ? Compose(_match.TreeMap, oldToNew) : newRulesMap;
-        view._match.TreeMap = oldRulesMap;
         var affected = new HashSet<int>();
         // Elements beside and below what came, went or moved. Their own content and ancestors are as before, so they are restyled only where a
         // selector that reads positions answers otherwise for them (AddPositionReach).
@@ -1812,9 +1810,7 @@ public sealed partial class DocumentStyles
             AddSelectorReach(view, change, newToOld, pseudoAffected, cancellationToken, pseudo: true);
             if (newDb is not null)
             {
-                view._match.TreeMap = newRulesMap;
                 AddRuleReach(view, newDb, ruleChanges!, newToOld, pseudoAffected, cancellationToken, pseudo: true);
-                view._match.TreeMap = oldRulesMap;
             }
         }
 
@@ -1832,9 +1828,7 @@ public sealed partial class DocumentStyles
 
         if (newDb is not null)
         {
-            view._match.TreeMap = newRulesMap;
             AddRuleReach(view, newDb, ruleChanges!, newToOld, affected, cancellationToken);
-            view._match.TreeMap = oldRulesMap;
         }
 
         if (roots)
@@ -1872,7 +1866,6 @@ public sealed partial class DocumentStyles
             }
         }
 
-        view._match.TreeMap = newRulesMap;
         // After a gather, too, an element that is not listed only inherits something new: no changed rule reaches it, or what it reaches says what
         // its style holds already. Trees of shadow roots and container queries read more than the rules, and are matched again.
         bool reinherit = !roots && !engine.Db.HasContainerRules && !_engine.Db.HasContainerRules && !engine.Db.HasScopedKeyframes;

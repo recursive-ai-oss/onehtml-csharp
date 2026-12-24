@@ -75,6 +75,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A change below a `:has()` anchor looks only at anchors that the argument's combinators and the anchor's own id, class or type allow:
   under `.row:has(> .on) span`, a class change no longer matches the whole document.
 - A restyle cascades each inserted element once, not twice.
+- A change of the style sheets now costs by the rules it brings or takes away. Inserting, removing or editing one rule, adding
+  or removing a sheet, and adding or removing a shadow root no longer parse, index and analyse the rules of every other sheet
+  and tree again. A gather that finds nothing changed reads a `style` element's text without copying it.
 
 ### Fixed
 

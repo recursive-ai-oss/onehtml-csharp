@@ -94,7 +94,7 @@ internal sealed class CascadeScratch
     /// <summary>The answers of container conditions already evaluated for the element being cascaded.</summary>
     public readonly Dictionary<ContainerCondition, bool> CondMemo = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The rank of the tree the element being cascaded is in (see <see cref="StyleRule.ContextRank"/>); element-attached declarations belong to it.</summary>
+    /// <summary>The rank of the tree the element being cascaded is in (see <see cref="RuleDatabase.ContextRanks"/>); element-attached declarations belong to it.</summary>
     public int ElCtx;
 
     /// <summary>Candidates and matches of the shadow-scoped passes (<c>:host</c>, <c>::slotted()</c>, <c>::part()</c>).</summary>
@@ -363,7 +363,7 @@ internal sealed partial class StyleEngine
         /// <summary>Bit 1: the hints of the element are done; bit 2: its style attribute is.</summary>
         public readonly NodeSlots<int> State = new(count);
 
-        /// <summary>Where the rule database's shadow trees are in this document; null when their keys are its root indices. Set before the document is styled.</summary>
+        /// <summary>Where the rule database's shadow trees are in this document, when it is not the one that was gathered. Set before the document is styled.</summary>
         public TreeFrame? Frame;
     }
 
@@ -916,7 +916,7 @@ internal sealed partial class StyleEngine
 
         // Context sits between the origin and importance tier and the element-attached flag (Cascade 5 §6.1). For a normal declaration the earlier
         // tree wins, so its rank is stored inverted; for an important one the later tree wins.
-        int ctx = Math.Min(r.Kind == DeclarationKind.Sheet ? r.ContextRank : elCtx, MaxContext);
+        int ctx = Math.Min(r.Kind == DeclarationKind.Sheet ? Db.RankOfTree(r.ScopeRoot) : elCtx, MaxContext);
         long ctxKey = important ? ctx : MaxContext - ctx;
         return ((long)tier << Cand.TierShift) | (ctxKey << 34) | (styleFlag << 33) | (uint)layerKey;
     }
@@ -1033,8 +1033,8 @@ internal sealed partial class StyleEngine
         return t;
     }
 
-    /// <summary>Where the database's shadow trees are in <paramref name="doc"/>; null when their keys are its root indices.</summary>
-    public TreeFrame? FrameOf(Document doc) => doc.Shadow.HasRoots ? InlineFor(doc).Frame : null;
+    /// <summary>Where the database's shadow trees are in <paramref name="doc"/>; null when it has none.</summary>
+    public TreeFrame? FrameOf(Document doc) => doc.Shadow.HasRoots ? InlineFor(doc).Frame ?? Db.Frame : null;
 
     public void SetFrame(Document doc, TreeFrame? frame)
     {
@@ -2307,12 +2307,12 @@ internal sealed partial class StyleEngine
 
         if (rule.Kind == DeclarationKind.Sheet)
         {
-            return rule.ScopeRoot >= 0 ? Db.TreeIds.GetValueOrDefault(rule.ScopeRoot, -1) : -1;
+            return rule.ScopeRoot >= 0 ? rule.ScopeRoot : -1;
         }
 
         Arena a = el.Document!.Arena;
         int r = Node.RootIndex(a, el.Index);
-        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? Db.TreeIds.GetValueOrDefault(KeyOf(el.Document!, r), -1) : -1;
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? KeyOf(el.Document!, r) : -1;
     }
 
     private static int KeyHash(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, int customHash)

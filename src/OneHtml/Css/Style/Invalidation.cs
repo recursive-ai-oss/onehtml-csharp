@@ -159,6 +159,7 @@ internal sealed class InvalidationMap
     // The features one half of the map lists the selectors of a rule under.
     private IEnumerable<(RuleSel Selector, bool Pseudo, FeatureKind Kind, string Name, Reach Reach)> Features(StyleRule rule, bool names, List<ReachStep> steps)
     {
+        _db.RulesMapped++;
         SelectorList list = rule.Selectors!;
         if (!names && (list.Dependencies & TreeDeps) == 0)
         {
@@ -192,17 +193,30 @@ internal sealed class InvalidationMap
         }
     }
 
+    /// <summary>The map of a database that holds the same rules as this one's: the same lists, which neither changes.</summary>
+    public InvalidationMap For(RuleDatabase db)
+    {
+        lock (_found)
+        {
+            return new InvalidationMap(db) { _names = _names ??= Build(names: true), _tree = _tree ??= Build(names: false) };
+        }
+    }
+
     /// <summary>
     /// The map of a database that differs from this one's by the leaving and coming rules: the halves built here are copied and
     /// changed where those rules are listed, so that the next change of a class does not read every rule again.
     /// </summary>
-    public InvalidationMap Derive(RuleDatabase db, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming)
+    public InvalidationMap Derive(RuleDatabase db, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming, Dictionary<StyleRule, StyleRule> replaced)
     {
         var derived = new InvalidationMap(db);
         lock (_found)
         {
-            derived._names = _names is null ? null : derived.Changed(_names, true, leaving, coming);
-            derived._tree = _tree is null ? null : derived.Changed(_tree, false, leaving, coming);
+            // A restyle reads the earlier map after this one is made, so a half that is missing here would be built from every rule again
+            // after each change of the sheets. It is built now, once, and handed on from here.
+            _names ??= Build(names: true);
+            _tree ??= Build(names: false);
+            derived._names = derived.Changed(_names, true, leaving, coming, replaced);
+            derived._tree = derived.Changed(_tree, false, leaving, coming, replaced);
         }
 
         return derived;
@@ -210,7 +224,8 @@ internal sealed class InvalidationMap
 
     // The earlier map stays as it is: a list of entries, and an entry, is copied before it changes.
     private Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> Changed(
-        Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> from, bool names, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming)
+        Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> from, bool names, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming,
+        Dictionary<StyleRule, StyleRule> replaced)
     {
         var map = new Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>>(from);
         var lists = new HashSet<List<Invalidation>>();
@@ -260,6 +275,33 @@ internal sealed class InvalidationMap
                     if (e.Selectors.Count == 0)
                     {
                         emptied.Add((kind, name, pseudo));
+                    }
+                }
+            }
+        }
+
+        if (replaced.Count > 0)
+        {
+            var holding = new List<((FeatureKind Kind, string Name, bool Pseudo) Key, Reach Reach)>();
+            foreach (((FeatureKind Kind, string Name, bool Pseudo) key, List<Invalidation> l) in map)
+            {
+                foreach (Invalidation e in l)
+                {
+                    if (e.Selectors.Exists(x => replaced.ContainsKey(x.Rule)))
+                    {
+                        holding.Add((key, e.Reach));
+                    }
+                }
+            }
+
+            foreach (((FeatureKind Kind, string Name, bool Pseudo) key, Reach reach) in holding)
+            {
+                List<RuleSel> selectors = Own(key, reach).Selectors;
+                for (int i = 0; i < selectors.Count; i++)
+                {
+                    if (replaced.TryGetValue(selectors[i].Rule, out StyleRule? now))
+                    {
+                        selectors[i] = selectors[i] with { Rule = now };
                     }
                 }
             }

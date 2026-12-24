@@ -47,6 +47,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Gathering style sheets no longer reads through the text of every linked sheet the host supplies, which was about half the
+  time of a gather that changed nothing on a page with megabytes of CSS.
 - A sheet that comes between two runs of the same linked sheets, as when a page swaps its `head`, no longer makes the whole
   second run be flattened and filed again.
 - A tree change compares far fewer elements for a `:has()` written inside `:not()`, `:is()` or `:where()`, such as

@@ -3219,11 +3219,7 @@ internal sealed class RuleGatherer
         _lastReused = place;
         _nestedLength += s.NestedLength;
         _db.Layers.Replay(s.Layers);
-        foreach (StyleRule r in s.Rules)
-        {
-            _db.Rules.Add(r);
-        }
-
+        _db.Rules.AddRange(s.Rules);
         foreach ((Stylesheet sheet, string? url, bool isImport) in s.Sheets)
         {
             _db.Sheets.Add(new StyleSheetInfo(sheet, key.Origin, owner, url, isImport));

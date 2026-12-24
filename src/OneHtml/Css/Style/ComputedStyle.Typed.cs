@@ -459,9 +459,32 @@ public sealed partial class ComputedStyle
     public string GetComputedValue(string property) => GetComputedValue(property, concreteColors: true);
 
     // Keyframes keep a system color as its name (an animation's computed keyframe is not the resolved value), so they ask for concreteColors false.
+    // Longer values than this are computed once per style. Writing a value out reads all of it, several times over, and every element that shares the
+    // style asks again.
+    private const int LongValue = 1024;
+
+    private bool _keepsLongValues;
+
     internal string GetComputedValue(string property, bool concreteColors)
     {
         ArgumentNullException.ThrowIfNull(property);
+        if (_keepsLongValues && Basis.LongValues.TryGet((this, property, concreteColors), out string kept))
+        {
+            return kept;
+        }
+
+        string value = WriteComputedValue(property, concreteColors);
+        if (value.Length > LongValue || (PropertyIds.Get(property) is var id and >= 0 && Get(id).Tokens.Raw.Length > LongValue))
+        {
+            Basis.LongValues.Add((this, property, concreteColors), value);
+            _keepsLongValues = true;
+        }
+
+        return value;
+    }
+
+    private string WriteComputedValue(string property, bool concreteColors)
+    {
         if (property.StartsWith("--", StringComparison.Ordinal))
         {
             return TryGetCustomProperty(property, out string cv) ? cv : string.Empty;

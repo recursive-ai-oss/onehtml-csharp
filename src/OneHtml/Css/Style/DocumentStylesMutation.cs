@@ -53,6 +53,13 @@ public static class DocumentStylesMutation
             throw new ArgumentException("The changes do not lead from the first snapshot to the second.", nameof(changes));
         }
 
+        // Nothing can lie between a snapshot and itself, so these styles are the answer. Not so for styles that ran out of match steps,
+        // which are computed again.
+        if (ReferenceEquals(from, to) && !styles.MatchLimitExceeded)
+        {
+            return styles.Unchanged;
+        }
+
         StyleChange change = ToStyleChange(changes, from, to);
         change.EndedStates = to.Source.EndedStatesBetween(from, to);
         RestyleResult result = styles.RestyleWith(to.Document, change, to.Source.CreateStyleSourceOptions(to, styles.SourceOptions), cancellationToken);

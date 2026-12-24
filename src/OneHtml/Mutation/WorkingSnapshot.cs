@@ -190,6 +190,7 @@ public sealed partial class MutableDocument
     private WorkingSnapshot? _latest;
     private long _version;
     private DocumentCommit? _emptyCommit;
+    private DocumentChanges? _noChanges;
     private TxnBaseline? _txnBaseline;
     private NameTable? _lastNamesClone;
     private int _lastNamesCount = -1;
@@ -1032,7 +1033,8 @@ public sealed partial class MutableDocument
 
         if (earlier.Version == _version)
         {
-            return DocumentChanges.Empty(_version);
+            // Kept: a host asks at every flush, changed or not.
+            return _noChanges?.ToVersion == _version ? _noChanges : _noChanges = DocumentChanges.Empty(_version);
         }
 
         var candidates = new List<ulong>();

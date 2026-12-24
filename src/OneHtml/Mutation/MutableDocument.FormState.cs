@@ -18,8 +18,12 @@ public sealed partial class MutableDocument
     // longer drive it. Keys of released nodes are ignored when read.
     private HashSet<ulong>? _formDirty;
 
-    // Elements whose form state changed since TakeFormStateChanges last ran, each with the number of its last change.
+    // Elements whose form state changed and TakeFormStateChanges has not reported or set aside, each with the number of its last change.
     private Dictionary<ulong, long>? _formPending;
+
+    // Pending elements that it found outside the tree: no snapshot can hold one before it is inserted, so they are not looked at until then
+    // (WakeFormStates), and a call costs nothing for them however many there are.
+    private Dictionary<ulong, long>? _formWaiting;
 
     // The PopoverOpen, Modal and Fullscreen states set or cleared since they were last taken. A host orders its top layer by them, so each keeps the
     // number of the change that set it (0 while cleared) and whether it was cleared before that, when the host may still list it in its old place.
@@ -73,7 +77,142 @@ public sealed partial class MutableDocument
 
     internal bool IsDirtyChecked(MutableNode element) => _formDirty is not null && _formDirty.Contains(element.Key);
 
-    private void NoteFormChange(ulong key) => (_formPending ??= [])[key] = ++_formChanges;
+    private void NoteFormChange(ulong key)
+    {
+        _formWaiting?.Remove(key);
+        (_formPending ??= [])[key] = ++_formChanges;
+    }
+
+    // Whether a snapshot of the tree as it is now holds the slot: it is connected, or in the content of a connected template.
+    private bool IsInSnapshotTree(int slot)
+    {
+        for (int x = slot, steps = 0; steps <= _count; steps++)
+        {
+            if (x == 0)
+            {
+                return true;
+            }
+
+            int up = _parent[x] >= 0 ? _parent[x] : _owner[x];
+            if (up < 0)
+            {
+                break;
+            }
+
+            x = up;
+        }
+
+        return false;
+    }
+
+    // The waiting elements of a subtree that has come into the tree are pending again, with the numbers they had.
+    private void WakeFormStates(int inserted)
+    {
+        Stack<int> stack = _wakeStack ??= new();
+        stack.Clear();
+        stack.Push(inserted);
+        while (stack.Count > 0 && _formWaiting is { Count: > 0 })
+        {
+            int s = stack.Pop();
+            for (int c = _first[s]; c >= 0; c = _next[c])
+            {
+                stack.Push(c);
+            }
+
+            if (_kind[s] == (byte)NodeKind.Element)
+            {
+                if (_aux[s] >= 0)
+                {
+                    stack.Push(_aux[s]); // the shadow root or the template content
+                }
+
+                ulong key = Pack(s, _gen[s]);
+                if (_formWaiting.Remove(key, out long number))
+                {
+                    (_formPending ??= [])[key] = number;
+                }
+            }
+        }
+
+        if (_formWaiting is { Count: 0 })
+        {
+            _formWaiting = null;
+        }
+    }
+
+    private Stack<int>? _wakeStack;
+
+    // For tests: how many elements the next TakeFormStateChanges looks at, and how many are set aside.
+    internal (int Pending, int Waiting) FormChangeCounts => (_formPending?.Count ?? 0, _formWaiting?.Count ?? 0);
+
+    // A released element takes all its state with it, so that nothing of it stays in memory or passes to the next user of its slot.
+    private void ForgetFormSlot(int slot)
+    {
+        ulong key = Pack(slot, _gen[slot]);
+        if (_formStates is not null && _formStates.Remove(key))
+        {
+            ForgetFormOverrides(); // older snapshots that hold the element leave it out from now on
+        }
+
+        _formValues?.Remove(key);
+        _formDirty?.Remove(key);
+        _formPending?.Remove(key);
+        _formWaiting?.Remove(key);
+        if (_topLayerChanges is not null || _endsOnRemoval is not null || _endedAt is not null)
+        {
+            for (var kind = FormStateKind.PopoverOpen; kind <= FormStateKind.Fullscreen; kind++)
+            {
+                if (IsTopLayer(kind))
+                {
+                    _topLayerChanges?.Remove((key, kind));
+                    _endsOnRemoval?.Remove((key, kind));
+                    _endedAt?.Remove((key, kind));
+                }
+            }
+        }
+    }
+
+    // DOM "adopt" keeps the node, and with it the state of a control: it moves to the node's new place in this document, to be reported when
+    // the node is inserted. Removal from the old tree has already ended what removal ends.
+    private void TransferFormState(MutableDocument source, List<(int Old, int New)> pairs)
+    {
+        if (source._formStates is null && source._formDirty is null && source._formValues is null)
+        {
+            return;
+        }
+
+        foreach ((int old, int now) in pairs)
+        {
+            ulong from = Pack(old, source._gen[old]), to = Pack(now, _gen[now]);
+            if (source._formDirty?.Contains(from) == true)
+            {
+                (_formDirty ??= []).Add(to);
+            }
+
+            if (source._formValues is not null && source._formValues.TryGetValue(from, out string? text))
+            {
+                (_formValues ??= [])[to] = text;
+            }
+
+            if (source._formStates is null || !source._formStates.TryGetValue(from, out uint flags))
+            {
+                continue;
+            }
+
+            (_formStates ??= [])[to] = flags;
+            for (var kind = FormStateKind.PopoverOpen; kind <= FormStateKind.Fullscreen; kind++)
+            {
+                if (IsTopLayer(kind) && DecodeForm(flags, kind) is true)
+                {
+                    NoteTopLayerChange(to, kind, true);
+                    NoteEndable(to, kind, true);
+                }
+            }
+
+            ForgetFormOverrides();
+            NoteFormChange(to);
+        }
+    }
 
     private static bool IsTopLayer(FormStateKind kind) => kind is FormStateKind.PopoverOpen or FormStateKind.Modal or FormStateKind.Fullscreen;
 
@@ -210,7 +349,8 @@ public sealed partial class MutableDocument
     /// <summary>
     /// The form state changes since the last call, for <see cref="LiveDocumentStyles.ApplyFormState"/>: one change per state of each element that
     /// changed and is in <paramref name="snapshot"/>, carrying its current value (null when it is not set). Applying them restyles only what the
-    /// state reaches. Elements that are not in the snapshot yet stay pending for a later snapshot.
+    /// state reaches. Elements that are not in the snapshot yet stay pending for a later snapshot: a detached one until it is inserted, and
+    /// while it is detached it adds nothing to the cost of a call. A call with nothing new to report allocates nothing.
     /// <para>
     /// Elements come in the order of their last change. The <see cref="FormStateKind.PopoverOpen"/>, <see cref="FormStateKind.Modal"/> and
     /// <see cref="FormStateKind.Fullscreen"/> states that were set since the last call come after all of them, each as true, in the order they were set.
@@ -241,23 +381,25 @@ public sealed partial class MutableDocument
         int before = into.Count;
         List<(long Number, ulong Key)> elements = _takeElements ??= [];
         elements.Clear();
+        List<(long Number, ulong Key, FormStateKind Kind)> topLayer = _takeTopLayer ??= [];
+        topLayer.Clear();
         foreach (KeyValuePair<ulong, long> pending in _formPending)
         {
             elements.Add((pending.Value, pending.Key));
+            if (_topLayerChanges is { Count: > 0 })
+            {
+                for (var kind = FormStateKind.PopoverOpen; kind <= FormStateKind.Fullscreen; kind++)
+                {
+                    if (IsTopLayer(kind) && _topLayerChanges.TryGetValue((pending.Key, kind), out var change))
+                    {
+                        topLayer.Add((change.Set, pending.Key, kind));
+                    }
+                }
+            }
         }
 
         elements.Sort();
-        List<(long Number, ulong Key, FormStateKind Kind)> topLayer = _takeTopLayer ??= [];
-        topLayer.Clear();
-        if (_topLayerChanges is { Count: > 0 })
-        {
-            foreach (var change in _topLayerChanges)
-            {
-                topLayer.Add((change.Value.Set, change.Key.Key, change.Key.Kind));
-            }
-
-            topLayer.Sort();
-        }
+        topLayer.Sort();
 
         foreach ((long _, ulong key) in elements)
         {
@@ -270,6 +412,13 @@ public sealed partial class MutableDocument
             int index = snapshot.IndexOf(key);
             if (index < 0)
             {
+                int slot = (int)(uint)key;
+                if (!IsInSnapshotTree(slot))
+                {
+                    _formPending.Remove(key, out long number);
+                    (_formWaiting ??= [])[key] = number;
+                }
+
                 continue;
             }
 
@@ -335,6 +484,19 @@ public sealed partial class MutableDocument
             _topLayerChanges!.Remove((key, kind));
         }
 
+        // An emptied dictionary keeps its size, and going through it costs that size: a big one is dropped.
+        if (_formPending.Count == 0)
+        {
+            if (_formPending.EnsureCapacity(0) > 64)
+            {
+                _formPending = null;
+            }
+            else
+            {
+                _formPending.Clear();
+            }
+        }
+
         return into.Count - before;
     }
 
@@ -355,14 +517,37 @@ public sealed partial class MutableDocument
             throw new ArgumentException("The snapshot is of another document.", nameof(snapshot));
         }
 
-        Node Map(MutableNode n) => n.IsNull || !Alive(n.Key) ? default : snapshot.IndexOf(n.Key) is var i and >= 0 ? new Node(snapshot.Document, i) : default;
+        Node Map(MutableNode n) => NodeIn(snapshot, n);
         Node focus = Map(Focus.FocusedElement(this));
         return ElementStateChange.Hover(Map(_hover))
             .WithActive(Map(_active))
             .WithTarget(Map(_target))
             .WithTargetCurrent(Map(_targetCurrent))
-            .WithTargetCurrentSet(TargetCurrentElements.Select(Map).Where(n => !n.IsNull).ToArray())
+            .WithTargetCurrentSet(TargetCurrentSetIn(snapshot))
             .WithFocus(focus, _focusSource);
+    }
+
+    private Node NodeIn(WorkingSnapshot snapshot, MutableNode n) =>
+        n.IsNull || !Alive(n.Key) ? default : snapshot.IndexOf(n.Key) is var i and >= 0 ? new Node(snapshot.Document, i) : default;
+
+    // Null when there is no set, the usual case: a flush asks for this whether or not anything changed.
+    private List<Node>? TargetCurrentSetIn(WorkingSnapshot snapshot)
+    {
+        if (_targetCurrentSet is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var set = new List<Node>(_targetCurrentSet.Count);
+        foreach (MutableNode member in _targetCurrentSet)
+        {
+            if (NodeIn(snapshot, member) is { IsNull: false } n)
+            {
+                set.Add(n);
+            }
+        }
+
+        return set;
     }
 
     private FocusSource _focusSource;

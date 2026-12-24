@@ -35,6 +35,19 @@ public enum DocumentPosition
 
 public readonly partial struct Node
 {
+    // Infra "ASCII whitespace".
+    internal static readonly System.Buffers.SearchValues<char> AsciiWhitespace = System.Buffers.SearchValues.Create("\t\n\f\r ");
+
+    /// <summary>The length of <see cref="Data"/> in UTF-16 code units; 0 for a node that is not character data.</summary>
+    public int DataLength => Data.Length;
+
+    /// <summary>
+    /// True for character data (a text node, a CDATA section, a comment or a processing instruction) whose <see cref="Data"/> is empty or holds only
+    /// ASCII whitespace (Infra: TAB, LF, FF, CR and SPACE; not U+00A0 or other Unicode spaces). False for every other kind of node.
+    /// </summary>
+    public bool IsDataWhitespace =>
+        Kind is NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction && !Data.ContainsAnyExcept(AsciiWhitespace);
+
     private Arena Ar => Document!.Arena;
 
     /// <summary>The snapshot's document node (<see cref="NodeKind.Document"/>, or the fragment root of a fragment snapshot).</summary>

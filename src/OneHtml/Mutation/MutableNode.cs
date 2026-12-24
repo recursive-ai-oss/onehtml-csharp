@@ -102,6 +102,15 @@ public readonly partial struct MutableNode : IEquatable<MutableNode>
     /// <summary>The characters of a text node, comment or processing instruction; empty for other kinds.</summary>
     public string Data => D.IsCharacterData(S) ? D.DataOf(S) : string.Empty;
 
+    /// <summary>The length of <see cref="Data"/> in UTF-16 code units, without making the string.</summary>
+    public int DataLength => D.IsCharacterData(S) ? D.DataSpanOf(S).Length : 0;
+
+    /// <summary>
+    /// True for character data (a text node, a CDATA section, a comment or a processing instruction) whose <see cref="Data"/> is empty or holds only
+    /// ASCII whitespace (Infra: TAB, LF, FF, CR and SPACE; not U+00A0 or other Unicode spaces). False for every other kind of node. Makes no string.
+    /// </summary>
+    public bool IsDataWhitespace => D.IsCharacterData(S) && !D.DataSpanOf(S).ContainsAnyExcept(Node.AsciiWhitespace);
+
     /// <summary>The DOM <c>textContent</c>: the data of character data, otherwise the data of all descendant text nodes concatenated (not into <c>template</c> content).</summary>
     public string TextContent => D.TextContentOf(S);
 

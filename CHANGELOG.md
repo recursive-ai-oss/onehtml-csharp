@@ -21,6 +21,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `MutableNode.DataLength` and `IsDataWhitespace`, and the same on `Node`: the length of character data, and whether it is only ASCII
+  whitespace, without making a string.
 - `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
   rules add up to.
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
@@ -87,6 +89,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A flush that changes nothing allocates nothing (`Restyle` and `LiveDocumentStyles.Rebase` of a snapshot onto itself, `ChangesSince`,
+  `GetElementStateChange`), and form state of controls outside the tree costs `TakeFormStateChanges` nothing until they are inserted.
+- Released elements no longer keep their form state (typed values among it) in memory.
+- `AdoptNode` keeps the form state of the controls it moves, such as checkedness and typed values.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

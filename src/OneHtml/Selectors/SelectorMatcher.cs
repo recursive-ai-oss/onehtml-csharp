@@ -596,7 +596,13 @@ internal static class SelectorMatcher
 
     public static bool MatchList(ref MatchCtx c, SelectorList list, int el)
     {
-        foreach (ComplexSelector s in list.Items)
+        // Whether any item matches is all that is asked: what :is() adds to specificity is its most specific argument, matched or not.
+        return list.Items.Length > SubjectIndex.Above ? AnyIndexed(ref c, list, el, subjectOnly: false) : AnyOf(ref c, list.Items, el);
+    }
+
+    private static bool AnyOf(ref MatchCtx c, ComplexSelector[] items, int el)
+    {
+        foreach (ComplexSelector s in items)
         {
             if (MatchComplex(ref c, s, el))
             {
@@ -605,6 +611,52 @@ internal static class SelectorMatcher
         }
 
         return false;
+    }
+
+    // MatchList, or with subjectOnly CouldMatchAny, over the items of a long list that the element's id, classes and name do not rule out.
+    private static bool AnyIndexed(ref MatchCtx c, SelectorList list, int el, bool subjectOnly)
+    {
+        SubjectIndex index = list.Subjects;
+        var element = new Node(c.Doc, el);
+        if (Any(ref c, index.Unkeyed, el, subjectOnly)
+            || (index.Tags.Count > 0 && index.Tags.TryGetValue(element.LocalName, out ComplexSelector[]? tagged) && Any(ref c, tagged, el, subjectOnly))
+            || (index.Ids.Count > 0 && element.TryGetAttributeValue("id", out ReadOnlySpan<char> id)
+                && index.Ids.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(id, out ComplexSelector[]? named) && Any(ref c, named, el, subjectOnly)))
+        {
+            return true;
+        }
+
+        if (index.Classes.Count == 0 || !element.TryGetAttributeValue("class", out ReadOnlySpan<char> classes))
+        {
+            return false;
+        }
+
+        Dictionary<string, ComplexSelector[]>.AlternateLookup<ReadOnlySpan<char>> byClass = index.Classes.GetAlternateLookup<ReadOnlySpan<char>>();
+        int tried = 0;
+        foreach (ReadOnlySpan<char> name in new ClassList(classes))
+        {
+            if (!byClass.TryGetValue(name, out ComplexSelector[]? bucket))
+            {
+                continue;
+            }
+
+            // A class written over and over would try its items as often: past the length of the list, scan it once instead.
+            tried += bucket.Length;
+            if (tried > list.Items.Length)
+            {
+                return Any(ref c, list.Items, el, subjectOnly);
+            }
+
+            if (Any(ref c, bucket, el, subjectOnly))
+            {
+                return true;
+            }
+        }
+
+        return false;
+
+        static bool Any(ref MatchCtx c, ComplexSelector[] items, int el, bool subjectOnly) =>
+            subjectOnly ? AnySubject(ref c, items, el) : AnyOf(ref c, items, el);
     }
 
     private static bool MatchComplex(ref MatchCtx c, ComplexSelector s, int el)
@@ -814,9 +866,12 @@ internal static class SelectorMatcher
         return true;
     }
 
-    private static bool CouldMatchAny(ref MatchCtx c, SelectorList list, int el)
+    private static bool CouldMatchAny(ref MatchCtx c, SelectorList list, int el) =>
+        list.Items.Length > SubjectIndex.Above ? AnyIndexed(ref c, list, el, subjectOnly: true) : AnySubject(ref c, list.Items, el);
+
+    private static bool AnySubject(ref MatchCtx c, ComplexSelector[] items, int el)
     {
-        foreach (ComplexSelector s in list.Items)
+        foreach (ComplexSelector s in items)
         {
             // An item kept only as text has no compounds and matches nothing.
             if (!s.Invalid && HasRequiredParts(ref c, s.Compounds[^1], el))

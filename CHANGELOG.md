@@ -29,6 +29,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A selector with a long `:is()` or `:where()` list, such as the one a nested rule stands for, is looked up by the element's id,
+  classes and name instead of being tried item by item: 4,000 items against 25,000 elements took minutes.
 - `GetPseudoStyle` threw `IndexOutOfRangeException` for a rule with an invalid item in `:is()` or `:where()` beside a state
   pseudo-class, such as `div:hover:is(.a, ::nope)::before`.
 - Selectors that fail no longer take time exponential or quadratic in the page: long chains of descendant, child,

@@ -31,7 +31,9 @@ public sealed class DeepTargetStackTests
         thread.Start();
         thread.Join();
 
-        Assert.True(written is InsufficientExecutionStackException or InvalidOperationException, written?.ToString());
+        // Writing stops at whichever comes first: the end of the stack, or the JSON writer's depth limit when the frames are small
+        // enough (optimized code) for a thousand levels to fit. Either is an exception the caller can catch.
+        Assert.True(written is InsufficientExecutionStackException or EditJsonException, written?.ToString());
         Assert.True(replayed is null or InsufficientExecutionStackException, replayed?.ToString());
     }
 }

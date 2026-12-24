@@ -236,17 +236,17 @@ public class TokenizerBehaviorTests
     [Fact]
     public void Too_many_attributes_fail_before_they_are_read()
     {
-        string html = "<a " + string.Join(' ', Enumerable.Range(0, 1030).Select(i => "a" + i)) + ">";
+        string html = "<a " + string.Join(' ', Enumerable.Range(0, 4100).Select(i => "a" + i)) + ">";
         var t = new HtmlTokenizer(html);
         HtmlLimitExceededException ex = Assert.Throws<HtmlLimitExceededException>(() => t.Next());
         Assert.Equal(nameof(ParseLimits.MaxAttributesPerTag), ex.LimitName);
-        Assert.Equal(1024, ex.Limit);
+        Assert.Equal(4096, ex.Limit);
 
         // Exactly at the limit is fine.
-        string ok = "<a " + string.Join(' ', Enumerable.Range(0, 1024).Select(i => "a" + i)) + ">";
+        string ok = "<a " + string.Join(' ', Enumerable.Range(0, 4096).Select(i => "a" + i)) + ">";
         var okTokenizer = new HtmlTokenizer(ok);
         Assert.Equal(HtmlTokenKind.StartTag, okTokenizer.Next());
-        Assert.Equal(1024, okTokenizer.Attributes.Count);
+        Assert.Equal(4096, okTokenizer.Attributes.Count);
 
         // A custom limit.
         var small = new HtmlTokenizer("<a b c d>", new HtmlTokenizerOptions { Limits = new ParseLimits { MaxAttributesPerTag = 2 } });

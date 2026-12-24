@@ -148,7 +148,7 @@ public sealed class MutableDocumentOptions
     public int MaxNodes { get; init; } = 4 * 1024 * 1024;
 
     /// <summary>The most attributes on one element. Default 1,024.</summary>
-    public int MaxAttributesPerElement { get; init; } = 1024;
+    public int MaxAttributesPerElement { get; init; } = 4096;
 
     /// <summary>The most attributes in the document. Default 4,194,304.</summary>
     public int MaxTotalAttributes { get; init; } = 4 * 1024 * 1024;

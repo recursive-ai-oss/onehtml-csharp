@@ -18,6 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - Findings, and the messages that quote a name, carry at most its first 1,024 characters followed by "…", and so for page text. One long name shared by many
   elements was repeated in every result: 90 KB of input made 73 MB of JSON.
 - Generated locators no longer anchor on an id, test hook, `name`, `role` or `aria-label` value of more than 1,024 characters, and write
@@ -38,7 +39,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Repeated `<html>` and `<body>` start tags no longer copy all the element's attributes for each tag and count the copies against
-  `MaxTotalAttributes`. An element merged from several tags is now held to `MaxAttributesPerTag` (1,024), and a page that goes over it is
+  `MaxTotalAttributes`. An element merged from several tags is now held to `MaxAttributesPerTag`, and a page that goes over it is
   refused with `HtmlLimitExceededException` as one oversized tag is.
 - A script that moved an `option` or other node into a `selectedcontent` element (`InsertBefore`, `ReplaceChild`, `SetInnerHtml` and the like)
   could leave a broken list of children, after which removing all of them never ended. The element is now refilled once, after the whole

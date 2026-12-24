@@ -1111,7 +1111,11 @@ internal sealed partial class StyleEngine
     // ---- the cascade for one element ----
 
     /// <summary>Computes (or finds the shared) style of an element, given its parent element's style.</summary>
-    public ComputedStyle Compute(Node el, ComputedStyle? parent, SelectorMatchOptions? options, RuleSel[]?[]? staticMatches = null, List<(StyleValue Value, bool Transition)>? overrides = null)
+    public ComputedStyle Compute(Node el, ComputedStyle? parent, SelectorMatchOptions? options, RuleSel[]?[]? staticMatches = null, List<(StyleValue Value, bool Transition)>? overrides = null) =>
+        CascadeElement(el, parent, options, staticMatches, overrides, -1);
+
+    // knownMode is the element's writing mode when a first pass had to work it out from var(), else -1.
+    private ComputedStyle CascadeElement(Node el, ComputedStyle? parent, SelectorMatchOptions? options, RuleSel[]?[]? staticMatches, List<(StyleValue Value, bool Transition)>? overrides, int knownMode)
     {
         CascadeScratch s = GetScratch();
         if (++s.Epoch == int.MaxValue)
@@ -1169,7 +1173,7 @@ internal sealed partial class StyleEngine
         }
 
         // 2. Writing mode and direction decide how logical properties map to physical ones.
-        int mode = ComputeMode(s, parent);
+        int mode = knownMode >= 0 ? knownMode : ComputeMode(s, parent);
 
         // 3. A logical declaration and its physical partner compete as one property (Cascade 5 §6.4).
         MergeLogical(s, mode);
@@ -1184,6 +1188,12 @@ internal sealed partial class StyleEngine
         }
 
         s.Touched.Sort();
+        if (knownMode < 0 && SubstitutedMode(el, s, parent, mode) is var substituted && substituted != mode)
+        {
+            // The logical declarations were merged under the wrong mode: cascade the element again.
+            return CascadeElement(el, parent, options, staticMatches, overrides, substituted);
+        }
+
         // CSS Positioned Layout 4 section 3: an element in the top layer with `display: contents` computes to `block` (Chrome 156 does).
         bool topLayer = options?.State?.FormState is { HasFullscreen: true } form && FormStateOverrides.FullscreenOf(form.Get(el.Index));
         return Finish(el, s, parent, mode, topLayer);
@@ -1286,7 +1296,7 @@ internal sealed partial class StyleEngine
     /// element, or the style reads container units or <c>env()</c>.
     /// </summary>
     public ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight, ComputedStyle? highlightParent, bool force, out bool contextual) =>
-        ComputePseudo(el, pseudo, elementStyle, options, highlight, highlightParent, force, false, out contextual, out _);
+        ComputePseudo(el, pseudo, elementStyle, options, highlight, highlightParent, force, false, -1, out contextual, out _);
 
     /// <summary>
     /// The style of a <c>::before</c> or <c>::after</c> that may generate a box. When no matching rule declares <c>content</c> it is <c>normal</c>
@@ -1294,9 +1304,9 @@ internal sealed partial class StyleEngine
     /// matching alone, so <paramref name="contextual"/> speaks for it as it does for a style.
     /// </summary>
     public ComputedStyle? ComputeGeneratedBox(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, out bool contextual, out bool boxless) =>
-        ComputePseudo(el, pseudo, elementStyle, options, false, null, false, true, out contextual, out boxless);
+        ComputePseudo(el, pseudo, elementStyle, options, false, null, false, true, -1, out contextual, out boxless);
 
-    private ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight, ComputedStyle? highlightParent, bool force, bool boxOnly, out bool contextual, out bool boxless)
+    private ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight, ComputedStyle? highlightParent, bool force, bool boxOnly, int knownMode, out bool contextual, out bool boxless)
     {
         contextual = false;
         boxless = false;
@@ -1445,11 +1455,16 @@ internal sealed partial class StyleEngine
             }
         }
 
-        int mode = ComputeMode(s, elementStyle);
+        int mode = knownMode >= 0 ? knownMode : ComputeMode(s, elementStyle);
         MergeLogical(s, mode);
         AttrKeywords(el, s);
         ResolveRollbacks(s, mode);
         s.Touched.Sort();
+        if (knownMode < 0 && SubstitutedMode(el, s, elementStyle, mode) is var substituted && substituted != mode)
+        {
+            return ComputePseudo(el, pseudo, elementStyle, options, highlight, highlightParent, force, boxOnly, substituted, out contextual, out boxless);
+        }
+
         ComputedStyle built = Finish(el, s, elementStyle, mode);
         contextual |= built.UsesContainerUnits || built.UsesEnvironment;
         return built;
@@ -1679,6 +1694,53 @@ internal sealed partial class StyleEngine
         string dir = ModeKeyword(s, PropertyIds.Direction, parent);
         return LogicalMap.ModeIndex(wm, dir == "rtl", ModeKeyword(s, PropertyIds.TextOrientation, parent));
     }
+
+    // The writing mode of an element that writes writing-mode, direction or text-orientation with var(). The custom properties they read do
+    // not depend on the mode, so they are worked out from the finished cascade; any other element keeps the mode it has.
+    private int SubstitutedMode(Node el, CascadeScratch s, ComputedStyle? parent, int mode)
+    {
+        if (!IsPending(s, PropertyIds.WritingMode) && !IsPending(s, PropertyIds.Direction) && !IsPending(s, PropertyIds.TextOrientation))
+        {
+            return mode;
+        }
+
+        int n = s.Touched.Count;
+        for (int i = 0; i < n; i++)
+        {
+            s.KeyIds[i] = s.Touched[i];
+            StyleValue v = s.Best[s.KeyIds[i]].V!;
+            s.KeyVals[i] = v.NeedsAttrs && v.AttrElement.IsNull ? BindAttrs(AttrOwner(el, s, s.Best[s.KeyIds[i]].Rule), v) : v;
+        }
+
+        int[] ids = s.KeyIds.AsSpan(0, n).ToArray();
+        StyleValue[] vals = s.KeyVals.AsSpan(0, n).ToArray();
+        CustomWinners? winners = s.Winners ?? SortWinners(el, s);
+        string[] names = winners?.Names ?? s.KeyCNames.AsSpan(0, s.Custom.Count).ToArray();
+        StyleValue[] values = winners?.Values ?? s.KeyCVals.AsSpan(0, s.Custom.Count).ToArray();
+        EnvironmentValues? previous = EnvironmentVariables.Enter(s.Options?.Environment);
+        try
+        {
+            CustomProps custom = CustomFor(parent, ids, vals, names, values, winners?.ValuesHash ?? HashOfCustom(values));
+            Dictionary<ParsedDeclaration, ShorthandExpansion?>? expansions = null;
+
+            string Keyword(int id)
+            {
+                int at = Array.BinarySearch(ids, id);
+                StyleValue? v = at < 0 ? null : ResolveValue(id, vals[at], parent, custom, ref expansions);
+                return v?.Text.AsciiLower() ?? (parent is null ? ComputedStyle.InitialOf(id).Text : parent.Get(id).Text);
+            }
+
+            string wm = Keyword(PropertyIds.WritingMode);
+            bool rtl = Keyword(PropertyIds.Direction) == "rtl";
+            return LogicalMap.ModeIndex(wm, rtl, Keyword(PropertyIds.TextOrientation));
+        }
+        finally
+        {
+            EnvironmentVariables.Leave(previous);
+        }
+    }
+
+    private static bool IsPending(CascadeScratch s, int id) => s.Has(id) && s.Best[id].V!.Pending;
 
     /// <summary>The keyword of a small keyword property (inherited) at this point of the cascade, with inheritance applied.</summary>
     private string ModeKeyword(CascadeScratch s, int id, ComputedStyle? parent)
@@ -2308,7 +2370,8 @@ internal sealed partial class StyleEngine
     /// The style an element has under a new parent style when the declarations that win for it are the same ones: the rules matching it
     /// and its style attribute did not change, only what it inherits did. Skips matching and ranking, which dominate <see cref="Compute"/>, and
     /// finds the shared style by the old style's key. Returns null when the new parent could change how logical properties map
-    /// (its writing mode or direction differs from the old parent's), so the caller must run <see cref="Compute"/>.
+    /// (its writing mode or direction differs from the old parent's, or the element writes its own with <c>var()</c>), so the caller must run
+    /// <see cref="Compute"/>.
     /// </summary>
     public ComputedStyle? Reparent(ComputedStyle old, ComputedStyle parent, SelectorMatchOptions? options = null)
     {
@@ -2318,6 +2381,15 @@ internal sealed partial class StyleEngine
         }
 
         old.GetKey(out int[] ids, out StyleValue[] vals, out string[] cNames, out StyleValue[] cVals);
+        for (int i = 0; i < ids.Length; i++)
+        {
+            // Its own writing mode or direction read from var() can change with what it inherits, and with it how its logical properties map.
+            if (vals[i].Pending && (ids[i] == PropertyIds.WritingMode || ids[i] == PropertyIds.Direction || ids[i] == PropertyIds.TextOrientation))
+            {
+                return null;
+            }
+        }
+
         int hash = KeyHash(parent, ids, vals, HashOfCustom(cVals)) ^ unchecked(old.AnimationScope * -1640531535);
         if (_styles.Find(hash, parent, ids, vals, cNames, cVals, old.AnimationScope) is { } shared)
         {

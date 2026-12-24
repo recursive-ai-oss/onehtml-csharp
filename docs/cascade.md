@@ -632,10 +632,12 @@ or sibling and then reaches below, as `li:last-child a` does), when a selector t
 matches it differently in the old and the new document (see the invalidation sets below), when a changed rule matches it,
 or when its parent's style object changed and the values differ. Everything else keeps its style object.
 
+A change of the `body` element's `link` attribute recomputes every `a` and `area` element, whose colour hint reads it.
+
 **What only inherits.** An element below a replaced style that is none of those above matches the same rules and has the same
 declarations of its own, so it is not matched again: its style is looked up, or built, from its old winning declarations under
 the new parent style. It is cascaded in full when the sheets were gathered again; when its old or new parent has another writing
-mode or direction; when its old style reads `cq` units or `env()`; when it is an `a` or `area` element and a `body` element has a
+mode or direction; when the element writes `writing-mode`, `direction` or `text-orientation` with `var()`; when its old style reads `cq` units or `env()`; when it is an `a` or `area` element and a `body` element has a
 `link` attribute; when an `@container` rule asks a `style()` query or compares a size with a function such as `var()`; and, with
 any `@container` rule, when a property other than a custom one changed on an ancestor. A change to custom properties near the
 root therefore costs far less than a full cascade, although every element below still gets a new style and is listed in

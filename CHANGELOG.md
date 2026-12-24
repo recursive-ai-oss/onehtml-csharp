@@ -21,6 +21,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A change of the `body` element's `link` attribute restyles the links, in restyled and in live styles.
+- `writing-mode`, `direction` and `text-orientation` written with `var()` now decide how the element's own logical properties map.
 - An element whose own `writing-mode` or `direction` is written with `var()` is restyled correctly when its parent's writing mode changes
   in the live styles.
 - A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and

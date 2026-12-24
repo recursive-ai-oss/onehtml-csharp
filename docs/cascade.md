@@ -634,6 +634,16 @@ or when its parent's style object changed and the values differ. Everything else
 
 A change of the `body` element's `link` attribute recomputes every `a` and `area` element, whose colour hint reads it.
 
+**Sheet order.** Sheets apply in shadow-including tree order, so a shadow host that moves takes the sheets of its tree along.
+The sheets are gathered again when the style elements, style sheet links and hosts with adopted sheets no longer stand in the
+same order.
+
+**Declarations.** An element that is recomputed after a gather and reads the same, but whose values now come from other
+declarations, gets the new style object, as do the elements below it, so that `GetSource` names what wins now. It is not listed
+in `RestyledElements` or `ChangedElements`: nothing that can be read but the source differs. A declaration that reads the same
+at the same place in a sheet with the same address counts as the same. Elements the change does not reach are not recomputed, so
+the number in the `LayerName` of an anonymous layer (`(anonymous 3)`) can be that of the earlier gather.
+
 **What only inherits.** An element below a replaced style that is none of those above matches the same rules and has the same
 declarations of its own, so it is not matched again: its style is looked up, or built, from its old winning declarations under
 the new parent style. It is cascaded in full when the sheets were gathered again; when its old or new parent has another writing

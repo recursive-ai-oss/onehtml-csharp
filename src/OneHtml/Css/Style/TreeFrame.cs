@@ -25,6 +25,53 @@ internal sealed class TreeFrame
     public int KeyOf(int root) => _keyOfRoot.TryGetValue(root, out int key) ? key : -1;
 
     /// <summary>
+    /// Whether the sources of style sheets (style elements, style sheet links, and hosts of shadow trees with adopted sheets) stand in the same
+    /// order in <paramref name="now"/> as before. Arena order is shadow-including tree order, the order sheets are gathered in; a host that moved
+    /// takes the sheets of its tree with it. A tree's adopted sheets follow its content, but only its host's place among other sources can change.
+    /// </summary>
+    public static bool KeepsSheetOrder(Document before, Document now, int[]? oldToNew, StyleSourceOptions options)
+    {
+        if (oldToNew is null)
+        {
+            return true;
+        }
+
+        Arena na = now.Arena;
+        var adopted = options.ShadowAdoptedStyleSheets;
+        int last = -1;
+        for (int o = 0; o < before.Arena.Count; o++)
+        {
+            int n = before.Arena.Kind[o] == (byte)NodeKind.Element ? oldToNew[o] : -1;
+            if (n < 0 || n >= na.Count || na.Kind[n] != (byte)NodeKind.Element || !IsSheetSource(now, n, adopted))
+            {
+                continue;
+            }
+
+            if (n < last)
+            {
+                return false;
+            }
+
+            last = n;
+        }
+
+        return true;
+    }
+
+    private static bool IsSheetSource(Document doc, int index, IReadOnlyDictionary<Node, IReadOnlyList<ConstructedStyleSheet>>? adopted)
+    {
+        var e = new Node(doc, index);
+        int root = doc.Arena.Aux[index];
+        if (adopted is not null && root >= 0 && doc.Arena.Kind[root] == (byte)NodeKind.ShadowRoot && adopted.TryGetValue(new Node(doc, root), out var sheets) && sheets.Count > 0)
+        {
+            return true;
+        }
+
+        string name = e.LocalName;
+        return name == "style" || (name == "link" && e.GetAttribute("rel") is { } rel && RuleGatherer.IsStyleSheetRel(rel));
+    }
+
+    /// <summary>
     /// The frame of <paramref name="now"/>, or false when the rules must be gathered again: a shadow root came or went, a host moved to another tree,
     /// or the trees changed their order (which decides the cascade between them).
     /// </summary>

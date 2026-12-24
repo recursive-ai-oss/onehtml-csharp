@@ -199,7 +199,7 @@ public enum FullRecomputeReason
 
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>
 /// <param name="Styles">The styles of the new document.</param>
-/// <param name="RestyledElements">The indices (<see cref="Node.Index"/>) of the elements whose style object was replaced, ascending. Empty after a full recompute, which replaces everything.</param>
+/// <param name="RestyledElements">The indices (<see cref="Node.Index"/>) of the elements whose style was replaced by one that reads differently, ascending; one replaced only so that <see cref="ComputedStyle.GetSource"/> names the declarations that win now is not listed. Empty after a full recompute, which replaces everything.</param>
 /// <param name="FullRecompute">True when the change could not be applied incrementally (the tree shape differs) and every style is computed afresh.</param>
 /// <param name="PseudoElementsMayDiffer">The indices of the elements whose <c>::before</c>, <c>::after</c> or <c>::marker</c> style may differ from the old document's, ascending: a superset of <paramref name="RestyledElements"/> that adds the elements whose pseudo-element rules match differently (an attribute, class or id change reaching a selector before the pseudo-element, a shape change, an added, removed or edited rule). Without any pseudo-element rule it is just the changed elements; after a full recompute it is empty.</param>
 public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> RestyledElements, bool FullRecompute, IReadOnlyList<int>? PseudoElementsMayDiffer = null)
@@ -938,7 +938,12 @@ public sealed partial class DocumentStyles
         }
 
         // An env() style is rebuilt as a new object whether or not its values moved, so a change of environment compares by value.
-        view.RunWorklist(affected, environmentChanged, cancellationToken);
+        view.RunWorklist(affected, environmentChanged, cancellationToken, out HashSet<int>? renamed);
+        if (renamed is not null)
+        {
+            view.ChangedFrom(renamed);
+        }
+
 
         // With every element style the same object, the two views share what they know; otherwise the copy leaves the replaced ones behind.
         view._pseudo = view._overlay!.Count == 0 ? _pseudo : _pseudo.Carry(null, view._overlay.Keys, null);
@@ -1014,9 +1019,8 @@ public sealed partial class DocumentStyles
         }
 
         affected.UnionWith(replace);
-        view.RunWorklist(affected, true, cancellationToken, replace);
-        var changed = new List<int>(view._overlay!.Keys);
-        changed.Sort();
+        view.RunWorklist(affected, true, cancellationToken, out HashSet<int>? resourced, replace);
+        List<int> changed = view.ChangedFrom(resourced);
         view.Flatten(changed);
         return view;
     }
@@ -1518,7 +1522,8 @@ public sealed partial class DocumentStyles
         bool gather = change.SheetsChanged;
         if (roots && !gather)
         {
-            if (_doc.Shadow.HasRoots && newDocument.Shadow.HasRoots && TreeFrame.TryFollow(_doc, engine.FrameOf(_doc), newDocument, oldToNew, out TreeFrame? frame))
+            if (_doc.Shadow.HasRoots && newDocument.Shadow.HasRoots && TreeFrame.TryFollow(_doc, engine.FrameOf(_doc), newDocument, oldToNew, out TreeFrame? frame)
+                && TreeFrame.KeepsSheetOrder(_doc, newDocument, oldToNew, options))
             {
                 engine.SetFrame(newDocument, frame);
             }
@@ -1676,9 +1681,8 @@ public sealed partial class DocumentStyles
         }
 
         view._match.TreeMap = newRulesMap;
-        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld);
-        var changed = new List<int>(view._overlay!.Keys);
-        changed.Sort();
+        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, out HashSet<int>? resourced, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld);
+        List<int> changed = view.ChangedFrom(resourced);
         List<int> pseudoList = [];
         if (pseudoAffected is not null)
         {
@@ -2707,8 +2711,30 @@ public sealed partial class DocumentStyles
     // With inheritOnlyFrom (the document before the change), `affected` holds every element whose matching rules or own declarations may differ,
     // and the rules are the ones the old styles were built from: the others reached below them only inherit something new, and are not matched again (see Reparent).
     // It returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none was found.
-    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null)
+    // The elements of the overlay that are reported as changed: all but those replaced only so that they name the declarations that win now.
+    private List<int> ChangedFrom(HashSet<int>? resourced)
     {
+        var changed = new List<int>(_overlay!.Count - (resourced?.Count ?? 0));
+        foreach (int index in _overlay.Keys)
+        {
+            if (resourced is null || !resourced.Contains(index))
+            {
+                changed.Add(index);
+            }
+        }
+
+        changed.Sort();
+        if (resourced is not null)
+        {
+            _changed = [.. changed];
+        }
+
+        return changed;
+    }
+
+    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, out HashSet<int>? resourced, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null)
+    {
+        resourced = null;
         if (affected.Count == 0)
         {
             return null;
@@ -2756,10 +2782,20 @@ public sealed partial class DocumentStyles
             old ??= _fallback!.StyleOf(idx);
             // Typed values (em, %, currentcolor, bolder) resolve through the parent chain, so equal value text is only
             // enough when the old style still hangs below the same parent object.
-            bool same = ReferenceEquals(fresh, old) || (compareByValue && ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && fresh.FastValueEquals(old));
+            // A parent replaced for its sources alone is, for what its children compare with, the parent they hung below.
+            bool belowResourced = resourced is not null && p >= 0 && resourced.Contains(p);
+            bool sameParent = ReferenceEquals(old.Parent, parent) || (belowResourced && ReferenceEquals(old.Parent, _fallback!.StyleOf(p)));
+            bool same = ReferenceEquals(fresh, old) || (compareByValue && sameParent && replace?.Contains(idx) != true && fresh.FastValueEquals(old));
             if (same)
             {
-                continue;
+                // The values stand, but another declaration may win now, here or in an ancestor: the style is replaced, down the subtree,
+                // so that it names it, and the element is not reported as changed.
+                if (ReferenceEquals(fresh, old) || (!belowResourced && fresh.SameSources(old)))
+                {
+                    continue;
+                }
+
+                (resourced ??= []).Add(idx);
             }
 
             _overlay![idx] = fresh;
@@ -2767,12 +2803,12 @@ public sealed partial class DocumentStyles
             // Looked at only where custom properties are new. Elements share styles, and what holds for one pair of them holds for every element
             // that has the pair. Otherwise only below parents known to compute as before: the old style hung below the very style the parent
             // still has, or had before it was replaced by one that is marked.
-            if (inheritOnly && !ReferenceEquals(old.Custom, fresh.Custom) && (newToOld is null || newToOld[idx] >= 0))
+            if (!same && inheritOnly && !ReferenceEquals(old.Custom, fresh.Custom) && (newToOld is null || newToOld[idx] >= 0))
             {
                 ref (ComputedStyle? Old, ComputedStyle? Fresh) alike = ref (pairs ??= new (ComputedStyle?, ComputedStyle?)[PairCacheSize])[fresh.Id & (PairCacheSize - 1)];
                 bool known = ReferenceEquals(alike.Fresh, fresh) && ReferenceEquals(alike.Old, old);
                 if (!known
-                    && (ReferenceEquals(old.Parent, parent) || (customOnly is not null && parent is not null && IsMarked(customOnly, p) && ReferenceEquals(old.Parent, _fallback!.StyleOf(p))))
+                    && (sameParent || (customOnly is not null && parent is not null && IsMarked(customOnly, p) && ReferenceEquals(old.Parent, _fallback!.StyleOf(p))))
                     && old.DiffersAtMostInCustomProperties(fresh))
                 {
                     alike = (old, fresh);

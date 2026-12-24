@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Security
 
+- One `SupportsCondition.Parse` of a condition nested thousands deep, which `CSS.supports` passes on, took memory quadratic in the
+  depth: gigabytes at 64 KB of text. It now takes what the text is long, at any depth. `Parse(string)` no longer stops pairing
+  brackets at 256 levels, so a deeper condition is evaluated and not reported as unsupported.
+- Checking a value in which `var()` or `attr()` hold each other thousands deep took time quadratic in the depth
+  (`DeclarationSupport.IsSupported` and computed values: seconds at 32,000 levels).
+- Math functions that multiply or add in a long chain, nested or not, took memory quadratic in its length (2 GB at 16,000 factors).
+  An expression is now invalid once flattening it has taken 262,144 operand slots.
 - A few kilobytes of nested style rules could take gigabytes and minutes: each nested rule carries its parent's selector list, and
   nothing summed them. The sum is now bounded, at 4,194,304 characters or four times the length of the document's sheets when that
   is larger; nested rules past it are left out with a `LimitExceeded` diagnostic. A nested

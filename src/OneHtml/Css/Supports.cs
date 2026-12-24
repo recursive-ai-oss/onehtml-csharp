@@ -40,13 +40,19 @@ public sealed class SupportsCondition
     /// <summary>The condition text, trimmed of whitespace. A condition that ends in a string broken by a newline keeps that one newline, so that the text tokenizes the same way when parsed again.</summary>
     public string Text { get; }
 
-    /// <summary>Parses a condition. A bare declaration (<c>display: grid</c>) is accepted too, as <c>CSS.supports()</c> does.</summary>
+    // A condition has no nesting limit: it is parsed and evaluated without recursion, in time and memory in proportion to its length.
+    private static readonly CssParseOptions AnyDepth = new() { MaxNestingDepth = int.MaxValue };
+
+    /// <summary>
+    /// Parses a condition. A bare declaration (<c>display: grid</c>) is accepted too, as <c>CSS.supports()</c> does. Blocks may nest to any
+    /// depth; the input length and token limits of <see cref="CssParseOptions.Default"/> apply.
+    /// </summary>
     /// <param name="text">The condition.</param>
     /// <param name="options">Evaluation options; null for the defaults.</param>
     public static SupportsCondition Parse(string text, SupportsOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Parse(CssTree.ParseComponentValueList(text).Values, options);
+        return Parse(CssTree.ParseComponentValueList(text, AnyDepth).Values, options);
     }
 
     /// <summary>Parses a condition from component values.</summary>

@@ -14,6 +14,10 @@ internal sealed class CalcParser
 {
     public const int MaxNodes = 1 << 16;
 
+    // Sums and products are flattened (Values 4 §10.13), so each step of a chain of them copies the operands before it. This
+    // bounds the slots all the copies take, and with them the work: an expression past it is too complex.
+    public const int MaxArgs = 1 << 18;
+
     private readonly List<CalcNode> _nodes = [];
     private readonly List<int> _args = [];
     private readonly Dictionary<string, double>? _symbols;
@@ -409,6 +413,12 @@ internal sealed class CalcParser
     private int AddNary(CalcOp op, List<int> children, CalcType type, bool relative)
     {
         int start = _args.Count;
+        if (start + children.Count > MaxArgs)
+        {
+            _failed = true;
+            return 0;
+        }
+
         _args.AddRange(children);
         return AddNode(new CalcNode { Op = op, ArgStart = start, ArgCount = children.Count, Type = type, Relative = relative });
     }

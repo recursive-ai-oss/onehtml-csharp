@@ -78,15 +78,21 @@ internal sealed class PropertyRegistry
     /// </summary>
     public bool Survives(StyleValue v, string name)
     {
-        if (v.Keyword != CssWideKeyword.None || !_byName.TryGetValue(name, out RegisteredProperty? rp) || rp.IsUniversal || VarSubstitution.ContainsSubstitution(v.Tokens))
+        if (v.Keyword != CssWideKeyword.None || !_byName.TryGetValue(name, out RegisteredProperty? rp) || rp.IsUniversal)
         {
             return true;
         }
 
+        // The answer is kept for every question about the value: looking for var() already reads all of it, and each element asks.
         if (!_accepted.TryGetValue(v, out object? answer))
         {
-            SubstitutionResult text = VarSubstitution.Substitute(v.Tokens, EmptyLookup);
-            answer = text.IsValid && rp.Compute(text.Text, LengthContext.Default) is not null ? Accepted : Rejected;
+            answer = Accepted;
+            if (!VarSubstitution.ContainsSubstitution(v.Tokens))
+            {
+                SubstitutionResult text = VarSubstitution.Substitute(v.Tokens, EmptyLookup);
+                answer = text.IsValid && rp.Compute(text.Text, LengthContext.Default) is not null ? Accepted : Rejected;
+            }
+
             _accepted.AddOrUpdate(v, answer);
         }
 

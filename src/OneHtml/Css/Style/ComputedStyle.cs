@@ -221,6 +221,7 @@ public sealed partial class ComputedStyle
     {
         Basis = engine.Basis;
         Parent = parent;
+        Root = parent?.Root ?? this;
         _ownIds = ownIds;
         _ownValues = ownValues;
         _inherited = inherited;

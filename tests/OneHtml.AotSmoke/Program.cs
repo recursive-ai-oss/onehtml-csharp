@@ -533,6 +533,11 @@ RecursiveAI.OneHtml.Events.Focus.SequentialOrder(evDoc.Root, evOrder);
 bool eventsOk = string.Join(",", evLog) == "7,host,handler,window";
 Console.WriteLine($"events={eventsOk} focus={evFocus} order={evOrder.Count} log={string.Join(",", evLog)}");
 
+var evLoadTarget = default(RecursiveAI.OneHtml.Events.EventTargetRef);
+evWindow.AddEventListener("load", e => evLoadTarget = e.Target);
+RecursiveAI.OneHtml.Events.EventDispatcher.Dispatch(evWindow, new RecursiveAI.OneHtml.Events.DomEvent("load"), null, evDoc.Root);
+Console.WriteLine($"loadTarget={evLoadTarget.Node == evDoc.Root}");
+
 // StaticRange and InputEvent.GetTargetRanges.
 var srText = evHost;
 var srRange = new RecursiveAI.OneHtml.Mutation.StaticRange(new RecursiveAI.OneHtml.Mutation.StaticRangeInit(srText, 0, srText, 1));

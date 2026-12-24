@@ -308,7 +308,7 @@ public sealed class CustomPropertyOverrides
     /// The style of an element under these overrides. <paramref name="owner"/> and <paramref name="stamp"/> identify the style view the cache belongs to
     /// (the view object, and a counter the view changes whenever any of its styles changes).
     /// </summary>
-    internal ComputedStyle Resolve(object owner, long stamp, Document doc, StyleEngine engine, SelectorMatchOptions? match, RuleSel[]?[]? staticMatches, Func<int, ComputedStyle> baseStyle, int index)
+    internal ComputedStyle Resolve(object owner, long stamp, Document doc, StyleEngine engine, SelectorMatchOptions? match, NodeSlots<RuleSel[]?>? staticMatches, Func<int, ComputedStyle> baseStyle, int index)
     {
         if (_count == 0)
         {

@@ -32,6 +32,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   that mode, and gives the value to store (`style.top = "3"` in quirks mode stores `3px`).
 - `EventDispatcher.Dispatch` takes a target override, the DOM Standard's legacy target override flag: a host that fires `load` or `pageshow`
   at a window passes the document, which the listeners then see as the event's target.
+- A host can have an element's `style` attribute ignored, as Content Security Policy's `style-src-attr` asks:
+  `MutableDocument.SetStyleAttributeIgnored` and `IsStyleAttributeIgnored`, `Node.IsStyleAttributeIgnored` on snapshots and
+  `DocumentChanges.StyleAttributeIgnoredChanged`. The cascade, the accessibility tree and the checker leave the attribute out;
+  the attribute itself reads, matches and serializes as before.
 
 ### Changed
 
@@ -64,6 +68,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `Restyle` with shadow trees compares the matches of `:host`, `::slotted()` and `::part()` rules only for hosts, slotted elements and
   elements with a part name, looks for new flat-tree parents only among the children of hosts and slots, and matches changed rules
   only against the elements of the trees they apply in.
+- Reading styles from several threads no longer queues. A pseudo-element or element style built by a read used to wait for a
+  lock shared by all reads whenever a sheet used `:has()`, `:nth-*` or sibling combinators, and `LiveDocumentStyles` also locked
+  to hand out a generated box it already had.
+- A parsed style sheet gives back the unused part of its arrays: about a tenth of what OneHtml holds for a page with large sheets.
+- A flush of a mutable document (snapshot, `ChangesSince`, `Restyle`, `LiveDocumentStyles.Rebase`) allocates far less. On 24,000
+  elements an attribute change takes 0.2 MB instead of 4.5 MB, and replaced or inserted content 3.5 to 4.4 MB instead of 8.5 MB; what
+  is left mostly is the snapshot's columns. Live styles share their tables with the ones before.
+- A change below a `:has()` anchor looks only at anchors that the argument's combinators and the anchor's own id, class or type allow:
+  under `.row:has(> .on) span`, a class change no longer matches the whole document.
+- A restyle cascades each inserted element once, not twice.
+- A change of the style sheets now costs by the rules it brings or takes away. Inserting, removing or editing one rule, adding
+  or removing a sheet, and adding or removing a shadow root no longer parse, index and analyse the rules of every other sheet
+  and tree again. A gather that finds nothing changed reads a `style` element's text without copying it.
 
 ### Fixed
 
@@ -101,6 +118,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The
   `PopoverOpen`, `Modal` and `Fullscreen` states now come last, in the order they were set; one that was cleared and set again appears as `null`,
   then `true`.
+- Listeners for `mousewheel` now run: a `wheel` event is tried under that name on a target that has no `wheel` listener, as
+  browsers do, and `EventDispatcher.HasListeners` and `HasNonPassiveListeners` count the legacy names.
+- A selector nested deeper than 16 levels (only possible with a raised `SelectorLimits.MaxNesting`) is now checked against the
+  remaining stack from the 17th level, not the 33rd: in builds without optimisation, 32 levels overflowed a 128 KB stack.
+- Reading generated boxes of `LiveDocumentStyles` on several threads could share working storage between them for selectors that
+  nest `:is()` or `:not()` deeply.
+- Reading scrollbar styles of `LiveDocumentStyles`, or `::before` and other boxes that `::slotted()` or `::part()` rules style, on several
+  threads at once could give wrong styles or throw `InvalidOperationException` when a selector has a `:has()` argument of more than one
+  compound.
 
 ## [1.14.1] - 2026-12-24
 

@@ -116,13 +116,21 @@ internal sealed class LayerTree
     private readonly Dictionary<int, int> _anonymous = [];
     private readonly Dictionary<int, int> _trees = [];
 
+    // A layer keeps its number from one gather of a document to the next, so that the rules of an unchanged sheet can be taken over whatever
+    // came and went before them. Numbers known from earlier gathers are found here; _made lists those this gather declared, in the order it did.
+    private readonly Dictionary<(int Parent, int Number), int> _anonymousIds = [];
+    private readonly Dictionary<int, int> _treeNodes = [];
+    private readonly List<bool> _declared = [];
+    private readonly List<int> _made = [];
+
     /// <summary>When set, every layer looked up or made is noted here.</summary>
     public List<LayerStep>? Log;
 
     /// <summary>True when <see cref="Replay"/> of these steps would give the layers the numbers and names they were given when noted.</summary>
     public bool CanReplay(List<LayerStep> steps, int limit)
     {
-        int count = Count;
+        int live = Count, next = _parent.Count;
+        HashSet<int>? declared = null;
         Dictionary<(int, string), int>? named = null;
         Dictionary<int, int>? anonymous = null;
         foreach (LayerStep step in steps)
@@ -130,31 +138,34 @@ internal sealed class LayerTree
             int id;
             if (step.Name is { } name)
             {
-                if (!(step.Parent < Count && _byName[step.Parent] is { } map && map.TryGetValue(name, out id))
+                if (!(step.Parent < _parent.Count && _byName[step.Parent] is { } map && map.TryGetValue(name, out id))
                     && !(named ??= []).TryGetValue((step.Parent, name), out id))
                 {
-                    if (count >= limit)
-                    {
-                        return false;
-                    }
-
-                    named![(step.Parent, name)] = id = count++;
+                    named![(step.Parent, name)] = id = next++;
                 }
             }
             else
             {
                 anonymous ??= [];
                 int n = (anonymous.TryGetValue(step.Parent, out int made) ? made : _anonymous.GetValueOrDefault(step.Parent)) + 1;
-                if (count >= limit || n != step.Anonymous)
+                if (n != step.Anonymous)
                 {
                     return false;
                 }
 
                 anonymous[step.Parent] = n;
-                id = count++;
+                if (!_anonymousIds.TryGetValue((step.Parent, n), out id))
+                {
+                    id = next++;
+                }
             }
 
             if (id != step.Result)
+            {
+                return false;
+            }
+
+            if ((id >= _parent.Count || !_declared[id]) && (declared ??= []).Add(id) && live++ >= limit)
             {
                 return false;
             }
@@ -186,7 +197,41 @@ internal sealed class LayerTree
         }
     }
 
-    public int Count => _parent.Count;
+    /// <summary>The layers this tree holds; numbers kept for layers of an earlier gather that were not declared again don't count.</summary>
+    public int Count => _made.Count;
+
+    /// <summary>The numbers in use or kept, which is more than <see cref="Count"/> once layers have gone.</summary>
+    public int Numbers => _parent.Count;
+
+    /// <summary>An empty tree in which the layers of <paramref name="earlier"/> get their numbers again when they are declared.</summary>
+    public LayerTree(LayerTree earlier)
+    {
+        for (int i = 0; i < earlier._parent.Count; i++)
+        {
+            _parent.Add(earlier._parent[i]);
+            _name.Add(earlier._name[i]);
+            _byName.Add(earlier._byName[i] is { } map ? new Dictionary<string, int>(map, StringComparer.Ordinal) : null);
+            _children.Add([]);
+            _declared.Add(i < 3);
+        }
+
+        foreach (var (key, id) in earlier._anonymousIds)
+        {
+            _anonymousIds.Add(key, id);
+        }
+
+        foreach (var (layer, tree) in earlier._trees)
+        {
+            _trees.Add(layer, tree);
+        }
+
+        foreach (var (tree, layer) in earlier._treeNodes)
+        {
+            _treeNodes.Add(tree, layer);
+        }
+
+        _made.AddRange([0, 1, 2]);
+    }
 
     /// <summary>The unlayered "layer" of an origin: the root, which sorts after every named layer.</summary>
     public static int RootOf(StyleOrigin origin) => (int)origin;
@@ -199,13 +244,24 @@ internal sealed class LayerTree
         _name.Add(name);
         _byName.Add(null);
         _children.Add([]);
+        _declared.Add(false);
         int id = _parent.Count - 1;
-        if (parent >= 0)
-        {
-            _children[parent].Add(id);
-        }
-
+        Declare(id);
         return id;
+    }
+
+    // Places a layer after those declared before it.
+    private void Declare(int id)
+    {
+        if (!_declared[id])
+        {
+            _declared[id] = true;
+            _made.Add(id);
+            if (_parent[id] >= 0)
+            {
+                _children[_parent[id]].Add(id);
+            }
+        }
     }
 
     /// <summary>Finds or creates the named (possibly dotted, <c>a.b</c>) layer below <paramref name="parent"/>. Returns -1 when the name is invalid or <paramref name="limit"/> layers exist.</summary>
@@ -233,6 +289,15 @@ internal sealed class LayerTree
                 child = Add(cur, part);
                 map[part] = child;
             }
+            else if (!_declared[child])
+            {
+                if (Count >= limit)
+                {
+                    return -1;
+                }
+
+                Declare(child);
+            }
 
             Log?.Add(new LayerStep(cur, part, 0, child));
             cur = child;
@@ -258,7 +323,15 @@ internal sealed class LayerTree
 
         int n = _anonymous.GetValueOrDefault(parent) + 1;
         _anonymous[parent] = n;
-        int layer = Add(parent, "(anonymous " + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+        if (_anonymousIds.TryGetValue((parent, n), out int layer))
+        {
+            Declare(layer);
+        }
+        else
+        {
+            _anonymousIds[(parent, n)] = layer = Add(parent, "(anonymous " + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+        }
+
         Log?.Add(new LayerStep(parent, null, n, layer));
         return layer;
     }
@@ -271,8 +344,16 @@ internal sealed class LayerTree
             return -1;
         }
 
-        int layer = Add(parent, "(tree " + tree.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
-        _trees[layer] = tree;
+        if (_treeNodes.TryGetValue(tree, out int layer))
+        {
+            Declare(layer);
+        }
+        else
+        {
+            _treeNodes[tree] = layer = Add(parent, "(tree " + tree.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+            _trees[layer] = tree;
+        }
+
         return layer;
     }
 
@@ -282,7 +363,7 @@ internal sealed class LayerTree
     /// </summary>
     public void Rank()
     {
-        _rank = new int[Count];
+        _rank = new int[_parent.Count];
         for (int o = 0; o < 3; o++)
         {
             int counter = 0;
@@ -358,13 +439,14 @@ internal sealed class LayerTree
     /// <summary>The layers of each tree in the order they were made: entry 0 those outside every shadow tree, and one per tree number.</summary>
     public void Signatures(Dictionary<int, string> into)
     {
-        var tree = new int[Count];
+        var tree = new int[_parent.Count];
         var text = new Dictionary<int, System.Text.StringBuilder> { [0] = new() };
-        var place = new int[Count];
+        var place = new int[_parent.Count];
         var made = new Dictionary<int, int>();
-        for (int i = 3; i < Count; i++)
+        for (int m = 3; m < _made.Count; m++)
         {
-            // A layer is made after its parent.
+            // A layer is declared after its parent.
+            int i = _made[m];
             tree[i] = _trees.TryGetValue(i, out int own) ? own : tree[_parent[i]];
             if (!text.TryGetValue(tree[i], out System.Text.StringBuilder? sb))
             {
@@ -429,14 +511,12 @@ internal sealed class StyleRule
     /// <summary>For <see cref="ScopeRoot"/>: the rule applies in every tree (user-agent and user sheets).</summary>
     public const int EveryTree = -2;
 
-    /// <summary>The shadow root (arena index) whose tree owns the style sheet this rule came from, -1 for the document tree, or <see cref="EveryTree"/>.</summary>
+    /// <summary>
+    /// The number of the shadow tree that owns the style sheet this rule came from (<see cref="RuleDatabase.TreeRoots"/>), -1 for the document tree, or
+    /// <see cref="EveryTree"/>. A tree keeps its number while it is there, so a rule does not change when trees come and go around it.
+    /// </summary>
     public int ScopeRoot = -1;
 
-    /// <summary>
-    /// The rank of the rule's tree in shadow-including tree order (the document is 0): CSS Cascade 5 §6.1 "context". Of two normal declarations the one
-    /// from the earlier tree wins; of two important ones, the later.
-    /// </summary>
-    public int ContextRank;
     public DeclarationValidator? Validator;
 
     /// <summary>

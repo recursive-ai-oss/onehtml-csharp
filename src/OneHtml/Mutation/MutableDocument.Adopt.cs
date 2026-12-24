@@ -141,6 +141,13 @@ public sealed partial class MutableDocument
             {
                 (int sn, int dn, bool withChildren) = stack.Pop();
                 pairs?.Add((sn, dn));
+
+                // Adoption moves the node, so a mark on it goes along: dropping it would apply a refused attribute before the host has looked again.
+                // A copy (importNode, a cloned document) starts without it.
+                if (!clonableOnly)
+                {
+                    _flags[dn] |= (ushort)(src._flags[sn] & F.StyleAttributeIgnored);
+                }
                 if (src._kind[sn] == (byte)NodeKind.Element && src.AuxOf(sn) >= 0 && AuxOf(dn) >= 0)
                 {
                     stack.Push((src._aux[sn], _aux[dn], withChildren));

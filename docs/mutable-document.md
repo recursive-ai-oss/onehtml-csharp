@@ -430,6 +430,7 @@ None. A source-less snapshot serializes through the plain serialization as `Writ
 - Snapshot nodes have no source; the quote style of attributes is double. A template's content follows the template in snapshot order.
 - `InteractionContexts` is in `RecursiveAI.OneHtml.Mutation`; `RebaseResult` is in `RecursiveAI.OneHtml.Css`. `RestyleResult.ClearedContexts` is set by every restyle (also `WithContext`).
 - `AccessibilityTree.Update(DocumentCommit, RestyleResult)` returns the same tree for an empty commit, and throws `ArgumentException` when the commit does not lead from the tree's document. The `Update(DocumentChanges, from, to, restyle)` overload accepts any pair of snapshots with their merged changes; approximate changes make every surviving element count as changed.
+- What a flush allocates. A snapshot's columns are numbered in document order, so a change that adds or removes nodes writes them anew (about 50 bytes a node and 13 an attribute, and 12 a node for the identity of each); columns that are the same in every snapshot (source places) are shared, and a change of values copies only the columns it writes. Tables that styles keep by node (computed styles, depths, matched rules, parsed style attributes, form state) are held in pieces of 256 nodes: a piece is made when it is first written, `Rebase` takes over the pieces of the styles before that hold the same values, and a shared piece is copied before either writes to it. Old snapshots and styles are never written to. Content inserted before other nodes shifts their indices, so the pieces after it are made anew.
 - `DocumentStyles.RestyleCore` now checks the parent of a node that keeps its index but moves (found while building the seeded restyle).
 
 **Measured costs** (indicative; AMD Ryzen 9 7950X3D, 32 logical cores, load under 1 during the runs, .NET SDK 10.0.403, in-process BenchmarkDotNet, one invocation per iteration with a fresh document, 15 iterations, Release). Page: a `ul` of rows, each `li.item > a > text`, with a stylesheet of nth-child, last-child, adjacent-sibling, descendant, `:hover`, `:focus-visible`, `:empty` and `:has()` rules. 1,000 rows are about 3,000 nodes. Times are means for k = 1 / k = 100 edits of a kind spread over the list.
@@ -519,3 +520,29 @@ Before this, `:popover-open`, `:modal`, `:user-valid` and `:user-invalid` parsed
 - Setting `Checked` on an element that is neither `input` nor `option` throws `ArgumentException`; reading gives `false`.
 - User-valid and user-invalid never match a `form` or `fieldset`.
 
+## 16. Ignoring a style attribute
+
+Content Security Policy can forbid inline `style` attributes (`style-src-attr`, CSP 3 section 6.1). Whether one is forbidden is the host's
+decision, made for each element; the library reads no policy and only carries the decision out.
+
+`MutableDocument.SetStyleAttributeIgnored(element, ignored)` marks an element, `IsStyleAttributeIgnored(element)` and, on snapshots,
+`Node.IsStyleAttributeIgnored` read the mark.
+
+- **What it changes.** The cascade takes no declaration from the attribute: normal, `!important` and custom properties. So computed styles,
+  `WithContext`, restyles, the accessibility tree and the checker (whose text spacing rule reads the attribute itself) behave as if the element had no
+  `style` attribute. Presentational hints (`width`, `bgcolor`) and style sheets apply as before.
+- **What it does not change.** The attribute itself: `getAttribute`, attribute selectors (`[style]`, `:has([style])`), `attr(style)`,
+  serialization, and edits through `SetStyleProperty` read and write it as before.
+- **Commits.** A change of the mark is part of the transaction. It is listed in `DocumentChanges.StyleAttributeIgnoredChanged` (not in `Attributes`),
+  sets `StyleImpact.Attributes`, and a restyle from the changes recomputes that element and what inherits from it. Setting the value the element
+  has already does nothing. No mutation record is made and no hook runs. A consumer that replays changes onto another tree has to read this list
+  and call `SetStyleAttributeIgnored` there.
+- **Lifetime.** The mark stays until it is cleared: when the attribute changes, or is removed and set again; when the element moves, or is removed
+  and put back; and when it is adopted into another document. Adoption moves the same element, and dropping the mark would apply a refused
+  attribute before the host had looked at it again. Copies start without it (`cloneNode`, `importNode`, `Import`, `CloneDocument`, the copies a
+  `select` puts into `selectedcontent`), so the host decides again when they are inserted; so does a `Document` parsed from the markup, and a
+  `MutableDocument` made from a snapshot.
+- **When to mark.** Markup the parser or `innerHTML` inserts carries its attribute from the start, so mark before the styles of that commit are
+  read: in the same transaction, or in a commit that precedes the restyle.
+- **Cost.** One flag bit of the node: no memory for unmarked pages and no work for elements without a `style` attribute. A commit that changes a mark
+  builds its snapshot whole rather than from the one before.

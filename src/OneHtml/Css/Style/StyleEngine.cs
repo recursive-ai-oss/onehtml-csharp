@@ -94,7 +94,7 @@ internal sealed class CascadeScratch
     /// <summary>The answers of container conditions already evaluated for the element being cascaded.</summary>
     public readonly Dictionary<ContainerCondition, bool> CondMemo = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The rank of the tree the element being cascaded is in (see <see cref="StyleRule.ContextRank"/>); element-attached declarations belong to it.</summary>
+    /// <summary>The rank of the tree the element being cascaded is in (see <see cref="RuleDatabase.ContextRanks"/>); element-attached declarations belong to it.</summary>
     public int ElCtx;
 
     /// <summary>Candidates and matches of the shadow-scoped passes (<c>:host</c>, <c>::slotted()</c>, <c>::part()</c>).</summary>
@@ -357,13 +357,13 @@ internal sealed partial class StyleEngine
 
     private sealed class InlineRules(int count)
     {
-        public readonly StyleRule?[] Hints = new StyleRule?[count];
-        public readonly StyleRule?[] Styles = new StyleRule?[count];
+        public readonly NodeSlots<StyleRule?> Hints = new(count);
+        public readonly NodeSlots<StyleRule?> Styles = new(count);
 
         /// <summary>Bit 1: the hints of the element are done; bit 2: its style attribute is.</summary>
-        public readonly int[] State = new int[count];
+        public readonly NodeSlots<int> State = new(count);
 
-        /// <summary>Where the rule database's shadow trees are in this document; null when their keys are its root indices. Set before the document is styled.</summary>
+        /// <summary>Where the rule database's shadow trees are in this document, when it is not the one that was gathered. Set before the document is styled.</summary>
         public TreeFrame? Frame;
     }
 
@@ -625,7 +625,7 @@ internal sealed partial class StyleEngine
     // ---- matching ----
 
     /// <summary>Appends the rules whose selectors match the element (each once, with its highest matching specificity) to <paramref name="s"/>.</summary>
-    private void MatchRules(Node el, SelectorMatchOptions? options, CascadeScratch s, RuleSel[]?[]? staticMatches)
+    private void MatchRules(Node el, SelectorMatchOptions? options, CascadeScratch s, NodeSlots<RuleSel[]?>? staticMatches)
     {
         s.Buckets.Clear();
         s.Matched.Clear();
@@ -694,17 +694,9 @@ internal sealed partial class StyleEngine
         {
             s.Extra.Clear();
             s.Extra.AddRange(hostRules);
-            SelectorBulkCache? bulk = options?.BulkCache;
-            if (bulk is not null)
+            using (var lease = new MatchLease(options))
             {
-                lock (bulk)
-                {
-                    SelectorMatcher.FilterMatching(el, s.Extra, options, s.Matched);
-                }
-            }
-            else
-            {
-                SelectorMatcher.FilterMatching(el, s.Extra, options, s.Matched);
+                SelectorMatcher.FilterMatching(el, s.Extra, lease.Options, s.Matched);
             }
         }
 
@@ -763,17 +755,9 @@ internal sealed partial class StyleEngine
         CascadeScratch s = GetScratch();
         s.Matched.Clear();
         s.Candidates.Clear();
-        SelectorBulkCache? bulk = options?.BulkCache;
-        if (bulk is not null)
+        using (var lease = new MatchLease(options))
         {
-            lock (bulk)
-            {
-                ScopedPasses(el, options, s, pseudo);
-            }
-        }
-        else
-        {
-            ScopedPasses(el, options, s, pseudo);
+            ScopedPasses(el, lease.Options, s, pseudo);
         }
 
         foreach (RuleSel m in s.Matched)
@@ -842,23 +826,14 @@ internal sealed partial class StyleEngine
 
     private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s, bool skipDynamic = false)
     {
-        if (options?.BulkCache is { } bulk)
-        {
-            lock (bulk)
-            {
-                SelectorMatcher.FilterMatching(el, s.Buckets, options, s.Matched, skipDynamic);
-            }
-        }
-        else
-        {
-            SelectorMatcher.FilterMatching(el, s.Buckets, options, s.Matched, skipDynamic);
-        }
+        using var lease = new MatchLease(options);
+        SelectorMatcher.FilterMatching(el, s.Buckets, lease.Options, s.Matched, skipDynamic);
     }
 
     // The rules that do not read an interaction state match an element the same way under every state of the document, so their
     // matches are found once per element and kept; only the rules that do read state are matched again. This is what makes
     // re-cascading an element after a state change cheap on pages with thousands of rules.
-    private void MatchRulesSplit(Node el, SelectorMatchOptions? options, CascadeScratch s, RuleSel[]?[] staticMatches)
+    private void MatchRulesSplit(Node el, SelectorMatchOptions? options, CascadeScratch s, NodeSlots<RuleSel[]?> staticMatches)
     {
         RuleSel[]? kept = staticMatches[el.Index];
         if (kept is null)
@@ -891,17 +866,8 @@ internal sealed partial class StyleEngine
             return;
         }
 
-        if (options?.BulkCache is { } bulk)
-        {
-            lock (bulk)
-            {
-                Filter(el, candidates, options, matched, pseudo);
-            }
-        }
-        else
-        {
-            Filter(el, candidates, options, matched, pseudo);
-        }
+        using var lease = new MatchLease(options);
+        Filter(el, candidates, lease.Options, matched, pseudo);
     }
 
     // A pseudo-element selector matches when everything before the pseudo-element matches the originating element.
@@ -950,7 +916,7 @@ internal sealed partial class StyleEngine
 
         // Context sits between the origin and importance tier and the element-attached flag (Cascade 5 §6.1). For a normal declaration the earlier
         // tree wins, so its rank is stored inverted; for an important one the later tree wins.
-        int ctx = Math.Min(r.Kind == DeclarationKind.Sheet ? r.ContextRank : elCtx, MaxContext);
+        int ctx = Math.Min(r.Kind == DeclarationKind.Sheet ? Db.RankOfTree(r.ScopeRoot) : elCtx, MaxContext);
         long ctxKey = important ? ctx : MaxContext - ctx;
         return ((long)tier << Cand.TierShift) | (ctxKey << 34) | (styleFlag << 33) | (uint)layerKey;
     }
@@ -1067,8 +1033,8 @@ internal sealed partial class StyleEngine
         return t;
     }
 
-    /// <summary>Where the database's shadow trees are in <paramref name="doc"/>; null when their keys are its root indices.</summary>
-    public TreeFrame? FrameOf(Document doc) => doc.Shadow.HasRoots ? InlineFor(doc).Frame : null;
+    /// <summary>Where the database's shadow trees are in <paramref name="doc"/>; null when it has none.</summary>
+    public TreeFrame? FrameOf(Document doc) => doc.Shadow.HasRoots ? InlineFor(doc).Frame ?? Db.Frame : null;
 
     public void SetFrame(Document doc, TreeFrame? frame)
     {
@@ -1085,10 +1051,10 @@ internal sealed partial class StyleEngine
     {
         InlineRules t = InlineFor(el.Document!);
         int i = el.Index;
-        if ((Volatile.Read(ref t.State[i]) & 1) == 0)
+        if ((Volatile.Read(ref t.State.Slot(i)) & 1) == 0)
         {
             t.Hints[i] = PresentationalHints.For(el) is { } hints ? InlineRule(hints, DeclarationKind.PresentationalHint, el.Namespace == ElementNamespace.Svg) : null;
-            Interlocked.Or(ref t.State[i], 1);
+            Interlocked.Or(ref t.State.Slot(i), 1);
         }
 
         return t.Hints[i];
@@ -1101,10 +1067,10 @@ internal sealed partial class StyleEngine
     {
         InlineRules t = InlineFor(el.Document!);
         int i = el.Index;
-        if ((Volatile.Read(ref t.State[i]) & 2) == 0)
+        if ((Volatile.Read(ref t.State.Slot(i)) & 2) == 0)
         {
-            t.Styles[i] = el.GetAttribute("style") is { Length: > 0 } text ? InlineRule(text, DeclarationKind.InlineStyle) : null;
-            Interlocked.Or(ref t.State[i], 2);
+            t.Styles[i] = el.GetAttribute("style") is { Length: > 0 } text && !el.IsStyleAttributeIgnored ? InlineRule(text, DeclarationKind.InlineStyle) : null;
+            Interlocked.Or(ref t.State.Slot(i), 2);
         }
 
         return t.Styles[i];
@@ -1113,11 +1079,11 @@ internal sealed partial class StyleEngine
     // ---- the cascade for one element ----
 
     /// <summary>Computes (or finds the shared) style of an element, given its parent element's style.</summary>
-    public ComputedStyle Compute(Node el, ComputedStyle? parent, SelectorMatchOptions? options, RuleSel[]?[]? staticMatches = null, List<(StyleValue Value, bool Transition)>? overrides = null) =>
+    public ComputedStyle Compute(Node el, ComputedStyle? parent, SelectorMatchOptions? options, NodeSlots<RuleSel[]?>? staticMatches = null, List<(StyleValue Value, bool Transition)>? overrides = null) =>
         CascadeElement(el, parent, options, staticMatches, overrides, -1);
 
     // knownMode is the element's writing mode when a first pass had to work it out from var(), else -1.
-    private ComputedStyle CascadeElement(Node el, ComputedStyle? parent, SelectorMatchOptions? options, RuleSel[]?[]? staticMatches, List<(StyleValue Value, bool Transition)>? overrides, int knownMode)
+    private ComputedStyle CascadeElement(Node el, ComputedStyle? parent, SelectorMatchOptions? options, NodeSlots<RuleSel[]?>? staticMatches, List<(StyleValue Value, bool Transition)>? overrides, int knownMode)
     {
         CascadeScratch s = GetScratch();
         if (++s.Epoch == int.MaxValue)
@@ -1343,17 +1309,9 @@ internal sealed partial class StyleEngine
 
         s.ElCtx = ContextOf(el);
 
-        SelectorBulkCache? bulk = options?.BulkCache;
-        if (bulk is not null)
+        using (var lease = new MatchLease(options))
         {
-            lock (bulk)
-            {
-                SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
-            }
-        }
-        else
-        {
-            SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
+            SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, lease.Options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
         }
 
         if (scopedPseudo)
@@ -2349,12 +2307,12 @@ internal sealed partial class StyleEngine
 
         if (rule.Kind == DeclarationKind.Sheet)
         {
-            return rule.ScopeRoot >= 0 ? Db.TreeIds.GetValueOrDefault(rule.ScopeRoot, -1) : -1;
+            return rule.ScopeRoot >= 0 ? rule.ScopeRoot : -1;
         }
 
         Arena a = el.Document!.Arena;
         int r = Node.RootIndex(a, el.Index);
-        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? Db.TreeIds.GetValueOrDefault(KeyOf(el.Document!, r), -1) : -1;
+        return a.Kind[r] == (byte)NodeKind.ShadowRoot ? KeyOf(el.Document!, r) : -1;
     }
 
     private static int KeyHash(ComputedStyle? parent, ReadOnlySpan<int> ids, ReadOnlySpan<StyleValue> vals, int customHash)

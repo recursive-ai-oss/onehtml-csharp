@@ -25,6 +25,7 @@ public sealed partial class MutableDocument
 
         if (ch.IsApproximate || ch.Moved.Count != 0 || ch.Inserted.Count + ch.Removed.Count != 1 || ch.Attributes.Count != 0 || ch.Classes.Count != 0 || ch.InlineStyles.Count != 0
             || ch.Text.Count != 0 || ch.SlotsChanged.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.CustomElementsChanged.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
+            || ch.StyleAttributeIgnoredChanged.Count != 0
             || _rootCount != 0 || !LiveSerializable() || (_manualLists is not null && _manualLists.Count != 0))
         {
             return null;
@@ -277,6 +278,7 @@ public sealed partial class MutableDocument
         // Columns that hold the same value for every node of a snapshot of a working document (no source map) are shared between snapshots.
         int[] minusOnes = MinusOnes(newCount);
         int[] zeros = Zeros(newAttr);
+        bool noAux = !old.Aux.AsSpan(0, oldCount).ContainsAnyExcept(-1);
         var a2 = new Arena
         {
             Count = newCount,
@@ -298,7 +300,7 @@ public sealed partial class MutableDocument
             Last = Gap(old.Last, p, kr, ki, oldCount, newCount),
             Next = Gap(old.Next, p, kr, ki, oldCount, newCount),
             Prev = Gap(old.Prev, p, kr, ki, oldCount, newCount),
-            Aux = Gap(old.Aux, p, kr, ki, oldCount, newCount),
+            Aux = noAux ? minusOnes : Gap(old.Aux, p, kr, ki, oldCount, newCount),
             AName = Gap(old.AName, q, ar, ai, old.AttrTotal, newAttr),
             AFlags = Gap(old.AFlags, q, ar, ai, old.AttrTotal, newAttr),
             ANameStart = zeros,
@@ -323,7 +325,11 @@ public sealed partial class MutableDocument
             a2.Last[i] = OldToNew(a2.Last[i]);
             a2.Next[i] = OldToNew(a2.Next[i]);
             a2.Prev[i] = OldToNew(a2.Prev[i]);
-            a2.Aux[i] = OldToNew(a2.Aux[i]);
+            if (!noAux)
+            {
+                a2.Aux[i] = OldToNew(a2.Aux[i]);
+            }
+
             if (i >= p + ki && a2.Kind[i] == (byte)NodeKind.Element)
             {
                 a2.AttrStart[i] += attrShift;
@@ -366,12 +372,16 @@ public sealed partial class MutableDocument
                 a2.Last[i] = Ix(idx, _last[s]);
                 a2.Next[i] = Ix(idx, _next[s]);
                 a2.Prev[i] = Ix(idx, _prev[s]);
-                a2.Aux[i] = -1;
+                if (!noAux)
+                {
+                    a2.Aux[i] = -1;
+                }
+
                 a2.DataOff[i] = 0;
                 a2.DataLen[i] = 0;
                 a2.AttrStart[i] = 0;
                 a2.AttrCount[i] = 0;
-                ushort flags = F.Synthesized;
+                var flags = (ushort)(F.Synthesized | (_flags[s] & F.StyleAttributeIgnored));
                 if ((_flags[s] & FIntegration) != 0)
                 {
                     flags |= F.IntegrationPoint;

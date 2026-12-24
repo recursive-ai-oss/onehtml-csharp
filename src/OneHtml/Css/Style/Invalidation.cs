@@ -31,11 +31,15 @@ internal enum FeatureKind : byte
 /// right to left, so this follows the combinators to the right of the compound that reads the feature). Taken in this order:
 /// <see cref="Up"/> (for a feature read inside <c>:has()</c>: the element and its ancestors, and with 2 also the earlier
 /// siblings of each), then <see cref="Side"/> (1 the next sibling, 2 the later ones, 3 all of them), then <see cref="Down"/>
-/// (1 the children, 2 the whole subtree). All zero is the element itself. <see cref="Cross"/> (a selector with a host form,
+/// (1 the children, 2 the whole subtree). All zero is the element itself.
+/// A feature read inside <c>:has()</c> may say more about the anchor, the element that holds the <c>:has()</c>: <see cref="Depth"/> is how
+/// many levels above the element it is when only child combinators lie between (0 when any), and <see cref="Anchor"/> is an id (<c>#x</c>),
+/// a class (<c>.x</c>) or a type name that the anchor's compound requires, or null.
+/// <see cref="Cross"/> (a selector with a host form,
 /// <c>::slotted()</c> or <c>::part()</c>) takes, after <see cref="Side"/>, everything inside each element reached, its shadow trees
 /// and what is slotted there included.
 /// </summary>
-internal readonly record struct Reach(byte Up, byte Side, byte Down, bool Cross = false)
+internal readonly record struct Reach(byte Up, byte Side, byte Down, byte Depth = 0, string? Anchor = null, bool Cross = false)
 {
     /// <summary>Any element of the document.</summary>
     public static readonly Reach Everything = new(3, 0, 0);
@@ -158,6 +162,7 @@ internal sealed class InvalidationMap
     // The features one half of the map lists the selectors of a rule under.
     private IEnumerable<(RuleSel Selector, bool Pseudo, FeatureKind Kind, string Name, Reach Reach)> Features(StyleRule rule, bool names, List<ReachStep> steps)
     {
+        _db.RulesMapped++;
         SelectorList list = rule.Selectors!;
         if (!names && (list.Dependencies & TreeDeps) == 0)
         {
@@ -191,17 +196,30 @@ internal sealed class InvalidationMap
         }
     }
 
+    /// <summary>The map of a database that holds the same rules as this one's: the same lists, which neither changes.</summary>
+    public InvalidationMap For(RuleDatabase db)
+    {
+        lock (_found)
+        {
+            return new InvalidationMap(db) { _names = _names ??= Build(names: true), _tree = _tree ??= Build(names: false) };
+        }
+    }
+
     /// <summary>
     /// The map of a database that differs from this one's by the leaving and coming rules: the halves built here are copied and
     /// changed where those rules are listed, so that the next change of a class does not read every rule again.
     /// </summary>
-    public InvalidationMap Derive(RuleDatabase db, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming)
+    public InvalidationMap Derive(RuleDatabase db, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming, Dictionary<StyleRule, StyleRule> replaced)
     {
         var derived = new InvalidationMap(db);
         lock (_found)
         {
-            derived._names = _names is null ? null : derived.Changed(_names, true, leaving, coming);
-            derived._tree = _tree is null ? null : derived.Changed(_tree, false, leaving, coming);
+            // A restyle reads the earlier map after this one is made, so a half that is missing here would be built from every rule again
+            // after each change of the sheets. It is built now, once, and handed on from here.
+            _names ??= Build(names: true);
+            _tree ??= Build(names: false);
+            derived._names = derived.Changed(_names, true, leaving, coming, replaced);
+            derived._tree = derived.Changed(_tree, false, leaving, coming, replaced);
         }
 
         return derived;
@@ -209,7 +227,8 @@ internal sealed class InvalidationMap
 
     // The earlier map stays as it is: a list of entries, and an entry, is copied before it changes.
     private Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> Changed(
-        Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> from, bool names, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming)
+        Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> from, bool names, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming,
+        Dictionary<StyleRule, StyleRule> replaced)
     {
         var map = new Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>>(from);
         var lists = new HashSet<List<Invalidation>>();
@@ -259,6 +278,33 @@ internal sealed class InvalidationMap
                     if (e.Selectors.Count == 0)
                     {
                         emptied.Add((kind, name, pseudo));
+                    }
+                }
+            }
+        }
+
+        if (replaced.Count > 0)
+        {
+            var holding = new List<((FeatureKind Kind, string Name, bool Pseudo) Key, Reach Reach)>();
+            foreach (((FeatureKind Kind, string Name, bool Pseudo) key, List<Invalidation> l) in map)
+            {
+                foreach (Invalidation e in l)
+                {
+                    if (e.Selectors.Exists(x => replaced.ContainsKey(x.Rule)))
+                    {
+                        holding.Add((key, e.Reach));
+                    }
+                }
+            }
+
+            foreach (((FeatureKind Kind, string Name, bool Pseudo) key, Reach reach) in holding)
+            {
+                List<RuleSel> selectors = Own(key, reach).Selectors;
+                for (int i = 0; i < selectors.Count; i++)
+                {
+                    if (replaced.TryGetValue(selectors[i].Rule, out StyleRule? now))
+                    {
+                        selectors[i] = selectors[i] with { Rule = now };
                     }
                 }
             }
@@ -377,7 +423,7 @@ internal sealed class InvalidationMap
 
                 if (part.Kind == SimpleKind.Logical && part.Logical == LogicalKind.Has)
                 {
-                    WalkHas(part.Sub, steps, cross ? Reach.Host : fixedReach);
+                    WalkHas(part.Sub, steps, cross ? Reach.Host : fixedReach, AnchorOf(s.Compounds[i]));
                     continue;
                 }
 
@@ -393,7 +439,7 @@ internal sealed class InvalidationMap
     }
 
     // A feature read inside :has() belongs to an element below (or beside) the anchor, so the anchor is looked for upward first.
-    private void WalkHas(SelectorList relative, List<ReachStep> after, Reach? fixedReach)
+    private void WalkHas(SelectorList relative, List<ReachStep> after, Reach? fixedReach, string? anchor)
     {
         bool sideways = false;
         foreach (ComplexSelector rel in relative.Items)
@@ -405,7 +451,7 @@ internal sealed class InvalidationMap
             }
         }
 
-        Reach reach = fixedReach ?? Follow(new Reach(sideways ? (byte)2 : (byte)1, 0, 0), after);
+        Reach reach = fixedReach ?? Follow(new Reach(sideways ? (byte)2 : (byte)1, 0, 0, 0, anchor), after);
         _found.Add((FeatureKind.Has, string.Empty, reach));
 
         // A nested list with combinators of its own reads elements that need not be inside what the anchor reaches.
@@ -417,11 +463,16 @@ internal sealed class InvalidationMap
             foreach (ComplexSelector c in list.Items)
             {
                 bool wide = anywhere || (!ReferenceEquals(list, relative) && c.Compounds.Length > 1);
-                foreach (Compound k in c.Compounds)
+                // With only child combinators between, the anchor of a feature is a known number of levels up.
+                bool counted = fixedReach is null && !sideways && ReferenceEquals(list, relative) && c.Leading is Combinator.Child;
+                for (int i = 0; i < c.Compounds.Length; i++)
                 {
+                    Compound k = c.Compounds[i];
+                    counted &= i == 0 || (c.Combs[i - 1] == Combinator.Child && i < 255);
+                    Reach at = counted ? Follow(new Reach(1, 0, 0, (byte)(i + 1), anchor), after) : reach;
                     foreach (Simple part in k.Parts)
                     {
-                        Add(part, wide ? Reach.Everything : reach);
+                        Add(part, wide ? Reach.Everything : at);
                         if (part.Sub is not null)
                         {
                             // Positions counted "of S" shift for the siblings of what changed, which may lie outside the anchor's reach.
@@ -431,6 +482,30 @@ internal sealed class InvalidationMap
                 }
             }
         }
+    }
+
+    // What the element that holds a :has() must be for its compound to match: its id, else a class, else its type.
+    private static string? AnchorOf(Compound k)
+    {
+        string? found = null;
+        foreach (Simple s in k.Parts)
+        {
+            if (s.Kind == SimpleKind.Id)
+            {
+                return "#" + s.Name;
+            }
+
+            if (s.Kind == SimpleKind.Class)
+            {
+                found = "." + s.Name;
+            }
+            else if (s.Kind == SimpleKind.Type && s.Name != "*")
+            {
+                found ??= s.Name;
+            }
+        }
+
+        return found;
     }
 
     private void Add(Simple s, Reach reach)
@@ -584,7 +659,11 @@ internal sealed class InvalidationPlan
 
         if (reach.Up != 0)
         {
-            from = Anchors(a, from, reach.Up == 2);
+            from = Anchors(a, from, reach.Up == 2, reach.Depth);
+            if (reach.Anchor is { } anchor)
+            {
+                from.RemoveAll(i => !CanBeAnchor(new Node(doc, i), anchor));
+            }
         }
 
         if (reach.Side != 0)
@@ -648,8 +727,34 @@ internal sealed class InvalidationPlan
         return result;
     }
 
-    // Each element and its ancestors, with their earlier siblings when asked.
-    private static List<int> Anchors(Arena a, List<int> from, bool sideways)
+    // Ids and classes without regard to case covers quirks mode, where they match so.
+    private static bool CanBeAnchor(Node e, string anchor)
+    {
+        if (anchor[0] == '#')
+        {
+            return e.GetAttribute("id") is { } id && id.AsSpan().Equals(anchor.AsSpan(1), StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (anchor[0] != '.')
+        {
+            return e.LocalName.Equals(anchor, StringComparison.OrdinalIgnoreCase);
+        }
+
+        ReadOnlySpan<char> classes = e.GetAttribute("class");
+        ReadOnlySpan<char> name = anchor.AsSpan(1);
+        foreach (Range r in classes.SplitAny(" \t\n\r\f"))
+        {
+            if (classes[r].Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Each element and its ancestors, with their earlier siblings when asked; with a depth, the one ancestor that many levels up.
+    private static List<int> Anchors(Arena a, List<int> from, bool sideways, int depth)
     {
         var result = new List<int>();
         var found = new HashSet<int>();
@@ -664,6 +769,22 @@ internal sealed class InvalidationPlan
 
         foreach (int o in from)
         {
+            if (depth > 0)
+            {
+                int up = o;
+                for (int i = 0; i < depth && up >= 0; i++)
+                {
+                    up = a.Parent[up];
+                }
+
+                if (up >= 0)
+                {
+                    Take(up);
+                }
+
+                continue;
+            }
+
             for (int cur = o; cur >= 0; cur = a.Parent[cur])
             {
                 Take(cur);

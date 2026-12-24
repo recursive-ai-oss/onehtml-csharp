@@ -37,4 +37,22 @@ public class LongValueTests
 
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1_000_000);
     }
+
+    [Fact(Timeout = 60_000)]
+    public async System.Threading.Tasks.Task A_long_declaration_of_a_registered_property_is_not_read_again_for_each_element()
+    {
+        await System.Threading.Tasks.Task.Run(
+            () =>
+            {
+                string value = string.Concat(Enumerable.Repeat("1px,", 100_000)) + "1px";
+                string css = "<style>@property --p{syntax:'<length>#';inherits:false;initial-value:1px}b{--p:" + value + "}</style>";
+                Document d = Document.Parse(css + string.Concat(Enumerable.Repeat("<b></b>", 40_000)));
+                DocumentStyles s = DocumentStyles.Create(d);
+                foreach (Node b in d.DocumentElement.QuerySelectorAll("b"))
+                {
+                    s.GetStyle(b);
+                }
+            },
+            TestContext.Current.CancellationToken);
+    }
 }

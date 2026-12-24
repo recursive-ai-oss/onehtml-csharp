@@ -32,6 +32,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A long declaration of a registered custom property (`@property`) is checked once, not once for every element it applies to.
 - Reading a long computed value (a list of hundreds of backgrounds or animations, a long `calc()`) from every element that shares a style
   writes it out once, not once per element.
 - Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their

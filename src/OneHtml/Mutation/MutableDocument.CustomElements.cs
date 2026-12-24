@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Selectors;
 
@@ -590,9 +591,13 @@ public sealed partial class MutableDocument
         }
     }
 
+    // Each level of nesting is a stack frame of the host's callback and of this library, and the limit allows more of them than
+    // a small thread stack holds. Running out ends as the same limit, before it ends the process.
+    private static bool CeStackShort(int depth) => depth >= 16 && !RuntimeHelpers.TryEnsureSufficientExecutionStack();
+
     private void CeEnterDepth()
     {
-        if (_ceDepth >= _opt.MaxCustomElementNesting)
+        if (_ceDepth >= _opt.MaxCustomElementNesting || CeStackShort(_ceDepth))
         {
             throw new DomException(DomExceptionKind.LimitExceeded, "MaxCustomElementNesting (" + _opt.MaxCustomElementNesting + ") would be exceeded.");
         }
@@ -1294,7 +1299,7 @@ public sealed partial class MutableDocument
     internal void CePush()
     {
         _ceStack ??= [];
-        if (_ceStack.Count >= _opt.MaxCustomElementNesting)
+        if (_ceStack.Count >= _opt.MaxCustomElementNesting || CeStackShort(_ceStack.Count))
         {
             throw new DomException(DomExceptionKind.LimitExceeded, "MaxCustomElementNesting (" + _opt.MaxCustomElementNesting + ") would be exceeded.");
         }

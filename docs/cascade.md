@@ -645,7 +645,9 @@ root therefore costs far less than a full cascade, although every element below 
 
 **Only custom properties.** `RestyleResult.CustomPropertiesOnly` names those of `RestyledElements` whose old and new styles differ
 at most in custom properties: every other property has the same computed value and was specified the same way (`GetSpecified`,
-`IsDeclared`, `IsExplicitInherit`). Where a value was declared (`GetSource`) is not compared. A renderer can keep what it made
+`IsDeclared`, `IsExplicitInherit`). That includes an element in which nothing differs at all and that has a new style object only
+because its parent has one: a `border-top` set on `body` restyles everything below it and lists all of it but `body`, unless an
+element takes the border with `inherit`. Where a value was declared (`GetSource`) is not compared. A renderer can keep what it made
 from a listed element's standard properties. It still has to:
 
 - take the element's new style object from `Styles` where it keeps one, since the old one answers the old custom properties;
@@ -662,8 +664,10 @@ ordinary property reads it, and a changed registration recomputes everything.
 
 The list is never wrong but may be incomplete. It is empty when the sheets were gathered again, with an `@container` rule that
 asks a `style()` query or compares a size with a function, and it leaves out new elements, elements that use container units,
-and every element below one that is restyled and not listed. It is made while restyling: an element is looked at only when its
-custom properties are new, so a change that reaches no custom property costs nothing more.
+and everything below an element whose inherited properties, writing mode or declared `color`, `font-size` or `font-weight`
+changed. An element that takes a changed value of an ancestor with `inherit` is not listed; what is below it is, where it takes
+nothing that changed. The list is made while restyling: an element is looked at only when its custom properties or its parent's
+style object are new, so a restyle that replaces no parent's style costs nothing more.
 
 **Changed rules.** Two rules are the same rule when they have the same origin, layer, `@container` conditions, `@namespace`
 declarations, selector text and declarations as written. The rules that stayed are a longest common subsequence of the old and

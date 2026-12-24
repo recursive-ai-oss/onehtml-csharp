@@ -861,8 +861,9 @@ public sealed partial class ComputedStyle
     }
 
     // Whether an element that had this style and now has <c>other</c> reads alike in everything but custom properties. The caller has established
-    // that the two parent styles do: an em, a percentage or currentcolor then resolves alike too, and so does everything only inherited. That leaves
-    // what the element declares to compare, not every property.
+    // that the two parent styles pass down the same (PassesDownTheSame, all the way up):
+    // an em, a percentage or currentcolor then resolves alike too, and so does everything only inherited. That leaves what the element declares to
+    // compare, not every property.
     internal bool DiffersAtMostInCustomProperties(ComputedStyle other)
     {
         // A value in container units is computed for one element, under containers this does not look at.
@@ -892,6 +893,33 @@ public sealed partial class ComputedStyle
         }
 
         return SameInheritedSlot(other, PropertyIds.InheritedSlot[PropertyIds.BorderSpacing]);
+    }
+
+    // Whether a child of an element that had this style and now has <c>other</c>, below parent styles that pass down the same, gets the same from it
+    // apart from custom properties: what it inherits, how its logical properties map, and what its em, lh, bolder and currentcolor resolve against.
+    // What it takes with an explicit inherit is a value of its own, which is compared with that.
+    internal bool PassesDownTheSame(ComputedStyle other)
+    {
+        // Which of color, font-size and font-weight were declared says whether the typed value is read here or taken from above.
+        if (_mode != other._mode || _declared != other._declared || UsesContainerUnits || other.UsesContainerUnits)
+        {
+            return false;
+        }
+
+        if (ReferenceEquals(_inherited, other._inherited))
+        {
+            return true;
+        }
+
+        for (int slot = 0; slot < _inherited.Length; slot++)
+        {
+            if (!SameInheritedSlot(other, slot))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // A var() that stops resolving can leave the same text, inherited from a parent at the initial value: nothing specifies that.

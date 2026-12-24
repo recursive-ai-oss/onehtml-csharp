@@ -1652,6 +1652,18 @@ public sealed partial class DocumentStyles
             }
         }
 
+        // HTML 15.3.1: the hint of every link reads an attribute of the body element, so a change of it is a change of theirs.
+        if (!string.Equals(PresentationalHints.BodyLinkColor(_doc), PresentationalHints.BodyLinkColor(newDocument), StringComparison.Ordinal))
+        {
+            foreach (Node e in AllElements(newDocument))
+            {
+                if (e.LocalName is "a" or "area")
+                {
+                    affected.Add(e.Index);
+                }
+            }
+        }
+
         view._match.TreeMap = newRulesMap;
         view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null);
         var changed = new List<int>(view._overlay!.Keys);

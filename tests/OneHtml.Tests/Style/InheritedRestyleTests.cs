@@ -72,6 +72,42 @@ public class InheritedRestyleTests
         AssertFresh(doc, commit.Snapshot, styles, options);
     }
 
+    [Theory]
+    [InlineData("blue", "red")]
+    [InlineData("blue", null)]
+    [InlineData(null, "red")]
+    public void A_change_of_the_body_link_colour_reaches_the_links(string? before, string? after)
+    {
+        var doc = MutableDocument.Parse("<!doctype html><body" + (before is null ? string.Empty : " link=" + before)
+            + "><div><a href=#>k<b>x</b></a><a>n</a><map><area href=#></map></div><div id=host><template shadowrootmode=open><a href=#>s</a></template></div>");
+        WorkingSnapshot snapshot = doc.Commit().Snapshot;
+        var options = new StyleSourceOptions();
+        DocumentStyles styles = DocumentStyles.Create(snapshot.Document, null, doc.CreateStyleSourceOptions(snapshot, options));
+        styles.ComputeAll();
+        LiveDocumentStyles live = LiveDocumentStyles.Create(styles);
+
+        MutableNode body = doc.DocumentElement.LastChild;
+        if (after is null)
+        {
+            body.RemoveAttribute("link");
+        }
+        else
+        {
+            body.SetAttribute("link", after);
+        }
+
+        DocumentCommit commit = doc.Commit();
+        RestyleResult result = styles.Restyle(commit);
+        live = LiveDocumentStyles.Rebase(live, result, snapshot, commit.Snapshot).Styles;
+        AssertFresh(doc, commit.Snapshot, result.Styles, options);
+
+        DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document, null, doc.CreateStyleSourceOptions(commit.Snapshot, options));
+        foreach (Node e in DocumentStyles.AllElements(commit.Snapshot.Document))
+        {
+            Assert.Equal(fresh.GetStyle(e).GetComputedValue("color"), live.GetStyle(e).GetComputedValue("color"));
+        }
+    }
+
     private static void AssertFresh(MutableDocument doc, WorkingSnapshot snapshot, DocumentStyles styles, StyleSourceOptions options)
     {
         DocumentStyles fresh = DocumentStyles.Create(snapshot.Document, null, doc.CreateStyleSourceOptions(snapshot, options));

@@ -262,7 +262,9 @@ public sealed partial class ComputedStyle
         return WithContainer(Basis.BaseLength with
         {
             FontSize = fontSizePx,
-            RootFontSize = ReferenceEquals(root, this) ? 16 : root.FontSizePx,
+            // On the root element too, rem is its own computed size; only its font-size reads the initial value (CSS Values 4 section 6.1.1),
+            // and that is worked out in FontSizePx.
+            RootFontSize = ReferenceEquals(root, this) ? fontSizePx : root.FontSizePx,
             VerticalWritingMode = (_mode >> 1) != 0,
         });
     }

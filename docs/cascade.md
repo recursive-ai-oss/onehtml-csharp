@@ -984,7 +984,8 @@ CSS Anchor Positioning 1 sections 3.2 and 4.1. The library has no layout, so it 
   The range comes from the value definition (`<length-percentage [0,∞]>`, `<time [0s,∞]>`) and, for the box-size and radius types the table spells by name,
   from the property. Relative lengths (font, line-height, viewport and container units) are made absolute before a function is simplified, so
   `calc(.75rem + .25rem)` is `16px` and `calc(50% + 1em)` under a 20px font is `calc(50% + 20px)` (CSS Values 4 section 10.10); this holds inside other values
-  too. A specified value (`SpecifiedValueText`) keeps its units. A percentage that cannot be resolved stays a `calc()` or a percentage, since it needs layout. A calculation that folds to one number is
+  too. A specified value (`SpecifiedValueText`) keeps its units. `rem` and the other root units are the root element's own computed font size
+  there too, except in its `font-size`, which reads the initial values. A percentage that cannot be resolved stays a `calc()` or a percentage, since it needs layout. A calculation that folds to one number is
   that number with its canonical unit, without the `calc()` wrapper (`animation-delay: calc(1s + 500ms)` is `1.5s`).
 - **Times and lists.** `animation-*` and `transition-*` lists are written with `, ` between items, and a duration or delay is in seconds (`-3140ms` is `-3.14s`).
   `animation-delay` is a list of times (the generated table files it as a shorthand of `-start` and `-end`); unset, or a `var()` that fails at computed-value time,

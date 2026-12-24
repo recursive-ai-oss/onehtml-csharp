@@ -35,6 +35,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside
   a percentage (`calc(50% + 1em)`), in registered `<length-percentage>` properties and in numbers made from lengths (`z-index: calc(sign(1em))`)
   kept relative units or their unsimplified text; their lengths are now absolute pixels.
+- On the root element, `rem`, `rex`, `rcap`, `rch`, `ric` and `rlh` outside `font-size` used a 16px font instead of the root's own: under
+  `html{font-size:62.5%; line-height:1.5rem}` the line height was `24px`, for the whole page where it is inherited, and is now `15px`.
 - A declaration that gives a length property a number without a unit (`width: 3`) in a standards document, or a value `width`, `height`,
   `margin-*` and the border widths do not have (`width: abc`), is dropped as browsers drop it; before, it was kept and replaced the
   declarations before it.

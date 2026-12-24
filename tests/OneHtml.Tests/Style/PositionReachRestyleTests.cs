@@ -68,6 +68,42 @@ public class PositionReachRestyleTests
         AssertFresh(document, commit.Snapshot, result.Styles);
     }
 
+    // An element that loses its slot keeps its own style here and loses the generated box the slot's tree gave it.
+    [Fact]
+    public void AnElementThatLosesItsSlotIsReportedForItsPseudoElements()
+    {
+        var document = MutableDocument.Parse("<!DOCTYPE html><body><div><template shadowrootmode=open><style>::slotted(*)::before{content:'a'}</style>"
+            + "<slot></slot></template><p>t</p></div>");
+        var snapshot = document.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(snapshot.Document, null, document.CreateStyleSourceOptions(snapshot));
+        styles.ComputeAll();
+        MutableNode host = document.DocumentElement.LastChild.FirstChild;
+        MutableNode slot = host.ShadowRoot.LastChild;
+        slot.Remove();
+        var commit = document.Commit();
+        RestyleResult result = styles.Restyle(commit);
+        Node p = result.Styles.Document.Root.DescendantElements.First(e => e.LocalName == "p");
+        Assert.Contains(p.Index, result.PseudoElementsMayDiffer!);
+        Assert.Null(result.Styles.GetPseudoStyle(p, PseudoElementKind.Before));
+    }
+
+    // A rule of a shadow tree that gives a slotted element a generated box can come and go with its style element.
+    [Fact]
+    public void ASlottedPseudoElementRuleThatGoesIsReported()
+    {
+        var document = MutableDocument.Parse("<!DOCTYPE html><body><div><template shadowrootmode=open><style>::slotted(*)::before{content:'a'}</style>"
+            + "<slot></slot></template><p>t</p></div>");
+        var snapshot = document.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(snapshot.Document, null, document.CreateStyleSourceOptions(snapshot));
+        styles.ComputeAll();
+        document.DocumentElement.LastChild.FirstChild.ShadowRoot.FirstChild.Remove();
+        var commit = document.Commit();
+        RestyleResult result = styles.Restyle(commit);
+        Node p = result.Styles.Document.Root.DescendantElements.First(e => e.LocalName == "p");
+        Assert.Contains(p.Index, result.PseudoElementsMayDiffer!);
+        Assert.Null(result.Styles.GetPseudoStyle(p, PseudoElementKind.Before));
+    }
+
     // HTML 4.10.15: only the first legend of a disabled fieldset keeps its controls enabled.
     [Fact]
     public void ALegendPutFirstTakesTheExemptionFromTheOneBefore()

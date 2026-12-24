@@ -47,6 +47,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A focus change no longer passes an element that a `blur` or `focusout` listener released to `EventHostHooks.FocusChanged`.
 - `writing-mode`, `direction` and `text-orientation` written with `var()` now decide how the element's own logical properties map.
 - A change of the `body` element's `link` attribute restyles the links, in restyled and in live styles.
+- A restyle now names an element that lost or changed its slot in `PseudoElementsMayDiffer`; one whose own style stayed the same was
+  left out, so a `::slotted()::before` box it lost could be kept. So was one whose `::slotted()` or `::part()` pseudo-element rules
+  came or went with a shadow tree's style sheet.
 - A rule of a shadow tree that reads the host's position, such as `:host(:first-child) p`, was not applied again when an element
   came or went beside the host.
 - An element that got a new parent through an edit restyled with `Restyle(EditResult)` could leave the rules of its new ancestors

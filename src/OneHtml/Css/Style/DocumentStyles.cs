@@ -1739,6 +1739,13 @@ public sealed partial class DocumentStyles
             }
 
             AddFlatParentChanges(newDocument, newToOld, affected);
+            if (pseudoAffected is not null)
+            {
+                // ::slotted()::before and the like follow the slot: an element can keep its own style and lose its pseudo-element's.
+                AddFlatParentChanges(newDocument, newToOld, pseudoAffected);
+                AddScopedPseudoDifferences(view, newToOld, pseudoAffected, cancellationToken);
+            }
+
             AddScopedDifferences(view, newToOld, affected, dynamicOnly: false, cancellationToken);
             if (change.FlatSeeds is { Count: > 0 } || change.Seed is { Inserted.Length: > 0 } or { Moved.Length: > 0 } or { Parents.Length: > 0 })
             {
@@ -3107,6 +3114,61 @@ public sealed partial class DocumentStyles
         c = [.. list];
         Volatile.Write(ref _scopedCandidates, c);
         return c;
+    }
+
+    // Elements whose ::slotted()::before, ::part()::after and the like match differently here and in the old document: a rule of a shadow tree
+    // came or went, or the element's slot or part names are others.
+    private void AddScopedPseudoDifferences(DocumentStyles view, int[]? newToOld, HashSet<int> pseudoAffected, CancellationToken ct)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((_, string pseudo) in _engine.Db.ScopedPseudoRules.Keys)
+        {
+            names.Add(pseudo);
+        }
+
+        foreach ((_, string pseudo) in view._engine.Db.ScopedPseudoRules.Keys)
+        {
+            names.Add(pseudo);
+        }
+
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        var oldM = new List<RuleSel>();
+        var newM = new List<RuleSel>();
+        int count = 0;
+        foreach (Node e in AllElements(view._doc))
+        {
+            if ((++count & 255) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            int oi = OldIndex(newToOld, e.Index);
+            if (oi < 0 || pseudoAffected.Contains(e.Index))
+            {
+                continue;
+            }
+
+            foreach (string pseudo in names)
+            {
+                _engine.ScopedMatches(_doc.GetNode(oi), _match, oldM, false, pseudo);
+                view._engine.ScopedMatches(e, view._match, newM, false, pseudo);
+                bool same = oldM.Count == newM.Count;
+                for (int i = 0; same && i < oldM.Count; i++)
+                {
+                    same = oldM[i].Sel == newM[i].Sel && StyleRule.SaysTheSame(oldM[i].Rule, newM[i].Rule);
+                }
+
+                if (!same)
+                {
+                    pseudoAffected.Add(e.Index);
+                    break;
+                }
+            }
+        }
     }
 
     // Elements whose scoped rules (:host, ::slotted(), ::part()) match differently here and in the old document, which the rule index does not see.

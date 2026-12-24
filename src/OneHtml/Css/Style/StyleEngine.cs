@@ -752,7 +752,7 @@ internal sealed partial class StyleEngine
     }
 
     /// <summary>The scoped rules (<c>:host</c>, <c>::slotted()</c>, <c>::part()</c>) that match an element, in a fixed order; used to find what a change or a state change restyles.</summary>
-    public void ScopedMatches(Node el, SelectorMatchOptions? options, List<RuleSel> into, bool dynamicOnly)
+    public void ScopedMatches(Node el, SelectorMatchOptions? options, List<RuleSel> into, bool dynamicOnly, string? pseudo = null)
     {
         into.Clear();
         if (!Db.HasScopedRules || !el.Document!.Shadow.HasRoots)
@@ -768,12 +768,12 @@ internal sealed partial class StyleEngine
         {
             lock (bulk)
             {
-                ScopedPasses(el, options, s, null);
+                ScopedPasses(el, options, s, pseudo);
             }
         }
         else
         {
-            ScopedPasses(el, options, s, null);
+            ScopedPasses(el, options, s, pseudo);
         }
 
         foreach (RuleSel m in s.Matched)

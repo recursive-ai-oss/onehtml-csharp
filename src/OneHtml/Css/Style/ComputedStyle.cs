@@ -831,6 +831,35 @@ public sealed partial class ComputedStyle
         return ReferenceEquals(_custom, other._custom) || (_custom.Values.SameAs(other._custom.Values) && SameNames(_custom.Tainted, other._custom.Tainted));
     }
 
+    // The values of every property that is not custom. What an em or a percentage resolves to is then the same too, if the same holds up the tree.
+    internal bool StandardValuesEqual(ComputedStyle other)
+    {
+        if (_mode != other._mode || !_ownIds.AsSpan().SequenceEqual(other._ownIds))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < _ownIds.Length; i++)
+        {
+            if (!ReferenceEquals(_ownValues[i], other._ownValues[i]) && _ownValues[i].Text != other._ownValues[i].Text)
+            {
+                return false;
+            }
+        }
+
+        for (int i = 0; i < _inherited.Length; i++)
+        {
+            StyleValue? a = _inherited[i];
+            StyleValue? b = other._inherited[i];
+            if (!ReferenceEquals(a, b) && (a ?? InitialOf(PropertyIds.InheritedIds[i])).Text != (b ?? InitialOf(PropertyIds.InheritedIds[i])).Text)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // The winning declarations of two cascades: the same properties, each written the same way by the same kind of rule.
     private static bool SameDeclared<T>(T[] ids, StyleValue[] values, T[] otherIds, StyleValue[] otherValues)
         where T : IEquatable<T>

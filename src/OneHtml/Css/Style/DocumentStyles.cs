@@ -1647,7 +1647,7 @@ public sealed partial class DocumentStyles
         }
 
         view._match.TreeMap = newRulesMap;
-        view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken);
+        view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null);
         var changed = new List<int>(view._overlay!.Keys);
         changed.Sort();
         List<int> pseudoList = [];
@@ -2638,7 +2638,9 @@ public sealed partial class DocumentStyles
 
     // ---- recompute the affected set and what inheritance carries below it ----
 
-    private void RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null)
+    // With inheritOnlyFrom (the document before the change), `affected` holds every element whose matching rules or own declarations may differ,
+    // and the rules are the ones the old styles were built from: the others reached below them only inherit something new, and are not matched again (see Reparent).
+    private void RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null)
     {
         if (affected.Count == 0)
         {
@@ -2654,6 +2656,14 @@ public sealed partial class DocumentStyles
             queue.Enqueue(e, flat ? FlatDepth(e) : Depth(a, e));
         }
 
+        // Container queries read the ancestors. A style() query, or a size query comparing with var(), reads their custom properties; any other
+        // reads their standard values, so it answers as before below elements where only custom properties changed.
+        RuleDatabase db = _engine.Db;
+        bool inheritOnly = inheritOnlyFrom is not null && !db.HasContainerCustomReaders;
+        HashSet<int>? restyled = inheritOnly && db.HasContainerRules ? [] : null;
+
+        // HTML 15.3.1: a link takes its colour from an attribute of the body element, which is not one of its own.
+        bool linkHints = inheritOnly && (PresentationalHints.BodyColorsLinks(_doc) || PresentationalHints.BodyColorsLinks(inheritOnlyFrom!));
         int n = 0;
         while (queue.TryDequeue(out int idx, out int depth))
         {
@@ -2664,8 +2674,17 @@ public sealed partial class DocumentStyles
 
             int p = flat ? _doc.Shadow.FlatParent(a, idx) : a.Parent[idx];
             ComputedStyle? parent = p >= 0 && a.Kind[p] == (byte)NodeKind.Element ? StyleOf(p) : null;
-            ComputedStyle fresh = _engine.Compute(new Node(_doc, idx), parent, _match);
-            ComputedStyle old = _fallback!.StyleOf(idx);
+            ComputedStyle? fresh = null;
+            ComputedStyle? old = null;
+            if (inheritOnly && parent is not null && !affected.Contains(idx) && (restyled is null || !restyled.Contains(p))
+                && !(linkHints && a.Kind[idx] == (byte)NodeKind.Element && new Node(_doc, idx).LocalName is "a" or "area"))
+            {
+                old = _fallback!.StyleOf(idx);
+                fresh = _engine.Reparent(old, parent, _match);
+            }
+
+            fresh ??= _engine.Compute(new Node(_doc, idx), parent, _match);
+            old ??= _fallback!.StyleOf(idx);
             // Typed values (em, %, currentcolor, bolder) resolve through the parent chain, so equal value text is only
             // enough when the old style still hangs below the same parent object.
             bool same = ReferenceEquals(fresh, old) || (compareByValue && ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && fresh.FastValueEquals(old));
@@ -2675,6 +2694,13 @@ public sealed partial class DocumentStyles
             }
 
             _overlay![idx] = fresh;
+
+            // Marked: a standard value changed here or above.
+            if (restyled is not null && (restyled.Contains(p) || !fresh.StandardValuesEqual(old)))
+            {
+                restyled.Add(idx);
+            }
+
             if (flat)
             {
                 for (int c = _doc.Shadow.FlatFirstChild(a, idx); c >= 0; c = _doc.Shadow.FlatNextSibling(a, c))

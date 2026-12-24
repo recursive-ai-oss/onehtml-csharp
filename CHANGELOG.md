@@ -11,8 +11,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   matches `:modal`, is in the top layer and gets the Fullscreen Standard's user-agent styles and `::backdrop`; the shadow hosts above it match
   `:fullscreen`. A `MutableDocument` ends the state when the element or an ancestor is removed; `MoveBefore` keeps it.
 
+### Changed
+
+- `Restyle` no longer matches the rules again for an element that only inherits something new, so a change to one custom property near the
+  root costs a small fraction of what it did.
+
 ### Fixed
 
+- An element whose own `writing-mode` or `direction` is written with `var()` is restyled correctly when its parent's writing mode changes
+  in the live styles.
 - A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and
   what they are made of are shared only while in use.
 - Elements that compute alike share a style also when a value of theirs was adjusted: the `display` of positioned elements inside SVG, and an

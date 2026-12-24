@@ -285,6 +285,13 @@ internal static class PresentationalHints
         return sb?.ToString();
     }
 
+    /// <summary>Whether the links of a document take their colour from its body element, so that their hints read beyond their own attributes.</summary>
+    public static bool BodyColorsLinks(Document document)
+    {
+        Node root = document.DocumentElement;
+        return !root.IsNull && BodyOf(root) is { IsNull: false } body && body.GetAttribute("link") is not null;
+    }
+
     // The body element of the document (HTML 3.1.3): the first body child of the root element.
     private static Node BodyOf(Node element)
     {

@@ -513,6 +513,9 @@ internal sealed class RuleDatabase
     /// <summary>True when an <c>@container</c> rule holds style rules, so every element's rules are checked against its query containers.</summary>
     public bool HasContainerRules;
 
+    /// <summary>True when an <c>@container</c> condition reads custom properties of the container: a <c>style()</c> query, or a size compared with a function.</summary>
+    public bool HasContainerCustomReaders;
+
     private int _containerConditions;
 
     /// <summary>The next id for a container condition (they key per-element memos).</summary>
@@ -2102,6 +2105,11 @@ internal sealed class RuleGatherer
         f.SawNonImport = true;
         var cond = new ContainerCondition { Id = _db.NextConditionId(), Outer = f.Container, Queries = queries, Text = n.Prelude.Trimmed().Raw.ToString() };
         _db.HasContainerRules = true;
+        foreach (ContainerQuery q in queries)
+        {
+            _db.HasContainerCustomReaders |= (q.Need & (ContainerNeed.Style | ContainerNeed.Function)) != 0;
+        }
+
         PushGroup(frames, f, n, f.Layer, cond);
     }
 

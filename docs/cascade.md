@@ -149,6 +149,45 @@ parse time for well-formed `var()` syntax; the fallback of a `var()` may not con
 **Provenance.** Each winning value keeps the declaration that supplied it (`DeclarationSource`). For rules from an inline
 `style` attribute or a presentational hint, `Owner` is the null node, because rules are shared by text between elements.
 
+## Quirks-mode values
+
+In a document in quirks mode (`Document.Mode`), two kinds of value are read as browsers read them (Quirks Mode Standard 3.1 and 3.2). There is
+no option: the document's mode decides, in limited-quirks and standards mode neither applies, and one parsed style sheet used by documents of
+both kinds answers each by its own mode.
+
+- **Unitless lengths** (CSS Values 4 appendix C): a number other than zero is that many pixels in `background-position`, `border-spacing`,
+  `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width`, `border-width`, `bottom`, `clip` (inside `rect()`),
+  `font-size`, `height`, `left`, `letter-spacing`, `margin`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`,
+  `max-width`, `min-height`, `min-width`, `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `right`, `text-indent`,
+  `top`, `vertical-align`, `width` and `word-spacing`, and, as in Chrome 156, `mask-position` and `-webkit-mask-position`.
+- **Hashless hex colours** (CSS Color 4 appendix B): in `color`, `background-color`, `border-color` and the four `border-*-color`, an
+  identifier of 3 or 6 hex digits, or a non-negative integer (with or without a unit) whose digits and unit are at most 6 hex digits, padded
+  with zeros to 6 (`123` is `#000123`, `1ab` is `#0001ab`).
+
+**Where they apply.** Author and user style sheets, constructed sheets, nested rules and keyframes, and `style` attributes. Also, as Chrome
+156 does, `@supports` conditions in those sheets, and values that `var()`, `env()`, `attr()` and the like produce, which are read as the
+property's value once substituted.
+
+**Where they do not.** Inside functions (`calc()`, `color-mix()`, ...), in custom properties themselves, in the other shorthands (`border`,
+`border-top`, `background`, `font`, `outline`, `inset`, the logical properties), in user-agent rules and presentational attributes, in media
+and container queries, and in custom property overrides. `DeclarationSupport`, `SupportsCondition.Evaluate` and `CSS.supports`-like checks
+have no document and answer as standards mode does.
+
+**Setters.** Chrome 156 applies both quirks to `style.top = "3"` and `setProperty` on an element of a quirks document. A caller implementing them
+asks `DeclarationSupport.IsSupported(property, value, document.Mode, out stored)` and keeps `stored`: `3px`, `#ff0000`, `10px 20px`. One thing
+differs from a style sheet, also as in Chrome 156: given to `color`, `background-color` or one border side's colour, a value that is as a whole 3
+or 6 hex digits is that hex colour, so `123` is `#123` there and `#000123` in a sheet, a `style` attribute, `cssText` or `border-color`. A zero
+is stored as written, as in standards mode.
+
+**Read back.** The computed, specified and declared-in-the-cascade values carry the unit and the `#` (`3px`, `#ff0000`;
+`GetComputedValue` writes the colour as `rgb()`), so a consumer needs no knowledge of the quirk. `DeclarationSource.Declaration` and edits
+keep the text as written.
+
+**A bare number elsewhere is invalid.** A declaration that gives a length property a number other than zero, where no quirk rewrote it, is
+dropped, so the declaration before it wins. `width`, `height`, the `min-`/`max-` sizes, the margins, the border widths, `text-indent`,
+`vertical-align` and `mask-position` are judged against their full grammar for the same reason; a keyframe's substituted `var()` value is
+still shown as written.
+
 ## How a value was specified (`GetSpecified`)
 
 `ComputedStyle.GetSpecified(string property)` (or by id) says how the winning declaration of a longhand specified its value, which the computed value cannot: `a { color: CanvasText }` and `a { color: inherit }` can compute to the same color, but CSS Color Adjustment 1 section 3 treats them differently under forced colors.
@@ -638,11 +677,10 @@ A change of the `body` element's `link` attribute recomputes every `a` and `area
 The sheets are gathered again when the style elements, style sheet links and hosts with adopted sheets no longer stand in the
 same order.
 
-**Declarations.** An element that is recomputed after a gather and reads the same, but whose values now come from other
-declarations, gets the new style object, as do the elements below it, so that `GetSource` names what wins now. It is not listed
-in `RestyledElements` or `ChangedElements`: nothing that can be read but the source differs. A declaration that reads the same
-at the same place in a sheet with the same address counts as the same. Elements the change does not reach are not recomputed, so
-the number in the `LayerName` of an anonymous layer (`(anonymous 3)`) can be that of the earlier gather.
+**Declarations.** Where a restyle finds the same values, a style can be kept as it was, and `GetSource` can then name the
+declaration that won before: one that another declaration with the same value has since overridden, or one in a sheet that is
+now gone. Replacing such styles would mean computing everything below them again: one repeated `body { color: ... }` rule
+would cost a full cascade. Styles from `Create` name the winning declarations.
 
 **What only inherits.** An element below a replaced style that is none of those above matches the same rules and has the same
 declarations of its own, so it is not matched again: its style is looked up, or built, from its old winning declarations under
@@ -655,7 +693,9 @@ root therefore costs far less than a full cascade, although every element below 
 
 **Only custom properties.** `RestyleResult.CustomPropertiesOnly` names those of `RestyledElements` whose old and new styles differ
 at most in custom properties: every other property has the same computed value and was specified the same way (`GetSpecified`,
-`IsDeclared`, `IsExplicitInherit`). Where a value was declared (`GetSource`) is not compared. A renderer can keep what it made
+`IsDeclared`, `IsExplicitInherit`). That includes an element in which nothing differs at all and that has a new style object only
+because its parent has one: a `border-top` set on `body` restyles everything below it and lists all of it but `body`, unless an
+element takes the border with `inherit`. Where a value was declared (`GetSource`) is not compared. A renderer can keep what it made
 from a listed element's standard properties. It still has to:
 
 - take the element's new style object from `Styles` where it keeps one, since the old one answers the old custom properties;
@@ -663,6 +703,9 @@ from a listed element's standard properties. It still has to:
   is substituted by `GetAnimationKeyframes` and is not part of the computed style (`ChangedKeyframes` speaks of rules only);
 - read the pseudo-element styles again (`PseudoElementsMayDiffer` holds every restyled element): a `::before`, `::selection` or
   other pseudo-element of a listed element may read the custom property in an ordinary property;
+- work out again what it derives from an element *and its parent*: a listed element's parent may itself have changed and not be listed.
+  Whether the element is a flex or grid item, and so blockified, is not in its computed style here, and neither is whether an
+  ancestor hides it;
 - look at `FullRecompute`, after which the list is empty.
 
 A value substituted by `var()` that comes out written the same counts as unchanged, also when another custom property or a
@@ -672,8 +715,10 @@ ordinary property reads it, and a changed registration recomputes everything.
 
 The list is never wrong but may be incomplete. It is empty when the sheets were gathered again, with an `@container` rule that
 asks a `style()` query or compares a size with a function, and it leaves out new elements, elements that use container units,
-and every element below one that is restyled and not listed. It is made while restyling: an element is looked at only when its
-custom properties are new, so a change that reaches no custom property costs nothing more.
+and everything below an element whose inherited properties, writing mode or declared `color`, `font-size` or `font-weight`
+changed. An element that takes a changed value of an ancestor with `inherit` is not listed; what is below it is, where it takes
+nothing that changed. The list is made while restyling: an element is looked at only when its custom properties or its parent's
+style object are new, so a restyle that replaces no parent's style costs nothing more.
 
 **Changed rules.** Two rules are the same rule when they have the same origin, layer, `@container` conditions, `@namespace`
 declarations, selector text and declarations as written. The rules that stayed are a longest common subsequence of the old and

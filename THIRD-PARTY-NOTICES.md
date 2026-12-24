@@ -123,6 +123,8 @@ unmodified and are not part of the published packages. Used in:
   tree construction suite, which is now maintained there).
 - `testdata/wpt/css-parsing/`: the `*valid*` and `*shorthand*` parsing pages of 43 `css/` modules and three `css/support/` scripts, at commit
   `ffc4686d117de150daf1287809302e3edea82dc6`, unmodified, with an expectations file we wrote.
+- `testdata/wpt/quirks/`: the case lists and excluded-property pages of `quirks/unitless-length/` and `quirks/hashless-hex-color/`, and
+  `quirks/supports.html`, unmodified, at commit `4133f2862ac3bf248188a864cbdbbeaa05f0460d`; `SHA256SUMS` there lists them.
 - `testdata/wpt/selectors/`: selector tests, unmodified: `dom/nodes/` (`selectors.js`, its content page and
   `Element-closest.html`), `css/selectors/parsing/` (24 files) and `html/semantics/selectors/pseudo-classes/` (36 files).
   `testdata/wpt/selectors/MANIFEST.md` lists each file with its SHA-256.

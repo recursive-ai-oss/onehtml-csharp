@@ -7,7 +7,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
-  not lay out or paint again for their other properties.
+  not lay out or paint again for their other properties. That includes the elements restyled only because their parent's style object is
+  new, such as everything below a `body` that gets a border.
+- Quirks-mode documents read unitless lengths (`top: 3`, `padding: 5`) and hashless hex colours (`color: ff0000`) in the properties the
+  standards list, and give them back with their unit and `#`.
+- `DeclarationSupport.IsSupported(property, value, mode, out stored)` answers for a style declaration setter on an element of a document in
+  that mode, and gives the value to store (`style.top = "3"` in quirks mode stores `3px`).
 - `EventDispatcher.Dispatch` takes a target override, the DOM Standard's legacy target override flag: a host that fires `load` or `pageshow`
   at a window passes the document, which the listeners then see as the event's target.
 
@@ -21,10 +26,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A declaration that gives a length property a number without a unit (`width: 3`) in a standards document, or a value `width`, `height`,
+  `margin-*` and the border widths do not have (`width: abc`), is dropped as browsers drop it; before, it was kept and replaced the
+  declarations before it.
+- A click on a `label` whose `for` is empty or names no element threw `ArgumentException`; such a label has no labeled control. A listener
+  or host hook that releases an element during a click (the control, its form, the label, the link) no longer makes the activation throw.
+- A submit button of a form that is not in the document no longer submits it (HTML "cannot navigate"): there is no `BeforeSubmit`, `submit`
+  event or `SubmitForm`, and a `submit` listener that removes the form stops the submission.
+- A focus change no longer passes an element that a `blur` or `focusout` listener released to `EventHostHooks.FocusChanged`.
 - `writing-mode`, `direction` and `text-orientation` written with `var()` now decide how the element's own logical properties map.
 - A change of the `body` element's `link` attribute restyles the links, in restyled and in live styles.
 - A shadow host that moved past a style sheet now takes the sheets of its tree along in restyled styles, which kept the old order of `Sheets`.
-- After a restyle or a change of the context, `GetSource` names the declaration that wins now, also where the value stayed the same.
 - `MutableDocument.GetFormStateOverrides` built its result again on every call (about 150 bytes per element with state). For one snapshot it now
   returns the same instance, without allocating, until the form state changes.
 - The accessibility tree no longer shows content an SVG or MathML never renders: the text of `style` and `script` (the CSS of inline icons read as

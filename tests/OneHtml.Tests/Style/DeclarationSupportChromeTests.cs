@@ -190,7 +190,7 @@ public class DeclarationSupportChromeTests
     [Fact]
     public void An_invalid_declaration_does_not_reach_the_computed_style()
     {
-        Document doc = Document.Parse("<style>#a{column-span:0} #b{column-span:all} #c{border-top-color:0;border-top-style:solid;color:red}</style><p id=a></p><p id=b></p><p id=c></p>");
+        Document doc = Document.Parse("<!doctype html><style>#a{column-span:0} #b{column-span:all} #c{border-top-color:0;border-top-style:solid;color:red}</style><p id=a></p><p id=b></p><p id=c></p>");
         DocumentStyles styles = DocumentStyles.Create(doc);
         Assert.Equal("none", styles.GetStyle(doc.GetElementById("a")).GetComputedValue("column-span"));
         Assert.Equal("all", styles.GetStyle(doc.GetElementById("b")).GetComputedValue("column-span"));

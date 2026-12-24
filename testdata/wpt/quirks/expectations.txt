@@ -1,0 +1,10 @@
+# Known failures of WptQuirksTests: case and reason (tab separated). Each fails in every mode: none involves a quirk.
+svg fill: url('a')	the computed value of a url() in a presentation attribute keeps its quotes as written
+svg fill: url('aa')	the computed value of a url() in a presentation attribute keeps its quotes as written
+svg fill: url('aaa')	the computed value of a url() in a presentation attribute keeps its quotes as written
+svg fill: url('aaaa')	the computed value of a url() in a presentation attribute keeps its quotes as written
+svg fill: url('aaaaa')	the computed value of a url() in a presentation attribute keeps its quotes as written
+svg fill: url('aaaaaa')	the computed value of a url() in a presentation attribute keeps its quotes as written
+svg fill: rgb(/**/255, 255, 255)	a presentation attribute whose value holds CSS comments is ignored
+svg fill: rgb(/**/255/**/, /**/255/**/, /**/255/**/)	a presentation attribute whose value holds CSS comments is ignored
+svg fill: rgb(calc(/**/100/**/ + /**/155/**/), 255, 255)	a presentation attribute whose value holds CSS comments is ignored

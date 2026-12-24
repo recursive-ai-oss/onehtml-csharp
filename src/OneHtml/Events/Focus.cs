@@ -163,7 +163,7 @@ public static class Focus
         }
 
         UpdateCore(doc, current, area, timeStamp, hooks, source, order);
-        return true;
+        return !area.IsStale;
     }
 
     /// <summary>The unfocusing steps (HTML 6.6.4): removes focus from the element when it is, or contains as a delegating host, the focused one.</summary>
@@ -260,9 +260,13 @@ public static class Focus
         {
             st.SetFocused(default);
             generation = st.FocusGeneration;
-            hooks.FocusChanged(oldFocus, default);
+            if (!oldFocus.IsStale)
+            {
+                hooks.FocusChanged(oldFocus, default);
+            }
+
             Fire(oldFocus, "blur", false, newFocus, timeStamp, hooks);
-            if (!deferOut || newFocus.IsNull || st.FocusGeneration != generation)
+            if (!deferOut || newFocus.IsNull || newFocus.IsStale || st.FocusGeneration != generation)
             {
                 Fire(oldFocus, "focusout", true, st.FocusGeneration != generation ? default : newFocus, timeStamp, hooks);
                 deferOut = false;
@@ -281,7 +285,8 @@ public static class Focus
 
         // A handler that moved focus somewhere has already run its own update, so this one stops and focus never fires on an element
         // that lost it. A handler that only cleared focus changed nothing, so the new focus still goes ahead.
-        if (st.FocusGeneration != generation)
+        // One released by a listener or hook above has nothing left to focus.
+        if (st.FocusGeneration != generation || newFocus.IsStale)
         {
             return;
         }

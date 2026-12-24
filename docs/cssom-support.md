@@ -44,6 +44,9 @@ instead of backtracking, so its cost is the grammar size times the value size an
 `<color>` and the other types the earlier checker knew are matched as before (so `calc(1px+2px)`, which needs whitespace around `+`, is
 invalid), plus `<line-width>`, `<line-style>`, `<box-size>` and `<transform-function>`.
 
+These answers are standards mode's. A declaration setter passes the mode of the element's document to the overload that also gives the value to
+store, which takes the quirks-mode values (see "Quirks-mode values" in [cascade.md](cascade.md)).
+
 Value definitions written out by hand (`ValueGrammar.Definitions.cs`) cover the properties whose table entry names types the matcher does not define: about 100 properties
 (blend modes, background and mask layers, `box-shadow`, `text-shadow`, the grid track and line grammars, filters, transforms, basic shapes for `clip-path`, `shape-outside` and `offset-path`,
 `offset`, counters, `content`, `list-style`, the text-box, text-spacing and autospace properties, `cursor`, `will-change`, font settings and `font-palette`, `aspect-ratio`,

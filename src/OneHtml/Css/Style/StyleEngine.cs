@@ -1014,6 +1014,8 @@ internal sealed partial class StyleEngine
                     Layers = null,
                     Order = kind == DeclarationKind.InlineStyle ? int.MaxValue >> 8 : 0,
                     Validator = _validator,
+                    // Presentational hints are the library's own text, written with units.
+                    Quirks = Db.Quirks && kind == DeclarationKind.InlineStyle,
                 };
             }
         }
@@ -2652,7 +2654,13 @@ internal sealed partial class StyleEngine
             if (!expansions.TryGetValue(d, out ShorthandExpansion? ex))
             {
                 SubstitutionResult sub = VarSubstitution.Substitute(d.FullValue, custom.Values, null, v.NewAttrScope(), custom.Tainted, trees: _substituted);
-                ex = sub.IsValid && !UrlTaint.Violates(sub) && !VarSubstitution.ContainsVar(sub.Value) ? Shorthands.Expand(shorthand, sub.Value) : null;
+                ComponentValueList whole = sub.Value;
+                if (d.Rule.Quirks && sub.IsValid)
+                {
+                    QuirkyValues.Rewrite(shorthand, ref whole);
+                }
+
+                ex = sub.IsValid && !UrlTaint.Violates(sub) && !VarSubstitution.ContainsVar(whole) ? Shorthands.Expand(shorthand, whole) : null;
                 if (ex is not null && ex.Status is ShorthandStatus.Invalid or ShorthandStatus.PendingSubstitution or ShorthandStatus.NotShorthand)
                 {
                     ex = null;
@@ -2693,6 +2701,8 @@ internal sealed partial class StyleEngine
         }
 
         ComponentValueList value = r.Value;
+        bool rewritten = d.Rule.Quirks && QuirkyValues.Rewrite(PropertyIds.Info[v.PropertyId].Name, ref value);
+
         CssWideKeyword kw = CssWideKeywords.Detect(value);
         if (kw != CssWideKeyword.None)
         {
@@ -2711,7 +2721,7 @@ internal sealed partial class StyleEngine
             return null;
         }
 
-        return new StyleValue(slot, null, value, CssWideKeyword.None, d, false, r.Text);
+        return new StyleValue(slot, null, value, CssWideKeyword.None, d, false, rewritten ? null : r.Text);
     }
 
     // A font-size that reads a registered custom property written in font-relative units of this element is a cycle: the property is computed against the

@@ -692,7 +692,9 @@ RecursiveAI.OneHtml.Css.RestyleResult cssomRestyle = cssomBefore.Restyle(cssomCo
 bool cssomSheetOk = cssomStyle.TextContent == "p{color:red}" && cssomRestyle.Styles.GetStyle(cssomCommit.Snapshot.Document.GetElementById("a")).GetComputedValue("color") == "rgb(0, 128, 0)";
 bool cssomSelectorOk = RecursiveAI.OneHtml.Selectors.SelectorList.Parse("A.B>C").ToHtmlString() == "a.B > c";
 bool cssomSupportOk = !RecursiveAI.OneHtml.Css.DeclarationSupport.IsSupported("width", RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList("x").Values)
-    && RecursiveAI.OneHtml.Css.SpecifiedValueText.Serialize(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList("calc(1px + 2PX)").Values) == "calc(3px)";
+    && RecursiveAI.OneHtml.Css.SpecifiedValueText.Serialize(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList("calc(1px + 2PX)").Values) == "calc(3px)"
+    && RecursiveAI.OneHtml.Css.DeclarationSupport.IsSupported("top", RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList("3").Values, RecursiveAI.OneHtml.QuirksMode.Quirks, out RecursiveAI.OneHtml.Css.ComponentValueList quirkyTop)
+    && quirkyTop.Raw.ToString() == "3px";
 RecursiveAI.OneHtml.Css.StyleContext cssomContext = RecursiveAI.OneHtml.Css.StyleContext.Default.WithRegisteredProperties([("--x", "<length>", false, "4px")]);
 RecursiveAI.OneHtml.Document cssomPage = RecursiveAI.OneHtml.Document.Parse("<div style='--x:9px'><span id=c></span></div>");
 bool cssomRegisteredOk = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomPage, cssomContext).GetStyle(cssomPage.GetElementById("c")).GetPropertyValue("--x") == "4px";

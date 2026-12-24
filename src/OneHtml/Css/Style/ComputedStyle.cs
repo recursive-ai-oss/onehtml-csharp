@@ -625,9 +625,9 @@ public sealed partial class ComputedStyle
     }
 
     /// <summary>
-    /// Where a property's value was declared (see <see cref="StyleValue.Source"/>); null for an initial value or unknown property. In restyled styles the
-    /// declaration is the one that wins now, but its <see cref="DeclarationSource.Owner"/> and sheet object can be those of an earlier document with the
-    /// same text, and the number in the name of an anonymous layer (<see cref="DeclarationSource.LayerName"/>) can be an earlier one.
+    /// Where a property's value was declared (see <see cref="StyleValue.Source"/>); null for an initial value or unknown property. After a restyle or a
+    /// change of the context that finds the same values, a style can be kept as it was and name the declaration that won before, which another one
+    /// with the same value may have replaced since. Styles made by <see cref="DocumentStyles.Create"/> name the winning declaration.
     /// </summary>
     /// <param name="property">A property name; custom properties included.</param>
     public DeclarationSource? GetSource(string property)
@@ -835,70 +835,6 @@ public sealed partial class ComputedStyle
         return ReferenceEquals(_custom, other._custom) || (_custom.Values.SameAs(other._custom.Values) && SameNames(_custom.Tainted, other._custom.Tainted));
     }
 
-    /// <summary>
-    /// Whether two styles that <see cref="FastValueEquals"/> calls equal also name the same declarations, as <see cref="GetSource"/> reads them.
-    /// Sheets parsed again give new objects, so declarations are the same when they read alike and stand at the same place.
-    /// </summary>
-    internal bool SameSources(ComputedStyle other)
-    {
-        for (int i = 0; i < _ownIds.Length; i++)
-        {
-            if (!SameSource(_ownValues[i], other._ownValues[i]))
-            {
-                return false;
-            }
-        }
-
-        for (int i = 0; i < _inherited.Length; i++)
-        {
-            if (!SameSource(_inherited[i], other._inherited[i]))
-            {
-                return false;
-            }
-        }
-
-        Dictionary<string, StyleValue>? mine = _custom.Winners, theirs = other._custom.Winners;
-        if (ReferenceEquals(mine, theirs))
-        {
-            return true;
-        }
-
-        if (mine is null || theirs is null || mine.Count != theirs.Count)
-        {
-            return (mine?.Count ?? 0) == 0 && (theirs?.Count ?? 0) == 0;
-        }
-
-        foreach (KeyValuePair<string, StyleValue> kv in mine)
-        {
-            if (!theirs.TryGetValue(kv.Key, out StyleValue? v) || !SameSource(kv.Value, v))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool SameSource(StyleValue? a, StyleValue? b)
-    {
-        if (ReferenceEquals(a, b))
-        {
-            return true;
-        }
-
-        DeclarationSource? x = a?.Source, y = b?.Source;
-        if (ReferenceEquals(x, y))
-        {
-            return true;
-        }
-
-        return x is not null && y is not null
-            && (x.Declaration.Equals(y.Declaration)
-                || (x.Kind == y.Kind && x.Origin == y.Origin && x.IsImportant == y.IsImportant && x.Declaration.Range.Equals(y.Declaration.Range)
-                    && string.Equals(x.LayerName, y.LayerName, StringComparison.Ordinal) && string.Equals(x.SelectorText, y.SelectorText, StringComparison.Ordinal)
-                    && string.Equals(x.SheetUrl, y.SheetUrl, StringComparison.Ordinal) && x.Declaration.Raw.SequenceEqual(y.Declaration.Raw)));
-    }
-
     // The values of every property that is not custom. What an em or a percentage resolves to is then the same too, if the same holds up the tree.
     internal bool StandardValuesEqual(ComputedStyle other)
     {
@@ -929,8 +865,9 @@ public sealed partial class ComputedStyle
     }
 
     // Whether an element that had this style and now has <c>other</c> reads alike in everything but custom properties. The caller has established
-    // that the two parent styles do: an em, a percentage or currentcolor then resolves alike too, and so does everything only inherited. That leaves
-    // what the element declares to compare, not every property.
+    // that the two parent styles pass down the same (PassesDownTheSame, all the way up):
+    // an em, a percentage or currentcolor then resolves alike too, and so does everything only inherited. That leaves what the element declares to
+    // compare, not every property.
     internal bool DiffersAtMostInCustomProperties(ComputedStyle other)
     {
         // A value in container units is computed for one element, under containers this does not look at.
@@ -960,6 +897,33 @@ public sealed partial class ComputedStyle
         }
 
         return SameInheritedSlot(other, PropertyIds.InheritedSlot[PropertyIds.BorderSpacing]);
+    }
+
+    // Whether a child of an element that had this style and now has <c>other</c>, below parent styles that pass down the same, gets the same from it
+    // apart from custom properties: what it inherits, how its logical properties map, and what its em, lh, bolder and currentcolor resolve against.
+    // What it takes with an explicit inherit is a value of its own, which is compared with that.
+    internal bool PassesDownTheSame(ComputedStyle other)
+    {
+        // Which of color, font-size and font-weight were declared says whether the typed value is read here or taken from above.
+        if (_mode != other._mode || _declared != other._declared || UsesContainerUnits || other.UsesContainerUnits)
+        {
+            return false;
+        }
+
+        if (ReferenceEquals(_inherited, other._inherited))
+        {
+            return true;
+        }
+
+        for (int slot = 0; slot < _inherited.Length; slot++)
+        {
+            if (!SameInheritedSlot(other, slot))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // A var() that stops resolving can leave the same text, inherited from a parent at the initial value: nothing specifies that.

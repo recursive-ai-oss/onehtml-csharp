@@ -2295,7 +2295,7 @@ internal sealed partial class StyleEngine
     /// </summary>
     public ComputedStyle? Reparent(ComputedStyle old, ComputedStyle parent, SelectorMatchOptions? options = null)
     {
-        if (old.Parent is not { } before || before.Mode != parent.Mode || old.UsesContainerUnits || old.UsesEnvironment)
+        if (old.Parent is not { } before || before.Mode != parent.Mode || old.UsesContainerUnits || old.UsesEnvironment || !SameModeValues(before, parent))
         {
             return null;
         }
@@ -2322,6 +2322,11 @@ internal sealed partial class StyleEngine
 
         return _styles.Publish(hash, built, parent, ids, vals, cNames, cVals, old.AnimationScope);
     }
+
+    // An element that writes one of these with var() takes it from the parent's computed value, which the parent's mode does not follow.
+    private static bool SameModeValues(ComputedStyle a, ComputedStyle b) =>
+        a.Get(PropertyIds.WritingMode).Text == b.Get(PropertyIds.WritingMode).Text && a.Get(PropertyIds.Direction).Text == b.Get(PropertyIds.Direction).Text
+        && a.Get(PropertyIds.TextOrientation).Text == b.Get(PropertyIds.TextOrientation).Text;
 
     // Ordinal sort of the first n names, moving <c>order</c> with them, without the delegate that Array.Sort with a comparer allocates (a shell sort: no recursion, no buffer).
     internal static void SortNames(string[] names, int[] order, int n)

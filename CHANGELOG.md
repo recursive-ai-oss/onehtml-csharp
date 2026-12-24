@@ -4,7 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- `Restyle` no longer matches the rules again for an element that only inherits something new, so a change to one custom property near the
+  root costs a small fraction of what it did.
+
 ### Fixed
+
+- An element whose own `writing-mode` or `direction` is written with `var()` is restyled correctly when its parent's writing mode changes
+  in the live styles.
 
 - A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and
   what they are made of are shared only while in use.

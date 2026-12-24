@@ -32,6 +32,9 @@ internal enum ContainerNeed : byte
 
     /// <summary>A feature this library does not know or cannot evaluate: no container is eligible, so the query is unknown.</summary>
     Unsupported = 64,
+
+    /// <summary>A size feature written with a function, such as <c>var()</c>, which reads the container's custom properties.</summary>
+    Function = 128,
 }
 
 /// <summary>What a container-query leaf keeps: its needs, text to resolve against each container, or a style feature.</summary>
@@ -289,6 +292,10 @@ internal static class ContainerQueryParser
             else if (n.Tag is ContainerLeaf leaf)
             {
                 need |= leaf.Need;
+                if (leaf.Deferred?.Contains('(', StringComparison.Ordinal) == true)
+                {
+                    need |= ContainerNeed.Function;
+                }
             }
 
             foreach (MqNode c in n.Children)

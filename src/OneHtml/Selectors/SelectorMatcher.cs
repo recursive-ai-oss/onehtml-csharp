@@ -2451,6 +2451,10 @@ internal static class SelectorMatcher
             other = rel.Compounds.Length > 2 ? c.Scratch?.Own.Marks(1, words) ?? new ulong[words] : null;
         }
 
+        // Matching from inside a shadow tree, its host is featureless. The other trees' marks are read by rules to which it is an element like
+        // any other (a document rule with the same selector), so they are made with the host as one.
+        int host = c.HostEl;
+
         // "reached" holds the elements that the compound at hand and all to its right match from; null stands for all.
         ulong[]? reached = null;
         for (int step = rel.Compounds.Length - 1; step >= 0; step--)
@@ -2458,6 +2462,7 @@ internal static class SelectorMatcher
             ulong[] into = step == 0 ? marks : (rel.Compounds.Length - 1 - step) % 2 == 0 ? one! : other!;
             Array.Clear(into);
             Combinator comb = step == 0 ? rel.Leading : rel.Combs[step - 1];
+            c.HostEl = c.TreeRoot == c.ScopeRoot ? host : -1;
             MarkTree(ref c, rel.Compounds[step], comb, c.TreeRoot, reached, into);
 
             // The marks are kept for the selector, which may serve every tree of the document: a sheet used by the document and by
@@ -2468,6 +2473,7 @@ internal static class SelectorMatcher
                 {
                     if (root != c.TreeRoot && (root == 0 || (a.Kind[root] == (byte)NodeKind.ShadowRoot && a.Aux[root] >= 0)))
                     {
+                        c.HostEl = root == c.ScopeRoot ? host : -1;
                         MarkTree(ref c, rel.Compounds[step], comb, root, reached, into);
                     }
                 }
@@ -2476,6 +2482,7 @@ internal static class SelectorMatcher
             reached = into;
         }
 
+        c.HostEl = host;
         return marks;
     }
 

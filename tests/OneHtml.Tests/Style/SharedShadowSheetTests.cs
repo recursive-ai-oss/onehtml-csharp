@@ -215,6 +215,28 @@ public class SharedShadowSheetTests
         }
     }
 
+    // A tree that comes later with a sheet the document has takes its parsed selectors. What a :has() argument matched from inside that tree,
+    // where the host is featureless, says nothing about what it matches from the document, where the host is an element like any other.
+    [Fact]
+    public void A_has_argument_shared_with_a_shadow_tree_sees_the_host_from_the_document()
+    {
+        // Only a p is matched against :has(), so the hover of the tree's p reaches the host without asking about it first.
+        const string Css = "p:has(~ .b){margin-left:1px} p:hover{color:red}";
+        MutableDocument document = MutableDocument.Parse("<!DOCTYPE html><style>" + Css + "</style><body><p></p><div class=b></div>");
+        WorkingSnapshot first = document.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(first.Document, null, document.CreateStyleSourceOptions(first));
+        styles.ComputeAll();
+        document.Root.QuerySelector(".b").AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<style>" + Css + "</style><p></p>");
+        styles = styles.Restyle(document.Commit()).Styles;
+
+        LiveDocumentStyles live = LiveDocumentStyles.Create(styles);
+        Node host = styles.Document.Root.QuerySelector(".b"), before = host.PreviousElementSibling;
+        live.ApplyState(ElementStateChange.Hover(host.ShadowRoot.LastChild));
+        live.ApplyState(ElementStateChange.Hover(before));
+
+        Assert.Equal("1px", live.GetStyle(before).GetPropertyValue("margin-left"));
+    }
+
     private static string Components(int count, Func<int, string> css) =>
         "<!DOCTYPE html>" + string.Concat(Enumerable.Range(0, count).Select(i => "<x-c><template shadowrootmode=open><style>" + css(i) + "</style><p>x</p></template></x-c>"));
 

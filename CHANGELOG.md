@@ -145,6 +145,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `AdoptNode` keeps the form state of the controls it moves, such as checkedness and typed values.
 - Appending a component with its own shadow root no longer matches the :host, ::slotted() and ::part() rules of every other
   component again: with 5,000 of them a restyle takes 7 ms where it took 40 to 80.
+- A `:has()` rule that the document and a shadow tree both have, from sheets with the same text, could miss a shadow host when the
+  shadow tree was styled first: `p:has(~ .b)` then did not match a `p` before a host of class `b`.
 
 ## [1.14.1] - 2026-12-24
 

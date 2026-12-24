@@ -485,7 +485,7 @@ public readonly record struct ElementChange(int NodeIndex, IReadOnlyList<string>
 public sealed class StyleChange
 {
     // Elements of the new document that lost the fullscreen flag by being removed, those that were put back included.
-    internal IReadOnlyList<int>? FullscreenEnded { get; set; }
+    internal IReadOnlyList<(int Index, FormStateKind Kind)>? EndedStates { get; set; }
 
     /// <summary>
     /// Elements to restyle, by index in the new document: elements whose attributes changed (name them in <see cref="ElementChange.AttributeNames"/>

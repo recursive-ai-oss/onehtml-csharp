@@ -83,66 +83,77 @@ public sealed partial class MutableDocument
         _topLayerChanges[(key, kind)] = set ? (_formChanges + 1, _topLayerChanges.ContainsKey((key, kind))) : (0, true);
     }
 
-    // The elements with the fullscreen flag; null until the first one.
-    private HashSet<ulong>? _fullscreen;
+    // The states that removal ends (the top layer ones), while they are set; null until the first one.
+    private HashSet<(ulong Key, FormStateKind Kind)>? _endsOnRemoval;
 
-    // The elements that lost the flag by being removed, in order (0 where the host has set it again since). A snapshot remembers how long this was
-    // when it was made, so a restyle knows which elements lost it between two snapshots, those removed and put back included.
-    private List<ulong>? _fullscreenEnded;
+    private bool _hadFullscreen;
 
-    internal int FullscreenEndedCount => _fullscreenEnded?.Count ?? 0;
+    // The states that removal ended, in order (key 0 where the host has set it again since), and where in that list each one last is. A snapshot
+    // remembers how long the list was when it was made, so a restyle knows what ended between two snapshots, for elements removed and put back too.
+    private List<(ulong Key, FormStateKind Kind)>? _ended;
+    private Dictionary<(ulong Key, FormStateKind Kind), int>? _endedAt;
 
-    // The elements, as `to` numbers them, that lost the flag after `from` was made and are in `to`; null when there are none.
-    internal List<int>? FullscreenEndedBetween(WorkingSnapshot from, WorkingSnapshot to)
+    internal int EndedStateCount => _ended?.Count ?? 0;
+
+    // The states, with elements as `to` numbers them, that ended after `from` was made and whose elements are in `to`; null when there are none.
+    internal List<(int Index, FormStateKind Kind)>? EndedStatesBetween(WorkingSnapshot from, WorkingSnapshot to)
     {
-        List<int>? result = null;
-        for (int i = from.FullscreenEnded; i < to.FullscreenEnded; i++)
+        List<(int, FormStateKind)>? result = null;
+        for (int i = from.EndedStates; i < to.EndedStates; i++)
         {
-            ulong key = _fullscreenEnded![i];
+            (ulong key, FormStateKind kind) = _ended![i];
             int index = key == 0 ? -1 : to.IndexOf(key);
             if (index >= 0)
             {
-                (result ??= []).Add(index);
+                (result ??= []).Add((index, kind));
             }
         }
 
         return result;
     }
 
-    private void NoteFullscreen(ulong key, bool set)
+    private void NoteEndable(ulong key, FormStateKind kind, bool set)
     {
         if (!set)
         {
-            _fullscreen?.Remove(key);
+            _endsOnRemoval?.Remove((key, kind));
             return;
         }
 
-        (_fullscreen ??= []).Add(key);
-        for (int i = 0; _fullscreenEnded is not null && i < _fullscreenEnded.Count; i++)
+        (_endsOnRemoval ??= []).Add((key, kind));
+        _hadFullscreen |= kind == FormStateKind.Fullscreen;
+        if (_endedAt is not null && _endedAt.Remove((key, kind), out int at))
         {
-            if (_fullscreenEnded[i] == key)
-            {
-                _fullscreenEnded[i] = 0;
-            }
+            _ended![at] = (0, kind);
         }
     }
 
-    // Fullscreen Standard, removing steps: the fullscreen elements among a removed node's shadow-including inclusive descendants lose the flag.
-    private void EndFullscreen(int removed)
+    // Removing steps (Fullscreen Standard; HTML, the dialog element and the popover attribute): the states of a removed node's shadow-including
+    // inclusive descendants that put them in the top layer end.
+    private void EndTopLayerStates(int removed)
     {
-        List<ulong>? gone = null;
-        foreach (ulong key in _fullscreen!)
+        List<(ulong Key, FormStateKind Kind)>? gone = null;
+        foreach ((ulong key, FormStateKind kind) in _endsOnRemoval!)
         {
             if (Alive(key) && RecursiveAI.OneHtml.Events.TreeAlgo<MutableNode, RecursiveAI.OneHtml.Events.MutableNav>.IsShadowIncludingInclusiveAncestor(Make(removed), Make((int)(uint)key)))
             {
-                (gone ??= []).Add(key);
+                (gone ??= []).Add((key, kind));
             }
         }
 
-        foreach (ulong key in gone ?? [])
+        if (gone is null)
         {
-            SetFormFlag(key, FormStateKind.Fullscreen, null);
-            (_fullscreenEnded ??= []).Add(key);
+            return;
+        }
+
+        // The set's order is not defined; the order of the elements and kinds is.
+        gone.Sort();
+        foreach ((ulong key, FormStateKind kind) in gone)
+        {
+            SetFormFlag(key, kind, null);
+            _ended ??= [];
+            (_endedAt ??= [])[(key, kind)] = _ended.Count;
+            _ended.Add((key, kind));
         }
     }
 
@@ -239,7 +250,7 @@ public sealed partial class MutableDocument
             var n = new Node(snapshot.Document, index);
             uint flags = _formStates is not null && _formStates.TryGetValue(key, out uint f) ? f : (uint)0;
             // A document that never had a fullscreen element reports no fullscreen state.
-            int last = (int)(_fullscreen is null ? FormStateKind.Open : FormStateKind.Fullscreen);
+            int last = (int)(_hadFullscreen ? FormStateKind.Fullscreen : FormStateKind.Open);
             for (int k = 0; k <= last; k++)
             {
                 if (k == (int)FormStateKind.Value)

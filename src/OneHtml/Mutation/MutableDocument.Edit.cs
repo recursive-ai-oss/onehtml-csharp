@@ -434,9 +434,9 @@ public sealed partial class MutableDocument
             }
         }
 
-        if (!moving && _fullscreen is { Count: > 0 })
+        if (!moving && _endsOnRemoval is { Count: > 0 })
         {
-            EndFullscreen(n);
+            EndTopLayerStates(n);
         }
 
         if (_lrOn)
@@ -529,7 +529,7 @@ public sealed partial class MutableDocument
         }
 
         _parent[n] = p;
-        if (_fullscreen is { Count: > 0 })
+        if (_endsOnRemoval is { Count: > 0 })
         {
             // Which shadow hosts have a fullscreen element below them follows the tree.
             _formOverrides?.ForgetFullscreenHosts();

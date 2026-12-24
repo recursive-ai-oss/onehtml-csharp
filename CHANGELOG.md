@@ -13,6 +13,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
+  they stayed and applied again when the element was put back. `MoveBefore` keeps them.
 - `Restyle` no longer matches the rules again for an element that only inherits something new, so a change to one custom property near the
   root costs a small fraction of what it did.
 

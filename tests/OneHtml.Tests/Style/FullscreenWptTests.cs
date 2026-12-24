@@ -117,7 +117,7 @@ public class FullscreenWptTests
     // model/remove-first.html
     [InlineData("<div id=first><div id=last></div></div>", new[] { "#first", "#last" }, "#first", "")]
     // model/remove-last.html
-    [InlineData("<div id=first></div><div id=last></div>", new[] { "#first", "#last" }, "#last", "first")]
+    [InlineData("<div id=first><div id=last></div></div>", new[] { "#first", "#last" }, "#last", "first")]
     // model/remove-parent.html
     [InlineData("<div id=parent><div id=child></div></div>", new[] { "#child" }, "#parent", "")]
     public void Model_removal(string page, string[] requested, string removed, string left)

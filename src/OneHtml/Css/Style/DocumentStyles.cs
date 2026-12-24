@@ -1466,7 +1466,7 @@ public sealed partial class DocumentStyles
         var rules = new Dictionary<(int, string), string>();
         foreach (((int root, string name), KeyframesRule rule) in db.ScopedKeyframeWinners)
         {
-            rules[(db.TreeIds[root], name)] = rule.Signature;
+            rules[(root, name)] = rule.Signature;
         }
 
         return rules;
@@ -1575,7 +1575,7 @@ public sealed partial class DocumentStyles
         RuleChanges? gathered = null;
         if (gather)
         {
-            RuleGatherer gatherer = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, oldToNew);
+            RuleGatherer gatherer = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, Compose(engine.FrameOf(_doc)?.RootOfKey, oldToNew));
             newDb = gatherer.Build();
             gathered = gatherer.Changes;
             engine = new StyleEngine(newDocument, newContext, newDb, options, _engine);

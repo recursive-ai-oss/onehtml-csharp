@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Selectors;
 using Xunit;
 
 namespace RecursiveAI.OneHtml.Tests.Shadow;
@@ -29,6 +30,9 @@ public class ScrollButtonSkipTests
                 + "</style><div part=x><slot></slot></div><p part=x>s</p></template><p>l</p></div><p>t</p>";
             Document document = Document.Parse(html);
             DocumentStyles styles = DocumentStyles.Create(document);
+
+            // The rules name their shadow trees by number, which the match options turn into the roots of this document.
+            var options = new SelectorMatchOptions { TreeMap = styles.Engine.FrameOf(document)?.RootOfKey };
             var nodes = new Stack<Node>();
             nodes.Push(document.DocumentElement);
             while (nodes.Count > 0)
@@ -49,7 +53,7 @@ public class ScrollButtonSkipTests
 
                 foreach (PseudoElementKind kind in Buttons)
                 {
-                    ComputedStyle? matched = styles.Engine.ComputePseudo(e, PseudoNames.Of(kind), styles.GetStyle(e), null);
+                    ComputedStyle? matched = styles.Engine.ComputePseudo(e, PseudoNames.Of(kind), styles.GetStyle(e), options);
                     ComputedStyle? answered = styles.GetPseudoStyle(e, kind);
                     Assert.Equal(matched is null, answered is null);
                     Assert.Equal(matched?.GetPropertyValue("content"), answered?.GetPropertyValue("content"));

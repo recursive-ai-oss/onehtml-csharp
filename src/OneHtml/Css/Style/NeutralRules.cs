@@ -221,7 +221,7 @@ internal sealed class NeutralRules
             }
 
             // The layer itself, not only its path: two anonymous layers can be written alike.
-            if (twin.Layer != rule.Layer || twin.ScopeRoot != rule.ScopeRoot || twin.ContextRank != rule.ContextRank || twin.Quirks != rule.Quirks || !StyleRule.SaysTheSame(twin, rule))
+            if (twin.Layer != rule.Layer || twin.ScopeRoot != rule.ScopeRoot || twin.Quirks != rule.Quirks || !StyleRule.SaysTheSame(twin, rule))
             {
                 continue;
             }
@@ -272,7 +272,7 @@ internal sealed class NeutralRules
                 }
 
                 StyleRule other = rules[i];
-                if (other.Origin == rule.Origin && other.ContextRank == rule.ContextRank && other.Layer == rule.Layer
+                if (other.Origin == rule.Origin && _old.RankOfTree(other.ScopeRoot) == _old.RankOfTree(rule.ScopeRoot) && other.Layer == rule.Layer
                     && Conflicts(other, rule) && !blockers.Contains(other))
                 {
                     if (blockers.Count == MaxBlockers)

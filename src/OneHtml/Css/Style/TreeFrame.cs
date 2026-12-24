@@ -24,6 +24,27 @@ internal sealed class TreeFrame
     /// <summary>The key of the tree rooted at <paramref name="root"/>, or -1 when it is not a shadow root.</summary>
     public int KeyOf(int root) => _keyOfRoot.TryGetValue(root, out int key) ? key : -1;
 
+    /// <summary>The frame of a document whose trees have these roots, by tree number.</summary>
+    public static TreeFrame Of(Dictionary<int, int> rootByKey)
+    {
+        int size = 0;
+        foreach (int key in rootByKey.Keys)
+        {
+            size = Math.Max(size, key + 1);
+        }
+
+        var rootOfKey = new int[size];
+        Array.Fill(rootOfKey, -1);
+        var keyOfRoot = new Dictionary<int, int>(rootByKey.Count);
+        foreach ((int key, int root) in rootByKey)
+        {
+            rootOfKey[key] = root;
+            keyOfRoot.Add(root, key);
+        }
+
+        return new TreeFrame(rootOfKey, keyOfRoot);
+    }
+
     /// <summary>
     /// Whether the sources of style sheets (style elements, style sheet links, and hosts of shadow trees with adopted sheets) stand in the same
     /// order in <paramref name="now"/> as before. Arena order is shadow-including tree order, the order sheets are gathered in; a host that moved
@@ -76,7 +97,7 @@ internal sealed class TreeFrame
     /// or the trees changed their order (which decides the cascade between them).
     /// </summary>
     /// <param name="before">The document <paramref name="earlier"/> belongs to.</param>
-    /// <param name="earlier">Its frame; null when its root indices are the keys.</param>
+    /// <param name="earlier">Its frame; null when it has none.</param>
     /// <param name="now">The later document.</param>
     /// <param name="oldToNew">The new index of each old node, or -1; null when the indices are the same.</param>
     /// <param name="frame">The frame of the later document; null when its root indices are still the keys.</param>
@@ -101,7 +122,6 @@ internal sealed class TreeFrame
 
         var keys = new List<(int Key, int Root)>(roots);
         var keyOfRoot = new Dictionary<int, int>(roots);
-        bool identity = true;
         int last = -1;
         for (int o = 0; o < oa.Count; o++)
         {
@@ -126,21 +146,19 @@ internal sealed class TreeFrame
                 return false;
             }
 
-            int key = earlier is null ? o : earlier.KeyOf(o);
+            int key = earlier?.KeyOf(o) ?? -1;
+            if (key < 0)
+            {
+                return false;
+            }
+
             keys.Add((key, n));
             keyOfRoot.Add(n, key);
-            identity &= key == n;
         }
 
         if (roots != 0)
         {
             return false;
-        }
-
-        if (identity)
-        {
-            frame = null;
-            return true;
         }
 
         int size = 0;

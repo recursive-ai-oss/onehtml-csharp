@@ -10,7 +10,7 @@ namespace RecursiveAI.OneHtml.Css;
 /// media answers, gives the same rules.
 /// </summary>
 internal readonly record struct SegmentKey(
-    Stylesheet Sheet, StyleOrigin Origin, string? Url, string? BaseUrl, int ScopeRoot, int ScopeRank, int Layer, bool Constructed);
+    Stylesheet Sheet, StyleOrigin Origin, string? Url, string? BaseUrl, int ScopeTree, int Layer, bool Constructed);
 
 /// <summary>One lookup or creation of a layer: a named part below a parent, or an anonymous layer (no name, numbered below its parent).</summary>
 internal readonly record struct LayerStep(int Parent, string? Name, int Anonymous, int Result);

@@ -766,26 +766,44 @@ the earlier gather, without being flattened or indexed again, when all of these 
 gather would give either way.
 
 - It is the same parsed sheet (equal text, or equal URL, encoding labels and bytes), with the same origin, URL and base URL,
-  in the same tree (for a shadow tree: the same root index and place among the roots).
-- It comes after every sheet taken over before it, in the order of the earlier gather. A sheet that moved is flattened again;
-  moving one far down the list therefore makes the sheets it passed cost a flattening.
-- The layers it names or creates get the same place in the layer tree and the same names as before. A sheet inserted before
-  others that creates a new `@layer` changes that, and the sheets after it that use layers are flattened again. An
-  `@layer`, `@media`, `@supports`, `@container`, `@keyframes`, `@font-face`, `@property` or `@counter-style` rule inside an
-  inserted or removed sheet does not by itself make any other sheet flatten again.
+  in the same tree. A shadow tree has a number that it keeps while it is there, so trees that come and go around it, and
+  the node indices and places in the document that change with them, leave its sheets alone.
+- It comes after every sheet taken over before it, in the order of the earlier gather.
+- The layers it names or creates get the same numbers as before. A layer keeps its number from gather to gather by its
+  name (an anonymous one by its place among the anonymous layers of its parent).
 - Everything it imports is answered with the same sheet, and it reached no limit.
 
-Nothing is taken over when the quirks mode, the parse limits, the limits or validator of the options, or any answer of a media
-query differs; or when most rule ids belong to rules that are gone (the ids are then numbered afresh). Flattened sheets that
-kept the owner elements of more than three earlier documents alive are flattened again, the smallest first. When the rules
-that left and came are more than half of all rules, the indexes are built whole.
+A sheet that is not taken over is flattened. One that replaces a sheet of the earlier gather from the same place (tree,
+origin, URL and layer) and says at least half of what that one said, as after a rule is inserted, removed or edited, takes
+over rule by rule: a selector is not parsed again where the same text stood under the same parent selector and
+`@namespace` rules, and a rule with the same selector, declarations, layer and conditions takes the earlier rule's place in
+the indexes and the invalidation sets. Only the rules that came are filed, and only those that went are taken out. The text
+of the sheet is parsed as CSS as a whole, and each of its rules is walked.
+
+So these cost by the rules they bring or take away: a rule inserted, removed or edited; a sheet added or removed anywhere;
+a shadow root that comes or goes. These cost more, and give the same result:
+
+- A sheet that moved before or after others is flattened and filed again (its selectors are not parsed again), and so are
+  the sheets it passed when it moved down the list.
+- A shadow tree has its own rules even for a sheet that other trees adopt: each new tree files all of them. Their
+  selectors are parsed once while the sheet object is the same.
+- An anonymous `@layer` inserted before others renumbers them, and the sheets that use the later ones are flattened again.
+- When the rules that came and went are more than half of all rules, the indexes are built whole. So are they when most of
+  the recorded state compounds belong to rules that are gone.
+- Nothing is taken over when the quirks mode, the parse limits, the limits or validator of the options, or any answer of a
+  media query differs; or when most rule ids or layer numbers belong to what is gone (they are then numbered afresh).
+- Flattened sheets that kept the owner elements of more than three earlier documents alive are flattened again, the
+  smallest first; their rules keep their places in the indexes.
+
+When no rule came or went, the indexes and the invalidation sets are those of the earlier gather.
 
 `DocumentStyles.Sheets` names the owner elements of the current document. `DeclarationSource.Owner`, as after any restyle
 that keeps the rules, is the element of the document whose gather flattened the sheet; map it with the change set.
 
 ### Invalidation sets
 
-A rule set is gathered again after every style sheet change, so the sets are built when first needed, in two halves: those of
+A rule set is gathered again after every style sheet change, so the sets are built when first needed and then handed on
+from each gather to the next. They come in two halves: those of
 classes, ids and attribute names, which take every selector, and those of `:empty`, state pseudo-classes and `:has()`, which
 take only the selectors that use one and are all a change of the tree alone asks for.
 

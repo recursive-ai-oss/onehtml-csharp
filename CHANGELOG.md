@@ -20,6 +20,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change of the style sheets now costs by the rules it brings or takes away. Inserting, removing or editing one rule, adding
+  or removing a sheet, and adding or removing a shadow root no longer parse, index and analyse the rules of every other sheet
+  and tree again. A gather that finds nothing changed reads a `style` element's text without copying it.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document

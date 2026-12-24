@@ -37,6 +37,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Restyles and live state changes on pages with `@container` rules keep inherited styles without matching again, unless a query container
   or the root element changed above.
+- A restyle after a change of an attribute that no state pseudo-class reads no longer compares every element against the state rules, and
+  `value` and similar changes stay near their element on pages with shadow roots too.
 - `DocumentStyles.WithContext` with other container sizes computes only the elements a rule inside `@container` selects and those that use
   container units, not everything below the containers, and returns the same view while the context does not change.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.

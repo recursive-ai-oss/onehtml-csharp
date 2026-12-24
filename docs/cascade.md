@@ -808,16 +808,20 @@ Only the elements so reached that have the subject's id, class, type or attribut
 those selectors alone; an element whose matches differ is recomputed. A change of the `class` attribute uses the classes
 added and removed, and the selectors that read the attribute itself (`[class^=icon-]`); `:link` reads `href`; text that
 makes an element `:empty`, or stop being so, is a change of that pseudo-class. Pseudo-classes that read form state,
-`:lang()` and `:dir()` are followed the same way from the elements whose state the changed attribute can reach, and not at
-all for attributes none of them reads (`class`, `style`, `data-*`, `aria-*`, links and sizes). A selector with a host form,
-`::slotted()`, `::part()` or `:has-slotted()` is compared for every element. Other combinators stay inside one node tree, so
-the reach is the same in a document with shadow roots, except that the state pseudo-classes are compared for every element
-there.
+`:lang()` and `:dir()` are followed the same way from the elements whose state the changed attribute can reach, and only for the
+attributes one of them reads (`checked`, `contenteditable`, `dir`, `disabled`, `form`, `hidden`, `id`, `is`, `lang`, `xml:lang`,
+`max`, `maxlength`, `min`, `minlength`, `multiple`, `name`, `open`, `pattern`, `placeholder`, `readonly`, `required`, `selected`,
+`size`, `step`, `type`, `value`, `high`, `low`, `optimum`, and `content` and `http-equiv` of a `meta`). For most of them that is
+the element, what is below it (shadow trees included) and its ancestors; for the others, and on a `select`, `option`, `form` or radio
+button, every element. A change of custom element state or custom states is followed by `:state()` and `:defined` from that element
+alone, and by the other state pseudo-classes only for a form-associated element. A selector with a host form, `::slotted()`,
+`::part()` or `:has-slotted()` is compared for every element. Other combinators stay inside one node tree, so the reach is the same
+in a document with shadow roots.
 
-Those pseudo-classes also read what an element holds, so an insert, removal, move or text change follows them too: for every
-element when a form control (or a custom element, which may be form-associated) came, went or moved, or the text of a
-`textarea`, `select`, `option` or `output` changed; and under an element with an automatic direction (`dir=auto`, `bdi`) when
-text or children below it changed.
+Those pseudo-classes also read what an element holds, so an insert, removal, move or text change follows them too: from every
+form control (form-associated custom elements included) when a control came, went or moved, or the text of a `textarea`, `select`,
+`option` or `output` changed; under an element with an automatic direction (`dir=auto`, `bdi`) when text or children below it
+changed; and for every element when there is such an element in a document with shadow roots.
 
 With a `:has()` rule, a change of tree shape is followed the same way: from the anchors above (and beside) what changed,
 along the combinators that follow the `:has()`.

@@ -59,8 +59,7 @@ public static class DocumentStylesMutation
         return change.EndedStates is null ? result : result with { EndedStates = change.EndedStates };
     }
 
-    // Stands for "the custom element state changed" in the list of changed attribute names; no attribute selector can name it.
-    private static readonly string[] s_customName = ["\u0001custom-state"];
+    private static readonly string[] s_customName = [DocumentStyles.CustomStateChange];
 
     internal static StyleChange ToStyleChange(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to)
     {

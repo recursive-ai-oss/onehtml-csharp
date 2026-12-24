@@ -2522,33 +2522,13 @@ public sealed partial class DocumentStyles
             }
         }
 
-        // Form-state, :lang() and :dir() pseudo-classes read attributes the selector text does not name, on the element and on the ones around it. An
-        // attribute that none of them reads (class, style, data-*, aria-*, links, sizes) leaves them out.
+        // Form-state, :lang() and :dir() pseudo-classes read attributes the selector text does not name, on the element and on the ones around it.
+        // Only the changes of an attribute one of them reads are followed.
         IReadOnlyList<Invalidation> state = map.Get(FeatureKind.State, string.Empty, pseudo);
-        if (state.Count > 0)
+        IReadOnlyList<Invalidation> custom = map.Get(FeatureKind.State, InvalidationMap.CustomStates, pseudo);
+        if (state.Count > 0 || custom.Count > 0)
         {
-            foreach (string a in attrs)
-            {
-                if (ReadByNoStatePseudoClass(a))
-                {
-                    continue;
-                }
-
-                // Where the elements whose state a change can reach are known, the selectors are followed from those.
-                if (StateReach(view, change, newToOld, attrs) is { } reach)
-                {
-                    foreach (int e in reach)
-                    {
-                        plan.Add(state, e);
-                    }
-                }
-                else
-                {
-                    plan.AddEverywhere(state);
-                }
-
-                break;
-            }
+            AddAttributeStateReach(view, change, newToOld, plan, state, custom);
         }
 
         if (state.Count > 0)
@@ -2595,10 +2575,23 @@ public sealed partial class DocumentStyles
         }
 
         // Direction is inherited into shadow trees, which the walk below does not enter.
-        if (everywhere || (automatic.Count > 0 && view._doc.Shadow.HasRoots) || HoldsChangedControls(view._doc, change, newToOld))
+        if (automatic.Count > 0 && view._doc.Shadow.HasRoots)
         {
             plan.AddEverywhere(state);
             return;
+        }
+
+        // A control that came, went, moved or has other content reaches the controls, forms and fieldsets wherever they are (a form owner, a
+        // radio group, a default button, validity), and no other element.
+        if (everywhere || HoldsChangedControls(view._doc, change, newToOld))
+        {
+            foreach (Node e in AllElements(view._doc))
+            {
+                if (IsControl(e))
+                {
+                    plan.Add(state, e.Index);
+                }
+            }
         }
 
         foreach (int root in automatic)
@@ -2612,6 +2605,10 @@ public sealed partial class DocumentStyles
             }
         }
     }
+
+    private static bool IsControl(Node e) => e.Namespace == ElementNamespace.Html
+        && (e.LocalName is "input" or "select" or "textarea" or "button" or "option" or "optgroup" or "fieldset" or "legend" or "form" or "output"
+            || (e.LocalName.Contains('-', StringComparison.Ordinal) && e.Document!.IsFormAssociatedCustomElement(e)));
 
     // Whether a form control came, went or moved: those reach the other controls of its form and radio group, and the form and fieldsets around it.
     private bool HoldsChangedControls(Document now, StyleChange change, int[]? newToOld)
@@ -2657,10 +2654,75 @@ public sealed partial class DocumentStyles
         }
 
         return false;
+    }
 
-        // A custom element may be form-associated, which the document alone does not say.
-        static bool IsControl(Node e) => e.Namespace == ElementNamespace.Html
-            && (e.LocalName is "input" or "select" or "textarea" or "button" or "option" or "optgroup" or "fieldset" or "legend" or "form" || e.LocalName.Contains('-', StringComparison.Ordinal));
+    // Stands in the list of changed attribute names for "the custom element state changed"; no attribute selector can name it.
+    internal const string CustomStateChange = "\u0001custom-state";
+
+    private void AddAttributeStateReach(DocumentStyles view, StyleChange change, int[]? newToOld, InvalidationPlan plan, IReadOnlyList<Invalidation> state, IReadOnlyList<Invalidation> custom)
+    {
+        List<int>? read = null;
+        List<string>? names = null;
+        bool everywhere = false;
+        foreach (ElementChange ch in change.Elements)
+        {
+            int oldIdx = OldIndex(newToOld, ch.NodeIndex);
+            if (oldIdx < 0 || oldIdx >= _doc.NodeCount || ch.NodeIndex >= view._doc.NodeCount || _doc.Arena.Kind[oldIdx] != (byte)NodeKind.Element)
+            {
+                continue;
+            }
+
+            Node e = view._doc.GetNode(ch.NodeIndex);
+            bool reads = false;
+            if (ch.AttributeNames is null)
+            {
+                plan.Add(custom, ch.NodeIndex);
+            }
+
+            foreach (string raw in ch.AttributeNames ?? AllAttributeNames(_doc.GetNode(oldIdx), e))
+            {
+                string name = raw.AsciiLower();
+                if (name == CustomStateChange)
+                {
+                    plan.Add(custom, ch.NodeIndex);
+
+                    // An upgrade of a form-associated element also changes what the form pseudo-classes say about it and about its form.
+                    everywhere |= view._doc.IsFormAssociatedCustomElement(e);
+                }
+                else if (name is "content" or "http-equiv" && e.LocalName == "meta")
+                {
+                    everywhere = true; // The pragma-set language is that of every element without one of its own (HTML 3.2.6.2).
+                }
+                else if (ReadByStatePseudoClass(name))
+                {
+                    reads = true;
+                    (names ??= []).Add(name);
+                }
+            }
+
+            if (reads)
+            {
+                (read ??= []).Add(ch.NodeIndex);
+            }
+        }
+
+        if (state.Count == 0)
+        {
+            return;
+        }
+
+        // Where the elements whose state a change can reach are known, the selectors are followed from those.
+        if (everywhere || (read is not null && StateReach(view, read, names!) is null))
+        {
+            plan.AddEverywhere(state);
+        }
+        else if (read is not null)
+        {
+            foreach (int e in StateReach(view, read, names!)!)
+            {
+                plan.Add(state, e);
+            }
+        }
     }
 
     // Attributes whose change reaches only the element, the elements below it (a disabled fieldset, a language, an editable host) and the ones above
@@ -2671,12 +2733,13 @@ public sealed partial class DocumentStyles
         lowerName is "checked" or "disabled" or "required" or "readonly" or "value" or "min" or "max" or "step" or "pattern" or "maxlength" or "minlength"
             or "placeholder" or "open" or "lang" or "dir" or "contenteditable" or "hidden" or "xml:lang" or "aria-disabled";
 
-    // The elements the state pseudo-class rules can match differently after the attribute edits of the change, or null when they cannot be named.
-    private List<int>? StateReach(DocumentStyles view, StyleChange change, int[]? newToOld, HashSet<string> attrs)
+    // The elements the state pseudo-class rules can match differently after edits of the named attributes of the changed elements, or null when
+    // they cannot be named.
+    private static List<int>? StateReach(DocumentStyles view, List<int> changed, List<string> names)
     {
-        foreach (string a in attrs)
+        foreach (string a in names)
         {
-            if (!ReadByNoStatePseudoClass(a) && !ReachesNearOnly(a))
+            if (!ReachesNearOnly(a))
             {
                 return null;
             }
@@ -2684,15 +2747,11 @@ public sealed partial class DocumentStyles
 
         var result = new List<int>();
         var seen = new HashSet<int>();
+        var walked = new HashSet<int>();
+        var stack = new Stack<int>();
         Arena arena = view._doc.Arena;
-        foreach (ElementChange ch in change.Elements)
+        foreach (int idx in changed)
         {
-            int idx = ch.NodeIndex;
-            if (idx < 0 || idx >= view._doc.NodeCount || arena.Kind[idx] != (byte)NodeKind.Element)
-            {
-                continue;
-            }
-
             Node e = view._doc.GetNode(idx);
             if (e.Namespace == ElementNamespace.Html
                 && (e.LocalName is "select" or "option" or "optgroup" or "datalist" or "form"
@@ -2701,15 +2760,28 @@ public sealed partial class DocumentStyles
                 return null;
             }
 
-            // The element, what is below it, and what is above it.
-            var stack = new Stack<int>();
+            // The element, what is below it (its shadow trees included: a language and a direction are inherited into them), and what is above it.
             stack.Push(idx);
             while (stack.Count > 0)
             {
                 int n = stack.Pop();
-                if (arena.Kind[n] == (byte)NodeKind.Element && seen.Add(n))
+                if (arena.Kind[n] == (byte)NodeKind.Element)
                 {
-                    result.Add(n);
+                    if (!walked.Add(n))
+                    {
+                        continue;
+                    }
+
+                    if (seen.Add(n))
+                    {
+                        result.Add(n);
+                    }
+
+                    int root = arena.Aux[n];
+                    if (root >= 0 && arena.Kind[root] == (byte)NodeKind.ShadowRoot)
+                    {
+                        stack.Push(root);
+                    }
                 }
 
                 for (int c = arena.First[n]; c >= 0; c = arena.Next[c])
@@ -2720,15 +2792,19 @@ public sealed partial class DocumentStyles
 
             for (int a = arena.Parent[idx]; a >= 0; a = arena.Parent[a])
             {
-                if (arena.Kind[a] == (byte)NodeKind.Element && seen.Add(a))
+                if (arena.Kind[a] == (byte)NodeKind.ShadowRoot)
+                {
+                    a = arena.Aux[a];
+                }
+
+                if (a >= 0 && arena.Kind[a] == (byte)NodeKind.Element && seen.Add(a))
                 {
                     result.Add(a);
                 }
             }
         }
 
-        // Shadow trees and slotted content read their hosts and assigned nodes, which the walk above does not follow.
-        return view._doc.Shadow.HasRoots || _doc.Shadow.HasRoots ? null : result;
+        return result;
     }
 
     // Elements whose :has() selectors match differently after a change of the tree shape (Selectors 4 section 4.5): the anchor is
@@ -2876,10 +2952,12 @@ public sealed partial class DocumentStyles
         }
     }
 
-    // Attributes that no form-state pseudo-class (HTML 4.16.3), :lang() or :dir() reads from an element, so changing one cannot change what another element matches.
-    private static bool ReadByNoStatePseudoClass(string lowerName) =>
-        lowerName is "class" or "style" or "title" or "role" or "href" or "src" or "alt" or "width" or "height" or "target" or "rel" or "tabindex"
-        || lowerName.StartsWith("data-", StringComparison.Ordinal) || lowerName.StartsWith("aria-", StringComparison.Ordinal);
+    // The attributes that a form-state pseudo-class (HTML 4.16.3), :lang() or :dir() reads from an element. A change of any other cannot change
+    // what those match. (:link and attribute selectors have entries of their own.)
+    private static bool ReadByStatePseudoClass(string lowerName) =>
+        lowerName is "checked" or "contenteditable" or "dir" or "disabled" or "form" or "hidden" or "id" or "is" or "lang" or "xml:lang" or "max"
+            or "maxlength" or "min" or "minlength" or "multiple" or "name" or "open" or "pattern" or "placeholder" or "readonly" or "required"
+            or "selected" or "size" or "step" or "type" or "value" or "high" or "low" or "optimum";
 
     private static IEnumerable<string> AllAttributeNames(Node a, Node b)
     {

@@ -35,6 +35,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Generated locators no longer anchor on an id, test hook, `name`, `role` or `aria-label` value of more than 1,024 characters, and write
   elements with a tag name of more than 128 characters as `*:nth-child(n)`. Locators change only on pages with such values; saved ones
   still replay. Every element below such a value repeated it, so a 100 KB page could make hundreds of megabytes of results.
+- Generating locators for many elements deep in one tree no longer works out the same ancestors again for each of them.
 
 ## [1.14.0] - 2026-12-24
 

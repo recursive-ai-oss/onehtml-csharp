@@ -151,6 +151,8 @@ public sealed class LocatorGenerator
     private readonly bool _foldIds;
     private Dictionary<string, int>? _counts;
 
+    // The anchor of each element asked about, or null: a deep tree asks the same ancestors once per element below them.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string?> _anchors = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, Dictionary<string, int>> _rootCounts = new();
 
     /// <summary>Creates a generator for one document.</summary>
@@ -257,7 +259,12 @@ public sealed class LocatorGenerator
         string? anchor = null;
         for (int x = element.Index; x >= 0 && a.Kind[x] == (byte)NodeKind.Element; x = a.Parent[x])
         {
-            anchor = AnchorFor(new Node(_document, x), counts);
+            if (!_anchors.TryGetValue(x, out anchor))
+            {
+                // An element is in one tree, so the counts it is judged by never differ between calls.
+                anchor = _anchors[x] = AnchorFor(new Node(_document, x), counts);
+            }
+
             if (anchor is not null)
             {
                 break;

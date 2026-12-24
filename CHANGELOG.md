@@ -40,6 +40,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The colour contrast rules no longer take time quadratic in the number of positioned boxes on a page.
 - Reading a long computed value (a list of hundreds of backgrounds or animations, a long `calc()`) from every element that shares a style
   writes it out once, not once per element.
+- A long declaration of a registered custom property (`@property`) is checked once, not once for every element it applies to.
 
 ## [1.14.0] - 2026-12-24
 

@@ -508,9 +508,9 @@ public sealed class LiveDocumentStyles
         StyleContext have = restyle.Styles.Context;
         ScrollButtonSet buttons = ScrollButtonSet.From(old.DisabledScrollButtons.Select(p => (Map(p.Element), p.Kind)));
         FormStateOverrides form = old.FormState.Rebind(to.Document, oldToNew);
-        if (restyle.FullscreenEnded is { } ended)
+        if (restyle.EndedStates is { } ended)
         {
-            form = DocumentStyles.EndFullscreen(form, to.Document, ended);
+            form = DocumentStyles.EndStates(form, to.Document, ended);
         }
         DocumentStyles styles = restyle.Styles;
         if (!have.Focus.Equals(focus) || !have.Hover.Equals(hover) || !have.Active.Equals(active) || !have.Target.Equals(target) || !have.TargetCurrent.Equals(targetCurrent) || !have.TargetCurrentSet.Equals(NodeSet.From(currentSet)) || !have.DisabledScrollButtons.Equals(buttons) || have.FocusSource != old.FocusSource || !have.FormState.Equals(form) || !have.Environment.Equals(old.Environment))

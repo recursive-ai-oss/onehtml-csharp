@@ -18,8 +18,19 @@ public sealed partial class MutableDocument
     // longer drive it. Keys of released nodes are ignored when read.
     private HashSet<ulong>? _formDirty;
 
-    // Elements whose form state changed since TakeFormStateChanges last ran.
-    private HashSet<ulong>? _formPending;
+    // Elements whose form state changed since TakeFormStateChanges last ran, each with the number of its last change.
+    private Dictionary<ulong, long>? _formPending;
+
+    // The PopoverOpen, Modal and Fullscreen states set or cleared since they were last taken. A host orders its top layer by them, so each keeps the
+    // number of the change that set it (0 while cleared) and whether it was cleared before that, when the host may still list it in its old place.
+    private Dictionary<(ulong Key, FormStateKind Kind), (long Set, bool Cleared)>? _topLayerChanges;
+
+    // Numbers the changes, so that they can be told in the order they were made.
+    private long _formChanges;
+
+    // Reused by TakeFormStateChanges.
+    private List<(long Number, ulong Key)>? _takeElements;
+    private List<(long Number, ulong Key, FormStateKind Kind)>? _takeTopLayer;
 
     // The value a user or script set on an input or textarea (the dirty value flag is its presence). Keys of released nodes are ignored when read.
     private Dictionary<ulong, string>? _formValues;
@@ -62,68 +73,87 @@ public sealed partial class MutableDocument
 
     internal bool IsDirtyChecked(MutableNode element) => _formDirty is not null && _formDirty.Contains(element.Key);
 
-    private void NoteFormChange(ulong key) => (_formPending ??= []).Add(key);
+    private void NoteFormChange(ulong key) => (_formPending ??= [])[key] = ++_formChanges;
 
-    // The elements with the fullscreen flag; null until the first one.
-    private HashSet<ulong>? _fullscreen;
+    private static bool IsTopLayer(FormStateKind kind) => kind is FormStateKind.PopoverOpen or FormStateKind.Modal or FormStateKind.Fullscreen;
 
-    // The elements that lost the flag by being removed, in order (0 where the host has set it again since). A snapshot remembers how long this was
-    // when it was made, so a restyle knows which elements lost it between two snapshots, those removed and put back included.
-    private List<ulong>? _fullscreenEnded;
-
-    internal int FullscreenEndedCount => _fullscreenEnded?.Count ?? 0;
-
-    // The elements, as `to` numbers them, that lost the flag after `from` was made and are in `to`; null when there are none.
-    internal List<int>? FullscreenEndedBetween(WorkingSnapshot from, WorkingSnapshot to)
+    private void NoteTopLayerChange(ulong key, FormStateKind kind, bool set)
     {
-        List<int>? result = null;
-        for (int i = from.FullscreenEnded; i < to.FullscreenEnded; i++)
+        _topLayerChanges ??= [];
+        _topLayerChanges[(key, kind)] = set ? (_formChanges + 1, _topLayerChanges.ContainsKey((key, kind))) : (0, true);
+    }
+
+    // The states that removal ends (the top layer ones), while they are set; null until the first one.
+    private HashSet<(ulong Key, FormStateKind Kind)>? _endsOnRemoval;
+
+    private bool _hadFullscreen;
+
+    // The states that removal ended, in order (key 0 where the host has set it again since), and where in that list each one last is. A snapshot
+    // remembers how long the list was when it was made, so a restyle knows what ended between two snapshots, for elements removed and put back too.
+    private List<(ulong Key, FormStateKind Kind)>? _ended;
+    private Dictionary<(ulong Key, FormStateKind Kind), int>? _endedAt;
+
+    internal int EndedStateCount => _ended?.Count ?? 0;
+
+    // The states, with elements as `to` numbers them, that ended after `from` was made and whose elements are in `to`; null when there are none.
+    internal List<(int Index, FormStateKind Kind)>? EndedStatesBetween(WorkingSnapshot from, WorkingSnapshot to)
+    {
+        List<(int, FormStateKind)>? result = null;
+        for (int i = from.EndedStates; i < to.EndedStates; i++)
         {
-            ulong key = _fullscreenEnded![i];
+            (ulong key, FormStateKind kind) = _ended![i];
             int index = key == 0 ? -1 : to.IndexOf(key);
             if (index >= 0)
             {
-                (result ??= []).Add(index);
+                (result ??= []).Add((index, kind));
             }
         }
 
         return result;
     }
 
-    private void NoteFullscreen(ulong key, bool set)
+    private void NoteEndable(ulong key, FormStateKind kind, bool set)
     {
         if (!set)
         {
-            _fullscreen?.Remove(key);
+            _endsOnRemoval?.Remove((key, kind));
             return;
         }
 
-        (_fullscreen ??= []).Add(key);
-        for (int i = 0; _fullscreenEnded is not null && i < _fullscreenEnded.Count; i++)
+        (_endsOnRemoval ??= []).Add((key, kind));
+        _hadFullscreen |= kind == FormStateKind.Fullscreen;
+        if (_endedAt is not null && _endedAt.Remove((key, kind), out int at))
         {
-            if (_fullscreenEnded[i] == key)
-            {
-                _fullscreenEnded[i] = 0;
-            }
+            _ended![at] = (0, kind);
         }
     }
 
-    // Fullscreen Standard, removing steps: the fullscreen elements among a removed node's shadow-including inclusive descendants lose the flag.
-    private void EndFullscreen(int removed)
+    // Removing steps (Fullscreen Standard; HTML, the dialog element and the popover attribute): the states of a removed node's shadow-including
+    // inclusive descendants that put them in the top layer end.
+    private void EndTopLayerStates(int removed)
     {
-        List<ulong>? gone = null;
-        foreach (ulong key in _fullscreen!)
+        List<(ulong Key, FormStateKind Kind)>? gone = null;
+        foreach ((ulong key, FormStateKind kind) in _endsOnRemoval!)
         {
             if (Alive(key) && RecursiveAI.OneHtml.Events.TreeAlgo<MutableNode, RecursiveAI.OneHtml.Events.MutableNav>.IsShadowIncludingInclusiveAncestor(Make(removed), Make((int)(uint)key)))
             {
-                (gone ??= []).Add(key);
+                (gone ??= []).Add((key, kind));
             }
         }
 
-        foreach (ulong key in gone ?? [])
+        if (gone is null)
         {
-            SetFormFlag(key, FormStateKind.Fullscreen, null);
-            (_fullscreenEnded ??= []).Add(key);
+            return;
+        }
+
+        // The set's order is not defined; the order of the elements and kinds is.
+        gone.Sort();
+        foreach ((ulong key, FormStateKind kind) in gone)
+        {
+            SetFormFlag(key, kind, null);
+            _ended ??= [];
+            (_endedAt ??= [])[(key, kind)] = _ended.Count;
+            _ended.Add((key, kind));
         }
     }
 
@@ -154,6 +184,13 @@ public sealed partial class MutableDocument
     /// The form state changes since the last call, for <see cref="LiveDocumentStyles.ApplyFormState"/>: one change per state of each element that
     /// changed and is in <paramref name="snapshot"/>, carrying its current value (null when it is not set). Applying them restyles only what the
     /// state reaches. Elements that are not in the snapshot yet stay pending for a later snapshot.
+    /// <para>
+    /// Elements come in the order of their last change. The <see cref="FormStateKind.PopoverOpen"/>, <see cref="FormStateKind.Modal"/> and
+    /// <see cref="FormStateKind.Fullscreen"/> states that were set since the last call come after all of them, each as true, in the order they were set.
+    /// One that was cleared and set again appears twice: first as null with its element's other states, then as true in its new place. A host that
+    /// keeps its top layer as a list, removing on null or false and appending on true what is not listed, so has the right order. While an element of
+    /// the document is not in the snapshot yet, the states set after its own are reported now and again with it (as null, then true).
+    /// </para>
     /// </summary>
     /// <param name="snapshot">The snapshot the styles belong to.</param>
     /// <param name="into">Receives the changes (appended).</param>
@@ -175,12 +212,31 @@ public sealed partial class MutableDocument
         }
 
         int before = into.Count;
-        var done = new List<ulong>();
-        foreach (ulong key in _formPending)
+        List<(long Number, ulong Key)> elements = _takeElements ??= [];
+        elements.Clear();
+        foreach (KeyValuePair<ulong, long> pending in _formPending)
+        {
+            elements.Add((pending.Value, pending.Key));
+        }
+
+        elements.Sort();
+        List<(long Number, ulong Key, FormStateKind Kind)> topLayer = _takeTopLayer ??= [];
+        topLayer.Clear();
+        if (_topLayerChanges is { Count: > 0 })
+        {
+            foreach (var change in _topLayerChanges)
+            {
+                topLayer.Add((change.Value.Set, change.Key.Key, change.Key.Kind));
+            }
+
+            topLayer.Sort();
+        }
+
+        foreach ((long _, ulong key) in elements)
         {
             if (!Alive(key))
             {
-                done.Add(key);
+                _formPending.Remove(key);
                 continue;
             }
 
@@ -190,11 +246,11 @@ public sealed partial class MutableDocument
                 continue;
             }
 
-            done.Add(key);
+            _formPending.Remove(key);
             var n = new Node(snapshot.Document, index);
             uint flags = _formStates is not null && _formStates.TryGetValue(key, out uint f) ? f : (uint)0;
             // A document that never had a fullscreen element reports no fullscreen state.
-            int last = (int)(_fullscreen is null ? FormStateKind.Open : FormStateKind.Fullscreen);
+            int last = (int)(_hadFullscreen ? FormStateKind.Fullscreen : FormStateKind.Open);
             for (int k = 0; k <= last; k++)
             {
                 if (k == (int)FormStateKind.Value)
@@ -202,15 +258,54 @@ public sealed partial class MutableDocument
                     continue; // carried as text below
                 }
 
-                into.Add(new FormStateChange(n, (FormStateKind)k, DecodeForm(flags, (FormStateKind)k)));
+                var kind = (FormStateKind)k;
+                bool? value = DecodeForm(flags, kind);
+                if (IsTopLayer(kind) && _topLayerChanges is not null && _topLayerChanges.TryGetValue((key, kind), out var change) && change.Set != 0)
+                {
+                    if (!change.Cleared)
+                    {
+                        continue; // told once, in its place below
+                    }
+
+                    value = null;
+                }
+
+                into.Add(new FormStateChange(n, kind, value));
             }
 
             into.Add(FormStateChange.InputValue(n, _formValues is not null && _formValues.TryGetValue(key, out string? text) ? text : null));
         }
 
-        foreach (ulong key in done)
+        // The first state, in the order they were set, whose element the document has and the snapshot does not: those set after it are kept, to be
+        // told again behind it.
+        bool held = false;
+        foreach ((long number, ulong key, FormStateKind kind) in topLayer)
         {
-            _formPending.Remove(key);
+            if (!Alive(key))
+            {
+                _topLayerChanges!.Remove((key, kind));
+                continue;
+            }
+
+            int index = snapshot.IndexOf(key);
+            if (index < 0)
+            {
+                held |= number != 0 && Make((int)(uint)key).IsConnected;
+                continue;
+            }
+
+            if (number != 0)
+            {
+                into.Add(new FormStateChange(new Node(snapshot.Document, index), kind, true));
+                if (held)
+                {
+                    _topLayerChanges![(key, kind)] = (number, true);
+                    _formPending[key] = number;
+                    continue;
+                }
+            }
+
+            _topLayerChanges!.Remove((key, kind));
         }
 
         return into.Count - before;

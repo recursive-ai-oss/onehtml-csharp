@@ -198,8 +198,16 @@ public sealed partial class MutableDocument
     {
         if (_formStates is not null)
         {
-            foreach (ulong key in _formStates.Keys)
+            foreach ((ulong key, uint flags) in _formStates)
             {
+                for (var kind = FormStateKind.PopoverOpen; kind <= FormStateKind.Fullscreen; kind++)
+                {
+                    if (IsTopLayer(kind) && DecodeForm(flags, kind) is true)
+                    {
+                        NoteTopLayerChange(key, kind, false);
+                    }
+                }
+
                 NoteFormChange(key);
             }
         }
@@ -208,7 +216,7 @@ public sealed partial class MutableDocument
         _formOverrides = null;
         _formDirty = null;
         _formValues = null;
-        _fullscreen?.Clear();
+        _endsOnRemoval?.Clear();
     }
 
     /// <summary>
@@ -229,7 +237,8 @@ public sealed partial class MutableDocument
     /// Sets one piece of form state of an element, literally (nothing else changes with it), and records the change for
     /// <see cref="TakeFormStateChanges"/>. For <see cref="FormStateKind.Valid"/> and <see cref="FormStateKind.UserInteracted"/> this is how the host reports constraint
     /// validation and user edits; for <see cref="FormStateKind.PopoverOpen"/>, <see cref="FormStateKind.Modal"/> and <see cref="FormStateKind.Fullscreen"/>, the top layer.
-    /// Of these only <see cref="FormStateKind.Fullscreen"/> is ended by the document, when the element or an ancestor of it is removed.
+    /// The document ends these three itself when the element or an ancestor of it is removed
+    /// (<see cref="MutableNode.MoveBefore"/> keeps them); setting one to false after that changes nothing.
     /// </summary>
     /// <param name="element">An element of this document.</param>
     /// <param name="kind">Which state.</param>
@@ -270,6 +279,12 @@ public sealed partial class MutableDocument
             return;
         }
 
+        // What removal has ended is not set, so a host that also ends it itself changes nothing.
+        if (value is false && _endedAt is not null && DecodeForm(cur, kind) is null && _endedAt.ContainsKey((key, kind)))
+        {
+            return;
+        }
+
         if (now == 0)
         {
             _formStates!.Remove(key);
@@ -279,9 +294,14 @@ public sealed partial class MutableDocument
             (_formStates ??= [])[key] = now;
         }
 
-        if (kind == FormStateKind.Fullscreen)
+        if (IsTopLayer(kind) && (value is true) != (DecodeForm(cur, kind) is true))
         {
-            NoteFullscreen(key, value is true);
+            NoteTopLayerChange(key, kind, value is true);
+        }
+
+        if (IsTopLayer(kind))
+        {
+            NoteEndable(key, kind, value is true);
         }
 
         _formOverrides = null;

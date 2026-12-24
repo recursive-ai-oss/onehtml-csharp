@@ -17,11 +17,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
+  they stayed and applied again when the element was put back. `MoveBefore` keeps them.
 - `Restyle` no longer matches the rules again for an element that only inherits something new, so a change to one custom property near the
   root costs a small fraction of what it did.
 
 ### Fixed
 
+- `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The
+  `PopoverOpen`, `Modal` and `Fullscreen` states now come last, in the order they were set; one that was cleared and set again appears as `null`,
+  then `true`.
 - An element whose own `writing-mode` or `direction` is written with `var()` is restyled correctly when its parent's writing mode changes
   in the live styles.
 - A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and

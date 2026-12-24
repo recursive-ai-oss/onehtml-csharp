@@ -462,6 +462,7 @@ The `MutableDocument` keeps the state of form controls apart from the content at
 
 - `GetFormStateOverrides(snapshot)` returns the state in terms of a snapshot's nodes. Put it in `StyleContext.FormState` and `:checked`, `:disabled`, `:indeterminate`, `:valid`, `:invalid`, `:user-valid`, `:user-invalid`, `:popover-open` and `:modal` read it; `AccessibilityTree.Build` with that context reads checkedness, selectedness, disabled state and values instead of the attributes, and `tree.WithFormState(overrides)` moves an existing tree to new state (`accessibility-tree.md`, "Updating after a form-state change").
 - `TakeFormStateChanges(snapshot, list)` appends one `FormStateChange` per state of every element whose state changed since the last call (its current value; `null` when unset). `LiveDocumentStyles.ApplyFormState(changes)` then restyles only what the state reaches (the narrow path in `cascade.md`). An element not yet in the snapshot stays pending.
+- **Order of the changes.** Elements come in the order of their last change, whether a call or the document itself made it (a radio button giving way, a reset). The top layer states, `PopoverOpen`, `Modal` and `Fullscreen`, decide by their order which element is on top, so those set since the last call come after all other changes, each as `true`, in the order they were set. Setting a state that is already set is not a change and moves nothing. A state cleared and set again since the last call (a popover closed, then shown over another) appears twice: as `null` among its element's other states, then as `true` in its new place. A host that keeps a list, removes on `null` or `false` and appends on `true` what the list lacks therefore ends with the elements in the order they were last set. While an element that is in the document is missing from the snapshot (inserted after it was made), the states set after its own are reported at once and again when it is reported, as `null` then `true`, so that they end up above it.
 - A live query on the mutable tree (`Matches`, `QuerySelector`) sees the same state without a snapshot.
 
 ### State the host feeds
@@ -488,12 +489,13 @@ bool isFullscreen = document.GetFormState(video, FormStateKind.Fullscreen) is tr
 ```
 
 The state reaches styles as other form state does (`GetFormStateOverrides`, or `TakeFormStateChanges` and `LiveDocumentStyles.ApplyFormState`).
-Unlike `Modal` and `PopoverOpen`, which stay on a removed node and apply again when it is put back, the document ends it by itself when the element or
-an ancestor is removed (the standard's removing steps), a removal that is part of a move by `AppendChild` or `InsertBefore` included; `MoveBefore`
-keeps it. `GetFormState` and queries say so at once, `TakeFormStateChanges` reports it, and `Restyle(commit)` and `LiveDocumentStyles.Rebase` drop it
-from the styles they carry over, also for an element removed and put back within the commit. That happens only for state set with `SetFormState`: a
-host that sets it on styles alone must clear it there. When the removed element was the one the host treats as topmost, choosing the next is the
-host's.
+
+**Removal ends the top layer states.** `Fullscreen`, `Modal` and `PopoverOpen` end when the element or an ancestor is removed (the removing steps of
+the Fullscreen Standard, of `dialog` and of the popover attribute), a removal that is part of a move by `AppendChild` or `InsertBefore` included;
+`MoveBefore` keeps them. `GetFormState` and queries say so at once, `TakeFormStateChanges` reports it once, as `null`, and `Restyle(commit)` and
+`LiveDocumentStyles.Rebase` drop it from the styles they carry over, also for an element removed and put back within the commit. A host that then
+sets such a state to `false` or `null` itself changes nothing. All of that happens only for state set with `SetFormState`: a host that sets it on
+styles alone must clear it there. When the removed element was the one the host treats as topmost, choosing the next is the host's.
 
 Before this, `:popover-open`, `:modal`, `:user-valid` and `:user-invalid` parsed but never matched; the user-agent sheet's `[popover]:not(:popover-open)` therefore hid every popover. Now a popover is hidden until the host sets `PopoverOpen`. These selectors are state-dependent rules (`SelectorDependencies.ScriptFormState`), so a change restyles the element and its dependents only. The media and `Open` selectors report `SelectorDependencies.HostState`; they read the same overrides, so `LiveDocumentStyles.ApplyFormState` and `StyleContext.FormState` carry them like the others. A `Valid` change on a control also restyles its fieldsets and form owner.
 

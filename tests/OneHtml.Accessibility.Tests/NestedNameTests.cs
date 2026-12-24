@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Linq;
 using RecursiveAI.OneHtml.Accessibility.Tree;
 using RecursiveAI.OneHtml.Css;
@@ -12,21 +11,23 @@ public sealed class NestedNameTests
 {
     private static string Repeat(string s, int n) => string.Concat(Enumerable.Repeat(s, n));
 
+    // Bytes allocated, not seconds, tell the two apart on any machine: copying the text once for every heading above it took
+    // hundreds of megabytes here, and minutes at four times the depth.
     [Theory]
     [InlineData(10_000)]
-    [InlineData(900_000)]
-    public void Deeply_nested_headings_are_named_quickly(int textLength)
+    [InlineData(200_000)]
+    public void Deeply_nested_headings_do_not_copy_their_text_over_and_over(int textLength)
     {
-        const int depth = 4000;
+        const int depth = 1000;
         Document doc = Document.Parse(Repeat("<div role=heading>", depth) + new string('x', textLength));
         DocumentStyles styles = DocumentStyles.Create(doc);
         string expected = new('x', Math.Min(textLength, 65536));
-        var watch = Stopwatch.StartNew();
+        long before = GC.GetAllocatedBytesForCurrentThread();
         AccessibilityTree tree = AccessibilityTree.Build(doc, styles);
         PageOutline outline = PageOutline.Create(doc, styles);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        // Seconds; copying all the text once for every heading above it took minutes.
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(60), "took " + watch.Elapsed);
+        Assert.True(allocated < 64 << 20, "allocated " + allocated);
         Assert.Equal(depth, outline.Headings.Count);
         Assert.All(outline.Headings, h => Assert.Equal(expected, h.Name));
         Assert.Equal(depth, tree.Nodes.Count(n => n.AriaRole?.Name == "heading" && n.Name.Value == expected));

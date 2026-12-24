@@ -20,6 +20,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `Restyle` with shadow trees compares the matches of `:host`, `::slotted()` and `::part()` rules only for hosts, slotted elements and
+  elements with a part name, looks for new flat-tree parents only among the children of hosts and slots, and matches changed rules
+  only against the elements of the trees they apply in.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document

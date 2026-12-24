@@ -1562,7 +1562,7 @@ public sealed partial class DocumentStyles
         if (roots && !gather)
         {
             if (_doc.Shadow.HasRoots && newDocument.Shadow.HasRoots && TreeFrame.TryFollow(_doc, engine.FrameOf(_doc), newDocument, oldToNew, out TreeFrame? frame)
-                && TreeFrame.KeepsSheetOrder(_doc, newDocument, oldToNew, options))
+                && (change.Seed is { Moved.Length: 0 } || TreeFrame.KeepsSheetOrder(_doc, newDocument, oldToNew, options)))
             {
                 engine.SetFrame(newDocument, frame);
             }
@@ -1739,11 +1739,12 @@ public sealed partial class DocumentStyles
                 AddFlatSeeds(newDocument, flatSeeds, affected);
             }
 
-            AddFlatParentChanges(newDocument, newToOld, affected);
+            bool inPlace = newToOld is null || change.Seed is not null;
+            AddFlatParentChanges(view, newToOld, inPlace, affected);
             if (pseudoAffected is not null)
             {
                 // ::slotted()::before and the like follow the slot: an element can keep its own style and lose its pseudo-element's.
-                AddFlatParentChanges(newDocument, newToOld, pseudoAffected);
+                AddFlatParentChanges(view, newToOld, inPlace, pseudoAffected);
                 AddScopedPseudoDifferences(view, newToOld, pseudoAffected, cancellationToken);
             }
 
@@ -2848,8 +2849,9 @@ public sealed partial class DocumentStyles
         var cand = new List<List<RuleSel>>();
         var m = new List<RuleSel>();
         int count = 0;
-        foreach (Node e in AllElements(view._doc))
+        foreach (Node e in ElementsInReach(view, changes, newToOld))
         {
+            view.LookedForRules++;
             if ((++count & 255) == 0)
             {
                 ct.ThrowIfCancellationRequested();
@@ -2881,7 +2883,7 @@ public sealed partial class DocumentStyles
         static void AddRules(RuleIndex index, List<StyleRule> rules, bool pseudo, Document doc)
         {
             HashSet<uint>? missing = null;
-            if (rules.Count >= NameFilterRules && !doc.IsLive)
+            if (rules.Count >= NameFilterRules && !doc.IsLive && HasDocumentTreeRule(rules))
             {
                 var required = new HashSet<uint>();
                 foreach (StyleRule r in rules)
@@ -2906,6 +2908,96 @@ public sealed partial class DocumentStyles
                     {
                         index.Add(new RuleSel(r, s, r.Selectors.GetSpecificity(s)), r.Selectors.GetKey(s));
                     }
+                }
+            }
+        }
+    }
+
+    // Collecting the names reads the whole document, which rules of shadow trees alone do not need.
+    private static bool HasDocumentTreeRule(List<StyleRule> rules)
+    {
+        foreach (StyleRule r in rules)
+        {
+            if (r.ScopeRoot is -1 or StyleRule.EveryTree)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The elements the changed rules can match: a rule of the document or of a shadow root matches the elements of that tree only, and
+    // one of a shadow root its host too (CSS Scoping 1 section 3). User-agent and user rules match in every tree.
+    private IEnumerable<Node> ElementsInReach(DocumentStyles view, RuleChanges changes, int[]? newToOld)
+    {
+        Document doc = view._doc;
+        var removed = new HashSet<int>();
+        var added = new HashSet<int>();
+        if (!doc.Shadow.HasRoots || !Trees(changes.Removed, _match.TreeMap, removed) || !Trees(changes.Added, view._match.TreeMap, added))
+        {
+            return AllElements(doc);
+        }
+
+        return Walk(removed, added);
+
+        // The roots of the rules' trees, -1 for the document tree; false when a rule applies in every tree.
+        static bool Trees(List<StyleRule> rules, int[]? map, HashSet<int> into)
+        {
+            foreach (StyleRule r in rules)
+            {
+                int scope = r.ScopeRoot;
+                if (scope == StyleRule.EveryTree)
+                {
+                    return false;
+                }
+
+                if (scope < 0 || map is null)
+                {
+                    into.Add(scope);
+                }
+                else if (scope < map.Length && map[scope] >= 0)
+                {
+                    into.Add(map[scope]);
+                }
+            }
+
+            return true;
+        }
+
+        IEnumerable<Node> Walk(HashSet<int> removed, HashSet<int> added)
+        {
+            Arena a = doc.Arena;
+            if (removed.Contains(-1) || added.Contains(-1))
+            {
+                foreach (Node e in Tree(0))
+                {
+                    yield return e;
+                }
+            }
+
+            foreach (int host in doc.Shadow.Hosts)
+            {
+                int old = OldIndex(newToOld, host);
+                if (added.Contains(a.Aux[host]) || (old >= 0 && removed.Contains(_doc.Arena.Aux[old])))
+                {
+                    yield return new Node(doc, host);
+                    foreach (Node e in Tree(a.Aux[host]))
+                    {
+                        yield return e;
+                    }
+                }
+            }
+        }
+
+        IEnumerable<Node> Tree(int root)
+        {
+            Arena a = doc.Arena;
+            for (int i = Node.NextPreorder(a, root, root); i >= 0; i = Node.NextPreorder(a, i, root))
+            {
+                if (a.Kind[i] == (byte)NodeKind.Element)
+                {
+                    yield return new Node(doc, i);
                 }
             }
         }
@@ -3092,8 +3184,14 @@ public sealed partial class DocumentStyles
 
     private Node[]? _scopedCandidates;
 
+    // How many elements the last restyle that made this view looked at to find what a changed rule matches, to compare the matches of
+    // the scoped rules, and to find new parents in the flat tree (read by tests).
+    internal int LookedForRules;
+    internal int LookedForScopedRules;
+    internal int LookedForFlatParents;
+
     // The elements a rule of another tree can style (:host(...), ::slotted(), ::part()): hosts, slotted elements and elements with a part
-    // name. A change of interaction state moves only their matches, so the state-only comparison looks at these and not at every element.
+    // name. Only their scoped matches can differ, so the comparisons look at these and not at every element.
     private Node[] ScopedCandidates()
     {
         Node[]? c = Volatile.Read(ref _scopedCandidates);
@@ -3103,13 +3201,33 @@ public sealed partial class DocumentStyles
         }
 
         Arena a = _doc.Arena;
+        ShadowData shadow = _doc.Shadow;
+        var seen = new HashSet<int>();
         var list = new List<Node>();
-        for (int i = 0; i < a.Count; i++)
+        void Take(int i)
         {
-            if (a.Kind[i] == (byte)NodeKind.Element && (a.Aux[i] >= 0 || _doc.Shadow.AssignedSlot(i) >= 0 || new Node(_doc, i).HasAttribute("part")))
+            if (a.Kind[i] == (byte)NodeKind.Element && seen.Add(i))
             {
                 list.Add(new Node(_doc, i));
             }
+        }
+
+        foreach (int host in shadow.Hosts)
+        {
+            Take(host);
+        }
+
+        foreach (int slot in shadow.Slots)
+        {
+            for (int x = shadow.FirstAssigned(slot); x >= 0; x = shadow.NextAssigned(x))
+            {
+                Take(x);
+            }
+        }
+
+        foreach (int e in shadow.PartElements)
+        {
+            Take(e);
         }
 
         c = [.. list];
@@ -3140,8 +3258,9 @@ public sealed partial class DocumentStyles
         var oldM = new List<RuleSel>();
         var newM = new List<RuleSel>();
         int count = 0;
-        foreach (Node e in AllElements(view._doc))
+        foreach (Node e in view.ScopedCandidates())
         {
+            view.LookedForScopedRules++;
             if ((++count & 255) == 0)
             {
                 ct.ThrowIfCancellationRequested();
@@ -3183,8 +3302,9 @@ public sealed partial class DocumentStyles
         var oldM = new List<RuleSel>();
         var newM = new List<RuleSel>();
         int count = 0;
-        foreach (Node e in dynamicOnly ? ScopedCandidates() : AllElements(view._doc))
+        foreach (Node e in view.ScopedCandidates())
         {
+            view.LookedForScopedRules++;
             if ((++count & 255) == 0)
             {
                 ct.ThrowIfCancellationRequested();
@@ -3218,8 +3338,11 @@ public sealed partial class DocumentStyles
 
     // Elements whose parent in the flat tree is not what it was (a slot removed, a light child assigned elsewhere or to nothing): they inherit from
     // someone else now, and so does everything below them, which the worklist carries.
-    private void AddFlatParentChanges(Document newDoc, int[]? newToOld, HashSet<int> affected)
+    // Where only the light children of hosts and the fallback content of slots can have another parent without having been inserted or
+    // moved, which makes them affected already, "inPlace" is true and only those are looked at.
+    private void AddFlatParentChanges(DocumentStyles view, int[]? newToOld, bool inPlace, HashSet<int> affected)
     {
+        Document newDoc = view._doc;
         Arena na = newDoc.Arena;
         Arena oa = _doc.Arena;
         int[]? oldToNew = null;
@@ -3236,17 +3359,39 @@ public sealed partial class DocumentStyles
             }
         }
 
-        for (int n = 0; n < newDoc.NodeCount; n++)
+        if (!inPlace)
         {
+            for (int n = 0; n < newDoc.NodeCount; n++)
+            {
+                Look(n);
+            }
+
+            return;
+        }
+
+        foreach (List<int> parents in new[] { newDoc.Shadow.Hosts, newDoc.Shadow.Slots })
+        {
+            foreach (int p in parents)
+            {
+                for (int c = na.First[p]; c >= 0; c = na.Next[c])
+                {
+                    Look(c);
+                }
+            }
+        }
+
+        void Look(int n)
+        {
+            view.LookedForFlatParents++;
             if (na.Kind[n] != (byte)NodeKind.Element || affected.Contains(n))
             {
-                continue;
+                return;
             }
 
             int o = OldIndex(newToOld, n);
             if (o < 0 || o >= _doc.NodeCount)
             {
-                continue;
+                return;
             }
 
             int newFp = newDoc.Shadow.FlatParent(na, n);

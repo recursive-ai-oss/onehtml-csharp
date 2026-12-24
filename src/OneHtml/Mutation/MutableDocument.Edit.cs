@@ -1608,6 +1608,11 @@ public sealed partial class MutableDocument
 
             MoForgetSlot(s);
             CeForget(s);
+            if (_formStates is not null && _formStates.ContainsKey(Pack(s, _gen[s])))
+            {
+                ForgetFormOverrides(); // older snapshots that hold the element leave it out from now on
+            }
+
             _gen[s]++;
             _flags[s] = 0;
             _live--;

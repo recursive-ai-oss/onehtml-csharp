@@ -65,6 +65,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `Restyle` with shadow trees compares the matches of `:host`, `::slotted()` and `::part()` rules only for hosts, slotted elements and
   elements with a part name, looks for new flat-tree parents only among the children of hosts and slots, and matches changed rules
   only against the elements of the trees they apply in.
+- Reading styles from several threads no longer queues. A pseudo-element or element style built by a read used to wait for a
+  lock shared by all reads whenever a sheet used `:has()`, `:nth-*` or sibling combinators, and `LiveDocumentStyles` also locked
+  to hand out a generated box it already had.
+- A parsed style sheet gives back the unused part of its arrays: about a tenth of what OneHtml holds for a page with large sheets.
 
 ### Fixed
 
@@ -105,6 +109,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   browsers do, and `EventDispatcher.HasListeners` and `HasNonPassiveListeners` count the legacy names.
 - A selector nested deeper than 16 levels (only possible with a raised `SelectorLimits.MaxNesting`) is now checked against the
   remaining stack from the 17th level, not the 33rd: in builds without optimisation, 32 levels overflowed a 128 KB stack.
+- Reading generated boxes of `LiveDocumentStyles` on several threads could share working storage between them for selectors that
+  nest `:is()` or `:not()` deeply.
 
 ## [1.14.1] - 2026-12-24
 

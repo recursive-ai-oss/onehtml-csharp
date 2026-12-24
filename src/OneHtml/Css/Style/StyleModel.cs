@@ -415,6 +415,9 @@ internal sealed class StyleRule
     public LayerTree? Layers;
     public bool Dynamic;
 
+    /// <summary>The rule was parsed in quirks mode, so its values may be quirky (<see cref="QuirkyValues"/>).</summary>
+    public bool Quirks;
+
     /// <summary>The condition of the innermost <c>@container</c> rule around this rule, or null; the rule applies to an element only when every condition in the chain is true for it.</summary>
     public ContainerCondition? Container;
 
@@ -562,6 +565,11 @@ internal sealed class ParsedDeclaration
     {
         var d = new ParsedDeclaration(node, rule, index, node.IsImportant);
         ComponentValueList value = node.Value;
+        if (rule.Quirks && PropertyTable.TryGet(node.Name, out PropertyInfo? quirky))
+        {
+            QuirkyValues.Rewrite(quirky.Name, ref value);
+        }
+
         d.FullValue = value;
         if (node.IsCustomProperty)
         {
@@ -689,8 +697,13 @@ internal sealed class ParsedDeclaration
                     }
 
                     d.ShorthandName = null;
-                    if (keyword == CssWideKeyword.None && (AnimationGrammar.Handles(PropertyTable.ResolveAlias(info).Name) || info.Name == "-webkit-line-clamp"
+                    if (keyword == CssWideKeyword.None && (AnimationGrammar.Handles(PropertyTable.ResolveAlias(info).Name) || info.Name is "-webkit-line-clamp" or "vertical-align"
                         || (info.Name == "text-align" && rule.Origin == StyleOrigin.Author)) && !IsValidLonghand(info.Name, value))
+                    {
+                        return null;
+                    }
+
+                    if (keyword == CssWideKeyword.None && QuirkyValues.HasBareNumber(info.Name, TokenRange.Of(value)))
                     {
                         return null;
                     }

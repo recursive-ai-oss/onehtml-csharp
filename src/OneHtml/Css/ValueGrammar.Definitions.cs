@@ -312,8 +312,30 @@ internal static partial class ValueGrammar
 
     // Definitions of properties that browsers check when the declaration is parsed, so a value outside them drops the declaration in the
     // cascade as well as failing CSS.supports. Each is the property's grammar from its specification, as Chrome accepts it.
+    private const string SizeValue = "<box-size> | -webkit-fit-content | -webkit-min-content | -webkit-max-content";
+    private const string MarginValue = "<length-percentage> | auto";
+
     private static readonly Dictionary<string, string> ParseTime = new(StringComparer.Ordinal)
     {
+        // The properties with a unitless length quirk (CSS Values 4 appendix C): a number without a unit that the quirk has not
+        // rewritten is invalid, so these are judged in full. The legacy sizing keywords are those Chrome 156 takes.
+        ["width"] = "auto | " + SizeValue,
+        ["height"] = "auto | " + SizeValue,
+        ["min-width"] = "auto | " + SizeValue,
+        ["min-height"] = "auto | " + SizeValue,
+        ["max-width"] = "none | " + SizeValue,
+        ["max-height"] = "none | " + SizeValue,
+        ["margin-top"] = MarginValue,
+        ["margin-right"] = MarginValue,
+        ["margin-bottom"] = MarginValue,
+        ["margin-left"] = MarginValue,
+        ["border-top-width"] = "<line-width>",
+        ["border-right-width"] = "<line-width>",
+        ["border-bottom-width"] = "<line-width>",
+        ["border-left-width"] = "<line-width>",
+        ["text-indent"] = "<length-percentage> && hanging? && each-line?",
+        ["vertical-align"] = "[ first | last ] || <alignment-baseline-value> || <baseline-shift-value> | -webkit-baseline-middle",
+        ["mask-position"] = "<position>#",
         // CSS Anchor Positioning 1.
         ["anchor-name"] = "none | <dashed-ident>#",
         ["anchor-scope"] = "none | all | <dashed-ident>#",
@@ -409,6 +431,11 @@ internal static partial class ValueGrammar
     /// <summary>The hand-written value definition for <paramref name="property"/>, or null when the property table's own entry is used.</summary>
     internal static string? PropertyDefinition(string property) =>
         ParseTime.TryGetValue(property, out string? p) ? p : Properties.TryGetValue(property, out string? d) ? d : null;
+
+    /// <summary>Whether the property is one judged in full only so that a number without its unit is invalid where no quirk applies.</summary>
+    internal static bool IsJudgedForQuirks(string property) => property is "width" or "height" or "min-width" or "min-height" or "max-width"
+        or "max-height" or "margin-top" or "margin-right" or "margin-bottom" or "margin-left" or "border-top-width" or "border-right-width"
+        or "border-bottom-width" or "border-left-width" or "text-indent" or "vertical-align" or "mask-position";
 
     /// <summary>The definition of a property that is checked when its declaration is parsed (see <see cref="ParseTime"/>), or null.</summary>
     internal static string? ParseTimeDefinition(string property) => ParseTime.TryGetValue(property, out string? d) ? d : null;

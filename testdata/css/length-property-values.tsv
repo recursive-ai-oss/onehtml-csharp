@@ -1,0 +1,3205 @@
+# CSS.supports(property, value) in Chrome for Testing 156.0.8078.47, written by tools/chrome-supports/length-values.py.
+width	0	yes
+width	-0	yes
+width	-1px	no
+width	1.5em	yes
+width	2%	yes
+width	-2%	no
+width	1E2px	yes
+width	.5px	yes
+width	+1px	yes
+width	1x	no
+width	1fr	no
+width	1s	no
+width	abc	no
+width	1px !ie	no
+width	100px\9	no
+width	1px	yes
+width	1cm	yes
+width	1mm	yes
+width	1Q	yes
+width	1in	yes
+width	1pt	yes
+width	1pc	yes
+width	1em	yes
+width	1ex	yes
+width	1ch	yes
+width	1ic	yes
+width	1cap	yes
+width	1lh	yes
+width	1rem	yes
+width	1rex	yes
+width	1rch	yes
+width	1ric	yes
+width	1rcap	yes
+width	1rlh	yes
+width	1vw	yes
+width	1vh	yes
+width	1vi	yes
+width	1vb	yes
+width	1vmin	yes
+width	1vmax	yes
+width	1svw	yes
+width	1svh	yes
+width	1lvw	yes
+width	1lvh	yes
+width	1dvw	yes
+width	1dvh	yes
+width	1svi	yes
+width	1lvb	yes
+width	1dvmin	yes
+width	1dvmax	yes
+width	1cqw	yes
+width	1cqh	yes
+width	1cqi	yes
+width	1cqb	yes
+width	1cqmin	yes
+width	1cqmax	yes
+width	1PX	yes
+width	1Em	yes
+width		no
+width	calc(1px + 2px)	yes
+width	calc(100% - 10px)	yes
+width	calc(50% + 1em)	yes
+width	calc(-1px)	yes
+width	calc(1px + 1cqw + 1dvh)	yes
+width	calc(1)	no
+width	-webkit-calc(1px + 1px)	yes
+width	-moz-calc(1px + 1px)	no
+width	min(1px, 2%)	yes
+width	max(10px, 5vw)	yes
+width	clamp(1px, 50%, 3px)	yes
+width	clamp(none, 50%, 3px)	yes
+width	round(10px, 3px)	yes
+width	round(up, 10%, 3px)	yes
+width	mod(10px, 3px)	yes
+width	rem(10px, 3px)	yes
+width	abs(-1px)	yes
+width	hypot(3px, 4px)	yes
+width	calc(1px * sign(1em - 1px))	yes
+width	calc(1px * sqrt(4))	yes
+width	calc(1px * pow(2, 2))	yes
+width	calc(1px * exp(1))	yes
+width	calc(1px * log(8, 2))	yes
+width	calc(sin(90deg) * 1px)	yes
+width	calc(1px * atan2(1px, 1px) / 1deg)	yes
+width	calc(10px / 2px * 1px)	yes
+width	calc(1px * sibling-index())	yes
+width	calc(1px * sibling-count())	yes
+width	progress(1px, 0px, 2px)	no
+width	calc(1px * progress(1px, 0px, 2px))	yes
+width	calc(1px * random(1, 2))	yes
+width	random(1px, 2px)	yes
+width	env(safe-area-inset-top)	yes
+width	env(safe-area-inset-top, 10px)	yes
+width	min(100%, env(safe-area-inset-top, 1px))	yes
+width	var(--a)	yes
+width	var(--a, 1px)	yes
+width	attr(data-x type(<length>), 1px)	yes
+width	if(style(--a: 1): 1px; else: 2px)	yes
+width	first-valid(1px)	no
+width	light-dark(1px, 2px)	no
+width	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+width	calc-mix(50%, 1px, 2px)	no
+width	calc-size(auto, size)	yes
+width	calc-size(min-content, size + 10px)	yes
+width	calc-size(max-content, size)	yes
+width	calc-size(fit-content, size * 2)	yes
+width	calc-size(stretch, size)	yes
+width	calc-size(any, 10px)	yes
+width	calc-size(1px, size)	yes
+width	calc-size(calc-size(auto, size), size)	yes
+width	anchor-size(width)	yes
+width	anchor-size(--a height, 10px)	yes
+width	anchor-size(self-block)	yes
+width	anchor-size(--a)	yes
+width	anchor-size()	yes
+width	calc(anchor-size(width) + 1px)	yes
+width	min(anchor-size(width), 50%)	yes
+width	anchor(left)	no
+width	anchor(--a top, 1px)	no
+width	auto	yes
+width	AUTO	yes
+width	none	no
+width	min-content	yes
+width	max-content	yes
+width	fit-content	yes
+width	fit-content(10px)	no
+width	fit-content(50%)	no
+width	stretch	yes
+width	contain	no
+width	-webkit-fill-available	yes
+width	-webkit-fit-content	yes
+width	-webkit-min-content	yes
+width	-webkit-max-content	yes
+width	-moz-fit-content	no
+width	-moz-max-content	no
+width	-moz-min-content	no
+width	-moz-available	no
+width	intrinsic	no
+width	min-intrinsic	no
+width	-internal-extend-to-zoom	no
+width	-webkit-auto	no
+width	-moz-auto	no
+width	-webkit-baseline-middle	no
+width	baseline	no
+width	sub	no
+width	super	no
+width	top	no
+width	text-top	no
+width	middle	no
+width	bottom	no
+width	text-bottom	no
+width	center	no
+width	first baseline	no
+width	last baseline	no
+width	thin	no
+width	medium	no
+width	thick	no
+width	THIN	no
+width	hanging 1px	no
+width	1px hanging	no
+width	1px each-line	no
+width	1px hanging each-line	no
+width	calc(1px) hanging	no
+width	hanging	no
+width	left	no
+width	left top	no
+width	1px 2px	no
+width	1px center	no
+width	right 1px bottom 2px	no
+width	left 1px top	no
+width	center, 1px 2px	no
+width	left top, right bottom	no
+width	inherit	yes
+width	initial	yes
+width	unset	yes
+width	revert	yes
+width	revert-layer	yes
+width	revert-rule	yes
+height	0	yes
+height	-0	yes
+height	-1px	no
+height	1.5em	yes
+height	2%	yes
+height	-2%	no
+height	1E2px	yes
+height	.5px	yes
+height	+1px	yes
+height	1x	no
+height	1fr	no
+height	1s	no
+height	abc	no
+height	1px !ie	no
+height	100px\9	no
+height	1px	yes
+height	1cm	yes
+height	1mm	yes
+height	1Q	yes
+height	1in	yes
+height	1pt	yes
+height	1pc	yes
+height	1em	yes
+height	1ex	yes
+height	1ch	yes
+height	1ic	yes
+height	1cap	yes
+height	1lh	yes
+height	1rem	yes
+height	1rex	yes
+height	1rch	yes
+height	1ric	yes
+height	1rcap	yes
+height	1rlh	yes
+height	1vw	yes
+height	1vh	yes
+height	1vi	yes
+height	1vb	yes
+height	1vmin	yes
+height	1vmax	yes
+height	1svw	yes
+height	1svh	yes
+height	1lvw	yes
+height	1lvh	yes
+height	1dvw	yes
+height	1dvh	yes
+height	1svi	yes
+height	1lvb	yes
+height	1dvmin	yes
+height	1dvmax	yes
+height	1cqw	yes
+height	1cqh	yes
+height	1cqi	yes
+height	1cqb	yes
+height	1cqmin	yes
+height	1cqmax	yes
+height	1PX	yes
+height	1Em	yes
+height		no
+height	calc(1px + 2px)	yes
+height	calc(100% - 10px)	yes
+height	calc(50% + 1em)	yes
+height	calc(-1px)	yes
+height	calc(1px + 1cqw + 1dvh)	yes
+height	calc(1)	no
+height	-webkit-calc(1px + 1px)	yes
+height	-moz-calc(1px + 1px)	no
+height	min(1px, 2%)	yes
+height	max(10px, 5vw)	yes
+height	clamp(1px, 50%, 3px)	yes
+height	clamp(none, 50%, 3px)	yes
+height	round(10px, 3px)	yes
+height	round(up, 10%, 3px)	yes
+height	mod(10px, 3px)	yes
+height	rem(10px, 3px)	yes
+height	abs(-1px)	yes
+height	hypot(3px, 4px)	yes
+height	calc(1px * sign(1em - 1px))	yes
+height	calc(1px * sqrt(4))	yes
+height	calc(1px * pow(2, 2))	yes
+height	calc(1px * exp(1))	yes
+height	calc(1px * log(8, 2))	yes
+height	calc(sin(90deg) * 1px)	yes
+height	calc(1px * atan2(1px, 1px) / 1deg)	yes
+height	calc(10px / 2px * 1px)	yes
+height	calc(1px * sibling-index())	yes
+height	calc(1px * sibling-count())	yes
+height	progress(1px, 0px, 2px)	no
+height	calc(1px * progress(1px, 0px, 2px))	yes
+height	calc(1px * random(1, 2))	yes
+height	random(1px, 2px)	yes
+height	env(safe-area-inset-top)	yes
+height	env(safe-area-inset-top, 10px)	yes
+height	min(100%, env(safe-area-inset-top, 1px))	yes
+height	var(--a)	yes
+height	var(--a, 1px)	yes
+height	attr(data-x type(<length>), 1px)	yes
+height	if(style(--a: 1): 1px; else: 2px)	yes
+height	first-valid(1px)	no
+height	light-dark(1px, 2px)	no
+height	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+height	calc-mix(50%, 1px, 2px)	no
+height	calc-size(auto, size)	yes
+height	calc-size(min-content, size + 10px)	yes
+height	calc-size(max-content, size)	yes
+height	calc-size(fit-content, size * 2)	yes
+height	calc-size(stretch, size)	yes
+height	calc-size(any, 10px)	yes
+height	calc-size(1px, size)	yes
+height	calc-size(calc-size(auto, size), size)	yes
+height	anchor-size(width)	yes
+height	anchor-size(--a height, 10px)	yes
+height	anchor-size(self-block)	yes
+height	anchor-size(--a)	yes
+height	anchor-size()	yes
+height	calc(anchor-size(width) + 1px)	yes
+height	min(anchor-size(width), 50%)	yes
+height	anchor(left)	no
+height	anchor(--a top, 1px)	no
+height	auto	yes
+height	AUTO	yes
+height	none	no
+height	min-content	yes
+height	max-content	yes
+height	fit-content	yes
+height	fit-content(10px)	no
+height	fit-content(50%)	no
+height	stretch	yes
+height	contain	no
+height	-webkit-fill-available	yes
+height	-webkit-fit-content	yes
+height	-webkit-min-content	yes
+height	-webkit-max-content	yes
+height	-moz-fit-content	no
+height	-moz-max-content	no
+height	-moz-min-content	no
+height	-moz-available	no
+height	intrinsic	no
+height	min-intrinsic	no
+height	-internal-extend-to-zoom	no
+height	-webkit-auto	no
+height	-moz-auto	no
+height	-webkit-baseline-middle	no
+height	baseline	no
+height	sub	no
+height	super	no
+height	top	no
+height	text-top	no
+height	middle	no
+height	bottom	no
+height	text-bottom	no
+height	center	no
+height	first baseline	no
+height	last baseline	no
+height	thin	no
+height	medium	no
+height	thick	no
+height	THIN	no
+height	hanging 1px	no
+height	1px hanging	no
+height	1px each-line	no
+height	1px hanging each-line	no
+height	calc(1px) hanging	no
+height	hanging	no
+height	left	no
+height	left top	no
+height	1px 2px	no
+height	1px center	no
+height	right 1px bottom 2px	no
+height	left 1px top	no
+height	center, 1px 2px	no
+height	left top, right bottom	no
+height	inherit	yes
+height	initial	yes
+height	unset	yes
+height	revert	yes
+height	revert-layer	yes
+height	revert-rule	yes
+min-width	0	yes
+min-width	-0	yes
+min-width	-1px	no
+min-width	1.5em	yes
+min-width	2%	yes
+min-width	-2%	no
+min-width	1E2px	yes
+min-width	.5px	yes
+min-width	+1px	yes
+min-width	1x	no
+min-width	1fr	no
+min-width	1s	no
+min-width	abc	no
+min-width	1px !ie	no
+min-width	100px\9	no
+min-width	1px	yes
+min-width	1cm	yes
+min-width	1mm	yes
+min-width	1Q	yes
+min-width	1in	yes
+min-width	1pt	yes
+min-width	1pc	yes
+min-width	1em	yes
+min-width	1ex	yes
+min-width	1ch	yes
+min-width	1ic	yes
+min-width	1cap	yes
+min-width	1lh	yes
+min-width	1rem	yes
+min-width	1rex	yes
+min-width	1rch	yes
+min-width	1ric	yes
+min-width	1rcap	yes
+min-width	1rlh	yes
+min-width	1vw	yes
+min-width	1vh	yes
+min-width	1vi	yes
+min-width	1vb	yes
+min-width	1vmin	yes
+min-width	1vmax	yes
+min-width	1svw	yes
+min-width	1svh	yes
+min-width	1lvw	yes
+min-width	1lvh	yes
+min-width	1dvw	yes
+min-width	1dvh	yes
+min-width	1svi	yes
+min-width	1lvb	yes
+min-width	1dvmin	yes
+min-width	1dvmax	yes
+min-width	1cqw	yes
+min-width	1cqh	yes
+min-width	1cqi	yes
+min-width	1cqb	yes
+min-width	1cqmin	yes
+min-width	1cqmax	yes
+min-width	1PX	yes
+min-width	1Em	yes
+min-width		no
+min-width	calc(1px + 2px)	yes
+min-width	calc(100% - 10px)	yes
+min-width	calc(50% + 1em)	yes
+min-width	calc(-1px)	yes
+min-width	calc(1px + 1cqw + 1dvh)	yes
+min-width	calc(1)	no
+min-width	-webkit-calc(1px + 1px)	yes
+min-width	-moz-calc(1px + 1px)	no
+min-width	min(1px, 2%)	yes
+min-width	max(10px, 5vw)	yes
+min-width	clamp(1px, 50%, 3px)	yes
+min-width	clamp(none, 50%, 3px)	yes
+min-width	round(10px, 3px)	yes
+min-width	round(up, 10%, 3px)	yes
+min-width	mod(10px, 3px)	yes
+min-width	rem(10px, 3px)	yes
+min-width	abs(-1px)	yes
+min-width	hypot(3px, 4px)	yes
+min-width	calc(1px * sign(1em - 1px))	yes
+min-width	calc(1px * sqrt(4))	yes
+min-width	calc(1px * pow(2, 2))	yes
+min-width	calc(1px * exp(1))	yes
+min-width	calc(1px * log(8, 2))	yes
+min-width	calc(sin(90deg) * 1px)	yes
+min-width	calc(1px * atan2(1px, 1px) / 1deg)	yes
+min-width	calc(10px / 2px * 1px)	yes
+min-width	calc(1px * sibling-index())	yes
+min-width	calc(1px * sibling-count())	yes
+min-width	progress(1px, 0px, 2px)	no
+min-width	calc(1px * progress(1px, 0px, 2px))	yes
+min-width	calc(1px * random(1, 2))	yes
+min-width	random(1px, 2px)	yes
+min-width	env(safe-area-inset-top)	yes
+min-width	env(safe-area-inset-top, 10px)	yes
+min-width	min(100%, env(safe-area-inset-top, 1px))	yes
+min-width	var(--a)	yes
+min-width	var(--a, 1px)	yes
+min-width	attr(data-x type(<length>), 1px)	yes
+min-width	if(style(--a: 1): 1px; else: 2px)	yes
+min-width	first-valid(1px)	no
+min-width	light-dark(1px, 2px)	no
+min-width	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+min-width	calc-mix(50%, 1px, 2px)	no
+min-width	calc-size(auto, size)	yes
+min-width	calc-size(min-content, size + 10px)	yes
+min-width	calc-size(max-content, size)	yes
+min-width	calc-size(fit-content, size * 2)	yes
+min-width	calc-size(stretch, size)	yes
+min-width	calc-size(any, 10px)	yes
+min-width	calc-size(1px, size)	yes
+min-width	calc-size(calc-size(auto, size), size)	yes
+min-width	anchor-size(width)	yes
+min-width	anchor-size(--a height, 10px)	yes
+min-width	anchor-size(self-block)	yes
+min-width	anchor-size(--a)	yes
+min-width	anchor-size()	yes
+min-width	calc(anchor-size(width) + 1px)	yes
+min-width	min(anchor-size(width), 50%)	yes
+min-width	anchor(left)	no
+min-width	anchor(--a top, 1px)	no
+min-width	auto	yes
+min-width	AUTO	yes
+min-width	none	no
+min-width	min-content	yes
+min-width	max-content	yes
+min-width	fit-content	yes
+min-width	fit-content(10px)	no
+min-width	fit-content(50%)	no
+min-width	stretch	yes
+min-width	contain	no
+min-width	-webkit-fill-available	yes
+min-width	-webkit-fit-content	yes
+min-width	-webkit-min-content	yes
+min-width	-webkit-max-content	yes
+min-width	-moz-fit-content	no
+min-width	-moz-max-content	no
+min-width	-moz-min-content	no
+min-width	-moz-available	no
+min-width	intrinsic	no
+min-width	min-intrinsic	no
+min-width	-internal-extend-to-zoom	no
+min-width	-webkit-auto	no
+min-width	-moz-auto	no
+min-width	-webkit-baseline-middle	no
+min-width	baseline	no
+min-width	sub	no
+min-width	super	no
+min-width	top	no
+min-width	text-top	no
+min-width	middle	no
+min-width	bottom	no
+min-width	text-bottom	no
+min-width	center	no
+min-width	first baseline	no
+min-width	last baseline	no
+min-width	thin	no
+min-width	medium	no
+min-width	thick	no
+min-width	THIN	no
+min-width	hanging 1px	no
+min-width	1px hanging	no
+min-width	1px each-line	no
+min-width	1px hanging each-line	no
+min-width	calc(1px) hanging	no
+min-width	hanging	no
+min-width	left	no
+min-width	left top	no
+min-width	1px 2px	no
+min-width	1px center	no
+min-width	right 1px bottom 2px	no
+min-width	left 1px top	no
+min-width	center, 1px 2px	no
+min-width	left top, right bottom	no
+min-width	inherit	yes
+min-width	initial	yes
+min-width	unset	yes
+min-width	revert	yes
+min-width	revert-layer	yes
+min-width	revert-rule	yes
+min-height	0	yes
+min-height	-0	yes
+min-height	-1px	no
+min-height	1.5em	yes
+min-height	2%	yes
+min-height	-2%	no
+min-height	1E2px	yes
+min-height	.5px	yes
+min-height	+1px	yes
+min-height	1x	no
+min-height	1fr	no
+min-height	1s	no
+min-height	abc	no
+min-height	1px !ie	no
+min-height	100px\9	no
+min-height	1px	yes
+min-height	1cm	yes
+min-height	1mm	yes
+min-height	1Q	yes
+min-height	1in	yes
+min-height	1pt	yes
+min-height	1pc	yes
+min-height	1em	yes
+min-height	1ex	yes
+min-height	1ch	yes
+min-height	1ic	yes
+min-height	1cap	yes
+min-height	1lh	yes
+min-height	1rem	yes
+min-height	1rex	yes
+min-height	1rch	yes
+min-height	1ric	yes
+min-height	1rcap	yes
+min-height	1rlh	yes
+min-height	1vw	yes
+min-height	1vh	yes
+min-height	1vi	yes
+min-height	1vb	yes
+min-height	1vmin	yes
+min-height	1vmax	yes
+min-height	1svw	yes
+min-height	1svh	yes
+min-height	1lvw	yes
+min-height	1lvh	yes
+min-height	1dvw	yes
+min-height	1dvh	yes
+min-height	1svi	yes
+min-height	1lvb	yes
+min-height	1dvmin	yes
+min-height	1dvmax	yes
+min-height	1cqw	yes
+min-height	1cqh	yes
+min-height	1cqi	yes
+min-height	1cqb	yes
+min-height	1cqmin	yes
+min-height	1cqmax	yes
+min-height	1PX	yes
+min-height	1Em	yes
+min-height		no
+min-height	calc(1px + 2px)	yes
+min-height	calc(100% - 10px)	yes
+min-height	calc(50% + 1em)	yes
+min-height	calc(-1px)	yes
+min-height	calc(1px + 1cqw + 1dvh)	yes
+min-height	calc(1)	no
+min-height	-webkit-calc(1px + 1px)	yes
+min-height	-moz-calc(1px + 1px)	no
+min-height	min(1px, 2%)	yes
+min-height	max(10px, 5vw)	yes
+min-height	clamp(1px, 50%, 3px)	yes
+min-height	clamp(none, 50%, 3px)	yes
+min-height	round(10px, 3px)	yes
+min-height	round(up, 10%, 3px)	yes
+min-height	mod(10px, 3px)	yes
+min-height	rem(10px, 3px)	yes
+min-height	abs(-1px)	yes
+min-height	hypot(3px, 4px)	yes
+min-height	calc(1px * sign(1em - 1px))	yes
+min-height	calc(1px * sqrt(4))	yes
+min-height	calc(1px * pow(2, 2))	yes
+min-height	calc(1px * exp(1))	yes
+min-height	calc(1px * log(8, 2))	yes
+min-height	calc(sin(90deg) * 1px)	yes
+min-height	calc(1px * atan2(1px, 1px) / 1deg)	yes
+min-height	calc(10px / 2px * 1px)	yes
+min-height	calc(1px * sibling-index())	yes
+min-height	calc(1px * sibling-count())	yes
+min-height	progress(1px, 0px, 2px)	no
+min-height	calc(1px * progress(1px, 0px, 2px))	yes
+min-height	calc(1px * random(1, 2))	yes
+min-height	random(1px, 2px)	yes
+min-height	env(safe-area-inset-top)	yes
+min-height	env(safe-area-inset-top, 10px)	yes
+min-height	min(100%, env(safe-area-inset-top, 1px))	yes
+min-height	var(--a)	yes
+min-height	var(--a, 1px)	yes
+min-height	attr(data-x type(<length>), 1px)	yes
+min-height	if(style(--a: 1): 1px; else: 2px)	yes
+min-height	first-valid(1px)	no
+min-height	light-dark(1px, 2px)	no
+min-height	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+min-height	calc-mix(50%, 1px, 2px)	no
+min-height	calc-size(auto, size)	yes
+min-height	calc-size(min-content, size + 10px)	yes
+min-height	calc-size(max-content, size)	yes
+min-height	calc-size(fit-content, size * 2)	yes
+min-height	calc-size(stretch, size)	yes
+min-height	calc-size(any, 10px)	yes
+min-height	calc-size(1px, size)	yes
+min-height	calc-size(calc-size(auto, size), size)	yes
+min-height	anchor-size(width)	yes
+min-height	anchor-size(--a height, 10px)	yes
+min-height	anchor-size(self-block)	yes
+min-height	anchor-size(--a)	yes
+min-height	anchor-size()	yes
+min-height	calc(anchor-size(width) + 1px)	yes
+min-height	min(anchor-size(width), 50%)	yes
+min-height	anchor(left)	no
+min-height	anchor(--a top, 1px)	no
+min-height	auto	yes
+min-height	AUTO	yes
+min-height	none	no
+min-height	min-content	yes
+min-height	max-content	yes
+min-height	fit-content	yes
+min-height	fit-content(10px)	no
+min-height	fit-content(50%)	no
+min-height	stretch	yes
+min-height	contain	no
+min-height	-webkit-fill-available	yes
+min-height	-webkit-fit-content	yes
+min-height	-webkit-min-content	yes
+min-height	-webkit-max-content	yes
+min-height	-moz-fit-content	no
+min-height	-moz-max-content	no
+min-height	-moz-min-content	no
+min-height	-moz-available	no
+min-height	intrinsic	no
+min-height	min-intrinsic	no
+min-height	-internal-extend-to-zoom	no
+min-height	-webkit-auto	no
+min-height	-moz-auto	no
+min-height	-webkit-baseline-middle	no
+min-height	baseline	no
+min-height	sub	no
+min-height	super	no
+min-height	top	no
+min-height	text-top	no
+min-height	middle	no
+min-height	bottom	no
+min-height	text-bottom	no
+min-height	center	no
+min-height	first baseline	no
+min-height	last baseline	no
+min-height	thin	no
+min-height	medium	no
+min-height	thick	no
+min-height	THIN	no
+min-height	hanging 1px	no
+min-height	1px hanging	no
+min-height	1px each-line	no
+min-height	1px hanging each-line	no
+min-height	calc(1px) hanging	no
+min-height	hanging	no
+min-height	left	no
+min-height	left top	no
+min-height	1px 2px	no
+min-height	1px center	no
+min-height	right 1px bottom 2px	no
+min-height	left 1px top	no
+min-height	center, 1px 2px	no
+min-height	left top, right bottom	no
+min-height	inherit	yes
+min-height	initial	yes
+min-height	unset	yes
+min-height	revert	yes
+min-height	revert-layer	yes
+min-height	revert-rule	yes
+max-width	0	yes
+max-width	-0	yes
+max-width	-1px	no
+max-width	1.5em	yes
+max-width	2%	yes
+max-width	-2%	no
+max-width	1E2px	yes
+max-width	.5px	yes
+max-width	+1px	yes
+max-width	1x	no
+max-width	1fr	no
+max-width	1s	no
+max-width	abc	no
+max-width	1px !ie	no
+max-width	100px\9	no
+max-width	1px	yes
+max-width	1cm	yes
+max-width	1mm	yes
+max-width	1Q	yes
+max-width	1in	yes
+max-width	1pt	yes
+max-width	1pc	yes
+max-width	1em	yes
+max-width	1ex	yes
+max-width	1ch	yes
+max-width	1ic	yes
+max-width	1cap	yes
+max-width	1lh	yes
+max-width	1rem	yes
+max-width	1rex	yes
+max-width	1rch	yes
+max-width	1ric	yes
+max-width	1rcap	yes
+max-width	1rlh	yes
+max-width	1vw	yes
+max-width	1vh	yes
+max-width	1vi	yes
+max-width	1vb	yes
+max-width	1vmin	yes
+max-width	1vmax	yes
+max-width	1svw	yes
+max-width	1svh	yes
+max-width	1lvw	yes
+max-width	1lvh	yes
+max-width	1dvw	yes
+max-width	1dvh	yes
+max-width	1svi	yes
+max-width	1lvb	yes
+max-width	1dvmin	yes
+max-width	1dvmax	yes
+max-width	1cqw	yes
+max-width	1cqh	yes
+max-width	1cqi	yes
+max-width	1cqb	yes
+max-width	1cqmin	yes
+max-width	1cqmax	yes
+max-width	1PX	yes
+max-width	1Em	yes
+max-width		no
+max-width	calc(1px + 2px)	yes
+max-width	calc(100% - 10px)	yes
+max-width	calc(50% + 1em)	yes
+max-width	calc(-1px)	yes
+max-width	calc(1px + 1cqw + 1dvh)	yes
+max-width	calc(1)	no
+max-width	-webkit-calc(1px + 1px)	yes
+max-width	-moz-calc(1px + 1px)	no
+max-width	min(1px, 2%)	yes
+max-width	max(10px, 5vw)	yes
+max-width	clamp(1px, 50%, 3px)	yes
+max-width	clamp(none, 50%, 3px)	yes
+max-width	round(10px, 3px)	yes
+max-width	round(up, 10%, 3px)	yes
+max-width	mod(10px, 3px)	yes
+max-width	rem(10px, 3px)	yes
+max-width	abs(-1px)	yes
+max-width	hypot(3px, 4px)	yes
+max-width	calc(1px * sign(1em - 1px))	yes
+max-width	calc(1px * sqrt(4))	yes
+max-width	calc(1px * pow(2, 2))	yes
+max-width	calc(1px * exp(1))	yes
+max-width	calc(1px * log(8, 2))	yes
+max-width	calc(sin(90deg) * 1px)	yes
+max-width	calc(1px * atan2(1px, 1px) / 1deg)	yes
+max-width	calc(10px / 2px * 1px)	yes
+max-width	calc(1px * sibling-index())	yes
+max-width	calc(1px * sibling-count())	yes
+max-width	progress(1px, 0px, 2px)	no
+max-width	calc(1px * progress(1px, 0px, 2px))	yes
+max-width	calc(1px * random(1, 2))	yes
+max-width	random(1px, 2px)	yes
+max-width	env(safe-area-inset-top)	yes
+max-width	env(safe-area-inset-top, 10px)	yes
+max-width	min(100%, env(safe-area-inset-top, 1px))	yes
+max-width	var(--a)	yes
+max-width	var(--a, 1px)	yes
+max-width	attr(data-x type(<length>), 1px)	yes
+max-width	if(style(--a: 1): 1px; else: 2px)	yes
+max-width	first-valid(1px)	no
+max-width	light-dark(1px, 2px)	no
+max-width	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+max-width	calc-mix(50%, 1px, 2px)	no
+max-width	calc-size(auto, size)	no
+max-width	calc-size(min-content, size + 10px)	yes
+max-width	calc-size(max-content, size)	yes
+max-width	calc-size(fit-content, size * 2)	yes
+max-width	calc-size(stretch, size)	yes
+max-width	calc-size(any, 10px)	yes
+max-width	calc-size(1px, size)	yes
+max-width	calc-size(calc-size(auto, size), size)	no
+max-width	anchor-size(width)	yes
+max-width	anchor-size(--a height, 10px)	yes
+max-width	anchor-size(self-block)	yes
+max-width	anchor-size(--a)	yes
+max-width	anchor-size()	yes
+max-width	calc(anchor-size(width) + 1px)	yes
+max-width	min(anchor-size(width), 50%)	yes
+max-width	anchor(left)	no
+max-width	anchor(--a top, 1px)	no
+max-width	auto	no
+max-width	AUTO	no
+max-width	none	yes
+max-width	min-content	yes
+max-width	max-content	yes
+max-width	fit-content	yes
+max-width	fit-content(10px)	no
+max-width	fit-content(50%)	no
+max-width	stretch	yes
+max-width	contain	no
+max-width	-webkit-fill-available	yes
+max-width	-webkit-fit-content	yes
+max-width	-webkit-min-content	yes
+max-width	-webkit-max-content	yes
+max-width	-moz-fit-content	no
+max-width	-moz-max-content	no
+max-width	-moz-min-content	no
+max-width	-moz-available	no
+max-width	intrinsic	no
+max-width	min-intrinsic	no
+max-width	-internal-extend-to-zoom	no
+max-width	-webkit-auto	no
+max-width	-moz-auto	no
+max-width	-webkit-baseline-middle	no
+max-width	baseline	no
+max-width	sub	no
+max-width	super	no
+max-width	top	no
+max-width	text-top	no
+max-width	middle	no
+max-width	bottom	no
+max-width	text-bottom	no
+max-width	center	no
+max-width	first baseline	no
+max-width	last baseline	no
+max-width	thin	no
+max-width	medium	no
+max-width	thick	no
+max-width	THIN	no
+max-width	hanging 1px	no
+max-width	1px hanging	no
+max-width	1px each-line	no
+max-width	1px hanging each-line	no
+max-width	calc(1px) hanging	no
+max-width	hanging	no
+max-width	left	no
+max-width	left top	no
+max-width	1px 2px	no
+max-width	1px center	no
+max-width	right 1px bottom 2px	no
+max-width	left 1px top	no
+max-width	center, 1px 2px	no
+max-width	left top, right bottom	no
+max-width	inherit	yes
+max-width	initial	yes
+max-width	unset	yes
+max-width	revert	yes
+max-width	revert-layer	yes
+max-width	revert-rule	yes
+max-height	0	yes
+max-height	-0	yes
+max-height	-1px	no
+max-height	1.5em	yes
+max-height	2%	yes
+max-height	-2%	no
+max-height	1E2px	yes
+max-height	.5px	yes
+max-height	+1px	yes
+max-height	1x	no
+max-height	1fr	no
+max-height	1s	no
+max-height	abc	no
+max-height	1px !ie	no
+max-height	100px\9	no
+max-height	1px	yes
+max-height	1cm	yes
+max-height	1mm	yes
+max-height	1Q	yes
+max-height	1in	yes
+max-height	1pt	yes
+max-height	1pc	yes
+max-height	1em	yes
+max-height	1ex	yes
+max-height	1ch	yes
+max-height	1ic	yes
+max-height	1cap	yes
+max-height	1lh	yes
+max-height	1rem	yes
+max-height	1rex	yes
+max-height	1rch	yes
+max-height	1ric	yes
+max-height	1rcap	yes
+max-height	1rlh	yes
+max-height	1vw	yes
+max-height	1vh	yes
+max-height	1vi	yes
+max-height	1vb	yes
+max-height	1vmin	yes
+max-height	1vmax	yes
+max-height	1svw	yes
+max-height	1svh	yes
+max-height	1lvw	yes
+max-height	1lvh	yes
+max-height	1dvw	yes
+max-height	1dvh	yes
+max-height	1svi	yes
+max-height	1lvb	yes
+max-height	1dvmin	yes
+max-height	1dvmax	yes
+max-height	1cqw	yes
+max-height	1cqh	yes
+max-height	1cqi	yes
+max-height	1cqb	yes
+max-height	1cqmin	yes
+max-height	1cqmax	yes
+max-height	1PX	yes
+max-height	1Em	yes
+max-height		no
+max-height	calc(1px + 2px)	yes
+max-height	calc(100% - 10px)	yes
+max-height	calc(50% + 1em)	yes
+max-height	calc(-1px)	yes
+max-height	calc(1px + 1cqw + 1dvh)	yes
+max-height	calc(1)	no
+max-height	-webkit-calc(1px + 1px)	yes
+max-height	-moz-calc(1px + 1px)	no
+max-height	min(1px, 2%)	yes
+max-height	max(10px, 5vw)	yes
+max-height	clamp(1px, 50%, 3px)	yes
+max-height	clamp(none, 50%, 3px)	yes
+max-height	round(10px, 3px)	yes
+max-height	round(up, 10%, 3px)	yes
+max-height	mod(10px, 3px)	yes
+max-height	rem(10px, 3px)	yes
+max-height	abs(-1px)	yes
+max-height	hypot(3px, 4px)	yes
+max-height	calc(1px * sign(1em - 1px))	yes
+max-height	calc(1px * sqrt(4))	yes
+max-height	calc(1px * pow(2, 2))	yes
+max-height	calc(1px * exp(1))	yes
+max-height	calc(1px * log(8, 2))	yes
+max-height	calc(sin(90deg) * 1px)	yes
+max-height	calc(1px * atan2(1px, 1px) / 1deg)	yes
+max-height	calc(10px / 2px * 1px)	yes
+max-height	calc(1px * sibling-index())	yes
+max-height	calc(1px * sibling-count())	yes
+max-height	progress(1px, 0px, 2px)	no
+max-height	calc(1px * progress(1px, 0px, 2px))	yes
+max-height	calc(1px * random(1, 2))	yes
+max-height	random(1px, 2px)	yes
+max-height	env(safe-area-inset-top)	yes
+max-height	env(safe-area-inset-top, 10px)	yes
+max-height	min(100%, env(safe-area-inset-top, 1px))	yes
+max-height	var(--a)	yes
+max-height	var(--a, 1px)	yes
+max-height	attr(data-x type(<length>), 1px)	yes
+max-height	if(style(--a: 1): 1px; else: 2px)	yes
+max-height	first-valid(1px)	no
+max-height	light-dark(1px, 2px)	no
+max-height	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+max-height	calc-mix(50%, 1px, 2px)	no
+max-height	calc-size(auto, size)	no
+max-height	calc-size(min-content, size + 10px)	yes
+max-height	calc-size(max-content, size)	yes
+max-height	calc-size(fit-content, size * 2)	yes
+max-height	calc-size(stretch, size)	yes
+max-height	calc-size(any, 10px)	yes
+max-height	calc-size(1px, size)	yes
+max-height	calc-size(calc-size(auto, size), size)	no
+max-height	anchor-size(width)	yes
+max-height	anchor-size(--a height, 10px)	yes
+max-height	anchor-size(self-block)	yes
+max-height	anchor-size(--a)	yes
+max-height	anchor-size()	yes
+max-height	calc(anchor-size(width) + 1px)	yes
+max-height	min(anchor-size(width), 50%)	yes
+max-height	anchor(left)	no
+max-height	anchor(--a top, 1px)	no
+max-height	auto	no
+max-height	AUTO	no
+max-height	none	yes
+max-height	min-content	yes
+max-height	max-content	yes
+max-height	fit-content	yes
+max-height	fit-content(10px)	no
+max-height	fit-content(50%)	no
+max-height	stretch	yes
+max-height	contain	no
+max-height	-webkit-fill-available	yes
+max-height	-webkit-fit-content	yes
+max-height	-webkit-min-content	yes
+max-height	-webkit-max-content	yes
+max-height	-moz-fit-content	no
+max-height	-moz-max-content	no
+max-height	-moz-min-content	no
+max-height	-moz-available	no
+max-height	intrinsic	no
+max-height	min-intrinsic	no
+max-height	-internal-extend-to-zoom	no
+max-height	-webkit-auto	no
+max-height	-moz-auto	no
+max-height	-webkit-baseline-middle	no
+max-height	baseline	no
+max-height	sub	no
+max-height	super	no
+max-height	top	no
+max-height	text-top	no
+max-height	middle	no
+max-height	bottom	no
+max-height	text-bottom	no
+max-height	center	no
+max-height	first baseline	no
+max-height	last baseline	no
+max-height	thin	no
+max-height	medium	no
+max-height	thick	no
+max-height	THIN	no
+max-height	hanging 1px	no
+max-height	1px hanging	no
+max-height	1px each-line	no
+max-height	1px hanging each-line	no
+max-height	calc(1px) hanging	no
+max-height	hanging	no
+max-height	left	no
+max-height	left top	no
+max-height	1px 2px	no
+max-height	1px center	no
+max-height	right 1px bottom 2px	no
+max-height	left 1px top	no
+max-height	center, 1px 2px	no
+max-height	left top, right bottom	no
+max-height	inherit	yes
+max-height	initial	yes
+max-height	unset	yes
+max-height	revert	yes
+max-height	revert-layer	yes
+max-height	revert-rule	yes
+margin-top	0	yes
+margin-top	-0	yes
+margin-top	-1px	yes
+margin-top	1.5em	yes
+margin-top	2%	yes
+margin-top	-2%	yes
+margin-top	1E2px	yes
+margin-top	.5px	yes
+margin-top	+1px	yes
+margin-top	1x	no
+margin-top	1fr	no
+margin-top	1s	no
+margin-top	abc	no
+margin-top	1px !ie	no
+margin-top	100px\9	no
+margin-top	1px	yes
+margin-top	1cm	yes
+margin-top	1mm	yes
+margin-top	1Q	yes
+margin-top	1in	yes
+margin-top	1pt	yes
+margin-top	1pc	yes
+margin-top	1em	yes
+margin-top	1ex	yes
+margin-top	1ch	yes
+margin-top	1ic	yes
+margin-top	1cap	yes
+margin-top	1lh	yes
+margin-top	1rem	yes
+margin-top	1rex	yes
+margin-top	1rch	yes
+margin-top	1ric	yes
+margin-top	1rcap	yes
+margin-top	1rlh	yes
+margin-top	1vw	yes
+margin-top	1vh	yes
+margin-top	1vi	yes
+margin-top	1vb	yes
+margin-top	1vmin	yes
+margin-top	1vmax	yes
+margin-top	1svw	yes
+margin-top	1svh	yes
+margin-top	1lvw	yes
+margin-top	1lvh	yes
+margin-top	1dvw	yes
+margin-top	1dvh	yes
+margin-top	1svi	yes
+margin-top	1lvb	yes
+margin-top	1dvmin	yes
+margin-top	1dvmax	yes
+margin-top	1cqw	yes
+margin-top	1cqh	yes
+margin-top	1cqi	yes
+margin-top	1cqb	yes
+margin-top	1cqmin	yes
+margin-top	1cqmax	yes
+margin-top	1PX	yes
+margin-top	1Em	yes
+margin-top		no
+margin-top	calc(1px + 2px)	yes
+margin-top	calc(100% - 10px)	yes
+margin-top	calc(50% + 1em)	yes
+margin-top	calc(-1px)	yes
+margin-top	calc(1px + 1cqw + 1dvh)	yes
+margin-top	calc(1)	no
+margin-top	-webkit-calc(1px + 1px)	yes
+margin-top	-moz-calc(1px + 1px)	no
+margin-top	min(1px, 2%)	yes
+margin-top	max(10px, 5vw)	yes
+margin-top	clamp(1px, 50%, 3px)	yes
+margin-top	clamp(none, 50%, 3px)	yes
+margin-top	round(10px, 3px)	yes
+margin-top	round(up, 10%, 3px)	yes
+margin-top	mod(10px, 3px)	yes
+margin-top	rem(10px, 3px)	yes
+margin-top	abs(-1px)	yes
+margin-top	hypot(3px, 4px)	yes
+margin-top	calc(1px * sign(1em - 1px))	yes
+margin-top	calc(1px * sqrt(4))	yes
+margin-top	calc(1px * pow(2, 2))	yes
+margin-top	calc(1px * exp(1))	yes
+margin-top	calc(1px * log(8, 2))	yes
+margin-top	calc(sin(90deg) * 1px)	yes
+margin-top	calc(1px * atan2(1px, 1px) / 1deg)	yes
+margin-top	calc(10px / 2px * 1px)	yes
+margin-top	calc(1px * sibling-index())	yes
+margin-top	calc(1px * sibling-count())	yes
+margin-top	progress(1px, 0px, 2px)	no
+margin-top	calc(1px * progress(1px, 0px, 2px))	yes
+margin-top	calc(1px * random(1, 2))	yes
+margin-top	random(1px, 2px)	yes
+margin-top	env(safe-area-inset-top)	yes
+margin-top	env(safe-area-inset-top, 10px)	yes
+margin-top	min(100%, env(safe-area-inset-top, 1px))	yes
+margin-top	var(--a)	yes
+margin-top	var(--a, 1px)	yes
+margin-top	attr(data-x type(<length>), 1px)	yes
+margin-top	if(style(--a: 1): 1px; else: 2px)	yes
+margin-top	first-valid(1px)	no
+margin-top	light-dark(1px, 2px)	no
+margin-top	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+margin-top	calc-mix(50%, 1px, 2px)	no
+margin-top	calc-size(auto, size)	no
+margin-top	calc-size(min-content, size + 10px)	no
+margin-top	calc-size(max-content, size)	no
+margin-top	calc-size(fit-content, size * 2)	no
+margin-top	calc-size(stretch, size)	no
+margin-top	calc-size(any, 10px)	no
+margin-top	calc-size(1px, size)	no
+margin-top	calc-size(calc-size(auto, size), size)	no
+margin-top	anchor-size(width)	yes
+margin-top	anchor-size(--a height, 10px)	yes
+margin-top	anchor-size(self-block)	yes
+margin-top	anchor-size(--a)	yes
+margin-top	anchor-size()	yes
+margin-top	calc(anchor-size(width) + 1px)	yes
+margin-top	min(anchor-size(width), 50%)	yes
+margin-top	anchor(left)	no
+margin-top	anchor(--a top, 1px)	no
+margin-top	auto	yes
+margin-top	AUTO	yes
+margin-top	none	no
+margin-top	min-content	no
+margin-top	max-content	no
+margin-top	fit-content	no
+margin-top	fit-content(10px)	no
+margin-top	fit-content(50%)	no
+margin-top	stretch	no
+margin-top	contain	no
+margin-top	-webkit-fill-available	no
+margin-top	-webkit-fit-content	no
+margin-top	-webkit-min-content	no
+margin-top	-webkit-max-content	no
+margin-top	-moz-fit-content	no
+margin-top	-moz-max-content	no
+margin-top	-moz-min-content	no
+margin-top	-moz-available	no
+margin-top	intrinsic	no
+margin-top	min-intrinsic	no
+margin-top	-internal-extend-to-zoom	no
+margin-top	-webkit-auto	no
+margin-top	-moz-auto	no
+margin-top	-webkit-baseline-middle	no
+margin-top	baseline	no
+margin-top	sub	no
+margin-top	super	no
+margin-top	top	no
+margin-top	text-top	no
+margin-top	middle	no
+margin-top	bottom	no
+margin-top	text-bottom	no
+margin-top	center	no
+margin-top	first baseline	no
+margin-top	last baseline	no
+margin-top	thin	no
+margin-top	medium	no
+margin-top	thick	no
+margin-top	THIN	no
+margin-top	hanging 1px	no
+margin-top	1px hanging	no
+margin-top	1px each-line	no
+margin-top	1px hanging each-line	no
+margin-top	calc(1px) hanging	no
+margin-top	hanging	no
+margin-top	left	no
+margin-top	left top	no
+margin-top	1px 2px	no
+margin-top	1px center	no
+margin-top	right 1px bottom 2px	no
+margin-top	left 1px top	no
+margin-top	center, 1px 2px	no
+margin-top	left top, right bottom	no
+margin-top	inherit	yes
+margin-top	initial	yes
+margin-top	unset	yes
+margin-top	revert	yes
+margin-top	revert-layer	yes
+margin-top	revert-rule	yes
+margin-right	0	yes
+margin-right	-0	yes
+margin-right	-1px	yes
+margin-right	1.5em	yes
+margin-right	2%	yes
+margin-right	-2%	yes
+margin-right	1E2px	yes
+margin-right	.5px	yes
+margin-right	+1px	yes
+margin-right	1x	no
+margin-right	1fr	no
+margin-right	1s	no
+margin-right	abc	no
+margin-right	1px !ie	no
+margin-right	100px\9	no
+margin-right	1px	yes
+margin-right	1cm	yes
+margin-right	1mm	yes
+margin-right	1Q	yes
+margin-right	1in	yes
+margin-right	1pt	yes
+margin-right	1pc	yes
+margin-right	1em	yes
+margin-right	1ex	yes
+margin-right	1ch	yes
+margin-right	1ic	yes
+margin-right	1cap	yes
+margin-right	1lh	yes
+margin-right	1rem	yes
+margin-right	1rex	yes
+margin-right	1rch	yes
+margin-right	1ric	yes
+margin-right	1rcap	yes
+margin-right	1rlh	yes
+margin-right	1vw	yes
+margin-right	1vh	yes
+margin-right	1vi	yes
+margin-right	1vb	yes
+margin-right	1vmin	yes
+margin-right	1vmax	yes
+margin-right	1svw	yes
+margin-right	1svh	yes
+margin-right	1lvw	yes
+margin-right	1lvh	yes
+margin-right	1dvw	yes
+margin-right	1dvh	yes
+margin-right	1svi	yes
+margin-right	1lvb	yes
+margin-right	1dvmin	yes
+margin-right	1dvmax	yes
+margin-right	1cqw	yes
+margin-right	1cqh	yes
+margin-right	1cqi	yes
+margin-right	1cqb	yes
+margin-right	1cqmin	yes
+margin-right	1cqmax	yes
+margin-right	1PX	yes
+margin-right	1Em	yes
+margin-right		no
+margin-right	calc(1px + 2px)	yes
+margin-right	calc(100% - 10px)	yes
+margin-right	calc(50% + 1em)	yes
+margin-right	calc(-1px)	yes
+margin-right	calc(1px + 1cqw + 1dvh)	yes
+margin-right	calc(1)	no
+margin-right	-webkit-calc(1px + 1px)	yes
+margin-right	-moz-calc(1px + 1px)	no
+margin-right	min(1px, 2%)	yes
+margin-right	max(10px, 5vw)	yes
+margin-right	clamp(1px, 50%, 3px)	yes
+margin-right	clamp(none, 50%, 3px)	yes
+margin-right	round(10px, 3px)	yes
+margin-right	round(up, 10%, 3px)	yes
+margin-right	mod(10px, 3px)	yes
+margin-right	rem(10px, 3px)	yes
+margin-right	abs(-1px)	yes
+margin-right	hypot(3px, 4px)	yes
+margin-right	calc(1px * sign(1em - 1px))	yes
+margin-right	calc(1px * sqrt(4))	yes
+margin-right	calc(1px * pow(2, 2))	yes
+margin-right	calc(1px * exp(1))	yes
+margin-right	calc(1px * log(8, 2))	yes
+margin-right	calc(sin(90deg) * 1px)	yes
+margin-right	calc(1px * atan2(1px, 1px) / 1deg)	yes
+margin-right	calc(10px / 2px * 1px)	yes
+margin-right	calc(1px * sibling-index())	yes
+margin-right	calc(1px * sibling-count())	yes
+margin-right	progress(1px, 0px, 2px)	no
+margin-right	calc(1px * progress(1px, 0px, 2px))	yes
+margin-right	calc(1px * random(1, 2))	yes
+margin-right	random(1px, 2px)	yes
+margin-right	env(safe-area-inset-top)	yes
+margin-right	env(safe-area-inset-top, 10px)	yes
+margin-right	min(100%, env(safe-area-inset-top, 1px))	yes
+margin-right	var(--a)	yes
+margin-right	var(--a, 1px)	yes
+margin-right	attr(data-x type(<length>), 1px)	yes
+margin-right	if(style(--a: 1): 1px; else: 2px)	yes
+margin-right	first-valid(1px)	no
+margin-right	light-dark(1px, 2px)	no
+margin-right	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+margin-right	calc-mix(50%, 1px, 2px)	no
+margin-right	calc-size(auto, size)	no
+margin-right	calc-size(min-content, size + 10px)	no
+margin-right	calc-size(max-content, size)	no
+margin-right	calc-size(fit-content, size * 2)	no
+margin-right	calc-size(stretch, size)	no
+margin-right	calc-size(any, 10px)	no
+margin-right	calc-size(1px, size)	no
+margin-right	calc-size(calc-size(auto, size), size)	no
+margin-right	anchor-size(width)	yes
+margin-right	anchor-size(--a height, 10px)	yes
+margin-right	anchor-size(self-block)	yes
+margin-right	anchor-size(--a)	yes
+margin-right	anchor-size()	yes
+margin-right	calc(anchor-size(width) + 1px)	yes
+margin-right	min(anchor-size(width), 50%)	yes
+margin-right	anchor(left)	no
+margin-right	anchor(--a top, 1px)	no
+margin-right	auto	yes
+margin-right	AUTO	yes
+margin-right	none	no
+margin-right	min-content	no
+margin-right	max-content	no
+margin-right	fit-content	no
+margin-right	fit-content(10px)	no
+margin-right	fit-content(50%)	no
+margin-right	stretch	no
+margin-right	contain	no
+margin-right	-webkit-fill-available	no
+margin-right	-webkit-fit-content	no
+margin-right	-webkit-min-content	no
+margin-right	-webkit-max-content	no
+margin-right	-moz-fit-content	no
+margin-right	-moz-max-content	no
+margin-right	-moz-min-content	no
+margin-right	-moz-available	no
+margin-right	intrinsic	no
+margin-right	min-intrinsic	no
+margin-right	-internal-extend-to-zoom	no
+margin-right	-webkit-auto	no
+margin-right	-moz-auto	no
+margin-right	-webkit-baseline-middle	no
+margin-right	baseline	no
+margin-right	sub	no
+margin-right	super	no
+margin-right	top	no
+margin-right	text-top	no
+margin-right	middle	no
+margin-right	bottom	no
+margin-right	text-bottom	no
+margin-right	center	no
+margin-right	first baseline	no
+margin-right	last baseline	no
+margin-right	thin	no
+margin-right	medium	no
+margin-right	thick	no
+margin-right	THIN	no
+margin-right	hanging 1px	no
+margin-right	1px hanging	no
+margin-right	1px each-line	no
+margin-right	1px hanging each-line	no
+margin-right	calc(1px) hanging	no
+margin-right	hanging	no
+margin-right	left	no
+margin-right	left top	no
+margin-right	1px 2px	no
+margin-right	1px center	no
+margin-right	right 1px bottom 2px	no
+margin-right	left 1px top	no
+margin-right	center, 1px 2px	no
+margin-right	left top, right bottom	no
+margin-right	inherit	yes
+margin-right	initial	yes
+margin-right	unset	yes
+margin-right	revert	yes
+margin-right	revert-layer	yes
+margin-right	revert-rule	yes
+margin-bottom	0	yes
+margin-bottom	-0	yes
+margin-bottom	-1px	yes
+margin-bottom	1.5em	yes
+margin-bottom	2%	yes
+margin-bottom	-2%	yes
+margin-bottom	1E2px	yes
+margin-bottom	.5px	yes
+margin-bottom	+1px	yes
+margin-bottom	1x	no
+margin-bottom	1fr	no
+margin-bottom	1s	no
+margin-bottom	abc	no
+margin-bottom	1px !ie	no
+margin-bottom	100px\9	no
+margin-bottom	1px	yes
+margin-bottom	1cm	yes
+margin-bottom	1mm	yes
+margin-bottom	1Q	yes
+margin-bottom	1in	yes
+margin-bottom	1pt	yes
+margin-bottom	1pc	yes
+margin-bottom	1em	yes
+margin-bottom	1ex	yes
+margin-bottom	1ch	yes
+margin-bottom	1ic	yes
+margin-bottom	1cap	yes
+margin-bottom	1lh	yes
+margin-bottom	1rem	yes
+margin-bottom	1rex	yes
+margin-bottom	1rch	yes
+margin-bottom	1ric	yes
+margin-bottom	1rcap	yes
+margin-bottom	1rlh	yes
+margin-bottom	1vw	yes
+margin-bottom	1vh	yes
+margin-bottom	1vi	yes
+margin-bottom	1vb	yes
+margin-bottom	1vmin	yes
+margin-bottom	1vmax	yes
+margin-bottom	1svw	yes
+margin-bottom	1svh	yes
+margin-bottom	1lvw	yes
+margin-bottom	1lvh	yes
+margin-bottom	1dvw	yes
+margin-bottom	1dvh	yes
+margin-bottom	1svi	yes
+margin-bottom	1lvb	yes
+margin-bottom	1dvmin	yes
+margin-bottom	1dvmax	yes
+margin-bottom	1cqw	yes
+margin-bottom	1cqh	yes
+margin-bottom	1cqi	yes
+margin-bottom	1cqb	yes
+margin-bottom	1cqmin	yes
+margin-bottom	1cqmax	yes
+margin-bottom	1PX	yes
+margin-bottom	1Em	yes
+margin-bottom		no
+margin-bottom	calc(1px + 2px)	yes
+margin-bottom	calc(100% - 10px)	yes
+margin-bottom	calc(50% + 1em)	yes
+margin-bottom	calc(-1px)	yes
+margin-bottom	calc(1px + 1cqw + 1dvh)	yes
+margin-bottom	calc(1)	no
+margin-bottom	-webkit-calc(1px + 1px)	yes
+margin-bottom	-moz-calc(1px + 1px)	no
+margin-bottom	min(1px, 2%)	yes
+margin-bottom	max(10px, 5vw)	yes
+margin-bottom	clamp(1px, 50%, 3px)	yes
+margin-bottom	clamp(none, 50%, 3px)	yes
+margin-bottom	round(10px, 3px)	yes
+margin-bottom	round(up, 10%, 3px)	yes
+margin-bottom	mod(10px, 3px)	yes
+margin-bottom	rem(10px, 3px)	yes
+margin-bottom	abs(-1px)	yes
+margin-bottom	hypot(3px, 4px)	yes
+margin-bottom	calc(1px * sign(1em - 1px))	yes
+margin-bottom	calc(1px * sqrt(4))	yes
+margin-bottom	calc(1px * pow(2, 2))	yes
+margin-bottom	calc(1px * exp(1))	yes
+margin-bottom	calc(1px * log(8, 2))	yes
+margin-bottom	calc(sin(90deg) * 1px)	yes
+margin-bottom	calc(1px * atan2(1px, 1px) / 1deg)	yes
+margin-bottom	calc(10px / 2px * 1px)	yes
+margin-bottom	calc(1px * sibling-index())	yes
+margin-bottom	calc(1px * sibling-count())	yes
+margin-bottom	progress(1px, 0px, 2px)	no
+margin-bottom	calc(1px * progress(1px, 0px, 2px))	yes
+margin-bottom	calc(1px * random(1, 2))	yes
+margin-bottom	random(1px, 2px)	yes
+margin-bottom	env(safe-area-inset-top)	yes
+margin-bottom	env(safe-area-inset-top, 10px)	yes
+margin-bottom	min(100%, env(safe-area-inset-top, 1px))	yes
+margin-bottom	var(--a)	yes
+margin-bottom	var(--a, 1px)	yes
+margin-bottom	attr(data-x type(<length>), 1px)	yes
+margin-bottom	if(style(--a: 1): 1px; else: 2px)	yes
+margin-bottom	first-valid(1px)	no
+margin-bottom	light-dark(1px, 2px)	no
+margin-bottom	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+margin-bottom	calc-mix(50%, 1px, 2px)	no
+margin-bottom	calc-size(auto, size)	no
+margin-bottom	calc-size(min-content, size + 10px)	no
+margin-bottom	calc-size(max-content, size)	no
+margin-bottom	calc-size(fit-content, size * 2)	no
+margin-bottom	calc-size(stretch, size)	no
+margin-bottom	calc-size(any, 10px)	no
+margin-bottom	calc-size(1px, size)	no
+margin-bottom	calc-size(calc-size(auto, size), size)	no
+margin-bottom	anchor-size(width)	yes
+margin-bottom	anchor-size(--a height, 10px)	yes
+margin-bottom	anchor-size(self-block)	yes
+margin-bottom	anchor-size(--a)	yes
+margin-bottom	anchor-size()	yes
+margin-bottom	calc(anchor-size(width) + 1px)	yes
+margin-bottom	min(anchor-size(width), 50%)	yes
+margin-bottom	anchor(left)	no
+margin-bottom	anchor(--a top, 1px)	no
+margin-bottom	auto	yes
+margin-bottom	AUTO	yes
+margin-bottom	none	no
+margin-bottom	min-content	no
+margin-bottom	max-content	no
+margin-bottom	fit-content	no
+margin-bottom	fit-content(10px)	no
+margin-bottom	fit-content(50%)	no
+margin-bottom	stretch	no
+margin-bottom	contain	no
+margin-bottom	-webkit-fill-available	no
+margin-bottom	-webkit-fit-content	no
+margin-bottom	-webkit-min-content	no
+margin-bottom	-webkit-max-content	no
+margin-bottom	-moz-fit-content	no
+margin-bottom	-moz-max-content	no
+margin-bottom	-moz-min-content	no
+margin-bottom	-moz-available	no
+margin-bottom	intrinsic	no
+margin-bottom	min-intrinsic	no
+margin-bottom	-internal-extend-to-zoom	no
+margin-bottom	-webkit-auto	no
+margin-bottom	-moz-auto	no
+margin-bottom	-webkit-baseline-middle	no
+margin-bottom	baseline	no
+margin-bottom	sub	no
+margin-bottom	super	no
+margin-bottom	top	no
+margin-bottom	text-top	no
+margin-bottom	middle	no
+margin-bottom	bottom	no
+margin-bottom	text-bottom	no
+margin-bottom	center	no
+margin-bottom	first baseline	no
+margin-bottom	last baseline	no
+margin-bottom	thin	no
+margin-bottom	medium	no
+margin-bottom	thick	no
+margin-bottom	THIN	no
+margin-bottom	hanging 1px	no
+margin-bottom	1px hanging	no
+margin-bottom	1px each-line	no
+margin-bottom	1px hanging each-line	no
+margin-bottom	calc(1px) hanging	no
+margin-bottom	hanging	no
+margin-bottom	left	no
+margin-bottom	left top	no
+margin-bottom	1px 2px	no
+margin-bottom	1px center	no
+margin-bottom	right 1px bottom 2px	no
+margin-bottom	left 1px top	no
+margin-bottom	center, 1px 2px	no
+margin-bottom	left top, right bottom	no
+margin-bottom	inherit	yes
+margin-bottom	initial	yes
+margin-bottom	unset	yes
+margin-bottom	revert	yes
+margin-bottom	revert-layer	yes
+margin-bottom	revert-rule	yes
+margin-left	0	yes
+margin-left	-0	yes
+margin-left	-1px	yes
+margin-left	1.5em	yes
+margin-left	2%	yes
+margin-left	-2%	yes
+margin-left	1E2px	yes
+margin-left	.5px	yes
+margin-left	+1px	yes
+margin-left	1x	no
+margin-left	1fr	no
+margin-left	1s	no
+margin-left	abc	no
+margin-left	1px !ie	no
+margin-left	100px\9	no
+margin-left	1px	yes
+margin-left	1cm	yes
+margin-left	1mm	yes
+margin-left	1Q	yes
+margin-left	1in	yes
+margin-left	1pt	yes
+margin-left	1pc	yes
+margin-left	1em	yes
+margin-left	1ex	yes
+margin-left	1ch	yes
+margin-left	1ic	yes
+margin-left	1cap	yes
+margin-left	1lh	yes
+margin-left	1rem	yes
+margin-left	1rex	yes
+margin-left	1rch	yes
+margin-left	1ric	yes
+margin-left	1rcap	yes
+margin-left	1rlh	yes
+margin-left	1vw	yes
+margin-left	1vh	yes
+margin-left	1vi	yes
+margin-left	1vb	yes
+margin-left	1vmin	yes
+margin-left	1vmax	yes
+margin-left	1svw	yes
+margin-left	1svh	yes
+margin-left	1lvw	yes
+margin-left	1lvh	yes
+margin-left	1dvw	yes
+margin-left	1dvh	yes
+margin-left	1svi	yes
+margin-left	1lvb	yes
+margin-left	1dvmin	yes
+margin-left	1dvmax	yes
+margin-left	1cqw	yes
+margin-left	1cqh	yes
+margin-left	1cqi	yes
+margin-left	1cqb	yes
+margin-left	1cqmin	yes
+margin-left	1cqmax	yes
+margin-left	1PX	yes
+margin-left	1Em	yes
+margin-left		no
+margin-left	calc(1px + 2px)	yes
+margin-left	calc(100% - 10px)	yes
+margin-left	calc(50% + 1em)	yes
+margin-left	calc(-1px)	yes
+margin-left	calc(1px + 1cqw + 1dvh)	yes
+margin-left	calc(1)	no
+margin-left	-webkit-calc(1px + 1px)	yes
+margin-left	-moz-calc(1px + 1px)	no
+margin-left	min(1px, 2%)	yes
+margin-left	max(10px, 5vw)	yes
+margin-left	clamp(1px, 50%, 3px)	yes
+margin-left	clamp(none, 50%, 3px)	yes
+margin-left	round(10px, 3px)	yes
+margin-left	round(up, 10%, 3px)	yes
+margin-left	mod(10px, 3px)	yes
+margin-left	rem(10px, 3px)	yes
+margin-left	abs(-1px)	yes
+margin-left	hypot(3px, 4px)	yes
+margin-left	calc(1px * sign(1em - 1px))	yes
+margin-left	calc(1px * sqrt(4))	yes
+margin-left	calc(1px * pow(2, 2))	yes
+margin-left	calc(1px * exp(1))	yes
+margin-left	calc(1px * log(8, 2))	yes
+margin-left	calc(sin(90deg) * 1px)	yes
+margin-left	calc(1px * atan2(1px, 1px) / 1deg)	yes
+margin-left	calc(10px / 2px * 1px)	yes
+margin-left	calc(1px * sibling-index())	yes
+margin-left	calc(1px * sibling-count())	yes
+margin-left	progress(1px, 0px, 2px)	no
+margin-left	calc(1px * progress(1px, 0px, 2px))	yes
+margin-left	calc(1px * random(1, 2))	yes
+margin-left	random(1px, 2px)	yes
+margin-left	env(safe-area-inset-top)	yes
+margin-left	env(safe-area-inset-top, 10px)	yes
+margin-left	min(100%, env(safe-area-inset-top, 1px))	yes
+margin-left	var(--a)	yes
+margin-left	var(--a, 1px)	yes
+margin-left	attr(data-x type(<length>), 1px)	yes
+margin-left	if(style(--a: 1): 1px; else: 2px)	yes
+margin-left	first-valid(1px)	no
+margin-left	light-dark(1px, 2px)	no
+margin-left	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+margin-left	calc-mix(50%, 1px, 2px)	no
+margin-left	calc-size(auto, size)	no
+margin-left	calc-size(min-content, size + 10px)	no
+margin-left	calc-size(max-content, size)	no
+margin-left	calc-size(fit-content, size * 2)	no
+margin-left	calc-size(stretch, size)	no
+margin-left	calc-size(any, 10px)	no
+margin-left	calc-size(1px, size)	no
+margin-left	calc-size(calc-size(auto, size), size)	no
+margin-left	anchor-size(width)	yes
+margin-left	anchor-size(--a height, 10px)	yes
+margin-left	anchor-size(self-block)	yes
+margin-left	anchor-size(--a)	yes
+margin-left	anchor-size()	yes
+margin-left	calc(anchor-size(width) + 1px)	yes
+margin-left	min(anchor-size(width), 50%)	yes
+margin-left	anchor(left)	no
+margin-left	anchor(--a top, 1px)	no
+margin-left	auto	yes
+margin-left	AUTO	yes
+margin-left	none	no
+margin-left	min-content	no
+margin-left	max-content	no
+margin-left	fit-content	no
+margin-left	fit-content(10px)	no
+margin-left	fit-content(50%)	no
+margin-left	stretch	no
+margin-left	contain	no
+margin-left	-webkit-fill-available	no
+margin-left	-webkit-fit-content	no
+margin-left	-webkit-min-content	no
+margin-left	-webkit-max-content	no
+margin-left	-moz-fit-content	no
+margin-left	-moz-max-content	no
+margin-left	-moz-min-content	no
+margin-left	-moz-available	no
+margin-left	intrinsic	no
+margin-left	min-intrinsic	no
+margin-left	-internal-extend-to-zoom	no
+margin-left	-webkit-auto	no
+margin-left	-moz-auto	no
+margin-left	-webkit-baseline-middle	no
+margin-left	baseline	no
+margin-left	sub	no
+margin-left	super	no
+margin-left	top	no
+margin-left	text-top	no
+margin-left	middle	no
+margin-left	bottom	no
+margin-left	text-bottom	no
+margin-left	center	no
+margin-left	first baseline	no
+margin-left	last baseline	no
+margin-left	thin	no
+margin-left	medium	no
+margin-left	thick	no
+margin-left	THIN	no
+margin-left	hanging 1px	no
+margin-left	1px hanging	no
+margin-left	1px each-line	no
+margin-left	1px hanging each-line	no
+margin-left	calc(1px) hanging	no
+margin-left	hanging	no
+margin-left	left	no
+margin-left	left top	no
+margin-left	1px 2px	no
+margin-left	1px center	no
+margin-left	right 1px bottom 2px	no
+margin-left	left 1px top	no
+margin-left	center, 1px 2px	no
+margin-left	left top, right bottom	no
+margin-left	inherit	yes
+margin-left	initial	yes
+margin-left	unset	yes
+margin-left	revert	yes
+margin-left	revert-layer	yes
+margin-left	revert-rule	yes
+border-top-width	0	yes
+border-top-width	-0	yes
+border-top-width	-1px	no
+border-top-width	1.5em	yes
+border-top-width	2%	no
+border-top-width	-2%	no
+border-top-width	1E2px	yes
+border-top-width	.5px	yes
+border-top-width	+1px	yes
+border-top-width	1x	no
+border-top-width	1fr	no
+border-top-width	1s	no
+border-top-width	abc	no
+border-top-width	1px !ie	no
+border-top-width	100px\9	no
+border-top-width	1px	yes
+border-top-width	1cm	yes
+border-top-width	1mm	yes
+border-top-width	1Q	yes
+border-top-width	1in	yes
+border-top-width	1pt	yes
+border-top-width	1pc	yes
+border-top-width	1em	yes
+border-top-width	1ex	yes
+border-top-width	1ch	yes
+border-top-width	1ic	yes
+border-top-width	1cap	yes
+border-top-width	1lh	yes
+border-top-width	1rem	yes
+border-top-width	1rex	yes
+border-top-width	1rch	yes
+border-top-width	1ric	yes
+border-top-width	1rcap	yes
+border-top-width	1rlh	yes
+border-top-width	1vw	yes
+border-top-width	1vh	yes
+border-top-width	1vi	yes
+border-top-width	1vb	yes
+border-top-width	1vmin	yes
+border-top-width	1vmax	yes
+border-top-width	1svw	yes
+border-top-width	1svh	yes
+border-top-width	1lvw	yes
+border-top-width	1lvh	yes
+border-top-width	1dvw	yes
+border-top-width	1dvh	yes
+border-top-width	1svi	yes
+border-top-width	1lvb	yes
+border-top-width	1dvmin	yes
+border-top-width	1dvmax	yes
+border-top-width	1cqw	yes
+border-top-width	1cqh	yes
+border-top-width	1cqi	yes
+border-top-width	1cqb	yes
+border-top-width	1cqmin	yes
+border-top-width	1cqmax	yes
+border-top-width	1PX	yes
+border-top-width	1Em	yes
+border-top-width		no
+border-top-width	calc(1px + 2px)	yes
+border-top-width	calc(100% - 10px)	no
+border-top-width	calc(50% + 1em)	no
+border-top-width	calc(-1px)	yes
+border-top-width	calc(1px + 1cqw + 1dvh)	yes
+border-top-width	calc(1)	no
+border-top-width	-webkit-calc(1px + 1px)	yes
+border-top-width	-moz-calc(1px + 1px)	no
+border-top-width	min(1px, 2%)	no
+border-top-width	max(10px, 5vw)	yes
+border-top-width	clamp(1px, 50%, 3px)	no
+border-top-width	clamp(none, 50%, 3px)	no
+border-top-width	round(10px, 3px)	yes
+border-top-width	round(up, 10%, 3px)	no
+border-top-width	mod(10px, 3px)	yes
+border-top-width	rem(10px, 3px)	yes
+border-top-width	abs(-1px)	yes
+border-top-width	hypot(3px, 4px)	yes
+border-top-width	calc(1px * sign(1em - 1px))	yes
+border-top-width	calc(1px * sqrt(4))	yes
+border-top-width	calc(1px * pow(2, 2))	yes
+border-top-width	calc(1px * exp(1))	yes
+border-top-width	calc(1px * log(8, 2))	yes
+border-top-width	calc(sin(90deg) * 1px)	yes
+border-top-width	calc(1px * atan2(1px, 1px) / 1deg)	yes
+border-top-width	calc(10px / 2px * 1px)	yes
+border-top-width	calc(1px * sibling-index())	yes
+border-top-width	calc(1px * sibling-count())	yes
+border-top-width	progress(1px, 0px, 2px)	no
+border-top-width	calc(1px * progress(1px, 0px, 2px))	yes
+border-top-width	calc(1px * random(1, 2))	yes
+border-top-width	random(1px, 2px)	yes
+border-top-width	env(safe-area-inset-top)	yes
+border-top-width	env(safe-area-inset-top, 10px)	yes
+border-top-width	min(100%, env(safe-area-inset-top, 1px))	yes
+border-top-width	var(--a)	yes
+border-top-width	var(--a, 1px)	yes
+border-top-width	attr(data-x type(<length>), 1px)	yes
+border-top-width	if(style(--a: 1): 1px; else: 2px)	yes
+border-top-width	first-valid(1px)	no
+border-top-width	light-dark(1px, 2px)	no
+border-top-width	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+border-top-width	calc-mix(50%, 1px, 2px)	no
+border-top-width	calc-size(auto, size)	no
+border-top-width	calc-size(min-content, size + 10px)	no
+border-top-width	calc-size(max-content, size)	no
+border-top-width	calc-size(fit-content, size * 2)	no
+border-top-width	calc-size(stretch, size)	no
+border-top-width	calc-size(any, 10px)	no
+border-top-width	calc-size(1px, size)	no
+border-top-width	calc-size(calc-size(auto, size), size)	no
+border-top-width	anchor-size(width)	no
+border-top-width	anchor-size(--a height, 10px)	no
+border-top-width	anchor-size(self-block)	no
+border-top-width	anchor-size(--a)	no
+border-top-width	anchor-size()	no
+border-top-width	calc(anchor-size(width) + 1px)	no
+border-top-width	min(anchor-size(width), 50%)	no
+border-top-width	anchor(left)	no
+border-top-width	anchor(--a top, 1px)	no
+border-top-width	auto	no
+border-top-width	AUTO	no
+border-top-width	none	no
+border-top-width	min-content	no
+border-top-width	max-content	no
+border-top-width	fit-content	no
+border-top-width	fit-content(10px)	no
+border-top-width	fit-content(50%)	no
+border-top-width	stretch	no
+border-top-width	contain	no
+border-top-width	-webkit-fill-available	no
+border-top-width	-webkit-fit-content	no
+border-top-width	-webkit-min-content	no
+border-top-width	-webkit-max-content	no
+border-top-width	-moz-fit-content	no
+border-top-width	-moz-max-content	no
+border-top-width	-moz-min-content	no
+border-top-width	-moz-available	no
+border-top-width	intrinsic	no
+border-top-width	min-intrinsic	no
+border-top-width	-internal-extend-to-zoom	no
+border-top-width	-webkit-auto	no
+border-top-width	-moz-auto	no
+border-top-width	-webkit-baseline-middle	no
+border-top-width	baseline	no
+border-top-width	sub	no
+border-top-width	super	no
+border-top-width	top	no
+border-top-width	text-top	no
+border-top-width	middle	no
+border-top-width	bottom	no
+border-top-width	text-bottom	no
+border-top-width	center	no
+border-top-width	first baseline	no
+border-top-width	last baseline	no
+border-top-width	thin	yes
+border-top-width	medium	yes
+border-top-width	thick	yes
+border-top-width	THIN	yes
+border-top-width	hanging 1px	no
+border-top-width	1px hanging	no
+border-top-width	1px each-line	no
+border-top-width	1px hanging each-line	no
+border-top-width	calc(1px) hanging	no
+border-top-width	hanging	no
+border-top-width	left	no
+border-top-width	left top	no
+border-top-width	1px 2px	no
+border-top-width	1px center	no
+border-top-width	right 1px bottom 2px	no
+border-top-width	left 1px top	no
+border-top-width	center, 1px 2px	no
+border-top-width	left top, right bottom	no
+border-top-width	inherit	yes
+border-top-width	initial	yes
+border-top-width	unset	yes
+border-top-width	revert	yes
+border-top-width	revert-layer	yes
+border-top-width	revert-rule	yes
+border-right-width	0	yes
+border-right-width	-0	yes
+border-right-width	-1px	no
+border-right-width	1.5em	yes
+border-right-width	2%	no
+border-right-width	-2%	no
+border-right-width	1E2px	yes
+border-right-width	.5px	yes
+border-right-width	+1px	yes
+border-right-width	1x	no
+border-right-width	1fr	no
+border-right-width	1s	no
+border-right-width	abc	no
+border-right-width	1px !ie	no
+border-right-width	100px\9	no
+border-right-width	1px	yes
+border-right-width	1cm	yes
+border-right-width	1mm	yes
+border-right-width	1Q	yes
+border-right-width	1in	yes
+border-right-width	1pt	yes
+border-right-width	1pc	yes
+border-right-width	1em	yes
+border-right-width	1ex	yes
+border-right-width	1ch	yes
+border-right-width	1ic	yes
+border-right-width	1cap	yes
+border-right-width	1lh	yes
+border-right-width	1rem	yes
+border-right-width	1rex	yes
+border-right-width	1rch	yes
+border-right-width	1ric	yes
+border-right-width	1rcap	yes
+border-right-width	1rlh	yes
+border-right-width	1vw	yes
+border-right-width	1vh	yes
+border-right-width	1vi	yes
+border-right-width	1vb	yes
+border-right-width	1vmin	yes
+border-right-width	1vmax	yes
+border-right-width	1svw	yes
+border-right-width	1svh	yes
+border-right-width	1lvw	yes
+border-right-width	1lvh	yes
+border-right-width	1dvw	yes
+border-right-width	1dvh	yes
+border-right-width	1svi	yes
+border-right-width	1lvb	yes
+border-right-width	1dvmin	yes
+border-right-width	1dvmax	yes
+border-right-width	1cqw	yes
+border-right-width	1cqh	yes
+border-right-width	1cqi	yes
+border-right-width	1cqb	yes
+border-right-width	1cqmin	yes
+border-right-width	1cqmax	yes
+border-right-width	1PX	yes
+border-right-width	1Em	yes
+border-right-width		no
+border-right-width	calc(1px + 2px)	yes
+border-right-width	calc(100% - 10px)	no
+border-right-width	calc(50% + 1em)	no
+border-right-width	calc(-1px)	yes
+border-right-width	calc(1px + 1cqw + 1dvh)	yes
+border-right-width	calc(1)	no
+border-right-width	-webkit-calc(1px + 1px)	yes
+border-right-width	-moz-calc(1px + 1px)	no
+border-right-width	min(1px, 2%)	no
+border-right-width	max(10px, 5vw)	yes
+border-right-width	clamp(1px, 50%, 3px)	no
+border-right-width	clamp(none, 50%, 3px)	no
+border-right-width	round(10px, 3px)	yes
+border-right-width	round(up, 10%, 3px)	no
+border-right-width	mod(10px, 3px)	yes
+border-right-width	rem(10px, 3px)	yes
+border-right-width	abs(-1px)	yes
+border-right-width	hypot(3px, 4px)	yes
+border-right-width	calc(1px * sign(1em - 1px))	yes
+border-right-width	calc(1px * sqrt(4))	yes
+border-right-width	calc(1px * pow(2, 2))	yes
+border-right-width	calc(1px * exp(1))	yes
+border-right-width	calc(1px * log(8, 2))	yes
+border-right-width	calc(sin(90deg) * 1px)	yes
+border-right-width	calc(1px * atan2(1px, 1px) / 1deg)	yes
+border-right-width	calc(10px / 2px * 1px)	yes
+border-right-width	calc(1px * sibling-index())	yes
+border-right-width	calc(1px * sibling-count())	yes
+border-right-width	progress(1px, 0px, 2px)	no
+border-right-width	calc(1px * progress(1px, 0px, 2px))	yes
+border-right-width	calc(1px * random(1, 2))	yes
+border-right-width	random(1px, 2px)	yes
+border-right-width	env(safe-area-inset-top)	yes
+border-right-width	env(safe-area-inset-top, 10px)	yes
+border-right-width	min(100%, env(safe-area-inset-top, 1px))	yes
+border-right-width	var(--a)	yes
+border-right-width	var(--a, 1px)	yes
+border-right-width	attr(data-x type(<length>), 1px)	yes
+border-right-width	if(style(--a: 1): 1px; else: 2px)	yes
+border-right-width	first-valid(1px)	no
+border-right-width	light-dark(1px, 2px)	no
+border-right-width	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+border-right-width	calc-mix(50%, 1px, 2px)	no
+border-right-width	calc-size(auto, size)	no
+border-right-width	calc-size(min-content, size + 10px)	no
+border-right-width	calc-size(max-content, size)	no
+border-right-width	calc-size(fit-content, size * 2)	no
+border-right-width	calc-size(stretch, size)	no
+border-right-width	calc-size(any, 10px)	no
+border-right-width	calc-size(1px, size)	no
+border-right-width	calc-size(calc-size(auto, size), size)	no
+border-right-width	anchor-size(width)	no
+border-right-width	anchor-size(--a height, 10px)	no
+border-right-width	anchor-size(self-block)	no
+border-right-width	anchor-size(--a)	no
+border-right-width	anchor-size()	no
+border-right-width	calc(anchor-size(width) + 1px)	no
+border-right-width	min(anchor-size(width), 50%)	no
+border-right-width	anchor(left)	no
+border-right-width	anchor(--a top, 1px)	no
+border-right-width	auto	no
+border-right-width	AUTO	no
+border-right-width	none	no
+border-right-width	min-content	no
+border-right-width	max-content	no
+border-right-width	fit-content	no
+border-right-width	fit-content(10px)	no
+border-right-width	fit-content(50%)	no
+border-right-width	stretch	no
+border-right-width	contain	no
+border-right-width	-webkit-fill-available	no
+border-right-width	-webkit-fit-content	no
+border-right-width	-webkit-min-content	no
+border-right-width	-webkit-max-content	no
+border-right-width	-moz-fit-content	no
+border-right-width	-moz-max-content	no
+border-right-width	-moz-min-content	no
+border-right-width	-moz-available	no
+border-right-width	intrinsic	no
+border-right-width	min-intrinsic	no
+border-right-width	-internal-extend-to-zoom	no
+border-right-width	-webkit-auto	no
+border-right-width	-moz-auto	no
+border-right-width	-webkit-baseline-middle	no
+border-right-width	baseline	no
+border-right-width	sub	no
+border-right-width	super	no
+border-right-width	top	no
+border-right-width	text-top	no
+border-right-width	middle	no
+border-right-width	bottom	no
+border-right-width	text-bottom	no
+border-right-width	center	no
+border-right-width	first baseline	no
+border-right-width	last baseline	no
+border-right-width	thin	yes
+border-right-width	medium	yes
+border-right-width	thick	yes
+border-right-width	THIN	yes
+border-right-width	hanging 1px	no
+border-right-width	1px hanging	no
+border-right-width	1px each-line	no
+border-right-width	1px hanging each-line	no
+border-right-width	calc(1px) hanging	no
+border-right-width	hanging	no
+border-right-width	left	no
+border-right-width	left top	no
+border-right-width	1px 2px	no
+border-right-width	1px center	no
+border-right-width	right 1px bottom 2px	no
+border-right-width	left 1px top	no
+border-right-width	center, 1px 2px	no
+border-right-width	left top, right bottom	no
+border-right-width	inherit	yes
+border-right-width	initial	yes
+border-right-width	unset	yes
+border-right-width	revert	yes
+border-right-width	revert-layer	yes
+border-right-width	revert-rule	yes
+border-bottom-width	0	yes
+border-bottom-width	-0	yes
+border-bottom-width	-1px	no
+border-bottom-width	1.5em	yes
+border-bottom-width	2%	no
+border-bottom-width	-2%	no
+border-bottom-width	1E2px	yes
+border-bottom-width	.5px	yes
+border-bottom-width	+1px	yes
+border-bottom-width	1x	no
+border-bottom-width	1fr	no
+border-bottom-width	1s	no
+border-bottom-width	abc	no
+border-bottom-width	1px !ie	no
+border-bottom-width	100px\9	no
+border-bottom-width	1px	yes
+border-bottom-width	1cm	yes
+border-bottom-width	1mm	yes
+border-bottom-width	1Q	yes
+border-bottom-width	1in	yes
+border-bottom-width	1pt	yes
+border-bottom-width	1pc	yes
+border-bottom-width	1em	yes
+border-bottom-width	1ex	yes
+border-bottom-width	1ch	yes
+border-bottom-width	1ic	yes
+border-bottom-width	1cap	yes
+border-bottom-width	1lh	yes
+border-bottom-width	1rem	yes
+border-bottom-width	1rex	yes
+border-bottom-width	1rch	yes
+border-bottom-width	1ric	yes
+border-bottom-width	1rcap	yes
+border-bottom-width	1rlh	yes
+border-bottom-width	1vw	yes
+border-bottom-width	1vh	yes
+border-bottom-width	1vi	yes
+border-bottom-width	1vb	yes
+border-bottom-width	1vmin	yes
+border-bottom-width	1vmax	yes
+border-bottom-width	1svw	yes
+border-bottom-width	1svh	yes
+border-bottom-width	1lvw	yes
+border-bottom-width	1lvh	yes
+border-bottom-width	1dvw	yes
+border-bottom-width	1dvh	yes
+border-bottom-width	1svi	yes
+border-bottom-width	1lvb	yes
+border-bottom-width	1dvmin	yes
+border-bottom-width	1dvmax	yes
+border-bottom-width	1cqw	yes
+border-bottom-width	1cqh	yes
+border-bottom-width	1cqi	yes
+border-bottom-width	1cqb	yes
+border-bottom-width	1cqmin	yes
+border-bottom-width	1cqmax	yes
+border-bottom-width	1PX	yes
+border-bottom-width	1Em	yes
+border-bottom-width		no
+border-bottom-width	calc(1px + 2px)	yes
+border-bottom-width	calc(100% - 10px)	no
+border-bottom-width	calc(50% + 1em)	no
+border-bottom-width	calc(-1px)	yes
+border-bottom-width	calc(1px + 1cqw + 1dvh)	yes
+border-bottom-width	calc(1)	no
+border-bottom-width	-webkit-calc(1px + 1px)	yes
+border-bottom-width	-moz-calc(1px + 1px)	no
+border-bottom-width	min(1px, 2%)	no
+border-bottom-width	max(10px, 5vw)	yes
+border-bottom-width	clamp(1px, 50%, 3px)	no
+border-bottom-width	clamp(none, 50%, 3px)	no
+border-bottom-width	round(10px, 3px)	yes
+border-bottom-width	round(up, 10%, 3px)	no
+border-bottom-width	mod(10px, 3px)	yes
+border-bottom-width	rem(10px, 3px)	yes
+border-bottom-width	abs(-1px)	yes
+border-bottom-width	hypot(3px, 4px)	yes
+border-bottom-width	calc(1px * sign(1em - 1px))	yes
+border-bottom-width	calc(1px * sqrt(4))	yes
+border-bottom-width	calc(1px * pow(2, 2))	yes
+border-bottom-width	calc(1px * exp(1))	yes
+border-bottom-width	calc(1px * log(8, 2))	yes
+border-bottom-width	calc(sin(90deg) * 1px)	yes
+border-bottom-width	calc(1px * atan2(1px, 1px) / 1deg)	yes
+border-bottom-width	calc(10px / 2px * 1px)	yes
+border-bottom-width	calc(1px * sibling-index())	yes
+border-bottom-width	calc(1px * sibling-count())	yes
+border-bottom-width	progress(1px, 0px, 2px)	no
+border-bottom-width	calc(1px * progress(1px, 0px, 2px))	yes
+border-bottom-width	calc(1px * random(1, 2))	yes
+border-bottom-width	random(1px, 2px)	yes
+border-bottom-width	env(safe-area-inset-top)	yes
+border-bottom-width	env(safe-area-inset-top, 10px)	yes
+border-bottom-width	min(100%, env(safe-area-inset-top, 1px))	yes
+border-bottom-width	var(--a)	yes
+border-bottom-width	var(--a, 1px)	yes
+border-bottom-width	attr(data-x type(<length>), 1px)	yes
+border-bottom-width	if(style(--a: 1): 1px; else: 2px)	yes
+border-bottom-width	first-valid(1px)	no
+border-bottom-width	light-dark(1px, 2px)	no
+border-bottom-width	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+border-bottom-width	calc-mix(50%, 1px, 2px)	no
+border-bottom-width	calc-size(auto, size)	no
+border-bottom-width	calc-size(min-content, size + 10px)	no
+border-bottom-width	calc-size(max-content, size)	no
+border-bottom-width	calc-size(fit-content, size * 2)	no
+border-bottom-width	calc-size(stretch, size)	no
+border-bottom-width	calc-size(any, 10px)	no
+border-bottom-width	calc-size(1px, size)	no
+border-bottom-width	calc-size(calc-size(auto, size), size)	no
+border-bottom-width	anchor-size(width)	no
+border-bottom-width	anchor-size(--a height, 10px)	no
+border-bottom-width	anchor-size(self-block)	no
+border-bottom-width	anchor-size(--a)	no
+border-bottom-width	anchor-size()	no
+border-bottom-width	calc(anchor-size(width) + 1px)	no
+border-bottom-width	min(anchor-size(width), 50%)	no
+border-bottom-width	anchor(left)	no
+border-bottom-width	anchor(--a top, 1px)	no
+border-bottom-width	auto	no
+border-bottom-width	AUTO	no
+border-bottom-width	none	no
+border-bottom-width	min-content	no
+border-bottom-width	max-content	no
+border-bottom-width	fit-content	no
+border-bottom-width	fit-content(10px)	no
+border-bottom-width	fit-content(50%)	no
+border-bottom-width	stretch	no
+border-bottom-width	contain	no
+border-bottom-width	-webkit-fill-available	no
+border-bottom-width	-webkit-fit-content	no
+border-bottom-width	-webkit-min-content	no
+border-bottom-width	-webkit-max-content	no
+border-bottom-width	-moz-fit-content	no
+border-bottom-width	-moz-max-content	no
+border-bottom-width	-moz-min-content	no
+border-bottom-width	-moz-available	no
+border-bottom-width	intrinsic	no
+border-bottom-width	min-intrinsic	no
+border-bottom-width	-internal-extend-to-zoom	no
+border-bottom-width	-webkit-auto	no
+border-bottom-width	-moz-auto	no
+border-bottom-width	-webkit-baseline-middle	no
+border-bottom-width	baseline	no
+border-bottom-width	sub	no
+border-bottom-width	super	no
+border-bottom-width	top	no
+border-bottom-width	text-top	no
+border-bottom-width	middle	no
+border-bottom-width	bottom	no
+border-bottom-width	text-bottom	no
+border-bottom-width	center	no
+border-bottom-width	first baseline	no
+border-bottom-width	last baseline	no
+border-bottom-width	thin	yes
+border-bottom-width	medium	yes
+border-bottom-width	thick	yes
+border-bottom-width	THIN	yes
+border-bottom-width	hanging 1px	no
+border-bottom-width	1px hanging	no
+border-bottom-width	1px each-line	no
+border-bottom-width	1px hanging each-line	no
+border-bottom-width	calc(1px) hanging	no
+border-bottom-width	hanging	no
+border-bottom-width	left	no
+border-bottom-width	left top	no
+border-bottom-width	1px 2px	no
+border-bottom-width	1px center	no
+border-bottom-width	right 1px bottom 2px	no
+border-bottom-width	left 1px top	no
+border-bottom-width	center, 1px 2px	no
+border-bottom-width	left top, right bottom	no
+border-bottom-width	inherit	yes
+border-bottom-width	initial	yes
+border-bottom-width	unset	yes
+border-bottom-width	revert	yes
+border-bottom-width	revert-layer	yes
+border-bottom-width	revert-rule	yes
+border-left-width	0	yes
+border-left-width	-0	yes
+border-left-width	-1px	no
+border-left-width	1.5em	yes
+border-left-width	2%	no
+border-left-width	-2%	no
+border-left-width	1E2px	yes
+border-left-width	.5px	yes
+border-left-width	+1px	yes
+border-left-width	1x	no
+border-left-width	1fr	no
+border-left-width	1s	no
+border-left-width	abc	no
+border-left-width	1px !ie	no
+border-left-width	100px\9	no
+border-left-width	1px	yes
+border-left-width	1cm	yes
+border-left-width	1mm	yes
+border-left-width	1Q	yes
+border-left-width	1in	yes
+border-left-width	1pt	yes
+border-left-width	1pc	yes
+border-left-width	1em	yes
+border-left-width	1ex	yes
+border-left-width	1ch	yes
+border-left-width	1ic	yes
+border-left-width	1cap	yes
+border-left-width	1lh	yes
+border-left-width	1rem	yes
+border-left-width	1rex	yes
+border-left-width	1rch	yes
+border-left-width	1ric	yes
+border-left-width	1rcap	yes
+border-left-width	1rlh	yes
+border-left-width	1vw	yes
+border-left-width	1vh	yes
+border-left-width	1vi	yes
+border-left-width	1vb	yes
+border-left-width	1vmin	yes
+border-left-width	1vmax	yes
+border-left-width	1svw	yes
+border-left-width	1svh	yes
+border-left-width	1lvw	yes
+border-left-width	1lvh	yes
+border-left-width	1dvw	yes
+border-left-width	1dvh	yes
+border-left-width	1svi	yes
+border-left-width	1lvb	yes
+border-left-width	1dvmin	yes
+border-left-width	1dvmax	yes
+border-left-width	1cqw	yes
+border-left-width	1cqh	yes
+border-left-width	1cqi	yes
+border-left-width	1cqb	yes
+border-left-width	1cqmin	yes
+border-left-width	1cqmax	yes
+border-left-width	1PX	yes
+border-left-width	1Em	yes
+border-left-width		no
+border-left-width	calc(1px + 2px)	yes
+border-left-width	calc(100% - 10px)	no
+border-left-width	calc(50% + 1em)	no
+border-left-width	calc(-1px)	yes
+border-left-width	calc(1px + 1cqw + 1dvh)	yes
+border-left-width	calc(1)	no
+border-left-width	-webkit-calc(1px + 1px)	yes
+border-left-width	-moz-calc(1px + 1px)	no
+border-left-width	min(1px, 2%)	no
+border-left-width	max(10px, 5vw)	yes
+border-left-width	clamp(1px, 50%, 3px)	no
+border-left-width	clamp(none, 50%, 3px)	no
+border-left-width	round(10px, 3px)	yes
+border-left-width	round(up, 10%, 3px)	no
+border-left-width	mod(10px, 3px)	yes
+border-left-width	rem(10px, 3px)	yes
+border-left-width	abs(-1px)	yes
+border-left-width	hypot(3px, 4px)	yes
+border-left-width	calc(1px * sign(1em - 1px))	yes
+border-left-width	calc(1px * sqrt(4))	yes
+border-left-width	calc(1px * pow(2, 2))	yes
+border-left-width	calc(1px * exp(1))	yes
+border-left-width	calc(1px * log(8, 2))	yes
+border-left-width	calc(sin(90deg) * 1px)	yes
+border-left-width	calc(1px * atan2(1px, 1px) / 1deg)	yes
+border-left-width	calc(10px / 2px * 1px)	yes
+border-left-width	calc(1px * sibling-index())	yes
+border-left-width	calc(1px * sibling-count())	yes
+border-left-width	progress(1px, 0px, 2px)	no
+border-left-width	calc(1px * progress(1px, 0px, 2px))	yes
+border-left-width	calc(1px * random(1, 2))	yes
+border-left-width	random(1px, 2px)	yes
+border-left-width	env(safe-area-inset-top)	yes
+border-left-width	env(safe-area-inset-top, 10px)	yes
+border-left-width	min(100%, env(safe-area-inset-top, 1px))	yes
+border-left-width	var(--a)	yes
+border-left-width	var(--a, 1px)	yes
+border-left-width	attr(data-x type(<length>), 1px)	yes
+border-left-width	if(style(--a: 1): 1px; else: 2px)	yes
+border-left-width	first-valid(1px)	no
+border-left-width	light-dark(1px, 2px)	no
+border-left-width	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+border-left-width	calc-mix(50%, 1px, 2px)	no
+border-left-width	calc-size(auto, size)	no
+border-left-width	calc-size(min-content, size + 10px)	no
+border-left-width	calc-size(max-content, size)	no
+border-left-width	calc-size(fit-content, size * 2)	no
+border-left-width	calc-size(stretch, size)	no
+border-left-width	calc-size(any, 10px)	no
+border-left-width	calc-size(1px, size)	no
+border-left-width	calc-size(calc-size(auto, size), size)	no
+border-left-width	anchor-size(width)	no
+border-left-width	anchor-size(--a height, 10px)	no
+border-left-width	anchor-size(self-block)	no
+border-left-width	anchor-size(--a)	no
+border-left-width	anchor-size()	no
+border-left-width	calc(anchor-size(width) + 1px)	no
+border-left-width	min(anchor-size(width), 50%)	no
+border-left-width	anchor(left)	no
+border-left-width	anchor(--a top, 1px)	no
+border-left-width	auto	no
+border-left-width	AUTO	no
+border-left-width	none	no
+border-left-width	min-content	no
+border-left-width	max-content	no
+border-left-width	fit-content	no
+border-left-width	fit-content(10px)	no
+border-left-width	fit-content(50%)	no
+border-left-width	stretch	no
+border-left-width	contain	no
+border-left-width	-webkit-fill-available	no
+border-left-width	-webkit-fit-content	no
+border-left-width	-webkit-min-content	no
+border-left-width	-webkit-max-content	no
+border-left-width	-moz-fit-content	no
+border-left-width	-moz-max-content	no
+border-left-width	-moz-min-content	no
+border-left-width	-moz-available	no
+border-left-width	intrinsic	no
+border-left-width	min-intrinsic	no
+border-left-width	-internal-extend-to-zoom	no
+border-left-width	-webkit-auto	no
+border-left-width	-moz-auto	no
+border-left-width	-webkit-baseline-middle	no
+border-left-width	baseline	no
+border-left-width	sub	no
+border-left-width	super	no
+border-left-width	top	no
+border-left-width	text-top	no
+border-left-width	middle	no
+border-left-width	bottom	no
+border-left-width	text-bottom	no
+border-left-width	center	no
+border-left-width	first baseline	no
+border-left-width	last baseline	no
+border-left-width	thin	yes
+border-left-width	medium	yes
+border-left-width	thick	yes
+border-left-width	THIN	yes
+border-left-width	hanging 1px	no
+border-left-width	1px hanging	no
+border-left-width	1px each-line	no
+border-left-width	1px hanging each-line	no
+border-left-width	calc(1px) hanging	no
+border-left-width	hanging	no
+border-left-width	left	no
+border-left-width	left top	no
+border-left-width	1px 2px	no
+border-left-width	1px center	no
+border-left-width	right 1px bottom 2px	no
+border-left-width	left 1px top	no
+border-left-width	center, 1px 2px	no
+border-left-width	left top, right bottom	no
+border-left-width	inherit	yes
+border-left-width	initial	yes
+border-left-width	unset	yes
+border-left-width	revert	yes
+border-left-width	revert-layer	yes
+border-left-width	revert-rule	yes
+text-indent	0	yes
+text-indent	-0	yes
+text-indent	-1px	yes
+text-indent	1.5em	yes
+text-indent	2%	yes
+text-indent	-2%	yes
+text-indent	1E2px	yes
+text-indent	.5px	yes
+text-indent	+1px	yes
+text-indent	1x	no
+text-indent	1fr	no
+text-indent	1s	no
+text-indent	abc	no
+text-indent	1px !ie	no
+text-indent	100px\9	no
+text-indent	1px	yes
+text-indent	1cm	yes
+text-indent	1mm	yes
+text-indent	1Q	yes
+text-indent	1in	yes
+text-indent	1pt	yes
+text-indent	1pc	yes
+text-indent	1em	yes
+text-indent	1ex	yes
+text-indent	1ch	yes
+text-indent	1ic	yes
+text-indent	1cap	yes
+text-indent	1lh	yes
+text-indent	1rem	yes
+text-indent	1rex	yes
+text-indent	1rch	yes
+text-indent	1ric	yes
+text-indent	1rcap	yes
+text-indent	1rlh	yes
+text-indent	1vw	yes
+text-indent	1vh	yes
+text-indent	1vi	yes
+text-indent	1vb	yes
+text-indent	1vmin	yes
+text-indent	1vmax	yes
+text-indent	1svw	yes
+text-indent	1svh	yes
+text-indent	1lvw	yes
+text-indent	1lvh	yes
+text-indent	1dvw	yes
+text-indent	1dvh	yes
+text-indent	1svi	yes
+text-indent	1lvb	yes
+text-indent	1dvmin	yes
+text-indent	1dvmax	yes
+text-indent	1cqw	yes
+text-indent	1cqh	yes
+text-indent	1cqi	yes
+text-indent	1cqb	yes
+text-indent	1cqmin	yes
+text-indent	1cqmax	yes
+text-indent	1PX	yes
+text-indent	1Em	yes
+text-indent		no
+text-indent	calc(1px + 2px)	yes
+text-indent	calc(100% - 10px)	yes
+text-indent	calc(50% + 1em)	yes
+text-indent	calc(-1px)	yes
+text-indent	calc(1px + 1cqw + 1dvh)	yes
+text-indent	calc(1)	no
+text-indent	-webkit-calc(1px + 1px)	yes
+text-indent	-moz-calc(1px + 1px)	no
+text-indent	min(1px, 2%)	yes
+text-indent	max(10px, 5vw)	yes
+text-indent	clamp(1px, 50%, 3px)	yes
+text-indent	clamp(none, 50%, 3px)	yes
+text-indent	round(10px, 3px)	yes
+text-indent	round(up, 10%, 3px)	yes
+text-indent	mod(10px, 3px)	yes
+text-indent	rem(10px, 3px)	yes
+text-indent	abs(-1px)	yes
+text-indent	hypot(3px, 4px)	yes
+text-indent	calc(1px * sign(1em - 1px))	yes
+text-indent	calc(1px * sqrt(4))	yes
+text-indent	calc(1px * pow(2, 2))	yes
+text-indent	calc(1px * exp(1))	yes
+text-indent	calc(1px * log(8, 2))	yes
+text-indent	calc(sin(90deg) * 1px)	yes
+text-indent	calc(1px * atan2(1px, 1px) / 1deg)	yes
+text-indent	calc(10px / 2px * 1px)	yes
+text-indent	calc(1px * sibling-index())	yes
+text-indent	calc(1px * sibling-count())	yes
+text-indent	progress(1px, 0px, 2px)	no
+text-indent	calc(1px * progress(1px, 0px, 2px))	yes
+text-indent	calc(1px * random(1, 2))	yes
+text-indent	random(1px, 2px)	yes
+text-indent	env(safe-area-inset-top)	yes
+text-indent	env(safe-area-inset-top, 10px)	yes
+text-indent	min(100%, env(safe-area-inset-top, 1px))	yes
+text-indent	var(--a)	yes
+text-indent	var(--a, 1px)	yes
+text-indent	attr(data-x type(<length>), 1px)	yes
+text-indent	if(style(--a: 1): 1px; else: 2px)	yes
+text-indent	first-valid(1px)	no
+text-indent	light-dark(1px, 2px)	no
+text-indent	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+text-indent	calc-mix(50%, 1px, 2px)	no
+text-indent	calc-size(auto, size)	no
+text-indent	calc-size(min-content, size + 10px)	no
+text-indent	calc-size(max-content, size)	no
+text-indent	calc-size(fit-content, size * 2)	no
+text-indent	calc-size(stretch, size)	no
+text-indent	calc-size(any, 10px)	no
+text-indent	calc-size(1px, size)	no
+text-indent	calc-size(calc-size(auto, size), size)	no
+text-indent	anchor-size(width)	no
+text-indent	anchor-size(--a height, 10px)	no
+text-indent	anchor-size(self-block)	no
+text-indent	anchor-size(--a)	no
+text-indent	anchor-size()	no
+text-indent	calc(anchor-size(width) + 1px)	no
+text-indent	min(anchor-size(width), 50%)	no
+text-indent	anchor(left)	no
+text-indent	anchor(--a top, 1px)	no
+text-indent	auto	no
+text-indent	AUTO	no
+text-indent	none	no
+text-indent	min-content	no
+text-indent	max-content	no
+text-indent	fit-content	no
+text-indent	fit-content(10px)	no
+text-indent	fit-content(50%)	no
+text-indent	stretch	no
+text-indent	contain	no
+text-indent	-webkit-fill-available	no
+text-indent	-webkit-fit-content	no
+text-indent	-webkit-min-content	no
+text-indent	-webkit-max-content	no
+text-indent	-moz-fit-content	no
+text-indent	-moz-max-content	no
+text-indent	-moz-min-content	no
+text-indent	-moz-available	no
+text-indent	intrinsic	no
+text-indent	min-intrinsic	no
+text-indent	-internal-extend-to-zoom	no
+text-indent	-webkit-auto	no
+text-indent	-moz-auto	no
+text-indent	-webkit-baseline-middle	no
+text-indent	baseline	no
+text-indent	sub	no
+text-indent	super	no
+text-indent	top	no
+text-indent	text-top	no
+text-indent	middle	no
+text-indent	bottom	no
+text-indent	text-bottom	no
+text-indent	center	no
+text-indent	first baseline	no
+text-indent	last baseline	no
+text-indent	thin	no
+text-indent	medium	no
+text-indent	thick	no
+text-indent	THIN	no
+text-indent	hanging 1px	yes
+text-indent	1px hanging	yes
+text-indent	1px each-line	yes
+text-indent	1px hanging each-line	yes
+text-indent	calc(1px) hanging	yes
+text-indent	hanging	no
+text-indent	left	no
+text-indent	left top	no
+text-indent	1px 2px	no
+text-indent	1px center	no
+text-indent	right 1px bottom 2px	no
+text-indent	left 1px top	no
+text-indent	center, 1px 2px	no
+text-indent	left top, right bottom	no
+text-indent	inherit	yes
+text-indent	initial	yes
+text-indent	unset	yes
+text-indent	revert	yes
+text-indent	revert-layer	yes
+text-indent	revert-rule	yes
+vertical-align	0	yes
+vertical-align	-0	yes
+vertical-align	-1px	yes
+vertical-align	1.5em	yes
+vertical-align	2%	yes
+vertical-align	-2%	yes
+vertical-align	1E2px	yes
+vertical-align	.5px	yes
+vertical-align	+1px	yes
+vertical-align	1x	no
+vertical-align	1fr	no
+vertical-align	1s	no
+vertical-align	abc	no
+vertical-align	1px !ie	no
+vertical-align	100px\9	no
+vertical-align	1px	yes
+vertical-align	1cm	yes
+vertical-align	1mm	yes
+vertical-align	1Q	yes
+vertical-align	1in	yes
+vertical-align	1pt	yes
+vertical-align	1pc	yes
+vertical-align	1em	yes
+vertical-align	1ex	yes
+vertical-align	1ch	yes
+vertical-align	1ic	yes
+vertical-align	1cap	yes
+vertical-align	1lh	yes
+vertical-align	1rem	yes
+vertical-align	1rex	yes
+vertical-align	1rch	yes
+vertical-align	1ric	yes
+vertical-align	1rcap	yes
+vertical-align	1rlh	yes
+vertical-align	1vw	yes
+vertical-align	1vh	yes
+vertical-align	1vi	yes
+vertical-align	1vb	yes
+vertical-align	1vmin	yes
+vertical-align	1vmax	yes
+vertical-align	1svw	yes
+vertical-align	1svh	yes
+vertical-align	1lvw	yes
+vertical-align	1lvh	yes
+vertical-align	1dvw	yes
+vertical-align	1dvh	yes
+vertical-align	1svi	yes
+vertical-align	1lvb	yes
+vertical-align	1dvmin	yes
+vertical-align	1dvmax	yes
+vertical-align	1cqw	yes
+vertical-align	1cqh	yes
+vertical-align	1cqi	yes
+vertical-align	1cqb	yes
+vertical-align	1cqmin	yes
+vertical-align	1cqmax	yes
+vertical-align	1PX	yes
+vertical-align	1Em	yes
+vertical-align		no
+vertical-align	calc(1px + 2px)	yes
+vertical-align	calc(100% - 10px)	yes
+vertical-align	calc(50% + 1em)	yes
+vertical-align	calc(-1px)	yes
+vertical-align	calc(1px + 1cqw + 1dvh)	yes
+vertical-align	calc(1)	no
+vertical-align	-webkit-calc(1px + 1px)	yes
+vertical-align	-moz-calc(1px + 1px)	no
+vertical-align	min(1px, 2%)	yes
+vertical-align	max(10px, 5vw)	yes
+vertical-align	clamp(1px, 50%, 3px)	yes
+vertical-align	clamp(none, 50%, 3px)	yes
+vertical-align	round(10px, 3px)	yes
+vertical-align	round(up, 10%, 3px)	yes
+vertical-align	mod(10px, 3px)	yes
+vertical-align	rem(10px, 3px)	yes
+vertical-align	abs(-1px)	yes
+vertical-align	hypot(3px, 4px)	yes
+vertical-align	calc(1px * sign(1em - 1px))	yes
+vertical-align	calc(1px * sqrt(4))	yes
+vertical-align	calc(1px * pow(2, 2))	yes
+vertical-align	calc(1px * exp(1))	yes
+vertical-align	calc(1px * log(8, 2))	yes
+vertical-align	calc(sin(90deg) * 1px)	yes
+vertical-align	calc(1px * atan2(1px, 1px) / 1deg)	yes
+vertical-align	calc(10px / 2px * 1px)	yes
+vertical-align	calc(1px * sibling-index())	yes
+vertical-align	calc(1px * sibling-count())	yes
+vertical-align	progress(1px, 0px, 2px)	no
+vertical-align	calc(1px * progress(1px, 0px, 2px))	yes
+vertical-align	calc(1px * random(1, 2))	yes
+vertical-align	random(1px, 2px)	yes
+vertical-align	env(safe-area-inset-top)	yes
+vertical-align	env(safe-area-inset-top, 10px)	yes
+vertical-align	min(100%, env(safe-area-inset-top, 1px))	yes
+vertical-align	var(--a)	yes
+vertical-align	var(--a, 1px)	yes
+vertical-align	attr(data-x type(<length>), 1px)	yes
+vertical-align	if(style(--a: 1): 1px; else: 2px)	yes
+vertical-align	first-valid(1px)	no
+vertical-align	light-dark(1px, 2px)	no
+vertical-align	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+vertical-align	calc-mix(50%, 1px, 2px)	no
+vertical-align	calc-size(auto, size)	no
+vertical-align	calc-size(min-content, size + 10px)	no
+vertical-align	calc-size(max-content, size)	no
+vertical-align	calc-size(fit-content, size * 2)	no
+vertical-align	calc-size(stretch, size)	no
+vertical-align	calc-size(any, 10px)	no
+vertical-align	calc-size(1px, size)	no
+vertical-align	calc-size(calc-size(auto, size), size)	no
+vertical-align	anchor-size(width)	no
+vertical-align	anchor-size(--a height, 10px)	no
+vertical-align	anchor-size(self-block)	no
+vertical-align	anchor-size(--a)	no
+vertical-align	anchor-size()	no
+vertical-align	calc(anchor-size(width) + 1px)	no
+vertical-align	min(anchor-size(width), 50%)	no
+vertical-align	anchor(left)	no
+vertical-align	anchor(--a top, 1px)	no
+vertical-align	auto	no
+vertical-align	AUTO	no
+vertical-align	none	no
+vertical-align	min-content	no
+vertical-align	max-content	no
+vertical-align	fit-content	no
+vertical-align	fit-content(10px)	no
+vertical-align	fit-content(50%)	no
+vertical-align	stretch	no
+vertical-align	contain	no
+vertical-align	-webkit-fill-available	no
+vertical-align	-webkit-fit-content	no
+vertical-align	-webkit-min-content	no
+vertical-align	-webkit-max-content	no
+vertical-align	-moz-fit-content	no
+vertical-align	-moz-max-content	no
+vertical-align	-moz-min-content	no
+vertical-align	-moz-available	no
+vertical-align	intrinsic	no
+vertical-align	min-intrinsic	no
+vertical-align	-internal-extend-to-zoom	no
+vertical-align	-webkit-auto	no
+vertical-align	-moz-auto	no
+vertical-align	-webkit-baseline-middle	yes
+vertical-align	baseline	yes
+vertical-align	sub	yes
+vertical-align	super	yes
+vertical-align	top	yes
+vertical-align	text-top	yes
+vertical-align	middle	yes
+vertical-align	bottom	yes
+vertical-align	text-bottom	yes
+vertical-align	center	no
+vertical-align	first baseline	no
+vertical-align	last baseline	no
+vertical-align	thin	no
+vertical-align	medium	no
+vertical-align	thick	no
+vertical-align	THIN	no
+vertical-align	hanging 1px	no
+vertical-align	1px hanging	no
+vertical-align	1px each-line	no
+vertical-align	1px hanging each-line	no
+vertical-align	calc(1px) hanging	no
+vertical-align	hanging	no
+vertical-align	left	no
+vertical-align	left top	no
+vertical-align	1px 2px	no
+vertical-align	1px center	no
+vertical-align	right 1px bottom 2px	no
+vertical-align	left 1px top	no
+vertical-align	center, 1px 2px	no
+vertical-align	left top, right bottom	no
+vertical-align	inherit	yes
+vertical-align	initial	yes
+vertical-align	unset	yes
+vertical-align	revert	yes
+vertical-align	revert-layer	yes
+vertical-align	revert-rule	yes
+mask-position	0	yes
+mask-position	-0	yes
+mask-position	-1px	yes
+mask-position	1.5em	yes
+mask-position	2%	yes
+mask-position	-2%	yes
+mask-position	1E2px	yes
+mask-position	.5px	yes
+mask-position	+1px	yes
+mask-position	1x	no
+mask-position	1fr	no
+mask-position	1s	no
+mask-position	abc	no
+mask-position	1px !ie	no
+mask-position	100px\9	no
+mask-position	1px	yes
+mask-position	1cm	yes
+mask-position	1mm	yes
+mask-position	1Q	yes
+mask-position	1in	yes
+mask-position	1pt	yes
+mask-position	1pc	yes
+mask-position	1em	yes
+mask-position	1ex	yes
+mask-position	1ch	yes
+mask-position	1ic	yes
+mask-position	1cap	yes
+mask-position	1lh	yes
+mask-position	1rem	yes
+mask-position	1rex	yes
+mask-position	1rch	yes
+mask-position	1ric	yes
+mask-position	1rcap	yes
+mask-position	1rlh	yes
+mask-position	1vw	yes
+mask-position	1vh	yes
+mask-position	1vi	yes
+mask-position	1vb	yes
+mask-position	1vmin	yes
+mask-position	1vmax	yes
+mask-position	1svw	yes
+mask-position	1svh	yes
+mask-position	1lvw	yes
+mask-position	1lvh	yes
+mask-position	1dvw	yes
+mask-position	1dvh	yes
+mask-position	1svi	yes
+mask-position	1lvb	yes
+mask-position	1dvmin	yes
+mask-position	1dvmax	yes
+mask-position	1cqw	yes
+mask-position	1cqh	yes
+mask-position	1cqi	yes
+mask-position	1cqb	yes
+mask-position	1cqmin	yes
+mask-position	1cqmax	yes
+mask-position	1PX	yes
+mask-position	1Em	yes
+mask-position		no
+mask-position	calc(1px + 2px)	yes
+mask-position	calc(100% - 10px)	yes
+mask-position	calc(50% + 1em)	yes
+mask-position	calc(-1px)	yes
+mask-position	calc(1px + 1cqw + 1dvh)	yes
+mask-position	calc(1)	no
+mask-position	-webkit-calc(1px + 1px)	yes
+mask-position	-moz-calc(1px + 1px)	no
+mask-position	min(1px, 2%)	yes
+mask-position	max(10px, 5vw)	yes
+mask-position	clamp(1px, 50%, 3px)	yes
+mask-position	clamp(none, 50%, 3px)	yes
+mask-position	round(10px, 3px)	yes
+mask-position	round(up, 10%, 3px)	yes
+mask-position	mod(10px, 3px)	yes
+mask-position	rem(10px, 3px)	yes
+mask-position	abs(-1px)	yes
+mask-position	hypot(3px, 4px)	yes
+mask-position	calc(1px * sign(1em - 1px))	yes
+mask-position	calc(1px * sqrt(4))	yes
+mask-position	calc(1px * pow(2, 2))	yes
+mask-position	calc(1px * exp(1))	yes
+mask-position	calc(1px * log(8, 2))	yes
+mask-position	calc(sin(90deg) * 1px)	yes
+mask-position	calc(1px * atan2(1px, 1px) / 1deg)	yes
+mask-position	calc(10px / 2px * 1px)	yes
+mask-position	calc(1px * sibling-index())	yes
+mask-position	calc(1px * sibling-count())	yes
+mask-position	progress(1px, 0px, 2px)	no
+mask-position	calc(1px * progress(1px, 0px, 2px))	yes
+mask-position	calc(1px * random(1, 2))	yes
+mask-position	random(1px, 2px)	yes
+mask-position	env(safe-area-inset-top)	yes
+mask-position	env(safe-area-inset-top, 10px)	yes
+mask-position	min(100%, env(safe-area-inset-top, 1px))	yes
+mask-position	var(--a)	yes
+mask-position	var(--a, 1px)	yes
+mask-position	attr(data-x type(<length>), 1px)	yes
+mask-position	if(style(--a: 1): 1px; else: 2px)	yes
+mask-position	first-valid(1px)	no
+mask-position	light-dark(1px, 2px)	no
+mask-position	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+mask-position	calc-mix(50%, 1px, 2px)	no
+mask-position	calc-size(auto, size)	no
+mask-position	calc-size(min-content, size + 10px)	no
+mask-position	calc-size(max-content, size)	no
+mask-position	calc-size(fit-content, size * 2)	no
+mask-position	calc-size(stretch, size)	no
+mask-position	calc-size(any, 10px)	no
+mask-position	calc-size(1px, size)	no
+mask-position	calc-size(calc-size(auto, size), size)	no
+mask-position	anchor-size(width)	no
+mask-position	anchor-size(--a height, 10px)	no
+mask-position	anchor-size(self-block)	no
+mask-position	anchor-size(--a)	no
+mask-position	anchor-size()	no
+mask-position	calc(anchor-size(width) + 1px)	no
+mask-position	min(anchor-size(width), 50%)	no
+mask-position	anchor(left)	no
+mask-position	anchor(--a top, 1px)	no
+mask-position	auto	no
+mask-position	AUTO	no
+mask-position	none	no
+mask-position	min-content	no
+mask-position	max-content	no
+mask-position	fit-content	no
+mask-position	fit-content(10px)	no
+mask-position	fit-content(50%)	no
+mask-position	stretch	no
+mask-position	contain	no
+mask-position	-webkit-fill-available	no
+mask-position	-webkit-fit-content	no
+mask-position	-webkit-min-content	no
+mask-position	-webkit-max-content	no
+mask-position	-moz-fit-content	no
+mask-position	-moz-max-content	no
+mask-position	-moz-min-content	no
+mask-position	-moz-available	no
+mask-position	intrinsic	no
+mask-position	min-intrinsic	no
+mask-position	-internal-extend-to-zoom	no
+mask-position	-webkit-auto	no
+mask-position	-moz-auto	no
+mask-position	-webkit-baseline-middle	no
+mask-position	baseline	no
+mask-position	sub	no
+mask-position	super	no
+mask-position	top	yes
+mask-position	text-top	no
+mask-position	middle	no
+mask-position	bottom	yes
+mask-position	text-bottom	no
+mask-position	center	yes
+mask-position	first baseline	no
+mask-position	last baseline	no
+mask-position	thin	no
+mask-position	medium	no
+mask-position	thick	no
+mask-position	THIN	no
+mask-position	hanging 1px	no
+mask-position	1px hanging	no
+mask-position	1px each-line	no
+mask-position	1px hanging each-line	no
+mask-position	calc(1px) hanging	no
+mask-position	hanging	no
+mask-position	left	yes
+mask-position	left top	yes
+mask-position	1px 2px	yes
+mask-position	1px center	yes
+mask-position	right 1px bottom 2px	yes
+mask-position	left 1px top	no
+mask-position	center, 1px 2px	yes
+mask-position	left top, right bottom	yes
+mask-position	inherit	yes
+mask-position	initial	yes
+mask-position	unset	yes
+mask-position	revert	yes
+mask-position	revert-layer	yes
+mask-position	revert-rule	yes
+-webkit-mask-position	0	yes
+-webkit-mask-position	-0	yes
+-webkit-mask-position	-1px	yes
+-webkit-mask-position	1.5em	yes
+-webkit-mask-position	2%	yes
+-webkit-mask-position	-2%	yes
+-webkit-mask-position	1E2px	yes
+-webkit-mask-position	.5px	yes
+-webkit-mask-position	+1px	yes
+-webkit-mask-position	1x	no
+-webkit-mask-position	1fr	no
+-webkit-mask-position	1s	no
+-webkit-mask-position	abc	no
+-webkit-mask-position	1px !ie	no
+-webkit-mask-position	100px\9	no
+-webkit-mask-position	1px	yes
+-webkit-mask-position	1cm	yes
+-webkit-mask-position	1mm	yes
+-webkit-mask-position	1Q	yes
+-webkit-mask-position	1in	yes
+-webkit-mask-position	1pt	yes
+-webkit-mask-position	1pc	yes
+-webkit-mask-position	1em	yes
+-webkit-mask-position	1ex	yes
+-webkit-mask-position	1ch	yes
+-webkit-mask-position	1ic	yes
+-webkit-mask-position	1cap	yes
+-webkit-mask-position	1lh	yes
+-webkit-mask-position	1rem	yes
+-webkit-mask-position	1rex	yes
+-webkit-mask-position	1rch	yes
+-webkit-mask-position	1ric	yes
+-webkit-mask-position	1rcap	yes
+-webkit-mask-position	1rlh	yes
+-webkit-mask-position	1vw	yes
+-webkit-mask-position	1vh	yes
+-webkit-mask-position	1vi	yes
+-webkit-mask-position	1vb	yes
+-webkit-mask-position	1vmin	yes
+-webkit-mask-position	1vmax	yes
+-webkit-mask-position	1svw	yes
+-webkit-mask-position	1svh	yes
+-webkit-mask-position	1lvw	yes
+-webkit-mask-position	1lvh	yes
+-webkit-mask-position	1dvw	yes
+-webkit-mask-position	1dvh	yes
+-webkit-mask-position	1svi	yes
+-webkit-mask-position	1lvb	yes
+-webkit-mask-position	1dvmin	yes
+-webkit-mask-position	1dvmax	yes
+-webkit-mask-position	1cqw	yes
+-webkit-mask-position	1cqh	yes
+-webkit-mask-position	1cqi	yes
+-webkit-mask-position	1cqb	yes
+-webkit-mask-position	1cqmin	yes
+-webkit-mask-position	1cqmax	yes
+-webkit-mask-position	1PX	yes
+-webkit-mask-position	1Em	yes
+-webkit-mask-position		no
+-webkit-mask-position	calc(1px + 2px)	yes
+-webkit-mask-position	calc(100% - 10px)	yes
+-webkit-mask-position	calc(50% + 1em)	yes
+-webkit-mask-position	calc(-1px)	yes
+-webkit-mask-position	calc(1px + 1cqw + 1dvh)	yes
+-webkit-mask-position	calc(1)	no
+-webkit-mask-position	-webkit-calc(1px + 1px)	yes
+-webkit-mask-position	-moz-calc(1px + 1px)	no
+-webkit-mask-position	min(1px, 2%)	yes
+-webkit-mask-position	max(10px, 5vw)	yes
+-webkit-mask-position	clamp(1px, 50%, 3px)	yes
+-webkit-mask-position	clamp(none, 50%, 3px)	yes
+-webkit-mask-position	round(10px, 3px)	yes
+-webkit-mask-position	round(up, 10%, 3px)	yes
+-webkit-mask-position	mod(10px, 3px)	yes
+-webkit-mask-position	rem(10px, 3px)	yes
+-webkit-mask-position	abs(-1px)	yes
+-webkit-mask-position	hypot(3px, 4px)	yes
+-webkit-mask-position	calc(1px * sign(1em - 1px))	yes
+-webkit-mask-position	calc(1px * sqrt(4))	yes
+-webkit-mask-position	calc(1px * pow(2, 2))	yes
+-webkit-mask-position	calc(1px * exp(1))	yes
+-webkit-mask-position	calc(1px * log(8, 2))	yes
+-webkit-mask-position	calc(sin(90deg) * 1px)	yes
+-webkit-mask-position	calc(1px * atan2(1px, 1px) / 1deg)	yes
+-webkit-mask-position	calc(10px / 2px * 1px)	yes
+-webkit-mask-position	calc(1px * sibling-index())	yes
+-webkit-mask-position	calc(1px * sibling-count())	yes
+-webkit-mask-position	progress(1px, 0px, 2px)	no
+-webkit-mask-position	calc(1px * progress(1px, 0px, 2px))	yes
+-webkit-mask-position	calc(1px * random(1, 2))	yes
+-webkit-mask-position	random(1px, 2px)	yes
+-webkit-mask-position	env(safe-area-inset-top)	yes
+-webkit-mask-position	env(safe-area-inset-top, 10px)	yes
+-webkit-mask-position	min(100%, env(safe-area-inset-top, 1px))	yes
+-webkit-mask-position	var(--a)	yes
+-webkit-mask-position	var(--a, 1px)	yes
+-webkit-mask-position	attr(data-x type(<length>), 1px)	yes
+-webkit-mask-position	if(style(--a: 1): 1px; else: 2px)	yes
+-webkit-mask-position	first-valid(1px)	no
+-webkit-mask-position	light-dark(1px, 2px)	no
+-webkit-mask-position	calc-interpolate(0.5, 0%: 1px, 100%: 2px)	no
+-webkit-mask-position	calc-mix(50%, 1px, 2px)	no
+-webkit-mask-position	calc-size(auto, size)	no
+-webkit-mask-position	calc-size(min-content, size + 10px)	no
+-webkit-mask-position	calc-size(max-content, size)	no
+-webkit-mask-position	calc-size(fit-content, size * 2)	no
+-webkit-mask-position	calc-size(stretch, size)	no
+-webkit-mask-position	calc-size(any, 10px)	no
+-webkit-mask-position	calc-size(1px, size)	no
+-webkit-mask-position	calc-size(calc-size(auto, size), size)	no
+-webkit-mask-position	anchor-size(width)	no
+-webkit-mask-position	anchor-size(--a height, 10px)	no
+-webkit-mask-position	anchor-size(self-block)	no
+-webkit-mask-position	anchor-size(--a)	no
+-webkit-mask-position	anchor-size()	no
+-webkit-mask-position	calc(anchor-size(width) + 1px)	no
+-webkit-mask-position	min(anchor-size(width), 50%)	no
+-webkit-mask-position	anchor(left)	no
+-webkit-mask-position	anchor(--a top, 1px)	no
+-webkit-mask-position	auto	no
+-webkit-mask-position	AUTO	no
+-webkit-mask-position	none	no
+-webkit-mask-position	min-content	no
+-webkit-mask-position	max-content	no
+-webkit-mask-position	fit-content	no
+-webkit-mask-position	fit-content(10px)	no
+-webkit-mask-position	fit-content(50%)	no
+-webkit-mask-position	stretch	no
+-webkit-mask-position	contain	no
+-webkit-mask-position	-webkit-fill-available	no
+-webkit-mask-position	-webkit-fit-content	no
+-webkit-mask-position	-webkit-min-content	no
+-webkit-mask-position	-webkit-max-content	no
+-webkit-mask-position	-moz-fit-content	no
+-webkit-mask-position	-moz-max-content	no
+-webkit-mask-position	-moz-min-content	no
+-webkit-mask-position	-moz-available	no
+-webkit-mask-position	intrinsic	no
+-webkit-mask-position	min-intrinsic	no
+-webkit-mask-position	-internal-extend-to-zoom	no
+-webkit-mask-position	-webkit-auto	no
+-webkit-mask-position	-moz-auto	no
+-webkit-mask-position	-webkit-baseline-middle	no
+-webkit-mask-position	baseline	no
+-webkit-mask-position	sub	no
+-webkit-mask-position	super	no
+-webkit-mask-position	top	yes
+-webkit-mask-position	text-top	no
+-webkit-mask-position	middle	no
+-webkit-mask-position	bottom	yes
+-webkit-mask-position	text-bottom	no
+-webkit-mask-position	center	yes
+-webkit-mask-position	first baseline	no
+-webkit-mask-position	last baseline	no
+-webkit-mask-position	thin	no
+-webkit-mask-position	medium	no
+-webkit-mask-position	thick	no
+-webkit-mask-position	THIN	no
+-webkit-mask-position	hanging 1px	no
+-webkit-mask-position	1px hanging	no
+-webkit-mask-position	1px each-line	no
+-webkit-mask-position	1px hanging each-line	no
+-webkit-mask-position	calc(1px) hanging	no
+-webkit-mask-position	hanging	no
+-webkit-mask-position	left	yes
+-webkit-mask-position	left top	yes
+-webkit-mask-position	1px 2px	yes
+-webkit-mask-position	1px center	yes
+-webkit-mask-position	right 1px bottom 2px	yes
+-webkit-mask-position	left 1px top	yes
+-webkit-mask-position	center, 1px 2px	yes
+-webkit-mask-position	left top, right bottom	yes
+-webkit-mask-position	inherit	yes
+-webkit-mask-position	initial	yes
+-webkit-mask-position	unset	yes
+-webkit-mask-position	revert	yes
+-webkit-mask-position	revert-layer	yes
+-webkit-mask-position	revert-rule	yes

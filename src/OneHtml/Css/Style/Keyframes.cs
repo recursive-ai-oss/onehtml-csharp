@@ -300,6 +300,7 @@ internal static class KeyframeParser
                 Layer = entry.Layer,
                 Layers = db.Layers,
                 Validator = entry.Validator,
+                Quirks = db.Quirks && entry.Origin != StyleOrigin.UserAgent,
             };
             string? tf = null, comp = null;
             var values = new List<StyleValue>();
@@ -766,7 +767,13 @@ internal static class KeyframeResolver
             if (!expansions.TryGetValue(d, out ShorthandExpansion? ex))
             {
                 SubstitutionResult sub = VarSubstitution.Substitute(d.FullValue, style.Custom.Values);
-                ex = sub.IsValid && !VarSubstitution.ContainsVar(sub.Value) ? Shorthands.Expand(shorthand, sub.Value) : null;
+                ComponentValueList whole = sub.Value;
+                if (d.Rule.Quirks && sub.IsValid)
+                {
+                    QuirkyValues.Rewrite(shorthand, ref whole);
+                }
+
+                ex = sub.IsValid && !VarSubstitution.ContainsVar(whole) ? Shorthands.Expand(shorthand, whole) : null;
                 if (ex is not null && ex.Status != ShorthandStatus.Expanded)
                 {
                     ex = null;
@@ -802,6 +809,7 @@ internal static class KeyframeResolver
         }
 
         ComponentValueList value = r.Value;
+        bool rewritten = d.Rule.Quirks && QuirkyValues.Rewrite(name, ref value);
         CssWideKeyword kw = CssWideKeywords.Detect(value);
         if (kw != CssWideKeyword.None)
         {
@@ -809,12 +817,13 @@ internal static class KeyframeResolver
             return;
         }
 
-        if (!ParsedDeclaration.IsValidLonghand(name, value))
+        // Chrome 156 shows what var() gave a length property as it is (`width: red`), so only a declaration as written is judged in full.
+        if (!ValueGrammar.IsJudgedForQuirks(name) && !ParsedDeclaration.IsValidLonghand(name, value))
         {
             into[slot] = unset;
             return;
         }
 
-        into[slot] = new KeyframeValue(slotName, r.Text.Trim());
+        into[slot] = new KeyframeValue(slotName, rewritten ? value.Trimmed().Raw.ToString() : r.Text.Trim());
     }
 }

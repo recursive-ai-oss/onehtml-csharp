@@ -27,6 +27,11 @@ internal static class FormDependents
                 }
             }
         }
+        else if (kind == FormStateKind.Fullscreen)
+        {
+            // :fullscreen matches the shadow hosts above the element.
+            FormStateOverrides.AddHostsAbove(element.Document!.Arena, element.Index, into);
+        }
         else if (kind is FormStateKind.Valid or FormStateKind.Value)
         {
             // A form or fieldset is :valid when none of its controls is invalid, so a control's validity (and its value, which decides it) reaches its ancestor fieldsets and its form owner.

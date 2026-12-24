@@ -215,7 +215,7 @@ internal static class PseudoNames
 
     /// <summary>Whether the element is in the top layer, as far as the state says: a popover that is showing, or a modal dialog or fullscreen element (CSS Positioned Layout 4 section 5.2).</summary>
     public static bool InTopLayer(Node element, SelectorMatchOptions? options) =>
-        options?.State?.FormState is { } f && (f.GetPopoverOpen(element) is true || f.GetModal(element) is true);
+        options?.State?.FormState is { } f && (f.GetPopoverOpen(element) is true || f.GetModal(element) is true || f.GetFullscreen(element) is true);
 
     /// <summary>Whether a <c>::before</c> or <c>::after</c> with this style, or none, has a box (CSS Pseudo-Elements 4 section 4.1).</summary>
     public static bool MakesBox(ComputedStyle? style) => style?.Content is { IsNone: false, IsNormal: false };

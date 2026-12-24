@@ -14,7 +14,10 @@ Used in: `src/OneHtml/Encodings/Generated/` (encoding labels and indexes, genera
 Standard's Rendering section, which `tools/generate-ua-stylesheet.py` reads; the file records the retrieval date and the
 SHA-256 of the page).
 
-Sources: <https://encoding.spec.whatwg.org/> and <https://html.spec.whatwg.org/>.
+The user-agent rules for fullscreen elements in `src/OneHtml/Css/Style/UserAgentSheets.cs` are taken from the rendering section of the Fullscreen
+Standard, under the same terms.
+
+Sources: <https://encoding.spec.whatwg.org/>, <https://html.spec.whatwg.org/> and <https://fullscreen.spec.whatwg.org/>.
 
 > Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
 >

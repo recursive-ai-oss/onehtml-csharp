@@ -473,9 +473,27 @@ The library performs no constraint validation and has no top layer; the host rep
 | `Valid` | `true` valid, `false` invalid, unset: the library's attribute-based approximation (required, pattern, type, ranges) | `:valid`, `:invalid` (a `form` or `fieldset` with no value of its own is invalid when a control it contains is) |
 | `UserInteracted` | the user edited the control or tried to submit its form (Selectors 4 section 6.3) | `:user-valid`, `:user-invalid`: candidate controls only, never without the flag |
 | `PopoverOpen` | the popover showing state | `:popover-open` |
-| `Modal` | in the top layer as a modal (`showModal()`, fullscreen) | `:modal` |
+| `Modal` | in the top layer as a modal (`showModal()`) | `:modal` |
+| `Fullscreen` | the fullscreen flag (Fullscreen Standard) | `:fullscreen`, `:-webkit-full-screen`, `:modal` |
 | `Playing`, `Paused`, `Seeking`, `Buffering`, `Stalled`, `Muted`, `VolumeLocked` | the media element is in that resource state (the host owns the media clock and sets each flag; none is derived from another) | `:playing`, `:paused`, `:seeking`, `:buffering`, `:stalled`, `:muted`, `:volume-locked` |
 | `Open` | the picker or popup of a `select` or an `input` is showing; when set it replaces the `open` attribute for `details` and `dialog` too | `:open` (without a host value: `details[open]` and `dialog[open]`) |
+
+**Fullscreen.** The library keeps no list of fullscreen elements: the host orders them, runs the requests and events, and tells the library which
+elements have the flag, any number of them.
+
+```csharp
+document.SetFormState(video, FormStateKind.Fullscreen, true);   // entering
+document.SetFormState(video, FormStateKind.Fullscreen, null);   // leaving (false is the same)
+bool isFullscreen = document.GetFormState(video, FormStateKind.Fullscreen) is true;
+```
+
+The state reaches styles as other form state does (`GetFormStateOverrides`, or `TakeFormStateChanges` and `LiveDocumentStyles.ApplyFormState`).
+Unlike `Modal` and `PopoverOpen`, which stay on a removed node and apply again when it is put back, the document ends it by itself when the element or
+an ancestor is removed (the standard's removing steps), a removal that is part of a move by `AppendChild` or `InsertBefore` included; `MoveBefore`
+keeps it. `GetFormState` and queries say so at once, `TakeFormStateChanges` reports it, and `Restyle(commit)` and `LiveDocumentStyles.Rebase` drop it
+from the styles they carry over, also for an element removed and put back within the commit. That happens only for state set with `SetFormState`: a
+host that sets it on styles alone must clear it there. When the removed element was the one the host treats as topmost, choosing the next is the
+host's.
 
 Before this, `:popover-open`, `:modal`, `:user-valid` and `:user-invalid` parsed but never matched; the user-agent sheet's `[popover]:not(:popover-open)` therefore hid every popover. Now a popover is hidden until the host sets `PopoverOpen`. These selectors are state-dependent rules (`SelectorDependencies.ScriptFormState`), so a change restyles the element and its dependents only. The media and `Open` selectors report `SelectorDependencies.HostState`; they read the same overrides, so `LiveDocumentStyles.ApplyFormState` and `StyleContext.FormState` carry them like the others. A `Valid` change on a control also restyles its fieldsets and form owner.
 

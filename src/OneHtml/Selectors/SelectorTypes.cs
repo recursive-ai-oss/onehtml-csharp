@@ -185,6 +185,8 @@ public sealed class SelectorParseOptions
 
     /// <summary>The limits; <see cref="SelectorLimits.Default"/> when null.</summary>
     public SelectorLimits? Limits { get; init; }
+
+    internal bool UserAgent { get; init; }
 }
 
 /// <summary>The selector text is not a valid selector list (DOM <c>SyntaxError</c>), or is beyond a limit.</summary>

@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **`:fullscreen`** (and `:-webkit-full-screen`) matches. A host sets the state with `SetFormState(element, FormStateKind.Fullscreen, true)`, or with
+  `FormStateChange.Fullscreen` and `FormStateOverrides.WithFullscreen`, on any number of elements; it keeps their order itself. Such an element
+  matches `:modal`, is in the top layer and gets the Fullscreen Standard's user-agent styles and `::backdrop`; the shadow hosts above it match
+  `:fullscreen`. A `MutableDocument` ends the state when the element or an ancestor is removed; `MoveBefore` keeps it.
+
 ### Fixed
 
 - A document whose `style` attributes, custom properties or `attr()` attributes keep taking new values no longer grows in memory: styles and

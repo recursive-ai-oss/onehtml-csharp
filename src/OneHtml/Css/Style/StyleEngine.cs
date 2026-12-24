@@ -1177,7 +1177,9 @@ internal sealed partial class StyleEngine
         }
 
         s.Touched.Sort();
-        return Finish(el, s, parent, mode);
+        // CSS Positioned Layout 4 section 3: an element in the top layer with `display: contents` computes to `block` (Chrome 156 does).
+        bool topLayer = options?.State?.FormState is { HasFullscreen: true } form && FormStateOverrides.FullscreenOf(form.Get(el.Index));
+        return Finish(el, s, parent, mode, topLayer);
     }
 
     // Caller-supplied custom property values sit in the animation and transition origins (CSS Cascade 5 section 6.4): the animation origin beats every
@@ -2096,7 +2098,7 @@ internal sealed partial class StyleEngine
 
     // ---- building the style ----
 
-    private ComputedStyle Finish(Node el, CascadeScratch s, ComputedStyle? parent, int mode)
+    private ComputedStyle Finish(Node el, CascadeScratch s, ComputedStyle? parent, int mode, bool topLayer = false)
     {
         // The key: everything the resolved style is a function of (the parent style and the winning declarations). It is built
         // in the scratch buffers; arrays are made only when no shared style has this key.
@@ -2127,6 +2129,11 @@ internal sealed partial class StyleEngine
             {
                 displayAt = i;
             }
+        }
+
+        if (topLayer && displayAt >= 0 && DisplayValue.TryParse(vals[displayAt].Tokens, out DisplayValue shown) && shown.Kind == DisplayKind.Contents)
+        {
+            vals[displayAt] = Block(shown);
         }
 
         if (blockify)
@@ -2202,6 +2209,9 @@ internal sealed partial class StyleEngine
     // The blockified values, one object for each, since a style is shared by the values it was built from. There are only as many as there are
     // block-level display values, and they refer to nothing of a document.
     private static readonly ConcurrentDictionary<DisplayValue, StyleValue> Blockified = new();
+
+    private static StyleValue Block(DisplayValue contents) => Blockified.GetOrAdd(contents, static _ =>
+        new StyleValue(DisplayId, null, CssTree.ParseComponentValueList("block").Values.Trimmed(), CssWideKeyword.None, null, false, null));
 
     // The display value an absolutely positioned or floated box computes to (CSS Display 3 section 2.7), or null when it already is block-level.
     private static StyleValue? BlockifiedDisplay(StyleValue? current)

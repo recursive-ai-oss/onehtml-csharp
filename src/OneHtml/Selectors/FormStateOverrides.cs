@@ -32,7 +32,10 @@ public enum FormStateKind : byte
     /// <summary>The popover showing state of an element with a <c>popover</c> attribute, or a <c>dialog</c> shown as a popover (<c>:popover-open</c>); fed by the host.</summary>
     PopoverOpen = 5,
 
-    /// <summary>Whether an element is in the top layer as a modal (a <c>dialog</c> shown with <c>showModal()</c>, or fullscreen) for <c>:modal</c>; fed by the host.</summary>
+    /// <summary>
+    /// Whether an element is in the top layer as a modal (a <c>dialog</c> shown with <c>showModal()</c>) for <c>:modal</c>; fed by the host. A fullscreen
+    /// element matches <c>:modal</c> through <see cref="Fullscreen"/>.
+    /// </summary>
     Modal = 6,
 
     /// <summary>
@@ -69,6 +72,13 @@ public enum FormStateKind : byte
     /// has a value here uses it in place of its <c>open</c> attribute, so a host can also close a <c>details</c> or <c>dialog</c> in style without touching the attribute.
     /// </summary>
     Open = 15,
+
+    /// <summary>
+    /// The fullscreen flag of an element (Fullscreen Standard) for <c>:fullscreen</c>, <c>:-webkit-full-screen</c> and <c>:modal</c>; fed by the host, which keeps the
+    /// order of the fullscreen elements itself. Any number of elements can have it. There is no attribute behind it, so <see langword="false"/> is the same as
+    /// <see langword="null"/> and reads back as <see langword="null"/>. A <see cref="Mutation.MutableDocument"/> ends it when the element or an ancestor is removed.
+    /// </summary>
+    Fullscreen = 16,
 }
 
 /// <summary>
@@ -194,6 +204,11 @@ public readonly struct FormStateChange
     /// <param name="element">The element.</param>
     /// <param name="value">True when the element is in the state, or <see langword="null"/> for not.</param>
     public static FormStateChange Open(Node element, bool? value) => new(element, FormStateKind.Open, value);
+
+    /// <summary>Sets whether an element's fullscreen flag is set.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="value">True when the element is fullscreen; <see langword="null"/> or <see langword="false"/> when it is not.</param>
+    public static FormStateChange Fullscreen(Node element, bool? value) => new(element, FormStateKind.Fullscreen, value);
 }
 
 /// <summary>
@@ -223,7 +238,8 @@ public readonly struct FormStateChange
 /// <c>:optional</c>, <c>:placeholder-shown</c>, <c>:in-range</c> and <c>:out-of-range</c>, which keep reading attributes (script-set values
 /// and custom validity are not modelled). <c>:valid</c> and <c>:invalid</c> read attributes too unless the host states a validity with
 /// <see cref="FormStateKind.Valid"/>; <c>:user-valid</c> and <c>:user-invalid</c> also need <see cref="FormStateKind.UserInteracted"/>; <c>:popover-open</c>
-/// and <c>:modal</c> read <see cref="FormStateKind.PopoverOpen"/> and <see cref="FormStateKind.Modal"/>.
+/// and <c>:modal</c> read <see cref="FormStateKind.PopoverOpen"/> and <see cref="FormStateKind.Modal"/>, and <c>:fullscreen</c> (and <c>:modal</c>)
+/// <see cref="FormStateKind.Fullscreen"/>.
 /// </para>
 /// </remarks>
 public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
@@ -236,6 +252,8 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     private const int PopoverOpenShift = 10;
     private const int ModalShift = 12;
     private const int ValueShift = 14;
+    // A value is only ever set or not, so it needs one of its two bits; the fullscreen flag, which has nothing to be false against, takes the other.
+    private const int FullscreenShift = 15;
     private const int PlayingShift = 16;
     private const int PausedShift = 18;
     private const int SeekingShift = 20;
@@ -252,6 +270,10 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     private readonly Dictionary<int, uint>? _sparse;
     private readonly uint[]? _dense;
     private Dictionary<int, string>? _text;
+
+    // The elements with the fullscreen flag, and (built when first asked for) the shadow hosts whose shadow trees hold one.
+    private HashSet<int>? _fullscreen;
+    private HashSet<int>? _fullscreenHosts;
     private Dictionary<int, int>? _deltaSparse;
     private int[]? _deltaDense;
     private int _count;
@@ -381,6 +403,16 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
     public FormStateOverrides WithOpen(Node element, bool? value) => With(FormStateChange.Open(element, value));
 
+    /// <summary>Whether the fullscreen flag of an element is set: <see langword="true"/>, or <see langword="null"/> when it is not.</summary>
+    /// <param name="element">The element.</param>
+    public bool? GetFullscreen(Node element) => Decode(Read(element), FormStateKind.Fullscreen);
+
+    /// <summary>These overrides with the fullscreen flag of one element changed.</summary>
+    /// <param name="element">An element of the document the overrides belong to (any element when they are empty).</param>
+    /// <param name="value">True when the element is fullscreen; <see langword="null"/> or <see langword="false"/> when it is not.</param>
+    /// <exception cref="ArgumentException">The node is not an element, or belongs to another document.</exception>
+    public FormStateOverrides WithFullscreen(Node element, bool? value) => With(FormStateChange.Fullscreen(element, value));
+
     /// <summary>The modal state of an element, or <see langword="null"/> when not set.</summary>
     /// <param name="element">The element.</param>
     public bool? GetModal(Node element) => Decode(Read(element), ModalShift);
@@ -509,6 +541,11 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
 
         copy._count = _count;
+        if (_fullscreen is not null)
+        {
+            copy._fullscreen = new HashSet<int>(_fullscreen);
+        }
+
         if (_text is not null)
         {
             copy._text = new Dictionary<int, string>(_text);
@@ -606,11 +643,112 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
 
     internal static bool? ModalOf(uint flags) => Decode(flags, ModalShift);
 
-    internal static bool? HasValueOf(uint flags) => Decode(flags, ValueShift);
+    internal static bool? HasValueOf(uint flags) => Decode(flags, FormStateKind.Value);
+
+    internal static bool FullscreenOf(uint flags) => (flags & (1u << FullscreenShift)) != 0;
+
+    internal static bool InTopLayer(uint flags) => PopoverOpenOf(flags) is true || ModalOf(flags) is true || FullscreenOf(flags);
 
     internal static bool? OpenOf(uint flags) => Decode(flags, OpenShift);
 
-    internal static bool? StateOf(uint flags, FormStateKind kind) => Decode(flags, (int)kind * 2);
+    internal static bool? StateOf(uint flags, FormStateKind kind) => Decode(flags, kind);
+
+    /// <summary>One state out of an element's packed flags.</summary>
+    internal static bool? Decode(uint flags, FormStateKind kind) => kind switch
+    {
+        FormStateKind.Value or FormStateKind.Fullscreen => ((flags >> ShiftOf(kind)) & 1) != 0 ? true : null,
+        _ => Decode(flags, ShiftOf(kind)),
+    };
+
+    /// <summary>The packed flags with one state changed.</summary>
+    internal static uint Encode(uint flags, FormStateKind kind, bool? value)
+    {
+        int shift = ShiftOf(kind);
+        if (kind is FormStateKind.Value or FormStateKind.Fullscreen)
+        {
+            return (flags & ~(1u << shift)) | ((value is true ? 1u : 0u) << shift);
+        }
+
+        uint v = value is null ? 0u : value.Value ? 1u : 2u;
+        return (flags & ~(3u << shift)) | (v << shift);
+    }
+
+    /// <summary>True when an element has the fullscreen flag.</summary>
+    internal bool HasFullscreen => _fullscreen is { Count: > 0 };
+
+    /// <summary>The elements with the fullscreen flag, in no defined order; null or empty when there is none.</summary>
+    internal IReadOnlyCollection<int>? FullscreenElements => _fullscreen;
+
+    /// <summary>
+    /// Whether <c>:fullscreen</c> matches (Fullscreen Standard): the element's flag is set, or it is a shadow host with such an element in its shadow tree, at
+    /// any depth of nested trees. The standard asks that of the topmost fullscreen element only; the order of the elements is the host's, so every one counts.
+    /// </summary>
+    internal bool MatchesFullscreen(Node element)
+    {
+        if (_fullscreen is not { Count: > 0 })
+        {
+            return false;
+        }
+
+        int index = element.Index;
+        if (FullscreenOf(Get(index)))
+        {
+            return true;
+        }
+
+        Arena a = element.Document!.Arena;
+        int root = a.Aux[index];
+        return root >= 0 && root < a.Kind.Length && a.Kind[root] == (byte)NodeKind.ShadowRoot && FullscreenHosts(element.Document!).Contains(index);
+    }
+
+    /// <summary>The shadow hosts above the fullscreen elements. Built once and kept until the elements (or, on a mutable document, the tree) change.</summary>
+    internal HashSet<int> FullscreenHosts(Document doc)
+    {
+        if (_fullscreenHosts is { } known)
+        {
+            return known;
+        }
+
+        var hosts = new HashSet<int>();
+        if (_fullscreen is not null)
+        {
+            // A node seen once has had everything above it walked, so the walks together are linear.
+            var seen = new HashSet<int>();
+            var above = new List<int>();
+            foreach (int element in _fullscreen)
+            {
+                above.Clear();
+                AddHostsAbove(doc.Arena, element, above, seen);
+                hosts.UnionWith(above);
+            }
+        }
+
+        return _fullscreenHosts = hosts;
+    }
+
+    /// <summary>Appends the shadow hosts of the trees an element is in, innermost first.</summary>
+    internal static void AddHostsAbove(Arena a, int index, List<int> into, HashSet<int>? seen = null)
+    {
+        for (int i = index, guard = 0; i >= 0 && guard < 1 << 20 && (seen is null || seen.Add(i)); guard++)
+        {
+            int p = a.Parent[i];
+            if (p >= 0 && a.Kind[p] == (byte)NodeKind.ShadowRoot)
+            {
+                i = a.Aux[p];
+                if (i >= 0)
+                {
+                    into.Add(i);
+                }
+            }
+            else
+            {
+                i = p;
+            }
+        }
+    }
+
+    /// <summary>Drops what was worked out from the tree, which has changed.</summary>
+    internal void ForgetFullscreenHosts() => _fullscreenHosts = null;
 
     /// <summary>The text of the value override of an element, or null.</summary>
     internal string? TextOf(int index) => _text is not null && _text.TryGetValue(index, out string? t) ? t : null;
@@ -647,6 +785,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         FormStateKind.PopoverOpen => PopoverOpenShift,
         FormStateKind.Value => ValueShift,
         FormStateKind.Modal => ModalShift,
+        FormStateKind.Fullscreen => FullscreenShift,
         _ => (int)kind * 2,
     };
 
@@ -668,10 +807,8 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <summary>Applies one change in place; true when it changed anything. Only for instances this class created for in-place use, and for building a copy.</summary>
     internal bool Set(int index, FormStateKind kind, bool? value)
     {
-        int shift = ShiftOf(kind);
-        int v = value is null ? 0 : value.Value ? 1 : 2;
         uint old = Get(index);
-        uint now = (old & ~(3u << shift)) | ((uint)v << shift);
+        uint now = Encode(old, kind, value);
         if (old == now)
         {
             return false;
@@ -694,6 +831,20 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
                     _deltaSparse[group] = cur + delta;
                 }
             }
+        }
+
+        if (kind == FormStateKind.Fullscreen)
+        {
+            if (value is true)
+            {
+                (_fullscreen ??= []).Add(index);
+            }
+            else
+            {
+                _fullscreen!.Remove(index);
+            }
+
+            _fullscreenHosts = null;
         }
 
         if (old == 0)
@@ -798,7 +949,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     }
 
     internal bool? ValueOf(int index, FormStateKind kind) =>
-        Decode(Get(index), ShiftOf(kind));
+        Decode(Get(index), kind);
 
     private void SetFlags(int index, uint flags, string? text)
     {
@@ -810,9 +961,9 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         Set(index, FormStateKind.UserInteracted, Decode(flags, UserInteractedShift));
         Set(index, FormStateKind.PopoverOpen, Decode(flags, PopoverOpenShift));
         Set(index, FormStateKind.Modal, Decode(flags, ModalShift));
-        for (int k = (int)FormStateKind.Playing; k <= (int)FormStateKind.Open; k++)
+        for (int k = (int)FormStateKind.Playing; k <= (int)FormStateKind.Fullscreen; k++)
         {
-            Set(index, (FormStateKind)k, Decode(flags, k * 2));
+            Set(index, (FormStateKind)k, Decode(flags, (FormStateKind)k));
         }
     }
 

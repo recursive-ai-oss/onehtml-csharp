@@ -434,6 +434,11 @@ public sealed partial class MutableDocument
             }
         }
 
+        if (!moving && _fullscreen is { Count: > 0 })
+        {
+            EndFullscreen(n);
+        }
+
         if (_lrOn)
         {
             // DOM 4.2.3 "remove": the live range and NodeIterator pre-remove steps run while the node is still in place.
@@ -524,6 +529,12 @@ public sealed partial class MutableDocument
         }
 
         _parent[n] = p;
+        if (_fullscreen is { Count: > 0 })
+        {
+            // Which shadow hosts have a fullscreen element below them follows the tree.
+            _formOverrides?.ForgetFullscreenHosts();
+        }
+
         if (reference >= 0)
         {
             int pr = _prev[reference];

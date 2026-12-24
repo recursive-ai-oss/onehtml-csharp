@@ -94,8 +94,15 @@ to a pseudo-class, `:where` is zero, pseudo-elements count in C.
 - `:scope` is the `SelectorMatchOptions.Scope` node, else the document element for queries on the document and the
   element itself for queries on an element.
 - `:defined` matches every element that is not a custom element (no script runs, so custom elements are never defined).
-- `:link`/`:any-link`: `a` and `area` with an `href`. `:visited` (the host's visited pass in `cascade.md` is the only place it matches), `:local-link`, `:autofill`, `:popover-open`, `:modal`
+- `:link`/`:any-link`: `a` and `area` with an `href`. `:visited` (the host's visited pass in `cascade.md` is the only place it matches), `:local-link` and `:autofill`
   never match.
+- `:popover-open`, `:modal` and `:fullscreen` read the state the host feeds (`FormStateOverrides`, see `mutable-document.md`) and match nothing without it.
+  `:fullscreen` (Fullscreen Standard section 5.1) matches an element whose fullscreen flag is set, and a shadow host whose shadow tree holds one, at any
+  depth; a slotted element is not in its host's shadow tree. The standard asks the second only of the topmost fullscreen element; the order is the host's,
+  so a host of any of them matches. `:-webkit-full-screen` is an alias that serializes under its own name; `:-moz-full-screen` and `:-ms-fullscreen` are
+  invalid. `:modal` matches modal dialogs and elements whose flag is set (HTML section 4.16.3), not their hosts.
+  Chrome 156 (black-box) differs in two places: it matches no shadow host with `:fullscreen`, and matches `:modal` only for the topmost of several
+  fullscreen elements.
 - `:lang()` matches the language of HTML 3.2.6.2: an element's `lang` in the XML namespace wins over its `lang` in no namespace (which
   counts on HTML and SVG elements); otherwise the parent's (a shadow root's host for the top of a shadow tree); at the top, the
   `<meta http-equiv=content-language>` pragma (a value with a comma names no language), then `ParseOptions.ContentLanguage`, the transport

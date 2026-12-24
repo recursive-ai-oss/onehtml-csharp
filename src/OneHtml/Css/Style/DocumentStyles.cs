@@ -93,7 +93,7 @@ public enum PseudoElementKind : byte
     /// <summary>
     /// <c>::backdrop</c> (CSS Positioned Layout 4 section 5.2, Fullscreen), the box painted just below an element in the top layer: a <c>dialog</c> shown modally, a
     /// popover that is showing, or a fullscreen element. Served only while the element is in the top layer according to the form state the
-    /// <see cref="StyleContext"/> or live state carries (<see cref="FormStateOverrides.WithPopoverOpen"/>, <see cref="FormStateOverrides.WithModal"/>); null otherwise.
+    /// <see cref="StyleContext"/> or live state carries (<see cref="FormStateOverrides.WithPopoverOpen"/>, <see cref="FormStateOverrides.WithModal"/>, <see cref="FormStateOverrides.WithFullscreen"/>); null otherwise.
     /// It inherits from the originating element, as the current specification text says.
     /// </summary>
     Backdrop = 25,
@@ -203,6 +203,8 @@ public enum FullRecomputeReason
 /// <param name="PseudoElementsMayDiffer">The indices of the elements whose <c>::before</c>, <c>::after</c> or <c>::marker</c> style may differ from the old document's, ascending: a superset of <paramref name="RestyledElements"/> that adds the elements whose pseudo-element rules match differently (an attribute, class or id change reaching a selector before the pseudo-element, a shape change, an added, removed or edited rule). Without any pseudo-element rule it is just the changed elements; after a full recompute it is empty.</param>
 public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> RestyledElements, bool FullRecompute, IReadOnlyList<int>? PseudoElementsMayDiffer = null)
 {
+    internal IReadOnlyList<int>? FullscreenEnded { get; init; }
+
     /// <summary>Why <see cref="FullRecompute"/> is true; <see cref="FullRecomputeReason.None"/> otherwise.</summary>
     public FullRecomputeReason Reason { get; init; }
 
@@ -1474,6 +1476,11 @@ public sealed partial class DocumentStyles
         }
 
         StyleContext newContext = Rebind(_context, newDocument, oldToNew);
+        if (change.FullscreenEnded is { } ended)
+        {
+            newContext = newContext with { FormState = EndFullscreen(newContext.FormState, newDocument, ended) };
+        }
+
         bool sameShape = SameShape(_doc, newDocument);
         if (!sameShape && oldToNew is null)
         {
@@ -1612,7 +1619,7 @@ public sealed partial class DocumentStyles
         }
 
         AddSelectorReach(view, change, newToOld, affected, cancellationToken);
-        if (StateChainsChanged(view, oldToNew))
+        if (StateChainsChanged(view, oldToNew) || FullscreenReachChanged(view, oldToNew))
         {
             AddStateReach(view, newToOld, affected, pseudoAffected, cancellationToken);
         }
@@ -2135,6 +2142,21 @@ public sealed partial class DocumentStyles
                 }
             }
         }
+    }
+
+    // The overrides without the fullscreen flag of elements that were removed, those that are back in the document included.
+    internal static FormStateOverrides EndFullscreen(FormStateOverrides form, Document doc, IReadOnlyList<int> ended)
+    {
+        foreach (int i in ended)
+        {
+            var element = new Node(doc, i);
+            if (form.HasFullscreen && element.IsElement && form.GetFullscreen(element) is true)
+            {
+                form = form.With(FormStateChange.Fullscreen(element, null));
+            }
+        }
+
+        return form;
     }
 
     private static StyleContext Rebind(StyleContext c, Document doc, int[]? oldToNew)

@@ -113,6 +113,12 @@ internal enum PseudoKind : byte
     Visited,
     ScrollbarState,
     ScrollbarEnabled,
+
+    /// <summary><c>:fullscreen</c> and <c>:-webkit-full-screen</c>: a fullscreen element, or a shadow host above one.</summary>
+    Fullscreen,
+
+    /// <summary><c>:fullscreen</c> in the user-agent sheet: the element whose flag is set.</summary>
+    FullscreenElement,
 }
 
 /// <summary>One simple selector. A single class with a kind keeps the matcher a flat switch.</summary>

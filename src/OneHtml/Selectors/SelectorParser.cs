@@ -49,6 +49,9 @@ internal static class SelectorParser
         /// <summary>The restriction on the items of the :is()/:where()/:not() being parsed; reset inside every other functional pseudo-class.</summary>
         public Restriction Restrict;
 
+        /// <summary>True for the user-agent sheet, whose <c>:fullscreen</c> means the element's own flag and not a shadow host above it.</summary>
+        public bool UserAgent;
+
         /// <summary>True while parsing the argument of :host(), :host-context() or ::slotted(): every complex selector must be one compound (the argument is a &lt;compound-selector&gt;).</summary>
         public bool CompoundOnly;
 
@@ -120,7 +123,7 @@ internal static class SelectorParser
 
     public static SelectorList ParseValues(ComponentValueList values, SelectorParseOptions? options, Mode mode)
     {
-        var st = new State { Limits = options?.Limits ?? SelectorLimits.Default, Namespaces = options?.Namespaces };
+        var st = new State { Limits = options?.Limits ?? SelectorLimits.Default, Namespaces = options?.Namespaces, UserAgent = options?.UserAgent ?? false };
         values.TryGetBounds(out st.Tree, out _, out _);
         ComponentValue[] arr = ToArray(values);
         if (arr.Length > st.Limits.MaxLength)
@@ -1073,6 +1076,8 @@ internal static class SelectorParser
         ["user-invalid"] = PseudoKind.UserInvalid,
         ["popover-open"] = PseudoKind.PopoverOpen,
         ["modal"] = PseudoKind.Modal,
+        ["fullscreen"] = PseudoKind.Fullscreen,
+        ["-webkit-full-screen"] = PseudoKind.Fullscreen,
         ["in-range"] = PseudoKind.InRange,
         ["out-of-range"] = PseudoKind.OutOfRange,
         ["open"] = PseudoKind.Open,
@@ -1085,7 +1090,6 @@ internal static class SelectorParser
         // a document URL or a top layer.
         ["local-link"] = PseudoKind.Never,
         ["autofill"] = PseudoKind.Never,
-        ["fullscreen"] = PseudoKind.Never,
         ["picture-in-picture"] = PseudoKind.Never,
         ["playing"] = PseudoKind.Playing,
         ["paused"] = PseudoKind.Paused,
@@ -1173,7 +1177,7 @@ internal static class SelectorParser
         "hover", "active", "focus", "focus-visible", "focus-within", "target", "target-within", "disabled", "enabled", "checked",
         "indeterminate", "default", "required", "optional", "read-only", "read-write", "placeholder-shown", "valid", "invalid",
         "in-range", "out-of-range", "open", "lang", "dir", "state", "is", "where", "not", "any-link", "link", "defined",
-        "visited", "autofill", "popover-open", "modal", "fullscreen", "picture-in-picture", "user-valid", "user-invalid", "playing",
+        "visited", "autofill", "popover-open", "modal", "fullscreen", "-webkit-full-screen", "picture-in-picture", "user-valid", "user-invalid", "playing",
         "paused", "seeking", "buffering", "stalled", "muted", "volume-locked", "past", "future", "active-view-transition",
         "active-view-transition-type", "xr-overlay",
     };
@@ -1315,6 +1319,11 @@ internal static class SelectorParser
             }
 
             result = isFn ? ParseFunctionalPseudoClass(st, c, lower, depth, insideHas) : onScrollbar ? ParseScrollbarPseudoClass(lower) : ParseSimplePseudoClass(lower);
+            if (st.UserAgent && result is { Pseudo: PseudoKind.Fullscreen })
+            {
+                result.Pseudo = PseudoKind.FullscreenElement;
+            }
+
             st.Restrict = saved;
             if (result is not null && lastPe == "slotted")
             {
@@ -1357,7 +1366,7 @@ internal static class SelectorParser
             PseudoKind.Open => SelectorDependencies.FormState | SelectorDependencies.HostState,
             PseudoKind.Checked or PseudoKind.Disabled or PseudoKind.Enabled or PseudoKind.Indeterminate or PseudoKind.ReadOnly or PseudoKind.ReadWrite
                 or PseudoKind.PlaceholderShown or PseudoKind.InRange or PseudoKind.OutOfRange
-                or PseudoKind.Valid or PseudoKind.Invalid or PseudoKind.UserValid or PseudoKind.UserInvalid or PseudoKind.PopoverOpen or PseudoKind.Modal
+                or PseudoKind.Valid or PseudoKind.Invalid or PseudoKind.UserValid or PseudoKind.UserInvalid or PseudoKind.PopoverOpen or PseudoKind.Modal or PseudoKind.Fullscreen
                 => SelectorDependencies.FormState | SelectorDependencies.ScriptFormState,
             _ => SelectorDependencies.FormState,
         };

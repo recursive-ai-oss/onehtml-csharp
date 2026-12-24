@@ -193,7 +193,7 @@ public sealed partial class MutableDocument
     /// <exception cref="ArgumentException">The node is not an element.</exception>
     public void SetIndeterminateOverride(MutableNode element, bool? value) => SetFormState(element, FormStateKind.Indeterminate, value);
 
-    /// <summary>Drops every form state override, host-fed validity, interaction, popover and modal state, and every dirty flag.</summary>
+    /// <summary>Drops every form state override, host-fed validity, interaction, popover, modal and fullscreen state, and every dirty flag.</summary>
     public void ClearFormStateOverrides()
     {
         if (_formStates is not null)
@@ -208,11 +208,12 @@ public sealed partial class MutableDocument
         _formOverrides = null;
         _formDirty = null;
         _formValues = null;
+        _fullscreen?.Clear();
     }
 
     /// <summary>
     /// One piece of form state of an element: the dirty-checkedness-aware checkedness, a disabled or indeterminate override, the validity and
-    /// user-interacted flag the host fed, or the popover and modal state the host fed. Null means no state is set, so the attributes (or the default) apply.
+    /// user-interacted flag the host fed, or the popover, modal and fullscreen state the host fed. Null means no state is set, so the attributes (or the default) apply.
     /// </summary>
     /// <param name="element">An element of this document.</param>
     /// <param name="kind">Which state.</param>
@@ -227,7 +228,8 @@ public sealed partial class MutableDocument
     /// <summary>
     /// Sets one piece of form state of an element, literally (nothing else changes with it), and records the change for
     /// <see cref="TakeFormStateChanges"/>. For <see cref="FormStateKind.Valid"/> and <see cref="FormStateKind.UserInteracted"/> this is how the host reports constraint
-    /// validation and user edits; for <see cref="FormStateKind.PopoverOpen"/> and <see cref="FormStateKind.Modal"/>, the top layer.
+    /// validation and user edits; for <see cref="FormStateKind.PopoverOpen"/>, <see cref="FormStateKind.Modal"/> and <see cref="FormStateKind.Fullscreen"/>, the top layer.
+    /// Of these only <see cref="FormStateKind.Fullscreen"/> is ended by the document, when the element or an ancestor of it is removed.
     /// </summary>
     /// <param name="element">An element of this document.</param>
     /// <param name="kind">Which state.</param>
@@ -262,8 +264,7 @@ public sealed partial class MutableDocument
     {
         uint cur = 0;
         _formStates?.TryGetValue(key, out cur);
-        int shift = (int)kind * 2;
-        uint now = (cur & ~(3u << shift)) | ((uint)(value is null ? 0 : value.Value ? 1 : 2) << shift);
+        uint now = FormStateOverrides.Encode(cur, kind, value);
         if (now == cur)
         {
             return;
@@ -278,11 +279,16 @@ public sealed partial class MutableDocument
             (_formStates ??= [])[key] = now;
         }
 
+        if (kind == FormStateKind.Fullscreen)
+        {
+            NoteFullscreen(key, value is true);
+        }
+
         _formOverrides = null;
         NoteFormChange(key);
     }
 
-    private static bool? DecodeForm(uint flags, FormStateKind kind) => ((flags >> ((int)kind * 2)) & 3) switch { 1 => true, 2 => false, _ => null };
+    private static bool? DecodeForm(uint flags, FormStateKind kind) => FormStateOverrides.Decode(flags, kind);
 
     // The state of an element for the code that reads it (activation, focusability): the override, or null.
     internal bool? FormFlag(MutableNode element, FormStateKind kind) =>
@@ -500,7 +506,7 @@ public sealed partial class MutableDocument
             }
 
             var n = new Node(doc, index);
-            for (int k = 0; k <= (int)FormStateKind.Open; k++)
+            for (int k = 0; k <= (int)FormStateKind.Fullscreen; k++)
             {
                 if (k == (int)FormStateKind.Value)
                 {

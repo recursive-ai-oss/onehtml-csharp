@@ -103,6 +103,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   then `true`.
 - Listeners for `mousewheel` now run: a `wheel` event is tried under that name on a target that has no `wheel` listener, as
   browsers do, and `EventDispatcher.HasListeners` and `HasNonPassiveListeners` count the legacy names.
+- A selector nested deeper than 16 levels (only possible with a raised `SelectorLimits.MaxNesting`) is now checked against the
+  remaining stack from the 17th level, not the 33rd: in builds without optimisation, 32 levels overflowed a 128 KB stack.
 
 ## [1.14.1] - 2026-12-24
 

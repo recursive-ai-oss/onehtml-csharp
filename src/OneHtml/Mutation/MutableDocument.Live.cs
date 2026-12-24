@@ -198,8 +198,16 @@ public sealed partial class MutableDocument
     {
         if (_formStates is not null)
         {
-            foreach (ulong key in _formStates.Keys)
+            foreach ((ulong key, uint flags) in _formStates)
             {
+                for (var kind = FormStateKind.PopoverOpen; kind <= FormStateKind.Fullscreen; kind++)
+                {
+                    if (IsTopLayer(kind) && DecodeForm(flags, kind) is true)
+                    {
+                        NoteTopLayerChange(key, kind, false);
+                    }
+                }
+
                 NoteFormChange(key);
             }
         }
@@ -277,6 +285,11 @@ public sealed partial class MutableDocument
         else
         {
             (_formStates ??= [])[key] = now;
+        }
+
+        if (IsTopLayer(kind) && (value is true) != (DecodeForm(cur, kind) is true))
+        {
+            NoteTopLayerChange(key, kind, value is true);
         }
 
         if (kind == FormStateKind.Fullscreen)

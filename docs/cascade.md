@@ -556,8 +556,11 @@ foreach (int i in live.ChangedElementIndices)          // ascending element indi
   Media features and the viewport are fixed when the live object is made: they choose which rules exist, so a new
   `DocumentStyles.WithContext(media)` and a new `Create` are the way to change them.
 - **Snapshots are untouched.** The live object copies the resolved styles it starts from and never writes to the `DocumentStyles` it
-  was made from, nor to any view of it; those keep their immutable guarantees. `ToSnapshot()` gives an immutable `DocumentStyles` for
-  the current state (it allocates). `GetContext()` gives the equivalent `StyleContext`.
+  was made from, nor to any view of it; those keep their immutable guarantees. `GetContext()` gives the equivalent `StyleContext`.
+- **Snapshots.** `ToSnapshot()` gives an immutable `DocumentStyles` for the current state, with the styles the live object holds: no
+  element is matched against a rule, so a snapshot costs what changed since the one before it (and a copy of the form state when that
+  changed), whatever the size of the sheets. While nothing has changed, it returns the same object. Its `ChangedElements` lists the
+  elements whose styles differ from the ones the live object started from.
 - **Changed elements.** `ChangedElementIndices` is a span over an internal buffer, valid until the next `ApplyState`;
   `ChangedElementsInto(Span<int>)` copies it into a caller buffer, ascending, and returns how many it wrote: a buffer that is too
   small receives the lowest indices, and the result is smaller than `ChangedElementCount`. The list is of style objects replaced.

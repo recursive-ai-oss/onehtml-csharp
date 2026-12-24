@@ -947,6 +947,46 @@ public sealed partial class DocumentStyles
         return view;
     }
 
+    // The styles under a context whose element styles the caller holds already (live styles): `styles` by node index, `replaced` the elements whose
+    // style object may not be this view's, `replacedEver` those that may not be `start`'s. Nothing is matched or computed.
+    internal DocumentStyles WithStyles(StyleContext context, ComputedStyle?[] styles, ulong[] replaced, ulong[] replacedEver, DocumentStyles start)
+    {
+        var view = new DocumentStyles(_doc, context, _options, _engine, this) { _scopedCandidates = Volatile.Read(ref _scopedCandidates) };
+        for (int w = 0; w < replaced.Length; w++)
+        {
+            for (ulong bits = replaced[w]; bits != 0; bits &= bits - 1)
+            {
+                int i = (w << 6) + System.Numerics.BitOperations.TrailingZeroCount(bits);
+                if (!ReferenceEquals(styles[i], StyleOf(i)))
+                {
+                    view._overlay!.Add(i, styles[i]!);
+                }
+            }
+        }
+
+        view._pseudo = view._overlay!.Count == 0 ? _pseudo : _pseudo.Carry(null, view._overlay.Keys, null);
+        view.Flatten(null);
+
+        List<int>? changed = null;
+        for (int w = 0; w < replacedEver.Length; w++)
+        {
+            for (ulong bits = replacedEver[w]; bits != 0; bits &= bits - 1)
+            {
+                int i = (w << 6) + System.Numerics.BitOperations.TrailingZeroCount(bits);
+                ComputedStyle now = styles[i]!, then = start.StyleOf(i);
+
+                // A style that read env() is never shared, so equal values can sit in another object.
+                if (!ReferenceEquals(now, then) && !(now.UsesEnvironment && ReferenceEquals(now.Parent, then.Parent) && now.FastValueEquals(then)))
+                {
+                    (changed ??= []).Add(i);
+                }
+            }
+        }
+
+        view._changed = changed is null ? [] : [.. changed];
+        return view;
+    }
+
     // Other media features, registered properties or default font. The sheets are not parsed again, and while every media query answers as before
     // the rule set is kept as it is. Styles are kept too, except those that read what changed: the elements matched by rules the queries added or
     // removed, and by declarations that read the viewport's size or the color scheme preference when that changed.
@@ -1799,14 +1839,18 @@ public sealed partial class DocumentStyles
 
     // A restyled view reads what it did not replace from the view before, and a page restyles thousands of times. So the overlays are
     // merged, which keeps a read one step deep and lets the views between be collected; an overlay that has grown large becomes an array.
-    private void Flatten(List<int> changed)
+    private void Flatten(List<int>? changed)
     {
         if (_fallback?._overlay is null && (_fallback?._fallback is null))
         {
             return;
         }
 
-        _changed = [.. changed];
+        if (changed is not null)
+        {
+            _changed = [.. changed];
+        }
+
         while (_fallback is { _fallback: not null } below)
         {
             if (below._overlay is { } theirs)

@@ -396,7 +396,7 @@ public sealed class SelectorMatchOptions
     /// <summary>The state of the scrollbar box being styled; none outside such a match.</summary>
     internal Css.ScrollbarState Scrollbar { get; private init; }
 
-    // The same options with another cache, and working storage of its own.
+    // The same options with another cache. The working storage is each thread's own already.
     internal SelectorMatchOptions WithCache(SelectorBulkCache cache) => new()
     {
         Scope = Scope,
@@ -404,7 +404,7 @@ public sealed class SelectorMatchOptions
         Custom = Custom,
         Containers = Containers,
         Environment = Environment,
-        Scratch = Scratch is null ? null : new MatchScratch(),
+        Scratch = Scratch,
         TreeMap = TreeMap,
         ScopeOverride = ScopeOverride,
         Scrollbar = Scrollbar,

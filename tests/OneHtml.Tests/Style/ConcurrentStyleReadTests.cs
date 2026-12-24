@@ -48,6 +48,7 @@ public class ConcurrentStyleReadTests
         var results = new string[elements.Count];
         int next = -1;
         var workers = new Thread[threads];
+        Exception? failed = null;
         using var go = new ManualResetEventSlim();
         for (int t = 0; t < threads; t++)
         {
@@ -56,7 +57,9 @@ public class ConcurrentStyleReadTests
                 go.Wait();
                 for (int i; (i = Interlocked.Increment(ref next)) < elements.Count;)
                 {
-                    results[i] = read(elements[i]);
+                    int at = i;
+                    Exception? e = Record.Exception(() => results[at] = read(elements[at]));
+                    Interlocked.CompareExchange(ref failed, e, null);
                 }
             });
             workers[t].Start();
@@ -68,6 +71,7 @@ public class ConcurrentStyleReadTests
             worker.Join();
         }
 
+        Assert.Null(failed);
         return results;
     }
 
@@ -165,6 +169,62 @@ public class ConcurrentStyleReadTests
         string[] built = ReadAll(1, elements, e => Read(live.GetStyle, live.GetPseudoStyle, e) + live.HasGeneratedContent(e, PseudoElementKind.Before));
         WhileHeld(Field<object>(live, "_pseudoGate"), () =>
             Assert.Equal(built, elements.Select(e => Read(live.GetStyle, live.GetPseudoStyle, e) + live.HasGeneratedContent(e, PseudoElementKind.Before)).ToArray()));
+    }
+
+    // Scrollbar boxes and the boxes of ::slotted() and ::part() rules are matched without the shared cache, so each such read walks the tree
+    // for its :has() argument, in lists that must be the reading thread's own.
+    [Theory]
+    [InlineData("scrollbar")]
+    [InlineData("slotted")]
+    [InlineData("part")]
+    public void Threads_walking_for_has_arguments_do_not_share_lists(string kind)
+    {
+        const int Count = 600;
+        var html = new StringBuilder();
+        if (kind == "scrollbar")
+        {
+            html.Append("<style>div:has(> p > b)::-webkit-scrollbar { width: 5px } div:has(> p > i)::-webkit-scrollbar { width: 7px }</style>");
+        }
+        else if (kind == "part")
+        {
+            html.Append("<style>x-a:has(> p > b)::part(t)::before { content: 'b' } x-a:has(> p > i)::part(t)::before { content: 'i' }</style>");
+        }
+
+        for (int i = 0; i < Count; i++)
+        {
+            string inside = i % 2 == 0 ? "<p><b></b></p><p></p><p></p>" : "<p></p><p><i></i></p><p></p>";
+            html.Append(kind switch
+            {
+                "scrollbar" => "<div>" + inside + "</div>",
+                "part" => "<x-a><template shadowrootmode=open><span part=t></span></template>" + inside + "</x-a>",
+                _ => "<x-a><template shadowrootmode=open><style>:host(:has(> p > b)) ::slotted(p)::before { content: 'b' }"
+                    + " :host(:has(> p > i)) ::slotted(p)::before { content: 'i' }</style><slot></slot></template>" + inside + "</x-a>",
+            });
+        }
+
+        Document document = Document.Parse(html.ToString());
+        List<Node> elements = kind switch
+        {
+            "scrollbar" => document.Root.DescendantElements.Where(e => e.LocalName == "div").ToList(),
+            "part" => document.Root.DescendantElements.Where(e => e.LocalName == "x-a").Select(e => e.ShadowRoot.DescendantElements.First()).ToList(),
+            _ => document.Root.DescendantElements.Where(e => e.LocalName == "p").ToList(),
+        };
+        DocumentStyles styles = DocumentStyles.Create(document);
+
+        string[] Run(int threads)
+        {
+            LiveDocumentStyles live = LiveDocumentStyles.Create(styles);
+            return ReadAll(threads, elements, e => kind == "scrollbar"
+                ? live.GetPseudoStyle(e, PseudoElementKind.WebkitScrollbar, ScrollbarState.Hover)?.GetValue("width")?.Text ?? "-"
+                : Describe(live.GetPseudoStyle(e, PseudoElementKind.Before)));
+        }
+
+        string[] expected = Run(1);
+        Assert.True(expected.Distinct().Count() > 1);
+        for (int round = 0; round < 10; round++)
+        {
+            Assert.Equal(expected, Run(8));
+        }
     }
 
     [Fact]

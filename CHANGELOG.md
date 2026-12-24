@@ -61,6 +61,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Reading generated boxes of `LiveDocumentStyles` on several threads could share working storage between them for selectors that
   nest `:is()` or `:not()` deeply.
+- Reading scrollbar styles of `LiveDocumentStyles`, or `::before` and other boxes that `::slotted()` or `::part()` rules style, on several
+  threads at once could give wrong styles or throw `InvalidOperationException` when a selector has a `:has()` argument of more than one
+  compound.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

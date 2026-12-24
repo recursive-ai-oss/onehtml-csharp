@@ -208,7 +208,8 @@ public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> Res
 
     /// <summary>
     /// The indices, ascending, of elements in <see cref="RestyledElements"/> whose old and new styles differ at most in custom properties: every other
-    /// property computes to the same value and is specified the same way, so a renderer can leave what it made from them. It has to take the new style
+    /// property computes to the same value and is specified the same way, so a renderer can leave what it made from them. An element in which nothing
+    /// differs at all, restyled only because its parent's style object is new, is listed too. It has to take the new style
     /// object from <see cref="Styles"/>, and look again at whatever it reads from custom properties itself (<c>var()</c> in keyframes among it) and at
     /// the pseudo-element styles (<see cref="PseudoElementsMayDiffer"/>). The list may be incomplete, and is empty after a full recompute or when the
     /// style sheets were gathered again: an element of <see cref="RestyledElements"/> that is not listed may differ in anything.
@@ -2707,6 +2708,7 @@ public sealed partial class DocumentStyles
     // With inheritOnlyFrom (the document before the change), `affected` holds every element whose matching rules or own declarations may differ,
     // and the rules are the ones the old styles were built from: the others reached below them only inherit something new, and are not matched again (see Reparent).
     // It returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none was found.
+    // An element is looked at when its custom properties or its parent's style object are new, so a restyle that replaces no parent pays nothing.
     private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null)
     {
         if (affected.Count == 0)
@@ -2732,6 +2734,9 @@ public sealed partial class DocumentStyles
         // HTML 15.3.1: a link takes its colour from an attribute of the body element, which is not one of its own.
         bool linkHints = inheritOnly && (PresentationalHints.BodyColorsLinks(_doc) || PresentationalHints.BodyColorsLinks(inheritOnlyFrom!));
         ulong[]? customOnly = null;
+
+        // The replaced elements whose new style passes down to a child what the old one did, apart from custom properties.
+        ulong[]? passing = null;
         (ComputedStyle? Old, ComputedStyle? Fresh)[]? pairs = null;
         int n = 0;
         while (queue.TryDequeue(out int idx, out int depth))
@@ -2764,24 +2769,37 @@ public sealed partial class DocumentStyles
 
             _overlay![idx] = fresh;
 
-            // Looked at only where custom properties are new. Elements share styles, and what holds for one pair of them holds for every element
-            // that has the pair. Otherwise only below parents known to compute as before: the old style hung below the very style the parent
-            // still has, or had before it was replaced by one that is marked.
-            if (inheritOnly && !ReferenceEquals(old.Custom, fresh.Custom) && (newToOld is null || newToOld[idx] >= 0))
+            // What a replaced style shares with the one before it, among elements that were there before.
+            if (inheritOnly && (newToOld is null || newToOld[idx] >= 0))
             {
-                ref (ComputedStyle? Old, ComputedStyle? Fresh) alike = ref (pairs ??= new (ComputedStyle?, ComputedStyle?)[PairCacheSize])[fresh.Id & (PairCacheSize - 1)];
-                bool known = ReferenceEquals(alike.Fresh, fresh) && ReferenceEquals(alike.Old, old);
-                if (!known
-                    && (ReferenceEquals(old.Parent, parent) || (customOnly is not null && parent is not null && IsMarked(customOnly, p) && ReferenceEquals(old.Parent, _fallback!.StyleOf(p))))
-                    && old.DiffersAtMostInCustomProperties(fresh))
+                // The parent passes down what it did: the old style hung below the very style the parent still has, or had before it was replaced
+                // by one that passes down the same.
+                bool sameParent = ReferenceEquals(old.Parent, parent);
+                bool below = sameParent || (passing is not null && parent is not null && IsMarked(passing, p) && ReferenceEquals(old.Parent, _fallback!.StyleOf(p)));
+                bool known = false;
+
+                // Looked at for the list only where custom properties or the parent's style are new. Elements share styles, and what holds for one
+                // pair of them holds for every element that has the pair.
+                if (!sameParent || !ReferenceEquals(old.Custom, fresh.Custom))
                 {
-                    alike = (old, fresh);
-                    known = true;
+                    ref (ComputedStyle? Old, ComputedStyle? Fresh) alike = ref (pairs ??= new (ComputedStyle?, ComputedStyle?)[PairCacheSize])[fresh.Id & (PairCacheSize - 1)];
+                    known = ReferenceEquals(alike.Fresh, fresh) && ReferenceEquals(alike.Old, old);
+                    if (!known && below && old.DiffersAtMostInCustomProperties(fresh))
+                    {
+                        alike = (old, fresh);
+                        known = true;
+                    }
+
+                    if (known)
+                    {
+                        (customOnly ??= new ulong[(_doc.NodeCount + 63) >> 6])[idx >> 6] |= 1UL << idx;
+                    }
                 }
 
-                if (known)
+                // A standard value of this element may have changed and still not be one that its children take.
+                if (known || (below && (flat || a.First[idx] >= 0) && old.PassesDownTheSame(fresh)))
                 {
-                    (customOnly ??= new ulong[(_doc.NodeCount + 63) >> 6])[idx >> 6] |= 1UL << idx;
+                    (passing ??= new ulong[(_doc.NodeCount + 63) >> 6])[idx >> 6] |= 1UL << idx;
                 }
             }
 

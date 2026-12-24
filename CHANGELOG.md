@@ -35,6 +35,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `DocumentStyles.WithContext` with other container sizes computes only the elements a rule inside `@container` selects and those that use
+  container units, not everything below the containers, and returns the same view while the context does not change.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - Findings, and the messages that quote a name, carry at most its first 1,024 characters followed by "…", and so for page text. One long name shared by many
   elements was repeated in every result: 90 KB of input made 73 MB of JSON.

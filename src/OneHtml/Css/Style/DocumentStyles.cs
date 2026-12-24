@@ -882,6 +882,13 @@ public sealed partial class DocumentStyles
     {
         ArgumentNullException.ThrowIfNull(context);
         CheckContext(_doc, context);
+        // A host asks again with the same container sizes at every layout: the view of the last call answers.
+        if (Volatile.Read(ref _lastSized) is { } last && last._context.Equals(context with { ContainerSizes = last._context.ContainerSizes })
+            && ContainerSizes.Same(last._context.ContainerSizes, context.ContainerSizes))
+        {
+            return last;
+        }
+
         if (!context.Media.Equals(_context.Media) || !ReferenceEquals(context.RegisteredProperties, _context.RegisteredProperties) || !string.Equals(context.DefaultFontFamily, _context.DefaultFontFamily, StringComparison.Ordinal))
         {
             return WithMedia(context, cancellationToken);
@@ -925,7 +932,9 @@ public sealed partial class DocumentStyles
             AddScopedDifferences(view, null, affected, dynamicOnly: true, cancellationToken);
         }
 
-        AddContainerDescendants(_context.ContainerSizes, context.ContainerSizes, affected, cancellationToken);
+        // Elements whose generated boxes a changed container size can change, though their own style stays.
+        var boxes = new HashSet<int>();
+        AddContainerReaders(view, context.ContainerSizes, affected, boxes, cancellationToken);
         bool environmentChanged = !context.Environment.Equals(_context.Environment);
         if (environmentChanged)
         {
@@ -941,10 +950,19 @@ public sealed partial class DocumentStyles
         }
 
         // An env() style is rebuilt as a new object whether or not its values moved, so a change of environment compares by value.
-        view.RunWorklist(affected, environmentChanged, cancellationToken);
+        // When container sizes alone differ, `affected` holds every element whose matching rules or own declarations may differ, and the rest
+        // only inherit. A change of state also relies on everything below being matched again.
+        bool sizesOnly = !environmentChanged && SameInteraction(_context, context) && ReferenceEquals(_context.FormState, context.FormState);
+        view.RunWorklist(affected, environmentChanged, cancellationToken, inheritOnlyFrom: sizesOnly ? _doc : null);
 
         // With every element style the same object, the two views share what they know; otherwise the copy leaves the replaced ones behind.
-        view._pseudo = view._overlay!.Count == 0 ? _pseudo : _pseudo.Carry(null, view._overlay.Keys, null);
+        boxes.UnionWith(view._overlay!.Keys);
+        view._pseudo = boxes.Count == 0 ? _pseudo : _pseudo.Carry(null, boxes, null);
+        if (!context.ContainerSizes.IsEmpty)
+        {
+            Volatile.Write(ref _lastSized, view);
+        }
+
         return view;
     }
 
@@ -1171,6 +1189,88 @@ public sealed partial class DocumentStyles
                     }
                 }
             }
+        }
+    }
+
+    // A container whose size differs can change, below it, the elements that a rule inside @container selects and the lengths in cq units:
+    // the first have their rules matched again, the second are in the style itself. Everything else only inherits, which the worklist carries.
+    private void AddContainerReaders(DocumentStyles view, ContainerSizes to, HashSet<int> affected, HashSet<int> boxes, CancellationToken cancellationToken)
+    {
+        if (ReferenceEquals(_context.ContainerSizes, to))
+        {
+            return;
+        }
+
+        var changed = new List<int>();
+        ContainerSizes.Differences(_context.ContainerSizes, to, changed);
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        ContainerReaders readers = _engine.Db.GetContainerReaders();
+        HashSet<int>? scoped = readers.ScopedElements || readers.ScopedBoxes ? [.. ScopedCandidates().Select(e => e.Index)] : null;
+        var seen = new HashSet<int>();
+        var cand = new List<List<RuleSel>>();
+        var matched = new List<RuleSel>();
+        bool flat = _doc.Shadow.HasRoots;
+        int n = 0;
+        foreach (int idx in changed)
+        {
+            if (idx >= _doc.NodeCount || _doc.Arena.Kind[idx] != (byte)NodeKind.Element)
+            {
+                continue;
+            }
+
+            var container = new Node(_doc, idx);
+            foreach (Node d in flat ? container.FlatDescendants : (IEnumerable<Node>)container.DescendantElements)
+            {
+                if ((++n & 255) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                if (!d.IsElement || !seen.Add(d.Index))
+                {
+                    continue;
+                }
+
+                if (readers.Boxes is { } boxIndex)
+                {
+                    StyleEngine.MatchSet(d, boxIndex, view._match, cand, matched, pseudo: true);
+                    if (matched.Count > 0)
+                    {
+                        boxes.Add(d.Index);
+                    }
+                }
+
+                if (readers.ScopedBoxes && scoped!.Contains(d.Index))
+                {
+                    boxes.Add(d.Index);
+                }
+
+                if (affected.Contains(d.Index))
+                {
+                    continue;
+                }
+
+                bool reads = StyleOf(d.Index).UsesContainerUnits || (readers.ScopedElements && scoped!.Contains(d.Index));
+                if (!reads && readers.Elements is { } index)
+                {
+                    StyleEngine.MatchSet(d, index, view._match, cand, matched);
+                    reads = matched.Count > 0;
+                }
+
+                if (reads)
+                {
+                    affected.Add(d.Index);
+                }
+            }
+        }
+
+        if (boxes.Count > 0 && _engine.Db.PseudoIndex.Keys.Any(k => k is "selection" or "spelling-error" or "grammar-error" || PseudoNames.IsNamedHighlightIndex(k)))
+        {
+            AddHighlightDescendants(_doc.Arena, boxes);
         }
     }
 
@@ -3086,6 +3186,9 @@ public sealed partial class DocumentStyles
             }
         }
     }
+
+    // The view WithContext last built for a context with container sizes.
+    private DocumentStyles? _lastSized;
 
     // True when the overlay found its affected elements by the focus anchors and not by matching every element (read by tests).
     internal bool NarrowFocus;

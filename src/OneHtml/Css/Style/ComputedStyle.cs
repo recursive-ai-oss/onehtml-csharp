@@ -451,7 +451,7 @@ public sealed partial class ComputedStyle
 
     /// <summary>
     /// As <see cref="GetPropertyValue(string)"/> of the property's name, by id (<see cref="PropertyTable.IdOf"/>): no name is looked up.
-    /// An alias has the id of its standard property and reads as that property does; the legacy keywords of <c>page-break-*</c> are given only by name.
+    /// An alias has the id of its standard property and reads as that property does.
     /// </summary>
     /// <param name="propertyId">An id from <see cref="PropertyTable.IdOf"/>.</param>
     /// <returns>The text, or the empty string for an id that is not a property.</returns>

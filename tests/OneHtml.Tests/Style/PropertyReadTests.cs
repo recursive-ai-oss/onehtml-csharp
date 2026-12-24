@@ -104,7 +104,7 @@ public class PropertyReadTests
         Assert.Equal("1", p.GetPropertyValue("--x"));
         Assert.Equal("1", p.GetComputedValue("--x"));
         Assert.Equal("always", p.GetPropertyValue("page-break-after"));
-        Assert.Equal("page", p.GetPropertyValue(PropertyTable.IdOf("page-break-after")));
+        Assert.Equal("always", p.GetPropertyValue(PropertyTable.IdOf("page-break-after")));
         Assert.Equal("pre-wrap", p.GetPropertyValue(PropertyTable.IdOf("white-space")));
     }
 

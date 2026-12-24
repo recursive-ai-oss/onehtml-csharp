@@ -29,6 +29,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Tables with many or wide column and row spans no longer take minutes or run out of memory in the accessibility tree, the reading view,
+  navigation lists and the table rules. Results are unchanged.
+- An `aria-colindex` of 2147483647 with a column span no longer throws from `AccessibilityTree.Build`.
 - The accessibility tree and `PageOutline` no longer take minutes on deeply nested elements that are named from their contents, such as
   headings inside headings. Names are unchanged; equal long names now share one string.
 - A declaration that gives a length property a number without a unit (`width: 3`) in a standards document, or a value `width`, `height`,

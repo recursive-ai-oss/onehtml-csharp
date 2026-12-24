@@ -22,6 +22,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `+` and `~` combinators over deep or wide trees, `~` on long lists of siblings, and `:has()` arguments of several
   compounds such as `:has(~.y ~.z)`. What matches is unchanged.
 - A `@layer` name of very many parts no longer takes memory quadratic in its length.
+- Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their
+  search at the same place share the answer.
 
 ## [1.14.0] - 2026-12-24
 

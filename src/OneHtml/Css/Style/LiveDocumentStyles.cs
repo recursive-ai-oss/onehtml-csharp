@@ -1933,6 +1933,8 @@ public sealed class LiveDocumentStyles
             return;
         }
 
+        // Ancestors come first below, so what container queries find from here on stays true.
+        _cur.Containers?.StylesChange();
         _queue.Clear();
         for (int i = 0; i < _affectedCount; i++)
         {

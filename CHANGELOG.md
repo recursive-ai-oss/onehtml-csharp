@@ -29,6 +29,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `@layer` name of very many parts no longer takes memory quadratic in its length.
 - Selectors that fail no longer take time exponential or quadratic in the page: long chains of descendant, child,
   `+` and `~` combinators over deep or wide trees, `~` on long lists of siblings, and `:has()` arguments of several
   compounds such as `:has(~.y ~.z)`. What matches is unchanged.

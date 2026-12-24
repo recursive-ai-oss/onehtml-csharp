@@ -81,6 +81,18 @@ public class StyleLimitsTests
     }
 
     [Fact]
+    public void One_very_long_layer_name_costs_its_length()
+    {
+        Document doc = Document.Parse("<style>@layer " + string.Join('.', Enumerable.Repeat("a", 30_000)) + "; p{color:red}</style><p>x");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        DocumentStyles s = DocumentStyles.Create(doc);
+        Assert.Equal("red", s.GetStyle(doc.Root.QuerySelector("p")).GetPropertyValue("color"));
+
+        // The paths of all these layers hold 900 million characters; the layers themselves take a fraction of this.
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 100_000_000);
+    }
+
+    [Fact]
     public void Import_cycles_and_deep_chains_stop()
     {
         Fast(() =>

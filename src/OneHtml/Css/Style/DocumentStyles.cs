@@ -771,19 +771,20 @@ public sealed partial class DocumentStyles
         return _engine.ComputeNamedHighlight(element, indexName, i => ((long)i << 16) | ((long)id << 1), StyleOf, cache, _match);
     }
 
-    /// <summary>Computes the style of every element now, in document order.</summary>
+    /// <summary>
+    /// Computes the style of every element now, in document order. This is the call to give a time limit: the token is looked at
+    /// between elements and inside the work for one element, so that a page of very many rules or very long selectors stops too.
+    /// </summary>
     /// <param name="cancellationToken">Cancels the walk.</param>
     /// <returns>The number of elements.</returns>
     public int ComputeAll(CancellationToken cancellationToken = default)
     {
         int n = 0;
+        using CallerStop.Scope stop = CallerStop.Use(cancellationToken);
         foreach (Node e in AllElements(_doc))
         {
-            if ((++n & 255) == 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
+            n++;
+            cancellationToken.ThrowIfCancellationRequested();
             StyleOf(e.Index);
         }
 

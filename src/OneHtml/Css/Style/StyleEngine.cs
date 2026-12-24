@@ -1155,8 +1155,14 @@ internal sealed partial class StyleEngine
         // 1. Offer every declaration to its property. The custom ones are left out when the rules that declare them have been cascaded before.
         FindWinners(s, overrides is null);
         bool known = s.Winners is not null;
+        int offered = 0;
         foreach ((StyleRule rule, long spec) in s.Sources)
         {
+            if ((++offered & 255) == 0)
+            {
+                CallerStop.Token.ThrowIfCancellationRequested();
+            }
+
             if (known && (rule.Contents & RuleContents.Standard) == 0)
             {
                 continue;
@@ -1423,8 +1429,14 @@ internal sealed partial class StyleEngine
         // Highlights and formatted parts drop declarations of their own, so they are not looked up by rules.
         FindWinners(s, !highlight && formatted == 0);
         bool known = s.Winners is not null;
+        int offered = 0;
         foreach ((StyleRule rule, long spec) in s.Sources)
         {
+            if ((++offered & 255) == 0)
+            {
+                CallerStop.Token.ThrowIfCancellationRequested();
+            }
+
             if (known && (rule.Contents & RuleContents.Standard) == 0)
             {
                 continue;

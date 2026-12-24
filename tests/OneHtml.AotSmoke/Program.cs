@@ -939,7 +939,9 @@ Console.WriteLine($"attr: {attrOk}");
 // An explicit inherit takes the parent's computed length; outline-offset inset and outline-color auto are typed.
 RecursiveAI.OneHtml.Document inhDoc = RecursiveAI.OneHtml.Document.Parse("<div style='font-size:10px;outline-style:auto;outline-width:1em;outline-offset:inset'><div id=i style='font-size:5px;outline-style:auto;outline-width:inherit;outline-offset:inherit'></div></div>");
 var inhStyle = RecursiveAI.OneHtml.Css.DocumentStyles.Create(inhDoc).GetStyle(inhDoc.GetElementById("i"));
-bool inhOk = inhStyle.GetComputedValue("outline-width") == "10px" && inhStyle.GetValue("outline-width")!.IsInherited && inhStyle.OutlineOffsetIsInset && inhStyle.OutlineOffsetPx == -10 && inhStyle.OutlineColorIsAuto;
+bool inhOk = inhStyle.GetComputedValue("outline-width") == "10px" && inhStyle.GetValue("outline-width")!.IsInherited && inhStyle.OutlineOffsetIsInset && inhStyle.OutlineOffsetPx == -10 && inhStyle.OutlineColorIsAuto
+    && inhStyle.GetComputedValue(PropertyTable.IdOf("outline-width")) == "10px" && inhStyle.GetPropertyValue(PropertyTable.IdOf("outline-width")) == inhStyle.GetPropertyValue("outline-width")
+    && inhStyle.IsDeclared(PropertyTable.IdOf("outline-width")) == inhStyle.IsDeclared("outline-width") && inhStyle.IsExplicitInherit(PropertyTable.IdOf("outline-width")) && inhStyle.GetSource(PropertyTable.IdOf("outline-width")) == inhStyle.GetSource("outline-width");
 Console.WriteLine($"inherit: {inhOk}");
 
 // Highlight pseudo-element styles by name, and the legacy -webkit-box display.

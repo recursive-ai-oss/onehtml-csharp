@@ -13,6 +13,16 @@ internal static class PropertyIds
 
     public static readonly int Count = Info.Length;
 
+    // The names that are read most are lower case already and are found by NameSlots, a hash of a few characters and one comparison.
+    // Any other spelling falls back to the dictionary that ignores ASCII case. Both are filled once and never grow.
+    private const int SlotBits = 12;
+
+    // Each entry is a row of the table plus one; zero is empty. Collisions take the next slot.
+    private static readonly short[] NameSlots = BuildSlots();
+
+    // For each row, the id it reads: its own, or its standard property's when it is a legacy alias.
+    private static readonly int[] Resolved = BuildResolved();
+
     private static readonly FrozenDictionary<string, int> ByName = BuildNames();
 
     private static readonly FrozenDictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> Lookup = ByName.GetAlternateLookup<ReadOnlySpan<char>>();
@@ -43,23 +53,194 @@ internal static class PropertyIds
     public static readonly int BorderSpacing = Get("border-spacing");
     public static readonly int BorderHorizontalSpacing = Get("-webkit-border-horizontal-spacing");
     public static readonly int BorderVerticalSpacing = Get("-webkit-border-vertical-spacing");
+    public static readonly int AnimationTimingFunction = Get("animation-timing-function");
+    public static readonly int AnimationComposition = Get("animation-composition");
+    public static readonly int GridLanesDirection = Get("grid-lanes-direction");
+    public static readonly int TextWrapStyle = Get("text-wrap-style");
+    public static readonly int TextWrapMode = Get("text-wrap-mode");
+    public static readonly int WhiteSpaceCollapse = Get("white-space-collapse");
+    public static readonly int GridAutoFlow = Get("grid-auto-flow");
+    public static readonly int GridAutoColumns = Get("grid-auto-columns");
+    public static readonly int GridAutoRows = Get("grid-auto-rows");
+    public static readonly int GridTemplateAreas = Get("grid-template-areas");
+    public static readonly int GridTemplateColumns = Get("grid-template-columns");
+    public static readonly int GridTemplateRows = Get("grid-template-rows");
+    public static readonly int BackgroundBlendMode = Get("background-blend-mode");
+    public static readonly int MaskBorderRepeat = Get("mask-border-repeat");
+    public static readonly int MaskBorderOutset = Get("mask-border-outset");
+    public static readonly int MaskBorderWidth = Get("mask-border-width");
+    public static readonly int MaskBorderSlice = Get("mask-border-slice");
+    public static readonly int MaskBorderSource = Get("mask-border-source");
+    public static readonly int OffsetAnchor = Get("offset-anchor");
+    public static readonly int OffsetRotate = Get("offset-rotate");
+    public static readonly int OffsetDistance = Get("offset-distance");
+    public static readonly int OffsetPath = Get("offset-path");
+    public static readonly int OffsetPosition = Get("offset-position");
+    public static readonly int TextBoxEdge = Get("text-box-edge");
+    public static readonly int TextBoxTrim = Get("text-box-trim");
+    public static readonly int GridColumnEnd = Get("grid-column-end");
+    public static readonly int GridRowEnd = Get("grid-row-end");
+    public static readonly int GridColumnStart = Get("grid-column-start");
+    public static readonly int GridRowStart = Get("grid-row-start");
+    public static readonly int ColumnHeight = Get("column-height");
+    public static readonly int FontVariantCaps = Get("font-variant-caps");
+    public static readonly int TransitionProperty = Get("transition-property");
+    public static readonly int AnimationName = Get("animation-name");
+    public static readonly int AnimationRangeEnd = Get("animation-range-end");
+    public static readonly int AnimationRangeStart = Get("animation-range-start");
+    public static readonly int AnimationTimeline = Get("animation-timeline");
+    public static readonly int ColumnCount = Get("column-count");
+    public static readonly int ColumnWidth = Get("column-width");
+    public static readonly int ContainerName = Get("container-name");
+    public static readonly int ContainerType = Get("container-type");
+    public static readonly int ListStyleType = Get("list-style-type");
+    public static readonly int ListStyleImage = Get("list-style-image");
+    public static readonly int ListStylePosition = Get("list-style-position");
+    public static readonly int ColumnRuleColor = Get("column-rule-color");
+    public static readonly int FlexWrap = Get("flex-wrap");
+    public static readonly int FlexDirection = Get("flex-direction");
+    public static readonly int FlexBasis = Get("flex-basis");
+    public static readonly int FlexShrink = Get("flex-shrink");
+    public static readonly int FlexGrow = Get("flex-grow");
+    public static readonly int ContainIntrinsicHeight = Get("contain-intrinsic-height");
+    public static readonly int ContainIntrinsicWidth = Get("contain-intrinsic-width");
+    public static readonly int OverscrollBehaviorY = Get("overscroll-behavior-y");
+    public static readonly int OverscrollBehaviorX = Get("overscroll-behavior-x");
+    public static readonly int ColumnGap = Get("column-gap");
+    public static readonly int RowGap = Get("row-gap");
+    public static readonly int WebkitBorderVerticalSpacing = Get("-webkit-border-vertical-spacing");
+    public static readonly int WebkitBorderHorizontalSpacing = Get("-webkit-border-horizontal-spacing");
+    public static readonly int FontStretch = Get("font-stretch");
+    public static readonly int TextDecorationThickness = Get("text-decoration-thickness");
+    public static readonly int TextDecorationStyle = Get("text-decoration-style");
+    public static readonly int TextDecorationLine = Get("text-decoration-line");
+    public static readonly int BorderBottomLeftRadius = Get("border-bottom-left-radius");
+    public static readonly int BorderBottomRightRadius = Get("border-bottom-right-radius");
+    public static readonly int BorderTopRightRadius = Get("border-top-right-radius");
+    public static readonly int BorderTopLeftRadius = Get("border-top-left-radius");
+    public static readonly int Zoom = Get("zoom");
+    public static readonly int Position = Get("position");
+    public static readonly int Top = Get("top");
+    public static readonly int Right = Get("right");
+    public static readonly int Bottom = Get("bottom");
+    public static readonly int Left = Get("left");
+    public static readonly int OverflowX = Get("overflow-x");
+    public static readonly int OverflowY = Get("overflow-y");
+    public static readonly int PointerEvents = Get("pointer-events");
+    public static readonly int ForcedColorAdjust = Get("forced-color-adjust");
+    public static readonly int AppRegion = Get("app-region");
+    public static readonly int Speak = Get("speak");
+    public static readonly int Content = Get("content");
+    public static readonly int Clip = Get("clip");
+    public static readonly int ClipPath = Get("clip-path");
+    public static readonly int BackgroundImage = Get("background-image");
+    public static readonly int SpeakAs = Get("speak-as");
+    public static readonly int FontStyle = Get("font-style");
+    public static readonly int FontFamily = Get("font-family");
+    public static readonly int OutlineStyle = Get("outline-style");
+    public static readonly int OutlineWidth = Get("outline-width");
+    public static readonly int OutlineOffset = Get("outline-offset");
+    public static readonly int OutlineColor = Get("outline-color");
+    public static readonly int TextDecorationColor = Get("text-decoration-color");
+    public static readonly int BorderTopWidth = Get("border-top-width");
+    public static readonly int BorderTopStyle = Get("border-top-style");
+    public static readonly int BorderRightWidth = Get("border-right-width");
+    public static readonly int BorderRightStyle = Get("border-right-style");
+    public static readonly int BorderBottomWidth = Get("border-bottom-width");
+    public static readonly int BorderBottomStyle = Get("border-bottom-style");
+    public static readonly int BorderLeftWidth = Get("border-left-width");
+    public static readonly int BorderLeftStyle = Get("border-left-style");
+    public static readonly int ColumnRuleWidth = Get("column-rule-width");
+    public static readonly int ColumnRuleStyle = Get("column-rule-style");
+    public static readonly int Float = Get("float");
 
     /// <summary>The id of a property name (any ASCII case, aliases resolved to their target), or -1 for an unknown name.</summary>
-    public static int Get(ReadOnlySpan<char> name) => Lookup.TryGetValue(name, out int id) ? id : -1;
-
-    private static FrozenDictionary<string, int> BuildNames()
+    public static int Get(ReadOnlySpan<char> name)
     {
-        var index = new Dictionary<string, int>(Info.Length, StringComparer.OrdinalIgnoreCase);
+        int row = RowOf(name);
+        return row < 0 ? -1 : Resolved[row];
+    }
+
+    /// <summary>The row of a property name (any ASCII case, aliases kept as their own rows), or -1 for an unknown name.</summary>
+    public static int RowOf(ReadOnlySpan<char> name)
+    {
+        short[] slots = NameSlots;
+        for (int h = Hash(name); ; h = (h + 1) & (slots.Length - 1))
+        {
+            int entry = slots[h];
+            if (entry == 0)
+            {
+                return Lookup.TryGetValue(name, out int row) ? row : -1;
+            }
+
+            if (name.SequenceEqual(Info[entry - 1].Name))
+            {
+                return entry - 1;
+            }
+        }
+    }
+
+    /// <summary>The id a row reads; see <see cref="RowOf"/>.</summary>
+    public static int IdOfRow(int row) => Resolved[row];
+
+    private static int Hash(ReadOnlySpan<char> s)
+    {
+        int n = s.Length;
+        if (n < 2)
+        {
+            return n;
+        }
+
+        uint h = (uint)n;
+        h = (h * 31) + s[0];
+        h = (h * 31) + s[n >> 2];
+        h = (h * 31) + s[n >> 1];
+        h = (h * 31) + s[n - 1 - (n >> 2)];
+        h = (h * 31) + s[n - 2];
+        h = (h * 31) + s[n - 1];
+        return (int)((h * 0x9E3779B1u) >> (32 - SlotBits));
+    }
+
+    private static short[] BuildSlots()
+    {
+        var slots = new short[1 << SlotBits];
+        for (int i = 0; i < Info.Length; i++)
+        {
+            int h = Hash(Info[i].Name);
+            while (slots[h] != 0)
+            {
+                h = (h + 1) & (slots.Length - 1);
+            }
+
+            slots[h] = checked((short)(i + 1));
+        }
+
+        return slots;
+    }
+
+    private static int[] BuildResolved()
+    {
+        var index = new Dictionary<string, int>(Info.Length, StringComparer.Ordinal);
         for (int i = 0; i < Info.Length; i++)
         {
             index[Info[i].Name] = i;
         }
 
+        var resolved = new int[Info.Length];
+        for (int i = 0; i < Info.Length; i++)
+        {
+            resolved[i] = index[PropertyTable.ResolveAlias(Info[i]).Name];
+        }
+
+        return resolved;
+    }
+
+    private static FrozenDictionary<string, int> BuildNames()
+    {
         var d = new Dictionary<string, int>(Info.Length, StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < Info.Length; i++)
         {
-            PropertyInfo target = PropertyTable.ResolveAlias(Info[i]);
-            d[Info[i].Name] = index[target.Name];
+            d[Info[i].Name] = i;
         }
 
         return d.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);

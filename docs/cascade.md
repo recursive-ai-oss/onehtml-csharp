@@ -26,6 +26,11 @@ are cached: `Display`, `Visibility`, `Opacity`, `Position`, the offsets, `Overfl
 `BackgroundColor`, `OutlineColor`, `OutlineStyle`, `OutlineWidthPx`, `OutlineOffsetPx`. Resolution chains (`color` →
 `currentcolor`, `font-size` → parent, root, viewport) are iterative.
 
+Every read by name also has a read by id: look the name up once with `PropertyTable.IdOf` and pass the id to `GetValue`, `GetPropertyValue`,
+`GetComputedValue`, `GetSpecified`, `GetSource`, `IsDeclared` or `IsExplicitInherit`. An id is stable for a run of the program. A legacy alias has the
+id of its standard property, so a read by id gives what that property gives. By name,
+`-webkit-border-radius`, `-webkit-columns` and `-webkit-mask` differ: they are not written back from longhands.
+
 ## Style sources
 
 Gathered in this order, each with an origin and a position in the cascade order:

@@ -1551,7 +1551,12 @@ internal static class SelectorMatcher
             case PseudoKind.PopoverOpen:
                 return c.State?.FormState is { } po && FormStateOverrides.PopoverOpenOf(po.Get(n.Index)) is true;
             case PseudoKind.Modal:
-                return c.State?.FormState is { } mo && FormStateOverrides.ModalOf(mo.Get(n.Index)) is true;
+                // HTML: a modal dialog, or an element whose fullscreen flag is set.
+                return c.State?.FormState is { } mo && (FormStateOverrides.ModalOf(mo.Get(n.Index)) is true || FormStateOverrides.FullscreenOf(mo.Get(n.Index)));
+            case PseudoKind.Fullscreen:
+                return c.State?.FormState is { } full && full.MatchesFullscreen(n);
+            case PseudoKind.FullscreenElement:
+                return c.State?.FormState is { } flag && FormStateOverrides.FullscreenOf(flag.Get(n.Index));
             case PseudoKind.InRange:
                 return ElementState.IsInOutOfRange(n, false, c.State?.FormState);
             case PseudoKind.OutOfRange:
@@ -1645,9 +1650,9 @@ internal static class SelectorMatcher
         return false;
     }
 
-    /// <summary>Whether the element is in the top layer: a popover that is showing or a modal dialog (CSS Positioned Layout 4 section 5.2).</summary>
+    /// <summary>Whether the element is in the top layer: a popover that is showing, a modal dialog or a fullscreen element (CSS Positioned Layout 4 section 5.2).</summary>
     private static bool IsTopLayer(ref MatchCtx c, int index) =>
-        c.State?.FormState is { } f && c.A.Kind[index] == (byte)NodeKind.Element && (f.GetPopoverOpen(new Node(c.Doc, index)) is true || f.GetModal(new Node(c.Doc, index)) is true);
+        c.State?.FormState is { } f && c.A.Kind[index] == (byte)NodeKind.Element && FormStateOverrides.InTopLayer(f.Get(index));
 
     /// <summary>
     /// A shadow host matches <c>:focus</c> while an element of its shadow tree, at any depth of nested shadow trees, holds focus (Selectors 4 on

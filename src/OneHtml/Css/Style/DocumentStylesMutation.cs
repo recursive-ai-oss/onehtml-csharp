@@ -53,7 +53,10 @@ public static class DocumentStylesMutation
             throw new ArgumentException("The changes do not lead from the first snapshot to the second.", nameof(changes));
         }
 
-        return styles.RestyleWith(to.Document, ToStyleChange(changes, from, to), to.Source.CreateStyleSourceOptions(to, styles.SourceOptions), cancellationToken);
+        StyleChange change = ToStyleChange(changes, from, to);
+        change.FullscreenEnded = to.Source.FullscreenEndedBetween(from, to);
+        RestyleResult result = styles.RestyleWith(to.Document, change, to.Source.CreateStyleSourceOptions(to, styles.SourceOptions), cancellationToken);
+        return change.FullscreenEnded is null ? result : result with { FullscreenEnded = change.FullscreenEnded };
     }
 
     // Stands for "the custom element state changed" in the list of changed attribute names; no attribute selector can name it.

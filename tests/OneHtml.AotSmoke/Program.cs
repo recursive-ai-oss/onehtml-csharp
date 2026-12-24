@@ -643,6 +643,22 @@ bool formOk = !formC.Checked && formC.CheckednessIsDirty && formC.HasAttribute("
     && formStyles.Focus.Equals(formSnap.ToNode(formC));
 Console.WriteLine($"formState={formOk}");
 
+// The fullscreen flag a host feeds: set through the document, matched, styled by the user-agent rules and ended by removal.
+var fullDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<div id=v>x</div>");
+var fullElement = fullDoc.Root.QuerySelector("#v");
+fullDoc.SetFormState(fullElement, RecursiveAI.OneHtml.Selectors.FormStateKind.Fullscreen, true);
+RecursiveAI.OneHtml.Mutation.WorkingSnapshot fullSnap = fullDoc.Snapshot();
+var fullStyles = RecursiveAI.OneHtml.Css.LiveDocumentStyles.Create(RecursiveAI.OneHtml.Css.DocumentStyles.Create(fullSnap.Document, new RecursiveAI.OneHtml.Css.StyleContext { FormState = fullDoc.GetFormStateOverrides(fullSnap) }));
+bool fullOn = fullElement.Matches(":fullscreen:-webkit-full-screen:modal") && fullStyles.GetStyle(fullSnap.ToNode(fullElement)).GetPropertyValue("position") == "fixed";
+fullStyles.ApplyFormState([RecursiveAI.OneHtml.Selectors.FormStateChange.Fullscreen(fullSnap.ToNode(fullElement), null)]);
+bool fullOff = fullStyles.GetStyle(fullSnap.ToNode(fullElement)).GetPropertyValue("position") == "static"
+    && RecursiveAI.OneHtml.Selectors.FormStateOverrides.Empty.WithFullscreen(fullSnap.ToNode(fullElement), true).GetFullscreen(fullSnap.ToNode(fullElement)) is true;
+var fullParent = fullElement.Parent;
+fullElement.Remove();
+fullParent.AppendChild(fullElement);
+bool fullOk = fullOn && fullOff && fullDoc.GetFormState(fullElement, RecursiveAI.OneHtml.Selectors.FormStateKind.Fullscreen) is null;
+Console.WriteLine($"fullscreen={fullOk}");
+
 // Input values on the node (the dirty value flag), their form state channel, and a tree and a check that follow a form-state-only change.
 var valueDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<input id=t placeholder=p aria-label=T required><select id=s required aria-label=S><option value=''>Choose<option id=o value=a>A</select>");
 var valueT = valueDoc.Root.QuerySelector("#t");
@@ -928,7 +944,7 @@ var unscripted = RecursiveAI.OneHtml.Document.Parse("<!doctype html><body><noscr
 var noscriptTree = RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(unscripted, RecursiveAI.OneHtml.Css.DocumentStyles.Create(unscripted), options: new RecursiveAI.OneHtml.Accessibility.AccessibilityOptions { NoscriptFollowsStyle = true });
 bool noscriptOk = noscriptTree.Find(unscripted.GetElementById("n")) is not null;
 Console.WriteLine($"noscript={noscriptOk}");
-return scriptPositionOk && noscriptOk && scriptingOk && moveOk && faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk ? 0 : 1;
+return scriptPositionOk && noscriptOk && scriptingOk && moveOk && faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk && fullOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

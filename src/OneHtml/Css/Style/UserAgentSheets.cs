@@ -8,7 +8,7 @@ namespace RecursiveAI.OneHtml.Css;
 /// <summary>The user-agent sheets, parsed once: the CSS of the HTML Standard's Rendering section (see <c>docs/cascade.md</c>).</summary>
 internal static class UserAgentSheets
 {
-    private static readonly Lazy<Stylesheet> StandardSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Standard + ChromeDifferences + FormControlDefaults + SvgDefaults + PseudoElementDefaults + ForcedColorsDefaults, "about:user-agent", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<Stylesheet> StandardSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Standard + ChromeDifferences + FormControlDefaults + SvgDefaults + PseudoElementDefaults + ForcedColorsDefaults + FullscreenRules, "about:user-agent", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly Lazy<Stylesheet> QuirksSheet = new(() => Stylesheet.Parse(UserAgentStylesheetData.Quirks, "about:user-agent-quirks", null, default), LazyThreadSafetyMode.ExecutionAndPublication);
 
     // What Chrome's computed style of a form control shows beyond the HTML Standard's rendering section (black-box, Chrome for Testing 156 on Linux with light colours):
@@ -22,6 +22,35 @@ internal static class UserAgentSheets
     private const string ChromeDifferences = """
 
         li { text-align: inherit; }
+        """;
+
+    // Fullscreen Standard, rendering section (Chrome for Testing 156 has the same declarations). In this sheet, and only here, :fullscreen means an
+    // element whose flag is set: Chrome styles no shadow host of one, and these declarations would otherwise take the host over too.
+    private const string FullscreenRules = """
+
+        *|*:fullscreen:not(:root) {
+          position: fixed !important;
+          inset: 0 !important;
+          margin: 0 !important;
+          box-sizing: border-box !important;
+          min-width: 0px !important;
+          max-width: none !important;
+          min-height: 0px !important;
+          max-height: none !important;
+          width: 100% !important;
+          height: 100% !important;
+          transform: none !important;
+          object-fit: contain;
+        }
+        iframe:fullscreen {
+          border: none !important;
+          padding: 0 !important;
+        }
+        *|*:fullscreen:not(:root)::backdrop {
+          position: fixed;
+          inset: 0;
+          background: black;
+        }
         """;
 
     private const string FormControlDefaults = """

@@ -1526,9 +1526,9 @@ internal sealed class RuleGatherer
             }
         }
 
-        if (ns is not null)
+        if (ns is not null || origin == StyleOrigin.UserAgent)
         {
-            sc.Selectors = new SelectorParseOptions { Namespaces = ns };
+            sc.Selectors = new SelectorParseOptions { Namespaces = ns, UserAgent = origin == StyleOrigin.UserAgent };
         }
 
         Frame frame = TakeFrame();

@@ -64,6 +64,69 @@ public sealed partial class MutableDocument
 
     private void NoteFormChange(ulong key) => (_formPending ??= []).Add(key);
 
+    // The elements with the fullscreen flag; null until the first one.
+    private HashSet<ulong>? _fullscreen;
+
+    // The elements that lost the flag by being removed, in order (0 where the host has set it again since). A snapshot remembers how long this was
+    // when it was made, so a restyle knows which elements lost it between two snapshots, those removed and put back included.
+    private List<ulong>? _fullscreenEnded;
+
+    internal int FullscreenEndedCount => _fullscreenEnded?.Count ?? 0;
+
+    // The elements, as `to` numbers them, that lost the flag after `from` was made and are in `to`; null when there are none.
+    internal List<int>? FullscreenEndedBetween(WorkingSnapshot from, WorkingSnapshot to)
+    {
+        List<int>? result = null;
+        for (int i = from.FullscreenEnded; i < to.FullscreenEnded; i++)
+        {
+            ulong key = _fullscreenEnded![i];
+            int index = key == 0 ? -1 : to.IndexOf(key);
+            if (index >= 0)
+            {
+                (result ??= []).Add(index);
+            }
+        }
+
+        return result;
+    }
+
+    private void NoteFullscreen(ulong key, bool set)
+    {
+        if (!set)
+        {
+            _fullscreen?.Remove(key);
+            return;
+        }
+
+        (_fullscreen ??= []).Add(key);
+        for (int i = 0; _fullscreenEnded is not null && i < _fullscreenEnded.Count; i++)
+        {
+            if (_fullscreenEnded[i] == key)
+            {
+                _fullscreenEnded[i] = 0;
+            }
+        }
+    }
+
+    // Fullscreen Standard, removing steps: the fullscreen elements among a removed node's shadow-including inclusive descendants lose the flag.
+    private void EndFullscreen(int removed)
+    {
+        List<ulong>? gone = null;
+        foreach (ulong key in _fullscreen!)
+        {
+            if (Alive(key) && RecursiveAI.OneHtml.Events.TreeAlgo<MutableNode, RecursiveAI.OneHtml.Events.MutableNav>.IsShadowIncludingInclusiveAncestor(Make(removed), Make((int)(uint)key)))
+            {
+                (gone ??= []).Add(key);
+            }
+        }
+
+        foreach (ulong key in gone ?? [])
+        {
+            SetFormFlag(key, FormStateKind.Fullscreen, null);
+            (_fullscreenEnded ??= []).Add(key);
+        }
+    }
+
     // The overrides the live view reads, or null when there are none.
     internal FormStateOverrides? CurrentFormOverrides() => _formStates is { Count: > 0 } ? _formOverrides ??= BuildFormOverrides() : null;
 
@@ -130,7 +193,9 @@ public sealed partial class MutableDocument
             done.Add(key);
             var n = new Node(snapshot.Document, index);
             uint flags = _formStates is not null && _formStates.TryGetValue(key, out uint f) ? f : (uint)0;
-            for (int k = 0; k <= (int)FormStateKind.Open; k++)
+            // A document that never had a fullscreen element reports no fullscreen state.
+            int last = (int)(_fullscreen is null ? FormStateKind.Open : FormStateKind.Fullscreen);
+            for (int k = 0; k <= last; k++)
             {
                 if (k == (int)FormStateKind.Value)
                 {

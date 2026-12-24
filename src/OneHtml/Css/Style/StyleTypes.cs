@@ -484,6 +484,9 @@ public readonly record struct ElementChange(int NodeIndex, IReadOnlyList<string>
 /// <summary>What changed between the document a <see cref="DocumentStyles"/> was built for and the next one.</summary>
 public sealed class StyleChange
 {
+    // Elements of the new document that lost the fullscreen flag by being removed, those that were put back included.
+    internal IReadOnlyList<int>? FullscreenEnded { get; set; }
+
     /// <summary>
     /// Elements to restyle, by index in the new document: elements whose attributes changed (name them in <see cref="ElementChange.AttributeNames"/>
     /// when known), and elements whose children or text changed. Without <see cref="OldToNew"/> the new document must have the same

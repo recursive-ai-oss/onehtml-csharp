@@ -508,6 +508,10 @@ public sealed class LiveDocumentStyles
         StyleContext have = restyle.Styles.Context;
         ScrollButtonSet buttons = ScrollButtonSet.From(old.DisabledScrollButtons.Select(p => (Map(p.Element), p.Kind)));
         FormStateOverrides form = old.FormState.Rebind(to.Document, oldToNew);
+        if (restyle.FullscreenEnded is { } ended)
+        {
+            form = DocumentStyles.EndFullscreen(form, to.Document, ended);
+        }
         DocumentStyles styles = restyle.Styles;
         if (!have.Focus.Equals(focus) || !have.Hover.Equals(hover) || !have.Active.Equals(active) || !have.Target.Equals(target) || !have.TargetCurrent.Equals(targetCurrent) || !have.TargetCurrentSet.Equals(NodeSet.From(currentSet)) || !have.DisabledScrollButtons.Equals(buttons) || have.FocusSource != old.FocusSource || !have.FormState.Equals(form) || !have.Environment.Equals(old.Environment))
         {
@@ -1428,7 +1432,7 @@ public sealed class LiveDocumentStyles
                 // element are re-read when one did.
                 for (int i = 0; i < _formTouchedKind.Count; i++)
                 {
-                    if (_formTouchedKind[i] is FormStateKind.PopoverOpen or FormStateKind.Modal)
+                    if (_formTouchedKind[i] is FormStateKind.PopoverOpen or FormStateKind.Modal or FormStateKind.Fullscreen)
                     {
                         if (!_hover.IsNull)
                         {

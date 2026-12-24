@@ -29,6 +29,36 @@ public sealed partial class DocumentStyles
             || (!old.Focus.IsNull && (now is null || old.FocusVisible != now.FocusVisible || HostsChanged(old.Focus, now.Focus, oldToNew)));
     }
 
+    // :fullscreen reaches the shadow hosts above the element, and a commit can move an element to under other hosts (a move keeps the flag) or
+    // take the flag from one it removed and put back. Neither shows in any attribute or shape the rest of the restyle looks at.
+    private bool FullscreenReachChanged(DocumentStyles view, int[]? oldToNew)
+    {
+        FormStateOverrides old = _context.FormState;
+        FormStateOverrides now = view._context.FormState;
+        if (!old.HasFullscreen && !now.HasFullscreen)
+        {
+            return false;
+        }
+
+        return !SameAfter(old.FullscreenElements, now.FullscreenElements, oldToNew)
+            || !SameAfter(old.FullscreenHosts(_doc), now.FullscreenHosts(view._doc), oldToNew);
+
+        static bool SameAfter(IReadOnlyCollection<int>? before, IReadOnlyCollection<int>? after, int[]? oldToNew)
+        {
+            var mapped = new HashSet<int>();
+            foreach (int i in before ?? [])
+            {
+                int to = oldToNew is null ? i : oldToNew[i];
+                if (to >= 0)
+                {
+                    mapped.Add(to);
+                }
+            }
+
+            return mapped.SetEquals(after ?? []);
+        }
+    }
+
     private static bool ChainChanged(InteractionState oldState, Node from, InteractionState? newState, Node to, int[]? oldToNew)
     {
         int i = from.IsNull ? -1 : from.Index;
@@ -47,7 +77,7 @@ public sealed partial class DocumentStyles
         return false;
 
         static bool InTopLayer(InteractionState s, Document doc, int index) =>
-            s.FormState is { } f && (f.GetPopoverOpen(new Node(doc, index)) is true || f.GetModal(new Node(doc, index)) is true);
+            s.FormState is { } f && FormStateOverrides.InTopLayer(f.Get(index));
 
         static int ElementAbove(Document doc, int index)
         {

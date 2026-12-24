@@ -33,7 +33,11 @@ public sealed class WorkingSnapshot
         Document = document;
         _indexOfSlot = indexOfSlot;
         _keys = keys;
+        FullscreenEnded = source.FullscreenEndedCount;
     }
+
+    // How many elements had lost the fullscreen flag by being removed when this snapshot was made.
+    internal int FullscreenEnded { get; }
 
     internal static WorkingSnapshot Initial(MutableDocument source, Document document) => new(source, 0, document, null, null);
 

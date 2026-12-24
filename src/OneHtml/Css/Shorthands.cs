@@ -789,7 +789,24 @@ public static partial class Shorthands
         return true;
     }
 
+    // The lists inside repeat() wait their turn here, not on the call stack: a value can nest them without limit.
     private static bool ValidTrackList(List<TokenRange> items)
+    {
+        var waiting = new Stack<List<TokenRange>>();
+        while (ValidTracks(items, waiting))
+        {
+            if (!waiting.TryPop(out List<TokenRange>? next))
+            {
+                return true;
+            }
+
+            items = next;
+        }
+
+        return false;
+    }
+
+    private static bool ValidTracks(List<TokenRange> items, Stack<List<TokenRange>> repeated)
     {
         bool sizes = false;
         bool lastWasNames = false;
@@ -826,7 +843,7 @@ public static partial class Shorthands
             }
 
             lastWasNames = false;
-            if (!ValidTrackSize(t, i) && !ValidRepeat(t, i))
+            if (!ValidTrackSize(t, i) && !ValidRepeat(t, i, repeated))
             {
                 return false;
             }
@@ -876,7 +893,7 @@ public static partial class Shorthands
         return ValidTrackBreadth(t, i, inflexibleOnly: false);
     }
 
-    private static bool ValidRepeat(TokenRange t, int i)
+    private static bool ValidRepeat(TokenRange t, int i, Stack<List<TokenRange>> repeated)
     {
         if (!t.IsFunction(i, "repeat") || t.Next(i) != t.To)
         {
@@ -905,7 +922,8 @@ public static partial class Shorthands
             j = args[1].SkipWs(n);
         }
 
-        return ValidTrackList(inner);
+        repeated.Push(inner);
+        return true;
     }
 
     // --- text-decoration -----------------------------------------------------------------------------------------------

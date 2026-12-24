@@ -29,6 +29,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A computed math function whose terms all share a relative unit gave the number as pixels: `padding-top: calc(.75rem + .25rem)` read
+  `1px` and now reads `16px`. This affected `calc()`, `min()`, `max()`, `clamp()`, `round()` and others with font, line-height,
+  viewport and container units, in `padding`, `margin`, `width`, `gap`, `border-radius`, `letter-spacing`, `text-indent` and more.
 - A declaration that gives a length property a number without a unit (`width: 3`) in a standards document, or a value `width`, `height`,
   `margin-*` and the border widths do not have (`width: abc`), is dropped as browsers drop it; before, it was kept and replaced the
   declarations before it.

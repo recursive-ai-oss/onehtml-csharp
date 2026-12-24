@@ -753,7 +753,9 @@ public sealed partial class ComputedStyle
         {
             if (res.IsConstant)
             {
-                return CssUnits.FormatNumber(ClampToRange(res.Value, property, syntax, CssDimension.Length, false)) + "px";
+                // Terms that share a relative unit fold in that unit (calc(.75rem + .25rem) is 1rem), which is made absolute here.
+                double px = res.Unit == CssUnit.Px ? res.Value : LengthContextFor(FontSizePx).ToPx(res.Value, res.Unit);
+                return CssUnits.FormatNumber(ClampToRange(px, property, syntax, CssDimension.Length, false)) + "px";
             }
 
             if (res.Expression is { ContainsPercentage: false } e)

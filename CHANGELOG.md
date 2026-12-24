@@ -16,6 +16,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A `repeat()` nested thousands deep in a `grid-lanes` value, under a raised `MaxNestingDepth`, overflowed the stack.
 - An edit target built in code with a long chain of parents overflowed the stack in `ToJson` and `Replay`; both now throw
   `InsufficientExecutionStackException`.
+- Custom elements that nest their own creation overflowed the stack of a small thread before `MaxCustomElementNesting` was reached;
+  they now end in the same `DomException` (`LimitExceeded`).
 
 ### Added
 

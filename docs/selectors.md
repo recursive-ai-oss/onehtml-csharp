@@ -71,7 +71,11 @@ methods); this file records what those texts leave open or what this library add
 - The column combinator `||` parses and never matches.
 - Limits, checked while parsing and before allocating: 65,536 characters; nesting of `:is/:where/:not/:has/:nth-… of`
   16; 128 compounds per complex selector; 4,096 complex selectors per list; 16,384 simple selectors. Exceeding one
-  throws `SelectorLimitExceededException` (`TryParse` returns false). Parsing uses an explicit stack, not recursion.
+  throws `SelectorLimitExceededException` (`TryParse` returns false). Parsing and matching recurse, as deep as the selector nests; a caller who raises the limits cannot
+  make that overflow the stack: parsing ends in `SelectorLimitExceededException` when the thread has too little stack left.
+- Matching a selector more than 64 compounds deep, nested arguments included, throws `InsufficientExecutionStackException` when
+  the thread has too little stack left. Nested style rules add their parent's selector as `:is()`, so a style sheet alone can get
+  there within the default limits, on a thread with 256 KB of stack or less. On the usual 1 MB it does not.
 
 ## Specificity
 

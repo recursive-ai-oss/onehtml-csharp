@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using RecursiveAI.OneHtml.Dom;
 
 namespace RecursiveAI.OneHtml.Selectors;
@@ -64,6 +65,9 @@ internal ref struct MatchCtx
 
     /// <summary>How many :is()/:where()/:not() evaluations enclose the current one, and how many nested evaluations ran: the one-off query paths start a memo only once nesting shows up.</summary>
     public int LogicalDepth;
+
+    /// <summary>The number of compounds the current match is nested in, through combinators and through the arguments of pseudo-classes.</summary>
+    public int Depth;
 
     public int LogicalNested;
 
@@ -709,7 +713,23 @@ internal static class SelectorMatcher
         FailedEverywhere,
     }
 
+    // Every recursion of the matcher passes here, once for each compound. Nested style rules and limits raised by the caller can make
+    // that thousands deep, so past what selectors are ever written with, make sure the stack has room left before going on.
+    private const int UncheckedDepth = 64;
+
     private static Outcome MatchFrom(ref MatchCtx c, ComplexSelector s, int i, int el)
+    {
+        if (++c.Depth % UncheckedDepth == 0)
+        {
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+        }
+
+        Outcome outcome = MatchStep(ref c, s, i, el);
+        c.Depth--;
+        return outcome;
+    }
+
+    private static Outcome MatchStep(ref MatchCtx c, ComplexSelector s, int i, int el)
     {
         if (!MatchCompound(ref c, s.Compounds[i], el))
         {

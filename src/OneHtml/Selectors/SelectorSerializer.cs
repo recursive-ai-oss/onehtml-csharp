@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using RecursiveAI.OneHtml.Css;
 
@@ -12,6 +13,10 @@ internal static class SelectorSerializer
     // (HTML matches them ASCII case-insensitively). Per thread, set only inside Serialize.
     [ThreadStatic]
     private static bool s_htmlNames;
+
+    // Lists open around the one being written. Past what selectors are written with, the stack is looked at before going deeper.
+    [ThreadStatic]
+    private static int s_depth;
 
     public static string Serialize(SelectorList list, bool htmlDocument = false)
     {
@@ -56,14 +61,27 @@ internal static class SelectorSerializer
 
     private static void Write(StringBuilder sb, SelectorList list)
     {
-        for (int i = 0; i < list.Items.Length; i++)
+        if (s_depth > 32)
         {
-            if (i > 0)
-            {
-                sb.Append(", ");
-            }
+            RuntimeHelpers.EnsureSufficientExecutionStack();
+        }
 
-            WriteComplex(sb, list.Items[i]);
+        s_depth++;
+        try
+        {
+            for (int i = 0; i < list.Items.Length; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(", ");
+                }
+
+                WriteComplex(sb, list.Items[i]);
+            }
+        }
+        finally
+        {
+            s_depth--;
         }
     }
 

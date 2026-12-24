@@ -13,6 +13,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change of the style sheets costs what the changed sheets cost. A restyle or a change of the context that leaves a sheet
+  in place takes over its flattened rules and their index entries instead of building them again, so inserting, removing
+  or replacing a few sheets on a page with many is several times faster and allocates a fraction of what it did.
 - `Restyle` no longer matches the rules again for an element that only inherits something new, so a change to one custom property near the
   root costs a small fraction of what it did.
 

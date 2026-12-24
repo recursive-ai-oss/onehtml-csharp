@@ -648,6 +648,31 @@ before and after, so an element that matches no other rule cascades what it did.
 Several separate insertions, removals and edits in one restyle therefore reach what each of them reaches alone, and a sheet
 that moved reaches what its rules match.
 
+### Gathering again
+
+A gather after a sheet change walks the document for its style sources and asks the resolver as the first one did. A source
+sheet (a user sheet, a `style` or `link` element or an adopted sheet, together with what it imports) is **taken over** from
+the earlier gather, without being flattened or indexed again, when all of these hold; the result is the rule set a fresh
+gather would give either way.
+
+- It is the same parsed sheet (equal text, or equal URL, encoding labels and bytes), with the same origin, URL and base URL,
+  in the same tree (for a shadow tree: the same root index and place among the roots).
+- It comes after every sheet taken over before it, in the order of the earlier gather. A sheet that moved is flattened again;
+  moving one far down the list therefore makes the sheets it passed cost a flattening.
+- The layers it names or creates get the same place in the layer tree and the same names as before. A sheet inserted before
+  others that creates a new `@layer` changes that, and the sheets after it that use layers are flattened again. An
+  `@layer`, `@media`, `@supports`, `@container`, `@keyframes`, `@font-face`, `@property` or `@counter-style` rule inside an
+  inserted or removed sheet does not by itself make any other sheet flatten again.
+- Everything it imports is answered with the same sheet, and it reached no limit.
+
+Nothing is taken over when the quirks mode, the parse limits, the limits or validator of the options, or any answer of a media
+query differs; or when most rule ids belong to rules that are gone (the ids are then numbered afresh). Flattened sheets that
+kept the owner elements of more than three earlier documents alive are flattened again, the smallest first. When the rules
+that left and came are more than half of all rules, the indexes are built whole.
+
+`DocumentStyles.Sheets` names the owner elements of the current document. `DeclarationSource.Owner`, as after any restyle
+that keeps the rules, is the element of the document whose gather flattened the sheet; map it with the change set.
+
 ### Invalidation sets
 
 A rule set is gathered again after every style sheet change, so the sets are built when first needed, in two halves: those of

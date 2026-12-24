@@ -1515,9 +1515,12 @@ public sealed partial class DocumentStyles
             }
         }
 
+        RuleChanges? gathered = null;
         if (gather)
         {
-            newDb = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, oldToNew).Build();
+            RuleGatherer gatherer = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, oldToNew);
+            newDb = gatherer.Build();
+            gathered = gatherer.Changes;
             engine = new StyleEngine(newDocument, newContext, newDb, options, _engine);
             FullRecomputeReason reason = FullReason(_engine.Db, newDb);
             if (reason != FullRecomputeReason.None)
@@ -1526,7 +1529,7 @@ public sealed partial class DocumentStyles
             }
         }
 
-        RuleChanges? ruleChanges = newDb is null ? null : RuleChanges.Between(_engine.Db.Rules, newDb.Rules);
+        RuleChanges? ruleChanges = newDb is null ? null : gathered ?? RuleChanges.Between(_engine.Db.Rules, newDb.Rules);
         int[]? newToOld = null;
         DocumentStyles fallback = this;
         if (oldToNew is not null)

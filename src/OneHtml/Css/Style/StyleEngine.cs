@@ -387,9 +387,7 @@ internal sealed partial class StyleEngine
         _styles = new(options.ValueCacheCapacity);
         _winners = new(options.ValueCacheCapacity);
         Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength, _computedValues), context);
-        RuleSummary sum = db.Shared is { } shared ? shared.Summary! : new RuleSummary();
-        sum = sum.Clone();
-        Summarize(db.Rules, db.Shared?.Rules.Count ?? 0, sum);
+        RuleSummary sum = db.Summary!;
         UsesBulkCaches = sum.UsesBulkCaches;
         UsesHas = sum.UsesHas;
         UsesStructure = sum.UsesStructure;
@@ -414,9 +412,18 @@ internal sealed partial class StyleEngine
             UsesStructureBelow = UsesStructureBelow,
             Needs = Needs,
         };
+
+        public void Add(RuleSummary other)
+        {
+            UsesBulkCaches |= other.UsesBulkCaches;
+            UsesHas |= other.UsesHas;
+            UsesStructure |= other.UsesStructure;
+            UsesStructureBelow |= other.UsesStructureBelow;
+            Needs |= other.Needs;
+        }
     }
 
-    internal static RuleSummary Summarize(List<StyleRule> rules, int start, RuleSummary sum)
+    internal static RuleSummary Summarize(IReadOnlyList<StyleRule> rules, int start, RuleSummary sum)
     {
         for (int i = start; i < rules.Count; i++)
         {
@@ -604,10 +611,10 @@ internal sealed partial class StyleEngine
         {
             s.Forget();
             s.Owner = this;
-            if (s.RuleStamp.Length < Db.Rules.Count)
+            if (s.RuleStamp.Length < Db.NextRuleId)
             {
-                s.RuleStamp = new int[Db.Rules.Count];
-                s.RuleSlot = new int[Db.Rules.Count];
+                s.RuleStamp = new int[Db.NextRuleId];
+                s.RuleSlot = new int[Db.NextRuleId];
                 s.RuleEpoch = 0;
             }
         }
@@ -956,7 +963,7 @@ internal sealed partial class StyleEngine
         Rule = rule,
         K1 = KeyOne(rule, d.Important, s.ElCtx),
         K2 = spec,
-        K3 = ((long)rule.Order << 24) | (long)Math.Min(d.Index, 0xFFFFFF),
+        K3 = (Db.OrderOf(rule) << 24) | (long)Math.Min(d.Index, 0xFFFFFF),
     };
 
     private static int SlotOf(int id, int mode)

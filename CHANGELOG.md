@@ -59,6 +59,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   left empty and `LimitReached` is true. No page of a test set of 18,000 comes within a tenth of either.
 - The `heading-descriptive` rule quotes at most 65,536 characters of the text of a heading that has no name; on many nested headings
   without names it took gigabytes.
+- Findings, and the messages that quote a name, carry at most its first 1,024 characters followed by "…", and so for page text. One long name shared by many
 
 ## [1.14.0] - 2026-12-24
 

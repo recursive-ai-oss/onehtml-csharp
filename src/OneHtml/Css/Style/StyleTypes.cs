@@ -253,7 +253,9 @@ public sealed class DeclarationSource
     /// <summary>The sheet, or null for inline style and hints.</summary>
     public Stylesheet? Sheet { get; }
 
-    /// <summary>The <c>style</c>/<c>link</c> element of the sheet, the element carrying the <c>style=""</c> attribute or hint, or the null node for built-in and user sheets.</summary>
+    /// <summary>The <c>style</c>/<c>link</c> element of the sheet, the element carrying the <c>style=""</c> attribute or hint, or the null node for built-in and user sheets.
+    /// After a restyle the element of a sheet can be a node of an earlier document, the one whose sheets were collected then; map it with the
+    /// change set, or read the current owners from <see cref="DocumentStyles.Sheets"/>.</summary>
     public Node Owner { get; }
 
     /// <summary>Whether the declaration is <c>!important</c>.</summary>

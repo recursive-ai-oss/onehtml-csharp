@@ -70,27 +70,32 @@ internal readonly struct SheetResourceKey : IEquatable<SheetResourceKey>
 internal readonly record struct ParsedPrelude(SelectorList? List, string? Text, string? Error);
 
 /// <summary>
-/// What an earlier gather parsed, for the next one: selectors and declaration lists by the rule node they came from. A node names its
+/// What an earlier gather parsed of one sheet, for flattening it again: selectors and declaration lists by the rule node they came from. A node names its
 /// parse of one sheet, and what its selector means depends on that sheet alone (its namespaces and the rules around the node), so
 /// an entry holds for as long as the sheet is the same object. Built for one gather and dropped with it.
+/// Sheets that are taken over whole (see <see cref="GatherSegment"/>) are not flattened and need none.
 /// </summary>
 internal sealed class EarlierRules
 {
     private readonly Dictionary<CssNode, StyleRule> _rules;
     private readonly Dictionary<CssNode, ParsedPrelude> _unlisted;
 
-    public EarlierRules(RuleDatabase earlier)
+    public EarlierRules(List<GatherSegment> segments)
     {
-        // The shared user-agent rules are never gathered again.
-        int first = earlier.Shared?.Rules.Count ?? 0;
-        _rules = new Dictionary<CssNode, StyleRule>(earlier.Rules.Count - first);
-        for (int i = first; i < earlier.Rules.Count; i++)
+        _rules = [];
+        _unlisted = [];
+        foreach (GatherSegment s in segments)
         {
-            StyleRule r = earlier.Rules[i];
-            _rules.TryAdd(r.RuleNode, r);
-        }
+            foreach (StyleRule r in s.Rules)
+            {
+                _rules.TryAdd(r.RuleNode, r);
+            }
 
-        _unlisted = earlier.UnlistedPreludes;
+            foreach ((CssNode node, ParsedPrelude parsed) in s.Unlisted)
+            {
+                _unlisted.TryAdd(node, parsed);
+            }
+        }
     }
 
     public bool TryGetPrelude(CssNode rule, out ParsedPrelude parsed)
@@ -123,3 +128,7 @@ internal sealed class EarlierRules
         return r.DeclNodes;
     }
 }
+
+/// <summary>What the gather was told that decides what a sheet flattens to.</summary>
+internal sealed record GatherOptions(
+    DeclarationValidator? Validator, int MaxRules, int MaxSheets, int MaxLayers, int MaxImportDepth, bool UserAgent);

@@ -116,6 +116,68 @@ internal sealed class LayerTree
     private readonly Dictionary<int, int> _anonymous = [];
     private readonly Dictionary<int, int> _trees = [];
 
+    /// <summary>When set, every layer looked up or made is noted here.</summary>
+    public List<LayerStep>? Log;
+
+    /// <summary>True when <see cref="Replay"/> of these steps would give the layers the numbers and names they were given when noted.</summary>
+    public bool CanReplay(List<LayerStep> steps, int limit)
+    {
+        int count = Count;
+        Dictionary<(int, string), int>? named = null;
+        Dictionary<int, int>? anonymous = null;
+        foreach (LayerStep step in steps)
+        {
+            int id;
+            if (step.Name is { } name)
+            {
+                if (!(step.Parent < Count && _byName[step.Parent] is { } map && map.TryGetValue(name, out id))
+                    && !(named ??= []).TryGetValue((step.Parent, name), out id))
+                {
+                    if (count >= limit)
+                    {
+                        return false;
+                    }
+
+                    named![(step.Parent, name)] = id = count++;
+                }
+            }
+            else
+            {
+                anonymous ??= [];
+                int n = (anonymous.TryGetValue(step.Parent, out int made) ? made : _anonymous.GetValueOrDefault(step.Parent)) + 1;
+                if (count >= limit || n != step.Anonymous)
+                {
+                    return false;
+                }
+
+                anonymous[step.Parent] = n;
+                id = count++;
+            }
+
+            if (id != step.Result)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public void Replay(List<LayerStep> steps)
+    {
+        foreach (LayerStep step in steps)
+        {
+            if (step.Name is { } name)
+            {
+                Resolve(step.Parent, name, int.MaxValue);
+            }
+            else
+            {
+                CreateAnonymous(step.Parent, int.MaxValue);
+            }
+        }
+    }
+
     public LayerTree()
     {
         for (int o = 0; o < 3; o++)
@@ -172,6 +234,7 @@ internal sealed class LayerTree
                 map[part] = child;
             }
 
+            Log?.Add(new LayerStep(cur, part, 0, child));
             cur = child;
             if (dot < 0)
             {
@@ -195,7 +258,9 @@ internal sealed class LayerTree
 
         int n = _anonymous.GetValueOrDefault(parent) + 1;
         _anonymous[parent] = n;
-        return Add(parent, "(anonymous " + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+        int layer = Add(parent, "(anonymous " + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+        Log?.Add(new LayerStep(parent, null, n, layer));
+        return layer;
     }
 
     /// <summary>The layer that holds the sheets and layers of one shadow tree (CSS Cascade 5 section 6.1: layers are per tree context).</summary>
@@ -342,6 +407,10 @@ internal sealed class StyleRule
     public SelectorList? Selectors;
     public string SelectorText = string.Empty;
     public int Layer;
+    /// <summary>The segment the rule came from (see <see cref="RuleDatabase.OrderOf"/>), or -1.</summary>
+    public int Slot = -1;
+
+    /// <summary>The order of appearance, within its segment when it has one.</summary>
     public int Order;
     public LayerTree? Layers;
     public bool Dynamic;

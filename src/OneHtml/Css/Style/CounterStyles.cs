@@ -110,6 +110,15 @@ internal sealed class CounterStyleEntry
     public string? Url;
     public int ScopeRoot = -1;
     public CounterStyleDescriptor[] Descriptors = [];
+
+    /// <summary>The entry as another gather of the same sheet lists it.</summary>
+    public CounterStyleEntry At(int order, Node owner)
+    {
+        var copy = (CounterStyleEntry)MemberwiseClone();
+        copy.Order = order;
+        copy.Owner = owner;
+        return copy;
+    }
 }
 
 /// <summary>Reads the name and descriptors of a <c>@counter-style</c> rule (CSS Counter Styles 3 sections 2.1 and 3).</summary>

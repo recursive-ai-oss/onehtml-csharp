@@ -632,10 +632,12 @@ or sibling and then reaches below, as `li:last-child a` does), when a selector t
 matches it differently in the old and the new document (see the invalidation sets below), when a changed rule matches it,
 or when its parent's style object changed and the values differ. Everything else keeps its style object.
 
+A change of the `body` element's `link` attribute recomputes every `a` and `area` element, whose colour hint reads it.
+
 **What only inherits.** An element below a replaced style that is none of those above matches the same rules and has the same
 declarations of its own, so it is not matched again: its style is looked up, or built, from its old winning declarations under
 the new parent style. It is cascaded in full when the sheets were gathered again; when its old or new parent has another writing
-mode or direction; when its old style reads `cq` units or `env()`; when it is an `a` or `area` element and a `body` element has a
+mode or direction; when the element writes `writing-mode`, `direction` or `text-orientation` with `var()`; when its old style reads `cq` units or `env()`; when it is an `a` or `area` element and a `body` element has a
 `link` attribute; when an `@container` rule asks a `style()` query or compares a size with a function such as `var()`; and, with
 any `@container` rule, when a property other than a custom one changed on an ancestor. A change to custom properties near the
 root therefore costs far less than a full cascade, although every element below still gets a new style and is listed in
@@ -669,6 +671,31 @@ new rule lists (the *k*-th occurrence of a rule in one list paired with the *k*-
 before and after, so an element that matches no other rule cascades what it did. The rest were removed, added or moved.
 Several separate insertions, removals and edits in one restyle therefore reach what each of them reaches alone, and a sheet
 that moved reaches what its rules match.
+
+### Gathering again
+
+A gather after a sheet change walks the document for its style sources and asks the resolver as the first one did. A source
+sheet (a user sheet, a `style` or `link` element or an adopted sheet, together with what it imports) is **taken over** from
+the earlier gather, without being flattened or indexed again, when all of these hold; the result is the rule set a fresh
+gather would give either way.
+
+- It is the same parsed sheet (equal text, or equal URL, encoding labels and bytes), with the same origin, URL and base URL,
+  in the same tree (for a shadow tree: the same root index and place among the roots).
+- It comes after every sheet taken over before it, in the order of the earlier gather. A sheet that moved is flattened again;
+  moving one far down the list therefore makes the sheets it passed cost a flattening.
+- The layers it names or creates get the same place in the layer tree and the same names as before. A sheet inserted before
+  others that creates a new `@layer` changes that, and the sheets after it that use layers are flattened again. An
+  `@layer`, `@media`, `@supports`, `@container`, `@keyframes`, `@font-face`, `@property` or `@counter-style` rule inside an
+  inserted or removed sheet does not by itself make any other sheet flatten again.
+- Everything it imports is answered with the same sheet, and it reached no limit.
+
+Nothing is taken over when the quirks mode, the parse limits, the limits or validator of the options, or any answer of a media
+query differs; or when most rule ids belong to rules that are gone (the ids are then numbered afresh). Flattened sheets that
+kept the owner elements of more than three earlier documents alive are flattened again, the smallest first. When the rules
+that left and came are more than half of all rules, the indexes are built whole.
+
+`DocumentStyles.Sheets` names the owner elements of the current document. `DeclarationSource.Owner`, as after any restyle
+that keeps the rules, is the element of the document whose gather flattened the sheet; map it with the change set.
 
 ### Invalidation sets
 

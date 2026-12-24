@@ -205,6 +205,15 @@ internal sealed class KeyframeEntry
 
     /// <summary>The shadow root whose tree holds the rule, -1 for the document tree, user-agent and user sheets.</summary>
     public int ScopeRoot = -1;
+
+    /// <summary>The entry as another gather of the same sheet lists it.</summary>
+    public KeyframeEntry At(int order, Node owner)
+    {
+        var copy = (KeyframeEntry)MemberwiseClone();
+        copy.Order = order;
+        copy.Owner = owner;
+        return copy;
+    }
 }
 
 internal sealed class KeyframeBlockData

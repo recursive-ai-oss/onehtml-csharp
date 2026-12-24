@@ -19,6 +19,70 @@ internal readonly record struct RuleSel(StyleRule Rule, int Sel, Specificity Spe
 /// </summary>
 internal readonly record struct FocusAnchor(ComplexSelector Selector, Compound Compound, bool ReachesBelow, bool ReachesBeside, bool Within, bool ViaHas = false, bool HasSideways = false, int MaxDepth = int.MaxValue, int ScopeRoot = -1);
 
+/// <summary>
+/// One change of the rules of a database, applied to copies of an earlier one's indexes: first every leaving rule, then the coming ones,
+/// in cascade order.
+/// </summary>
+internal sealed class IndexEdit(HashSet<StyleRule> leaving, RuleDatabase database)
+{
+    public readonly HashSet<List<RuleSel>> Copied = [];
+    public readonly List<RuleIndex> Indexes = [];
+
+    // The buckets that lost the leaving rules, and, for those that gained selectors, how many they held before (those are in order).
+    private readonly HashSet<List<RuleSel>> _purged = [];
+    private readonly Dictionary<List<RuleSel>, int> _grown = [];
+    private Predicate<RuleSel>? _isLeaving;
+
+    public bool Removing { get; set; } = true;
+
+    public void Put(List<RuleSel> bucket, RuleSel rs)
+    {
+        if (Removing)
+        {
+            if (_purged.Add(bucket))
+            {
+                bucket.RemoveAll(_isLeaving ??= x => leaving.Contains(x.Rule));
+            }
+        }
+        else
+        {
+            _grown.TryAdd(bucket, bucket.Count);
+            bucket.Add(rs);
+        }
+    }
+
+    /// <summary>Merges what was added into its place and ends the edit of every index made for it.</summary>
+    public void Finish()
+    {
+        foreach ((List<RuleSel> bucket, int held) in _grown)
+        {
+            Merge(bucket, held);
+        }
+
+        foreach (RuleIndex index in Indexes)
+        {
+            index.Seal();
+        }
+    }
+
+    // Both runs are in cascade order, and rules that came together belong between the same two older ones, mostly at the end.
+    private void Merge(List<RuleSel> bucket, int held)
+    {
+        if (held == 0 || held == bucket.Count || database.OrderOf(bucket[held - 1].Rule) <= database.OrderOf(bucket[held].Rule))
+        {
+            return;
+        }
+
+        RuleSel[] added = new RuleSel[bucket.Count - held];
+        bucket.CopyTo(held, added, 0, added.Length);
+        int old = held - 1, next = added.Length - 1;
+        for (int to = bucket.Count - 1; next >= 0; to--)
+        {
+            bucket[to] = old >= 0 && database.OrderOf(bucket[old].Rule) > database.OrderOf(added[next].Rule) ? bucket[old--] : added[next--];
+        }
+    }
+}
+
 /// <summary>Rules bucketed by the id, class or type of their rightmost compound (the usual right-to-left cascade index).</summary>
 internal sealed class RuleIndex
 {
@@ -44,6 +108,52 @@ internal sealed class RuleIndex
         _byAttribute = new(like?._byAttribute.Count ?? 0, StringComparer.Ordinal);
     }
 
+    // An index derived from another: its dictionaries are copies, and a bucket is copied the first time it changes.
+    private RuleIndex(RuleIndex from, IndexEdit edit)
+    {
+        _quirks = from._quirks;
+        _base = from._base;
+        _byId = new(from._byId, StringComparer.Ordinal);
+        _byClass = new(from._byClass, StringComparer.Ordinal);
+        _byTag = new(from._byTag, StringComparer.Ordinal);
+        _byAttribute = new(from._byAttribute, StringComparer.Ordinal);
+        _generic.AddRange(from._generic);
+        _documentElement.AddRange(from._documentElement);
+        OwnCount = from.OwnCount;
+        _edit = edit;
+        edit.Copied.Add(_generic);
+        edit.Copied.Add(_documentElement);
+    }
+
+    private IndexEdit? _edit;
+
+    /// <summary>
+    /// A copy to change while this index stays as it is. Until <see cref="IndexEdit.Finish"/>, an added selector takes its place in the
+    /// cascade order; while the edit is removing, "adding" one takes every selector of the leaving rules out of the buckets it is filed in.
+    /// </summary>
+    public RuleIndex Derive(IndexEdit edit)
+    {
+        var copy = new RuleIndex(this, edit);
+        edit.Indexes.Add(copy);
+        return copy;
+    }
+
+    internal void Seal() => _edit = null;
+
+    private int Step => _edit is { Removing: true } ? -1 : 1;
+
+    private void Put(List<RuleSel> bucket, RuleSel rs)
+    {
+        if (_edit is null)
+        {
+            bucket.Add(rs);
+        }
+        else
+        {
+            _edit.Put(bucket, rs);
+        }
+    }
+
     public int Count => OwnCount + (_base?.Count ?? 0);
 
     private int OwnCount { get; set; }
@@ -53,20 +163,20 @@ internal sealed class RuleIndex
 
     public void Add(RuleSel rs, SelectorKey key)
     {
-        OwnCount++;
+        OwnCount += Step;
         switch (key.Kind)
         {
             case SelectorKeyKind.Id:
-                Bucket(_byId, _quirks ? Lower(key.Name) : key.Name).Add(rs);
+                Put(Bucket(_byId, _quirks ? Lower(key.Name) : key.Name), rs);
                 break;
             case SelectorKeyKind.Class:
-                Bucket(_byClass, _quirks ? Lower(key.Name) : key.Name).Add(rs);
+                Put(Bucket(_byClass, _quirks ? Lower(key.Name) : key.Name), rs);
                 break;
             case SelectorKeyKind.Tag:
-                Bucket(_byTag, key.Name).Add(rs);
+                Put(Bucket(_byTag, key.Name), rs);
                 break;
             default:
-                _generic.Add(rs);
+                Put(_generic, rs);
                 break;
         }
     }
@@ -99,7 +209,7 @@ internal sealed class RuleIndex
             {
                 if (p.Kind == SimpleKind.PseudoClass && p.Pseudo == PseudoKind.Never)
                 {
-                    OwnCount++;
+                    OwnCount += Step;
                     return;
                 }
             }
@@ -112,21 +222,21 @@ internal sealed class RuleIndex
             {
                 if (p.Kind == SimpleKind.Attribute)
                 {
-                    OwnCount++;
-                    Bucket(_byAttribute, p.LowerName).Add(rs);
+                    OwnCount += Step;
+                    Put(Bucket(_byAttribute, p.LowerName), rs);
                     return;
                 }
             }
         }
         else if (key.Kind == SelectorKeyKind.None)
         {
-            OwnCount++;
+            OwnCount += Step;
             if (AddByOtherKey(rs, parts))
             {
                 return;
             }
 
-            OwnCount--;
+            OwnCount -= Step;
         }
 
         Add(rs, key);
@@ -171,7 +281,7 @@ internal sealed class RuleIndex
                 FileUnder.Attribute => Bucket(_byAttribute, name),
                 _ => _documentElement,
             };
-            bucket.Add(rs);
+            Put(bucket, rs);
         }
 
         return true;
@@ -284,12 +394,21 @@ internal sealed class RuleIndex
         return true;
     }
 
-    private static List<RuleSel> Bucket(Dictionary<string, List<RuleSel>> d, string k)
+    private List<RuleSel> Bucket(Dictionary<string, List<RuleSel>> d, string k)
     {
         if (!d.TryGetValue(k, out List<RuleSel>? l))
         {
             // Most keys (the class names of a utility or component sheet) hold one selector.
             d[k] = l = new List<RuleSel>(1);
+            _edit?.Copied.Add(l);
+        }
+        else if (_edit is { } edit && !edit.Copied.Contains(l))
+        {
+            // Room for what a few more sheets add, so that the first addition does not double a large bucket.
+            var copy = new List<RuleSel>(l.Count + (l.Count >> 4) + 2);
+            copy.AddRange(l);
+            d[k] = l = copy;
+            edit.Copied.Add(l);
         }
 
         return l;
@@ -462,6 +581,26 @@ internal sealed class RuleDatabase
     /// <summary>On a shared database: how many rules, sheets and keyframe rules came before any author source.</summary>
     public int OrderCount;
 
+    /// <summary>One more than the largest <see cref="StyleRule.Id"/>: ids are unique but, after sheets went, not dense.</summary>
+    public int NextRuleId;
+
+    /// <summary>The source sheets of the gather, in order, without the shared user-agent ones.</summary>
+    public readonly List<GatherSegment> Segments = [];
+
+    public int NextSlot;
+
+    /// <summary>By <see cref="GatherSegment.Slot"/>: the place in the cascade order of the segment's first rule.</summary>
+    public int[] OrderBase = [];
+
+    /// <summary>The place of a rule in the order of appearance (CSS Cascade 5 section 6.1).</summary>
+    public long OrderOf(StyleRule r) => r.Slot < 0 ? r.Order : (long)OrderBase[r.Slot] + r.Order;
+
+    /// <summary>The media the rules were gathered under: every query answered for them.</summary>
+    public MediaFeatures? GatheredMedia;
+
+    /// <summary>What the gather was told that decides what a sheet flattens to.</summary>
+    public GatherOptions? GatheredWith;
+
     public readonly List<StyleRule> Rules = [];
 
     /// <summary>
@@ -481,11 +620,10 @@ internal sealed class RuleDatabase
     /// <summary>The parsed sheets this gather got as resources (linked, imported and host-supplied ones), kept for the gather after it.</summary>
     public readonly Dictionary<SheetResourceKey, (SheetResourceKey Key, Stylesheet Sheet)> ParsedResources = [];
 
-    /// <summary>
-    /// The selectors of this gather's style rules that no entry of <see cref="Rules"/> records: those of dropped rules and of rules without
-    /// declarations of their own. The gather after this one takes the others from <see cref="Rules"/>.
-    /// </summary>
-    public readonly Dictionary<CssNode, ParsedPrelude> UnlistedPreludes = [];
+    /// <summary>One more than the largest container condition id.</summary>
+    public int ConditionCount => _containerConditions;
+
+    public void ContinueConditions(int from) => _containerConditions = Math.Max(_containerConditions, from);
 
     /// <summary>The parse limits the sheets were parsed under; a gather with other limits reuses none of them.</summary>
     public (int Input, int Tokens, int Depth) ParseLimits;
@@ -830,6 +968,18 @@ internal sealed class RuleDatabase
         }
     }
 
+    // Carries what an earlier database had built of its map over to this one, which differs from it by these rules.
+    public void DeriveInvalidation(RuleDatabase earlier, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming)
+    {
+        InvalidationMap? built;
+        lock (earlier)
+        {
+            built = earlier._invalidation;
+        }
+
+        _invalidation = built?.Derive(this, leaving, coming);
+    }
+
     private Invalidation? _hasSlotted;
 
     /// <summary>
@@ -977,7 +1127,6 @@ internal sealed class RuleGatherer
 
     private readonly Dictionary<int, int> _carriedIds = [];
     private RuleDatabase? _before;
-    private EarlierRules? _earlierRules;
 
     /// <summary>
     /// Makes this gather follow an earlier one of the same document: a shadow tree that is still there keeps its number, and a
@@ -1007,12 +1156,14 @@ internal sealed class RuleGatherer
 
     public RuleDatabase Build()
     {
+        
         _db.Quirks = _doc.Mode == QuirksMode.Quirks;
         _db.ParseLimits = ParseLimits;
+        _db.GatheredMedia = _ctx.Media;
         _db.UserAgentMedia = (_ctx.Media.Scripting != "none", _ctx.Media.ForcedColors);
-        _earlierRules = _before is not null && _before.Quirks == _db.Quirks ? new EarlierRules(_before) : null;
         _baseUrl = ResolveBase();
         _db.Rules.EnsureCapacity(_before?.Rules.Count ?? 0);
+        _db.GatheredWith = new GatherOptions(_opts.DeclarationValidator, _opts.MaxRules, _opts.MaxSheets, _opts.MaxLayers, _opts.MaxImportDepth, _opts.IncludeUserAgentSheet);
         var frames = new Stack<Frame>();
 
         if (_opts.IncludeUserAgentSheet)
@@ -1022,11 +1173,17 @@ internal sealed class RuleGatherer
             if (!_ctx.Media.ForcedColors && SharedUserAgentRules.For(_db.Quirks, _ctx.Media.Scripting != "none") is { } shared && shared.Rules.Count <= _opts.MaxRules && shared.Sheets.Count <= _opts.MaxSheets && shared.KeyframeEntries.Count <= _opts.MaxRules)
             {
                 UseShared(shared);
+                PrepareReuse();
             }
             else
             {
+                PrepareReuse();
                 RunUserAgent(frames);
             }
+        }
+        else
+        {
+            PrepareReuse();
         }
 
         if (_opts.UserSheets is { } user)
@@ -1045,6 +1202,7 @@ internal sealed class RuleGatherer
         _db.Layers.Rank();
         _db.BuildKeyframeWinners();
         _db.BuildCounterStyleWinners();
+        BuildOrder();
         BuildIndexes();
         return _db;
     }
@@ -1069,11 +1227,13 @@ internal sealed class RuleGatherer
         _db.KeyframeEntries.AddRange(shared.KeyframeEntries);
         _sheetCount = shared.Sheets.Count;
         _order = shared.OrderCount;
+        _db.NextRuleId = shared.Rules.Count;
     }
 
     /// <summary>Flattens and indexes just the user-agent sheets (see <see cref="SharedUserAgentRules"/>).</summary>
     internal RuleDatabase BuildUserAgentOnly()
     {
+        _userAgentOnly = true;
         _db.Quirks = _doc.Mode == QuirksMode.Quirks;
         RunUserAgent(new Stack<Frame>());
         _db.Layers.Rank();
@@ -1100,6 +1260,7 @@ internal sealed class RuleGatherer
 
     private bool Applies(MediaQueryList query)
     {
+        _segment?.Queries.Add(query);
         if (!_db.MediaAnswers.TryGetValue(query, out bool answer))
         {
             _db.MediaAnswers[query] = answer = query.Matches(_ctx.Media);
@@ -1141,6 +1302,11 @@ internal sealed class RuleGatherer
 
     private void Report(StyleDiagnosticKind kind, string message, string? url = null)
     {
+        NotReusable(kind == StyleDiagnosticKind.LimitExceeded);
+        if (_segment is { } segment && segment.Diagnostics.Count < MaxDiagnostics)
+        {
+            segment.Diagnostics.Add(new StyleDiagnostic(kind, message, url));
+        }
         if (_db.Diagnostics.Count < MaxDiagnostics)
         {
             _db.Diagnostics.Add(new StyleDiagnostic(kind, message, url));
@@ -1156,6 +1322,8 @@ internal sealed class RuleGatherer
                 _limitReported = true;
                 Report(StyleDiagnosticKind.LimitExceeded, "The number of style sheets exceeds the limit; the rest are ignored.");
             }
+
+            NotReusable();
 
             return false;
         }
@@ -1479,7 +1647,7 @@ internal sealed class RuleGatherer
         return sheet;
     }
 
-    private Stylesheet? Fetch(string url, string? charsetHint)
+    private Stylesheet? Fetch(string url, string? charsetHint, bool quiet = false)
     {
         if (_fetched.TryGetValue(url, out Stylesheet? cached))
         {
@@ -1489,6 +1657,11 @@ internal sealed class RuleGatherer
         StylesheetResource? res = _opts.Resolver?.Invoke(url);
         if (res is null)
         {
+            if (quiet)
+            {
+                return null;
+            }
+
             Report(StyleDiagnosticKind.MissingStylesheet, "No style sheet was supplied for " + url + ".", url);
             return null;
         }
@@ -1501,7 +1674,11 @@ internal sealed class RuleGatherer
         }
         catch (CssLimitExceededException ex)
         {
-            Report(StyleDiagnosticKind.LimitExceeded, "A style sheet exceeds a CSS parse limit: " + ex.Message, url);
+            if (!quiet)
+            {
+                Report(StyleDiagnosticKind.LimitExceeded, "A style sheet exceeds a CSS parse limit: " + ex.Message, url);
+            }
+
             return null;
         }
     }
@@ -1511,8 +1688,49 @@ internal sealed class RuleGatherer
     private void Run(Stack<Frame> frames, Stylesheet sheet, StyleOrigin origin, Node owner, string? url, SheetCtx? parent)
     {
         int layer = origin == StyleOrigin.Author && _scopeLayer >= 0 ? _scopeLayer : LayerTree.RootOf(origin);
+        if (_userAgentOnly)
+        {
+            PushSheet(frames, sheet, origin, owner, url, parent, layer);
+            Drain(frames);
+            return;
+        }
+
+        var key = new SegmentKey(sheet, origin, url, _baseUrl, _scopeRoot, _scopeRank, layer, _constructed);
+        if (TryReuse(key, owner))
+        {
+            return;
+        }
+
+        var segment = new GatherSegment { Key = key, Owner = owner, Slot = _db.NextSlot++, LayerPath = _db.Layers.PathOf(layer) };
+        int rules = _db.Rules.Count, keyframes = _db.KeyframeEntries.Count, counters = _db.CounterStyleEntries.Count, sheets = _db.Sheets.Count;
+        _segment = segment;
+        _segmentOrder = _order;
+        _db.Layers.Log = segment.Layers;
         PushSheet(frames, sheet, origin, owner, url, parent, layer);
         Drain(frames);
+        _db.Layers.Log = null;
+        _segment = null;
+
+        segment.Rules = new StyleRule[_db.Rules.Count - rules];
+        _db.Rules.CopyTo(rules, segment.Rules, 0, segment.Rules.Length);
+        for (int i = keyframes; i < _db.KeyframeEntries.Count; i++)
+        {
+            segment.Keyframes.Add(_db.KeyframeEntries[i]);
+        }
+
+        for (int i = counters; i < _db.CounterStyleEntries.Count; i++)
+        {
+            segment.CounterStyles.Add(_db.CounterStyleEntries[i]);
+        }
+
+        for (int i = sheets; i < _db.Sheets.Count; i++)
+        {
+            segment.Sheets.Add((_db.Sheets[i].Sheet, _db.Sheets[i].Url, _db.Sheets[i].IsImport));
+        }
+
+        _db.Segments.Add(segment);
+        _orderBases.Add(_segmentOrder);
+        _reusedFrom.Add(-1);
     }
 
     private void PushSheet(Stack<Frame> frames, Stylesheet sheet, StyleOrigin origin, Node owner, string? url, SheetCtx? parent, int layer)
@@ -1590,7 +1808,7 @@ internal sealed class RuleGatherer
     {
         if (f.Run is { Count: > 0 } run && f.ParentList is not null)
         {
-            List<CssNode>? earlier = _earlierRules?.SameDeclarations(f.ParentRule, run);
+            List<CssNode>? earlier = EarlierFor(f.Sheet.Sheet)?.SameDeclarations(f.ParentRule, run);
             AddRule(f.Sheet, f.ParentRule, f.ParentList, f.ParentText!, f.Layer, earlier ?? run, f.Container);
             if (earlier is not null)
             {
@@ -1612,12 +1830,13 @@ internal sealed class RuleGatherer
                 Report(StyleDiagnosticKind.LimitExceeded, "The number of style rules exceeds the limit; the rest are ignored.");
             }
 
+            NotReusable();
             return;
         }
 
         var rule = new StyleRule
         {
-            Id = _db.Rules.Count,
+            Id = _db.NextRuleId++,
             Kind = DeclarationKind.Sheet,
             Origin = sc.Origin,
             Sheet = sc.Sheet,
@@ -1628,7 +1847,8 @@ internal sealed class RuleGatherer
             Selectors = list,
             SelectorText = text,
             Layer = layer,
-            Order = _order++,
+            Slot = _segment?.Slot ?? -1,
+            Order = _segment is null ? _order++ : _order++ - _segmentOrder,
             Layers = _db.Layers,
             Dynamic = IsDynamic(list),
             Container = container,
@@ -1645,7 +1865,7 @@ internal sealed class RuleGatherer
     private bool StyleRuleNode(Stack<Frame> frames, Frame f, CssNode n)
     {
         ParsedPrelude parsed = default;
-        if (_earlierRules is null || !_earlierRules.TryGetPrelude(n, out parsed))
+        if (EarlierFor(f.Sheet.Sheet) is not { } before || !before.TryGetPrelude(n, out parsed))
         {
             parsed = ParsePrelude(f, n);
         }
@@ -1653,7 +1873,7 @@ internal sealed class RuleGatherer
         SelectorList? list = parsed.List;
         if (list is null)
         {
-            _db.UnlistedPreludes[n] = parsed;
+            _segment?.Unlisted.Add((n, parsed));
             Report(StyleDiagnosticKind.InvalidSelector, parsed.Error!);
             return false;
         }
@@ -1661,7 +1881,7 @@ internal sealed class RuleGatherer
         string text = parsed.Text!;
         if (!HasDeclaration(n))
         {
-            _db.UnlistedPreludes[n] = parsed;
+            _segment?.Unlisted.Add((n, parsed));
         }
 
         Frame body = TakeFrame();
@@ -1997,6 +2217,7 @@ internal sealed class RuleGatherer
         if (RegisteredProperty.TryCreate(name, syntax, inherits.Value, initial, out RegisteredProperty? rp, out _) && rp is not null)
         {
             _db.PropertyRules[name] = rp;
+            _segment?.Properties.Add((name, rp));
         }
     }
 
@@ -2006,6 +2227,7 @@ internal sealed class RuleGatherer
     {
         if (f.ParentText is not null || !n.HasBlock || _db.CounterStyleEntries.Count >= _opts.MaxRules)
         {
+            NotReusable(_db.CounterStyleEntries.Count >= _opts.MaxRules);
             return;
         }
 
@@ -2035,6 +2257,7 @@ internal sealed class RuleGatherer
         TokenRange p = TokenRange.Of(n.Prelude).Trim();
         if (p.IsEmpty || p.Next(p.From) != p.To || _db.KeyframeEntries.Count >= _opts.MaxRules)
         {
+            NotReusable(_db.KeyframeEntries.Count >= _opts.MaxRules);
             return;
         }
 
@@ -2105,9 +2328,17 @@ internal sealed class RuleGatherer
         f.SawNonImport = true;
         var cond = new ContainerCondition { Id = _db.NextConditionId(), Outer = f.Container, Queries = queries, Text = n.Prelude.Trimmed().Raw.ToString() };
         _db.HasContainerRules = true;
+        bool custom = false;
         foreach (ContainerQuery q in queries)
         {
-            _db.HasContainerCustomReaders |= (q.Need & (ContainerNeed.Style | ContainerNeed.Function)) != 0;
+            custom |= (q.Need & (ContainerNeed.Style | ContainerNeed.Function)) != 0;
+        }
+
+        _db.HasContainerCustomReaders |= custom;
+        if (_segment is { } segment)
+        {
+            segment.HasContainerRules = true;
+            segment.HasContainerCustomReaders |= custom;
         }
 
         PushGroup(frames, f, n, f.Layer, cond);
@@ -2235,163 +2466,610 @@ internal sealed class RuleGatherer
         Stylesheet? sheet = Fetch(url, null);
         if (sheet is null)
         {
+            NotReusable();
             return;
         }
 
+        _segment?.Imports.Add((url, sheet));
         PushSheet(frames, sheet, f.Sheet.Origin, f.Sheet.Owner, url, f.Sheet, layer);
+    }
+
+    // ---- reuse ----
+
+    private bool _userAgentOnly;
+    private GatherSegment? _segment;
+    private int _segmentOrder;
+
+    // Where the order of each segment of this gather starts, and its place in the earlier gather when it was taken over, else -1.
+    private readonly List<int> _orderBases = [];
+    private readonly List<int> _reusedFrom = [];
+
+    // The earlier segments that can be taken over, by key, and the place of the last one taken: those taken keep their order, so that
+    // rules common to both gathers cascade among themselves as before and the indexes need no reordering.
+    private Dictionary<SegmentKey, Queue<int>>? _candidates;
+    private int _lastReused = -1;
+    private Dictionary<Stylesheet, EarlierRules>? _earlier;
+
+    // The rules of older documents stay reachable through their owner elements; beyond this many, the sheets of the documents with the
+    // fewest rules are flattened again, so a page that keeps changing does not keep every document it went through.
+    private const int MaxOwnerDocuments = 3;
+
+    private void NotReusable(bool when = true)
+    {
+        if (when && _segment is { } segment)
+        {
+            segment.Reusable = false;
+        }
+    }
+
+    private void PrepareReuse()
+    {
+        // Ids are not reused while segments are, so start over once most of them belong to rules that are gone.
+        if (_before is not { } before || before.Quirks != _db.Quirks || before.GatheredWith != _db.GatheredWith || before.UserAgentMedia != _db.UserAgentMedia
+            || !ReferenceEquals(before.Shared, _db.Shared) || before.NextRuleId > (2 * before.Rules.Count) + 4096 || before.NextSlot > (4 * before.Segments.Count) + 1024
+            || !(before.GatheredMedia!.Equals(_ctx.Media) || before.AnswersAlike(_ctx.Media)))
+        {
+            return;
+        }
+
+        var documents = new Dictionary<Document, int>(ReferenceEqualityComparer.Instance);
+        foreach (GatherSegment s in before.Segments)
+        {
+            if (s.Owner.Document is { } d && !ReferenceEquals(d, _doc))
+            {
+                documents[d] = documents.GetValueOrDefault(d) + s.Rules.Length + 1;
+            }
+        }
+
+        HashSet<Document>? stale = null;
+        if (documents.Count > MaxOwnerDocuments)
+        {
+            var byRules = new List<KeyValuePair<Document, int>>(documents);
+            byRules.Sort((x, y) => y.Value.CompareTo(x.Value));
+            stale = new HashSet<Document>(ReferenceEqualityComparer.Instance);
+            for (int i = MaxOwnerDocuments; i < byRules.Count; i++)
+            {
+                stale.Add(byRules[i].Key);
+            }
+        }
+
+        _candidates = [];
+        for (int i = 0; i < before.Segments.Count; i++)
+        {
+            GatherSegment s = before.Segments[i];
+            if (s.Reusable && (s.Owner.Document is not { } d || stale is null || !stale.Contains(d)))
+            {
+                if (!_candidates.TryGetValue(s.Key, out Queue<int>? places))
+                {
+                    _candidates[s.Key] = places = new Queue<int>(1);
+                }
+
+                places.Enqueue(i);
+            }
+        }
+
+        _db.MediaAnswers.EnsureCapacity(before.MediaAnswers.Count);
+        _db.NextRuleId = Math.Max(_db.NextRuleId, before.NextRuleId);
+        _db.NextSlot = before.NextSlot;
+        _db.ContinueConditions(before.ConditionCount);
+    }
+
+    private bool TryReuse(SegmentKey key, Node owner)
+    {
+        if (_candidates is null || !_candidates.TryGetValue(key, out Queue<int>? places))
+        {
+            return false;
+        }
+
+        while (places.TryPeek(out int passed) && passed <= _lastReused)
+        {
+            places.Dequeue();
+        }
+
+        if (!places.TryPeek(out int place))
+        {
+            return false;
+        }
+
+        GatherSegment s = _before!.Segments[place];
+        if (_db.Rules.Count + s.Rules.Length > _opts.MaxRules || _sheetCount + s.Sheets.Count > _opts.MaxSheets
+            || _db.KeyframeEntries.Count + s.Keyframes.Count > _opts.MaxRules || _db.CounterStyleEntries.Count + s.CounterStyles.Count > _opts.MaxRules
+            || s.LayerPath != _db.Layers.PathOf(key.Layer) || !_db.Layers.CanReplay(s.Layers, _opts.MaxLayers))
+        {
+            return false;
+        }
+
+        foreach ((string url, Stylesheet sheet) in s.Imports)
+        {
+            if (!ReferenceEquals(Fetch(url, null, quiet: true), sheet))
+            {
+                return false;
+            }
+        }
+
+        places.Dequeue();
+        _lastReused = place;
+        _db.Layers.Replay(s.Layers);
+        foreach (StyleRule r in s.Rules)
+        {
+            _db.Rules.Add(r);
+        }
+
+        foreach ((Stylesheet sheet, string? url, bool isImport) in s.Sheets)
+        {
+            _db.Sheets.Add(new StyleSheetInfo(sheet, key.Origin, owner, url, isImport));
+        }
+
+        foreach (StyleDiagnostic d in s.Diagnostics)
+        {
+            if (_db.Diagnostics.Count < MaxDiagnostics)
+            {
+                _db.Diagnostics.Add(d);
+            }
+        }
+
+        foreach (KeyframeEntry e in s.Keyframes)
+        {
+            _db.KeyframeEntries.Add(e.At(_db.KeyframeEntries.Count, owner));
+        }
+
+        foreach (CounterStyleEntry e in s.CounterStyles)
+        {
+            _db.CounterStyleEntries.Add(e.At(_db.CounterStyleEntries.Count, owner));
+        }
+
+        foreach ((string name, RegisteredProperty property) in s.Properties)
+        {
+            _db.PropertyRules[name] = property;
+        }
+
+        // The queries answer as they did (PrepareReuse checked), so the answers are copied, not worked out again.
+        foreach (MediaQueryList query in s.Queries)
+        {
+            if (_before.MediaAnswers.TryGetValue(query, out bool answer))
+            {
+                _db.MediaAnswers[query] = answer;
+            }
+        }
+
+        _db.HasContainerRules |= s.HasContainerRules;
+        _db.HasContainerCustomReaders |= s.HasContainerCustomReaders;
+        _sheetCount += s.Sheets.Count;
+        _db.Segments.Add(s);
+        _orderBases.Add(_order);
+        _reusedFrom.Add(place);
+        _order += s.Rules.Length;
+        return true;
+    }
+
+    private void BuildOrder()
+    {
+        _db.OrderBase = new int[_db.NextSlot];
+        for (int i = 0; i < _db.Segments.Count; i++)
+        {
+            _db.OrderBase[_db.Segments[i].Slot] = _orderBases[i];
+        }
+    }
+
+    // What the earlier gather parsed of one sheet, for flattening it again.
+    private EarlierRules? EarlierFor(Stylesheet sheet)
+    {
+        if (_before is null || _before.Quirks != _db.Quirks || _userAgentOnly)
+        {
+            return null;
+        }
+
+        if (_earlier is null)
+        {
+            _earlier = new Dictionary<Stylesheet, EarlierRules>(ReferenceEqualityComparer.Instance);
+            var segments = new Dictionary<Stylesheet, List<GatherSegment>>(ReferenceEqualityComparer.Instance);
+            foreach (GatherSegment s in _before.Segments)
+            {
+                foreach ((Stylesheet of, _, _) in s.Sheets)
+                {
+                    if (!segments.TryGetValue(of, out List<GatherSegment>? list))
+                    {
+                        segments[of] = list = new List<GatherSegment>(1);
+                    }
+
+                    list.Add(s);
+                }
+            }
+
+            _segmentsBySheet = segments;
+        }
+
+        if (!_earlier.TryGetValue(sheet, out EarlierRules? found))
+        {
+            if (!_segmentsBySheet!.TryGetValue(sheet, out List<GatherSegment>? list))
+            {
+                return null;
+            }
+
+            _earlier[sheet] = found = new EarlierRules(list);
+        }
+
+        return found;
+    }
+
+    private Dictionary<Stylesheet, List<GatherSegment>>? _segmentsBySheet;
+
+    /// <summary>
+    /// The rules that are not common to the earlier gather and this one in the same order (see <see cref="RuleChanges"/>), found from the
+    /// sheets that came and went; null when no sheet was taken over, so the whole lists have to be compared.
+    /// </summary>
+    public RuleChanges? Changes { get; private set; }
+
+    // The rules that left the database and those that came to it, when most of it was taken over from the earlier one.
+    private (List<StyleRule> Leaving, List<GatherSegment> Coming)? Difference()
+    {
+        if (_lastReused < 0)
+        {
+            return null;
+        }
+
+        var leaving = new List<StyleRule>();
+        var coming = new List<GatherSegment>();
+        var removed = new List<StyleRule>();
+        var added = new List<StyleRule>();
+        var oldRun = new List<StyleRule>();
+        var newRun = new List<StyleRule>();
+        int next = 0, fresh = 0;
+        for (int i = 0; i <= _db.Segments.Count; i++)
+        {
+            bool end = i == _db.Segments.Count;
+            if (!end && _reusedFrom[i] < 0)
+            {
+                coming.Add(_db.Segments[i]);
+                newRun.AddRange(_db.Segments[i].Rules);
+                fresh += _db.Segments[i].Rules.Length;
+                continue;
+            }
+
+            int upTo = end ? _before!.Segments.Count : _reusedFrom[i];
+            for (; next < upTo; next++)
+            {
+                oldRun.AddRange(_before!.Segments[next].Rules);
+            }
+
+            next = upTo + 1;
+            if (oldRun.Count > 0 || newRun.Count > 0)
+            {
+                RuleChanges between = RuleChanges.Between(oldRun, newRun);
+                removed.AddRange(between.Removed);
+                added.AddRange(between.Added);
+                leaving.AddRange(oldRun);
+                oldRun.Clear();
+                newRun.Clear();
+            }
+        }
+
+        Changes = new RuleChanges(removed, added);
+        return 2 * (leaving.Count + fresh) > _db.Rules.Count ? null : (leaving, coming);
     }
 
     // ---- index ----
 
+    private RuleIndex _all = null!;
+    private RuleIndex _dynamic = null!;
+    private RuleIndex _nested = null!;
+    private RuleIndex _anchorIndex = null!;
+    private List<FocusAnchor> _anchors = null!;
+
+    // Set while the indexes are derived from the earlier gather's, which stay as they are for the styles that read them.
+    private IndexEdit? _edit;
+    private readonly HashSet<RuleIndex> _derived = [];
+
+    private struct RuleFacts
+    {
+        public bool NestedReach;
+        public bool PseudoDynamic;
+        public bool Sideways;
+    }
+
+    private RuleIndex Touch(ref RuleIndex index)
+    {
+        if (_edit is not null && !_derived.Contains(index))
+        {
+            index = index.Derive(_edit);
+            _derived.Add(index);
+        }
+
+        return index;
+    }
+
+    private RuleIndex PseudoIndexOf(string name)
+    {
+        if (!_db.PseudoIndex.TryGetValue(name, out RuleIndex? index))
+        {
+            // A new one is not a copy, so an edit that adds to it has nothing to keep.
+            _db.PseudoIndex[name] = index = new RuleIndex(_db.Quirks);
+            _derived.Add(index);
+        }
+        else if (_edit is not null && !_derived.Contains(index))
+        {
+            _db.PseudoIndex[name] = index = Touch(ref index);
+        }
+
+        return index;
+    }
+
+    // Indexes every rule of one segment, or takes it out while the edit is removing, and says what its rules add to the database's flags.
+    private SegmentFacts Index(StyleRule[] rules)
+    {
+        var facts = new RuleFacts();
+        List<StyleRule>? scopedRules = null;
+        foreach (StyleRule r in rules)
+        {
+            if (IndexRule(r, ref facts))
+            {
+                (scopedRules ??= []).Add(r);
+            }
+        }
+
+        return new SegmentFacts(
+            StyleEngine.Summarize(rules, 0, new StyleEngine.RuleSummary()), facts.NestedReach, facts.PseudoDynamic, facts.PseudoDynamic, facts.Sideways,
+            scopedRules is null ? [] : [.. scopedRules]);
+    }
+
+    // True when the rule belongs in the scoped lists too.
+    private bool IndexRule(StyleRule r, ref RuleFacts facts)
+    {
+        bool isScoped = false;
+        SelectorList list = r.Selectors!;
+        for (int i = 0; i < list.Count; i++)
+        {
+            ComplexSelector scoped = list.Items[i];
+            isScoped |= r.ScopeRoot != StyleRule.EveryTree && !scoped.Invalid && IsScoped(scoped);
+
+            if (list.HasPseudoElement(i))
+            {
+                // Only a plain ::before, ::after, ::marker, ::selection, ::placeholder or range slider part (or a browser's name for it)
+                // as the last simple selector gets a style here.
+                Simple[] parts = list.Items[i].Compounds[^1].Parts;
+
+                // ::scroll-marker takes pseudo-classes after it (::scroll-marker:target-current, CSS Overflow 5 section 3.3.1); they are matched against the
+                // originating element, so the rule is filed under the pseudo-element before them.
+                int end = parts.Length;
+                while (end > 1 && parts[end - 1].Kind is SimpleKind.PseudoClass or SimpleKind.Logical)
+                {
+                    end--;
+                }
+
+                // The scrollbar pseudo-classes read the state given with the box, and the rule is filed under the pseudo-element too.
+                bool dynamicRule = r.Dynamic;
+                if (end < parts.Length && parts[end - 1] is { Kind: SimpleKind.PseudoElement } trailed
+                    && (trailed.Name is "scroll-marker" or "scroll-button" || PseudoNames.IsScrollbarName(trailed.Name)))
+                {
+                    // The :enabled and :disabled after ::scroll-button() read the host's disabled set, which the live path keeps per button. They
+                    // need no restyle pass, so a rule that reads nothing else (the user-agent rule for a disabled button) is not interaction-dependent.
+                    dynamicRule = r.Dynamic && (trailed.Name != "scroll-button" || ReadsOtherState(list.Items[i], end));
+                    parts = parts[..end];
+                }
+
+                if (parts.Length > 0 && parts[^1].Kind == SimpleKind.PseudoElement)
+                {
+                    foreach (string pn in PseudoNames.Canonicals(parts))
+                    {
+                        PseudoIndexOf(pn).AddSelector(new RuleSel(r, i, list.GetSpecificity(i)), list.GetKey(i));
+                        facts.PseudoDynamic |= dynamicRule;
+                    }
+                }
+
+                continue;
+            }
+
+            var rs = new RuleSel(r, i, list.GetSpecificity(i));
+            SelectorKey key = list.GetKey(i);
+            Touch(ref _all).AddSelector(rs, key);
+            if (r.Dynamic)
+            {
+                Touch(ref _dynamic).AddSelector(rs, key);
+                foreach (ComplexSelector cs in new[] { list.Items[i] })
+                {
+                    if ((cs.Deps & StateDeps) == 0)
+                    {
+                        continue;
+                    }
+
+                    if (NestedStateReach(cs))
+                    {
+                        facts.NestedReach = true;
+                        Touch(ref _nested).AddSelector(rs, key);
+                    }
+
+                    for (int j = 0; j < cs.Compounds.Length; j++)
+                    {
+                        bool reads = false, within = false, viaHas = false, sideways = false;
+                        foreach (Simple part in cs.Compounds[j].Parts)
+                        {
+                            if ((part.Deps & StateDeps) != 0)
+                            {
+                                reads = true;
+
+                                // :focus-within, :hover, :active and :target-within match an element and all its ancestors, so the
+                                // compound can change at the ancestors of the element the state moved to or from.
+                                within |= (part.Deps & (SelectorDependencies.FocusWithin | SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Target)) != 0;
+                                // Focus inside a :has() is read from the ancestors (and, for a sibling combinator inside the
+                                // :has(), from the earlier siblings of the ancestors) of the focused element.
+                                if ((part.Deps & SelectorDependencies.Has) != 0)
+                                {
+                                    viaHas = true;
+                                    sideways |= (part.Deps & SelectorDependencies.SiblingCombinator) != 0;
+                                }
+                            }
+                        }
+
+                        if (reads)
+                        {
+                            bool below = false, beside = false, deep = false;
+                            int children = 0;
+                            for (int k = j; k < cs.Combs.Length; k++)
+                            {
+                                below |= cs.Combs[k] is Combinator.Descendant or Combinator.Child;
+                                beside |= cs.Combs[k] is Combinator.NextSibling or Combinator.SubsequentSibling;
+                                deep |= cs.Combs[k] is not (Combinator.Child or Combinator.NextSibling or Combinator.SubsequentSibling);
+                                children += cs.Combs[k] == Combinator.Child ? 1 : 0;
+                            }
+
+                            facts.Sideways |= sideways;
+                            int at = -1;
+                            if (_edit is not { Removing: true })
+                            {
+                                at = _anchors.Count;
+                                _anchors.Add(new FocusAnchor(cs, cs.Compounds[j], below, beside, within, viaHas, sideways, deep ? int.MaxValue : children, r.ScopeRoot >= 0 ? r.ScopeRoot : -1));
+                            }
+
+                            Touch(ref _anchorIndex).Add(new RuleSel(r, at, default), CompoundKey(cs.Compounds[j]));
+                        }
+                    }
+                }
+            }
+        }
+
+        return isScoped;
+    }
+
     private void BuildIndexes()
     {
         RuleDatabase? sh = _db.Shared;
-        int first = sh?.Rules.Count ?? 0;
-        var all = new RuleIndex(_db.Quirks, sh?.Index, _before?.Index);
-        var dynamic = new RuleIndex(_db.Quirks, sh?.DynamicIndex, _before?.DynamicIndex);
-        var nested = new RuleIndex(_db.Quirks, sh?.NestedReachIndex);
-        List<FocusAnchor>? focusAnchors = sh is null ? [] : [.. sh.FocusAnchors!];
+        if (_userAgentOnly)
+        {
+            NewIndexes(null);
+            var facts = new RuleFacts();
+            foreach (StyleRule r in _db.Rules)
+            {
+                IndexRule(r, ref facts);
+            }
+
+            _db.StateNestedReach = facts.NestedReach;
+            _db.PseudoElementDynamic = _db.PseudoAnyDynamic = facts.PseudoDynamic;
+            _db.HasSidewaysFocus = facts.Sideways;
+        }
+        else
+        {
+            if (Difference() is var (leaving, coming))
+            {
+                DeriveIndexes(leaving, coming);
+            }
+            else
+            {
+                NewIndexes(sh);
+                foreach (GatherSegment s in _db.Segments)
+                {
+                    // A segment taken over keeps what was found when it was made.
+                    SegmentFacts facts = Index(s.Rules);
+                    if (ReferenceEquals(s.Facts, SegmentFacts.None))
+                    {
+                        s.Facts = facts;
+                    }
+                }
+            }
+
+            AddFacts();
+        }
+
+        _db.Index = _all;
+        _db.DynamicIndex = _dynamic;
+        _db.NestedReachIndex = _nested;
+        _db.FocusAnchors = _anchors;
+        _db.FocusAnchorIndex = _anchorIndex;
+        _db.Layers.Signatures(_db.LayerSignatures);
+    }
+
+    private void NewIndexes(RuleDatabase? sh)
+    {
+        _all = new RuleIndex(_db.Quirks, sh?.Index, _before?.Index);
+        _dynamic = new RuleIndex(_db.Quirks, sh?.DynamicIndex, _before?.DynamicIndex);
+        _nested = new RuleIndex(_db.Quirks, sh?.NestedReachIndex);
+        _anchorIndex = new RuleIndex(_db.Quirks, sh?.FocusAnchorIndex);
+        _anchors = sh is null ? [] : [.. sh.FocusAnchors!];
         if (sh is not null)
         {
-            _db.StateNestedReach = sh.StateNestedReach;
-            _db.PseudoElementDynamic = sh.PseudoElementDynamic;
-            _db.PseudoAnyDynamic = sh.PseudoAnyDynamic;
             foreach (KeyValuePair<string, RuleIndex> kv in sh.PseudoIndex)
             {
                 _db.PseudoIndex[kv.Key] = new RuleIndex(_db.Quirks, kv.Value);
             }
         }
+    }
 
-        for (int ri = first; ri < _db.Rules.Count; ri++)
+    private void DeriveIndexes(List<StyleRule> leaving, List<GatherSegment> coming)
+    {
+        RuleDatabase before = _before!;
+        _all = before.Index;
+        _dynamic = before.DynamicIndex;
+        _nested = before.NestedReachIndex;
+        _anchorIndex = before.FocusAnchorIndex!;
+        _anchors = before.FocusAnchors!;
+        foreach (KeyValuePair<string, RuleIndex> kv in before.PseudoIndex)
         {
-            StyleRule r = _db.Rules[ri];
-            SelectorList list = r.Selectors!;
-            for (int i = 0; i < list.Count; i++)
+            _db.PseudoIndex[kv.Key] = kv.Value;
+        }
+
+        var gone = new HashSet<StyleRule>(leaving);
+        _db.DeriveInvalidation(before, gone, coming.SelectMany(s => s.Rules));
+        _edit = new IndexEdit(gone, _db);
+        var facts = new RuleFacts();
+        foreach (StyleRule r in leaving)
+        {
+            IndexRule(r, ref facts);
+        }
+
+        _edit.Removing = false;
+        _anchors = [.. _anchors];
+        foreach (GatherSegment s in coming)
+        {
+            s.Facts = Index(s.Rules);
+        }
+
+        _edit.Finish();
+        foreach ((string name, RuleIndex index) in _db.PseudoIndex)
+        {
+            // A gather of the same sheets would have no index for a pseudo-element no rule names.
+            if (index.Count == 0)
             {
-                ComplexSelector scoped = list.Items[i];
-                if (r.ScopeRoot != StyleRule.EveryTree && !scoped.Invalid)
+                _db.PseudoIndex.Remove(name);
+            }
+        }
+    }
+
+    // The flags and the scoped lists of the database, from the shared rules and each segment's.
+    private void AddFacts()
+    {
+        RuleDatabase? sh = _db.Shared;
+        StyleEngine.RuleSummary summary = sh?.Summary?.Clone() ?? new StyleEngine.RuleSummary();
+        _db.StateNestedReach = sh?.StateNestedReach ?? false;
+        _db.PseudoElementDynamic = sh?.PseudoElementDynamic ?? false;
+        _db.PseudoAnyDynamic = sh?.PseudoAnyDynamic ?? false;
+        _db.HasSidewaysFocus = sh?.HasSidewaysFocus ?? false;
+        foreach (GatherSegment s in _db.Segments)
+        {
+            SegmentFacts facts = s.Facts;
+            summary.Add(facts.Summary);
+            _db.StateNestedReach |= facts.StateNestedReach;
+            _db.PseudoElementDynamic |= facts.PseudoElementDynamic;
+            _db.PseudoAnyDynamic |= facts.PseudoAnyDynamic;
+            _db.HasSidewaysFocus |= facts.SidewaysFocus;
+            foreach (StyleRule r in facts.Scoped)
+            {
+                SelectorList list = r.Selectors!;
+                for (int i = 0; i < list.Count; i++)
                 {
-                    AddScoped(r, i, list, scoped);
-                }
-
-                if (list.HasPseudoElement(i))
-                {
-                    // Only a plain ::before, ::after, ::marker, ::selection, ::placeholder or range slider part (or a browser's name for it)
-                    // as the last simple selector gets a style here.
-                    Simple[] parts = list.Items[i].Compounds[^1].Parts;
-
-                    // ::scroll-marker takes pseudo-classes after it (::scroll-marker:target-current, CSS Overflow 5 section 3.3.1); they are matched against the
-                    // originating element, so the rule is filed under the pseudo-element before them.
-                    int end = parts.Length;
-                    while (end > 1 && parts[end - 1].Kind is SimpleKind.PseudoClass or SimpleKind.Logical)
+                    if (!list.Items[i].Invalid)
                     {
-                        end--;
-                    }
-
-                    // The scrollbar pseudo-classes read the state given with the box, and the rule is filed under the pseudo-element too.
-                    bool dynamicRule = r.Dynamic;
-                    if (end < parts.Length && parts[end - 1] is { Kind: SimpleKind.PseudoElement } trailed
-                        && (trailed.Name is "scroll-marker" or "scroll-button" || PseudoNames.IsScrollbarName(trailed.Name)))
-                    {
-                        // The :enabled and :disabled after ::scroll-button() read the host's disabled set, which the live path keeps per button. They
-                        // need no restyle pass, so a rule that reads nothing else (the user-agent rule for a disabled button) is not interaction-dependent.
-                        dynamicRule = r.Dynamic && (trailed.Name != "scroll-button" || ReadsOtherState(list.Items[i], end));
-                        parts = parts[..end];
-                    }
-
-                    if (parts.Length > 0 && parts[^1].Kind == SimpleKind.PseudoElement)
-                    {
-                        foreach (string pn in PseudoNames.Canonicals(parts))
-                        {
-                            if (!_db.PseudoIndex.TryGetValue(pn, out RuleIndex? pi))
-                            {
-                                _db.PseudoIndex[pn] = pi = new RuleIndex(_db.Quirks);
-                            }
-
-                            pi.AddSelector(new RuleSel(r, i, list.GetSpecificity(i)), list.GetKey(i));
-                            _db.PseudoAnyDynamic |= dynamicRule;
-                            _db.PseudoElementDynamic |= dynamicRule;
-                        }
-                    }
-
-                    continue;
-                }
-
-                var rs = new RuleSel(r, i, list.GetSpecificity(i));
-                SelectorKey key = list.GetKey(i);
-                all.AddSelector(rs, key);
-                if (r.Dynamic)
-                {
-                    dynamic.AddSelector(rs, key);
-                    foreach (ComplexSelector cs in new[] { list.Items[i] })
-                    {
-                        if ((cs.Deps & StateDeps) == 0)
-                        {
-                            continue;
-                        }
-
-                        if (NestedStateReach(cs))
-                        {
-                            _db.StateNestedReach = true;
-                            nested.AddSelector(rs, key);
-                        }
-
-                        for (int j = 0; j < cs.Compounds.Length; j++)
-                        {
-                            bool reads = false, within = false, viaHas = false, sideways = false;
-                            foreach (Simple part in cs.Compounds[j].Parts)
-                            {
-                                if ((part.Deps & StateDeps) != 0)
-                                {
-                                    reads = true;
-
-                                    // :focus-within, :hover, :active and :target-within match an element and all its ancestors, so the
-                                    // compound can change at the ancestors of the element the state moved to or from.
-                                    within |= (part.Deps & (SelectorDependencies.FocusWithin | SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Target)) != 0;
-                                    // Focus inside a :has() is read from the ancestors (and, for a sibling combinator inside the
-                                    // :has(), from the earlier siblings of the ancestors) of the focused element.
-                                    if ((part.Deps & SelectorDependencies.Has) != 0)
-                                    {
-                                        viaHas = true;
-                                        sideways |= (part.Deps & SelectorDependencies.SiblingCombinator) != 0;
-                                    }
-                                }
-                            }
-
-                            if (reads)
-                            {
-                                bool below = false, beside = false, deep = false;
-                                int children = 0;
-                                for (int k = j; k < cs.Combs.Length; k++)
-                                {
-                                    below |= cs.Combs[k] is Combinator.Descendant or Combinator.Child;
-                                    beside |= cs.Combs[k] is Combinator.NextSibling or Combinator.SubsequentSibling;
-                                    deep |= cs.Combs[k] is not (Combinator.Child or Combinator.NextSibling or Combinator.SubsequentSibling);
-                                    children += cs.Combs[k] == Combinator.Child ? 1 : 0;
-                                }
-
-                                focusAnchors!.Add(new FocusAnchor(cs, cs.Compounds[j], below, beside, within, viaHas, sideways, deep ? int.MaxValue : children, r.ScopeRoot >= 0 ? r.ScopeRoot : -1));
-                            }
-                        }
+                        AddScoped(r, i, list, list.Items[i]);
                     }
                 }
             }
-
         }
 
-        _db.Index = all;
-        _db.DynamicIndex = dynamic;
-        _db.NestedReachIndex = nested;
-        _db.FocusAnchors = focusAnchors;
-        var anchorIndex = new RuleIndex(_db.Quirks, sh?.FocusAnchorIndex);
-        for (int i = sh?.FocusAnchors!.Count ?? 0; i < focusAnchors.Count; i++)
-        {
-            anchorIndex.Add(new RuleSel(null!, i, default), CompoundKey(focusAnchors[i].Compound));
-        }
+        _db.Summary = summary;
+    }
 
-        _db.FocusAnchorIndex = anchorIndex;
-        _db.HasSidewaysFocus = (sh?.HasSidewaysFocus ?? false) || focusAnchors.Exists(a => a.HasSideways);
-        _db.Layers.Signatures(_db.LayerSignatures);
+    private static bool IsScoped(ComplexSelector cs)
+    {
+        Compound last = cs.Compounds[^1];
+        return last.Slotted is not null || last.Part is not null || cs.SubjectMentionsHost;
     }
 
     // Files a selector of a style sheet in the scoped lists: those the rightmost-key index cannot serve because the element they

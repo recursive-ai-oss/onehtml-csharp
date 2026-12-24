@@ -248,6 +248,9 @@ public sealed partial class DocumentStyles
     private readonly StyleContext _context;
     private readonly StyleSourceOptions _options;
     private readonly StyleEngine _engine;
+
+    // The rules behind these styles, for the tests of what a gather takes over.
+    internal RuleDatabase Database => _engine.Db;
     private readonly SelectorMatchOptions _match;
     private ComputedStyle?[]? _styles;
     private DocumentStyles? _fallback;
@@ -1525,9 +1528,12 @@ public sealed partial class DocumentStyles
             }
         }
 
+        RuleChanges? gathered = null;
         if (gather)
         {
-            newDb = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, oldToNew).Build();
+            RuleGatherer gatherer = new RuleGatherer(newDocument, newContext, options, cancellationToken).Follow(_engine.Db, oldToNew);
+            newDb = gatherer.Build();
+            gathered = gatherer.Changes;
             engine = new StyleEngine(newDocument, newContext, newDb, options, _engine);
             FullRecomputeReason reason = FullReason(_engine.Db, newDb);
             if (reason != FullRecomputeReason.None)
@@ -1536,7 +1542,7 @@ public sealed partial class DocumentStyles
             }
         }
 
-        RuleChanges? ruleChanges = newDb is null ? null : RuleChanges.Between(_engine.Db.Rules, newDb.Rules);
+        RuleChanges? ruleChanges = newDb is null ? null : gathered ?? RuleChanges.Between(_engine.Db.Rules, newDb.Rules);
         int[]? newToOld = null;
         DocumentStyles fallback = this;
         if (oldToNew is not null)
@@ -1654,6 +1660,18 @@ public sealed partial class DocumentStyles
             if (change.FlatSeeds is { Count: > 0 } || change.Seed is { Inserted.Length: > 0 } or { Moved.Length: > 0 } or { Parents.Length: > 0 })
             {
                 AddHasSlottedReach(view, newToOld, affected, cancellationToken);
+            }
+        }
+
+        // HTML 15.3.1: the hint of every link reads an attribute of the body element, so a change of it is a change of theirs.
+        if (!string.Equals(PresentationalHints.BodyLinkColor(_doc), PresentationalHints.BodyLinkColor(newDocument), StringComparison.Ordinal))
+        {
+            foreach (Node e in AllElements(newDocument))
+            {
+                if (e.LocalName is "a" or "area")
+                {
+                    affected.Add(e.Index);
+                }
             }
         }
 

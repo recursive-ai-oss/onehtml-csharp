@@ -1965,15 +1965,22 @@ public sealed partial class DocumentStyles
             }
 
             bool inPlace = newToOld is null || change.Seed is not null;
+            bool compareScoped = MayMatchScopedRulesOtherwise(view, change, ruleChanges, oldToNew, newToOld);
             AddFlatParentChanges(view, newToOld, inPlace, affected);
             if (pseudoAffected is not null)
             {
                 // ::slotted()::before and the like follow the slot: an element can keep its own style and lose its pseudo-element's.
                 AddFlatParentChanges(view, newToOld, inPlace, pseudoAffected);
-                AddScopedPseudoDifferences(view, newToOld, pseudoAffected, cancellationToken);
+                if (compareScoped)
+                {
+                    AddScopedPseudoDifferences(view, newToOld, pseudoAffected, cancellationToken);
+                }
             }
 
-            AddScopedDifferences(view, newToOld, affected, dynamicOnly: false, cancellationToken);
+            if (compareScoped)
+            {
+                AddScopedDifferences(view, newToOld, affected, dynamicOnly: false, cancellationToken);
+            }
             if (change.FlatSeeds is { Count: > 0 } || change.Seed is { Inserted.Length: > 0 } or { Moved.Length: > 0 } or { Parents.Length: > 0 })
             {
                 AddHasSlottedReach(view, newToOld, affected, cancellationToken);
@@ -3657,6 +3664,48 @@ public sealed partial class DocumentStyles
 
     // The elements a rule of another tree can style (:host(...), ::slotted(), ::part()): hosts, slotted elements and elements with a part
     // name. Only their scoped matches can differ, so the comparisons look at these and not at every element.
+    // Whether an element that was there before can match a :host, ::slotted() or ::part() rule otherwise than before, apart from those the
+    // restyle looks at anyway (new, moved and re-slotted ones). Every host, slotted element and part is compared then, so it pays to know:
+    // where only elements came and went, the rules are the same, and no such rule reads positions, contents or states, none can.
+    private bool MayMatchScopedRulesOtherwise(DocumentStyles view, StyleChange change, RuleChanges? rules, int[]? oldToNew, int[]? newToOld)
+    {
+        const SelectorDependencies ReadsMoreThanAncestors = SelectorDependencies.Has | SelectorDependencies.Empty | SelectorDependencies.Structural
+            | SelectorDependencies.SiblingCombinator | SelectorDependencies.FormState | SelectorDependencies.ScriptFormState
+            | SelectorDependencies.CustomState | SelectorDependencies.LangOrDir;
+        if (newToOld is null || change.Seed is not { Moved.Length: 0 } || rules is { Removed.Count: > 0 } or { Added.Count: > 0 }
+            || change.EndedStates is not null || StateChainsChanged(view, oldToNew) || FullscreenReachChanged(view, oldToNew)
+            || ((_engine.Db.ScopedDependencies | view._engine.Db.ScopedDependencies) & ReadsMoreThanAncestors) != 0
+            || HasForwardingSlot(_doc) || HasForwardingSlot(view._doc))
+        {
+            return true;
+        }
+
+        foreach (ElementChange ch in change.Elements)
+        {
+            // An empty list of names stands for a change of the element's children or of their text.
+            if (ch.AttributeNames is not { Count: 0 } && OldIndex(newToOld, ch.NodeIndex) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+
+        // A slot that is itself assigned to a slot passes its elements on: they can get other ::slotted() rules and keep their flat parent.
+        static bool HasForwardingSlot(Document doc)
+        {
+            foreach (int slot in doc.Shadow.Slots)
+            {
+                if (doc.Shadow.AssignedSlot(slot) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     private Node[] ScopedCandidates()
     {
         Node[]? c = Volatile.Read(ref _scopedCandidates);

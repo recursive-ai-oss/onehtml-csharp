@@ -143,6 +143,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `GetElementStateChange`), and form state of controls outside the tree costs `TakeFormStateChanges` nothing until they are inserted.
 - Released elements no longer keep their form state (typed values among it) in memory.
 - `AdoptNode` keeps the form state of the controls it moves, such as checkedness and typed values.
+- Appending a component with its own shadow root no longer matches the :host, ::slotted() and ::part() rules of every other
+  component again: with 5,000 of them a restyle takes 7 ms where it took 40 to 80.
 
 ## [1.14.1] - 2026-12-24
 

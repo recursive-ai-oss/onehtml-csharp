@@ -795,6 +795,31 @@ internal sealed class RuleDatabase
     /// <summary>The next id for a container condition (they key per-element memos).</summary>
     public int NextConditionId() => _containerConditions++;
 
+    private int _scopedDependencies = -1;
+
+    /// <summary>What the selectors of the <c>:host</c>, <c>::slotted()</c> and <c>::part()</c> rules read, all together.</summary>
+    public SelectorDependencies ScopedDependencies
+    {
+        get
+        {
+            if (_scopedDependencies < 0)
+            {
+                SelectorDependencies read = SelectorDependencies.None;
+                foreach (List<RuleSel> list in HostRules.Values.Concat(SlottedRules.Values).Concat(PartRules.Values).Concat(ScopedPseudoRules.Values))
+                {
+                    foreach (RuleSel rs in list)
+                    {
+                        read |= rs.Rule.Selectors!.Dependencies;
+                    }
+                }
+
+                _scopedDependencies = (int)read;
+            }
+
+            return (SelectorDependencies)_scopedDependencies;
+        }
+    }
+
     /// <summary>True when a scoped rule reads interaction state, so a state change can restyle across trees.</summary>
     public bool HasDynamicScoped;
 

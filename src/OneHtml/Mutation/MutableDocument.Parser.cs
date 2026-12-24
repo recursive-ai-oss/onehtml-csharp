@@ -205,6 +205,7 @@ public sealed partial class MutableDocument
 
         List<int>? post = _hooks is not null ? [] : null;
         ScBeginDefer();
+        _scParserNode = node;
         try
         {
             bool observed = MoOn;
@@ -218,6 +219,7 @@ public sealed partial class MutableDocument
         }
         finally
         {
+            _scParserNode = -1;
             ScEndDefer();
         }
 

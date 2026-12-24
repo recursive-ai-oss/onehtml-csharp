@@ -4,6 +4,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Security
+
+- One `SupportsCondition.Parse` of a condition nested thousands deep, which `CSS.supports` passes on, took memory quadratic in the
+  depth: gigabytes at 64 KB of text. It now takes what the text is long, at any depth. `Parse(string)` no longer stops pairing
+  brackets at 256 levels, so a deeper condition is evaluated and not reported as unsupported.
+- Checking a value in which `var()` or `attr()` hold each other thousands deep took time quadratic in the depth
+  (`DeclarationSupport.IsSupported` and computed values: seconds at 32,000 levels).
+- Math functions that multiply or add in a long chain, nested or not, took memory quadratic in its length (2 GB at 16,000 factors).
+  An expression is now invalid once flattening it has taken 262,144 operand slots.
+- Small documents could take gigabytes or many seconds in the parser. Attributes added in turn to `html` and `body` by later tags
+  no longer leave a copy of all of them behind each time; copies into many `selectedcontent` elements that would pass `MaxNodes` or
+  `MaxTotalAttributes` are refused before the first one is made; the incremental parser fills only the `selectedcontent` it appends,
+  so it no longer runs into `MaxNodes` on pages `Document.Parse` accepts; a long element name is read once for any number of
+  declarative shadow root templates; and tags under thousands of open elements no longer walk all of them each time.
+
 ### Added
 
 - `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
@@ -17,6 +32,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   that mode, and gives the value to store (`style.top = "3"` in quirks mode stores `3px`).
 - `EventDispatcher.Dispatch` takes a target override, the DOM Standard's legacy target override flag: a host that fires `load` or `pageshow`
   at a window passes the document, which the listeners then see as the event's target.
+- A host can have an element's `style` attribute ignored, as Content Security Policy's `style-src-attr` asks:
+  `MutableDocument.SetStyleAttributeIgnored` and `IsStyleAttributeIgnored`, `Node.IsStyleAttributeIgnored` on snapshots and
+  `DocumentChanges.StyleAttributeIgnoredChanged`. The cascade, the accessibility tree and the checker leave the attribute out;
+  the attribute itself reads, matches and serializes as before.
 
 ### Changed
 
@@ -40,6 +59,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   before keeps its style object. Before, appending to `body` could then list and restyle everything below it.
 - A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
   they stayed and applied again when the element was put back. `MoveBefore` keeps them.
+- Restyles and live state changes on pages with `@container` rules keep inherited styles without matching again, unless a query container
+  or the root element changed above.
+- A restyle after a change of an attribute that no state pseudo-class reads no longer compares every element against the state rules, and
+  `value` and similar changes stay near their element on pages with shadow roots too.
+- `DocumentStyles.WithContext` with other container sizes computes only the elements a rule inside `@container` selects and those that use
+  container units, not everything below the containers, and returns the same view while the context does not change.
+- `Restyle` with shadow trees compares the matches of `:host`, `::slotted()` and `::part()` rules only for hosts, slotted elements and
+  elements with a part name, looks for new flat-tree parents only among the children of hosts and slots, and matches changed rules
+  only against the elements of the trees they apply in.
+- Reading styles from several threads no longer queues. A pseudo-element or element style built by a read used to wait for a
+  lock shared by all reads whenever a sheet used `:has()`, `:nth-*` or sibling combinators, and `LiveDocumentStyles` also locked
+  to hand out a generated box it already had.
+- A parsed style sheet gives back the unused part of its arrays: about a tenth of what OneHtml holds for a page with large sheets.
 
 ### Fixed
 
@@ -76,13 +108,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The
   `PopoverOpen`, `Modal` and `Fullscreen` states now come last, in the order they were set; one that was cleared and set again appears as `null`,
   then `true`.
+- Listeners for `mousewheel` now run: a `wheel` event is tried under that name on a target that has no `wheel` listener, as
+  browsers do, and `EventDispatcher.HasListeners` and `HasNonPassiveListeners` count the legacy names.
+- A selector nested deeper than 16 levels (only possible with a raised `SelectorLimits.MaxNesting`) is now checked against the
+  remaining stack from the 17th level, not the 33rd: in builds without optimisation, 32 levels overflowed a 128 KB stack.
+- Reading generated boxes of `LiveDocumentStyles` on several threads could share working storage between them for selectors that
+  nest `:is()` or `:not()` deeply.
 
 ## [1.14.1] - 2026-12-24
 
 ### Security
 
 Pages and style sheets of up to 1 MB, some of only a few kilobytes, could keep the library busy for minutes, use gigabytes or make it
-throw. What honest pages get is unchanged; the bounds named here are far above any page we know.
+throw. The bounds named here are far above any page we know.
 
 - **Selectors:** chains of descendant, child, `+` and `~` combinators that fail late, `~` over long lists of siblings, `:has()` with several
   compounds, and long `:is()` lists take time in proportion to the page instead of exponential or quadratic time.
@@ -112,8 +150,10 @@ throw. What honest pages get is unchanged; the bounds named here are far above a
   A script that moved an `option` or another node around a `selectedcontent` element could break its list of children, and removing them
   later never ended.
 - **Stack overflows:** extremely deep selectors on a thread with little stack (256 KB) now throw `InsufficientExecutionStackException`
-  instead of ending the process. The same holds under raised limits for nested selectors and `repeat()`, for edit targets built in code with a
-  long chain of parents, and for custom elements that nest their own creation on a small stack.
+  instead of ending the process. The same exception comes when selectors nested under raised limits are matched or
+  written as text, and for edit targets built in code with a long chain of parents. When the stack runs short, parsing selectors nested
+  under raised limits throws `SelectorLimitExceededException`, and custom elements that nest their own creation throw a `DomException`
+  (`LimitExceeded`). `repeat()` nested under raised limits is checked without recursion.
 
 ### Fixed
 

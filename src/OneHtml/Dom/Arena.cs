@@ -35,7 +35,8 @@ internal sealed class Arena
     // Per-attribute columns.
     public int AttrTotal;
 
-    // Rows left behind when the parser moved an element's attributes to the end of the table; they do not count against the limit.
+    // Rows the parser left behind when it moved an element's attributes to the end of the table, and rows it keeps free after them.
+    // Neither counts against the limit.
     public int MovedAttributeRows;
     public int[] AName;
     public byte[] AFlags;
@@ -248,6 +249,33 @@ internal sealed class Arena
         AValLen[a] = 0;
         AttrTotal = a + 1;
         return a;
+    }
+
+    /// <summary>
+    /// Moves an element's <paramref name="count"/> attribute rows to the end of the table, leaves as many rows free after them and
+    /// returns where they now start.
+    /// </summary>
+    public int MoveAttributes(int start, int count)
+    {
+        int moved = AttrTotal;
+        MovedAttributeRows += count;
+        for (int i = 0; i < count; i++)
+        {
+            int from = start + i;
+            int row = AddAttribute(AName[from], AFlags[from], ANameStart[from], ANameEnd[from]);
+            AValStart[row] = AValStart[from];
+            AValEnd[row] = AValEnd[from];
+            AValOff[row] = AValOff[from];
+            AValLen[row] = AValLen[from];
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            MovedAttributeRows++;
+            AddAttribute(0, 0, -1, -1);
+        }
+
+        return moved;
     }
 
     /// <summary>Appends text to the side store and returns its offset.</summary>

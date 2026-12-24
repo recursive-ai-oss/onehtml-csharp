@@ -83,6 +83,10 @@ internal sealed class IndexEdit(HashSet<StyleRule> leaving, RuleDatabase databas
     }
 }
 
+// Elements and Boxes index the rules inside @container by element and pseudo-element selectors; the flags say that rules for elements of
+// another tree (:host, ::slotted(), ::part()) are inside one, for elements and for their pseudo-elements.
+internal sealed record ContainerReaders(RuleIndex? Elements, RuleIndex? Boxes, bool ScopedElements, bool ScopedBoxes);
+
 /// <summary>Rules bucketed by the id, class or type of their rightmost compound (the usual right-to-left cascade index).</summary>
 internal sealed class RuleIndex
 {
@@ -737,6 +741,41 @@ internal sealed class RuleDatabase
 
     /// <summary>True when an <c>@container</c> condition reads custom properties of the container: a <c>style()</c> query, or a size compared with a function.</summary>
     public bool HasContainerCustomReaders;
+
+    private ContainerReaders? _containerReaders;
+
+    /// <summary>The selectors of the rules inside <c>@container</c>: what a container's size can change. Made on first use.</summary>
+    public ContainerReaders GetContainerReaders()
+    {
+        if (Volatile.Read(ref _containerReaders) is { } made)
+        {
+            return made;
+        }
+
+        RuleIndex? elements = null, boxes = null;
+        if (HasContainerRules)
+        {
+            foreach (StyleRule r in Rules)
+            {
+                if (r.Container is null || r.Selectors is null)
+                {
+                    continue;
+                }
+
+                for (int s = 0; s < r.Selectors.Count; s++)
+                {
+                    RuleIndex index = r.Selectors.HasPseudoElement(s) ? boxes ??= new RuleIndex(Quirks) : elements ??= new RuleIndex(Quirks);
+                    index.Add(new RuleSel(r, s, r.Selectors.GetSpecificity(s)), r.Selectors.GetKey(s));
+                }
+            }
+        }
+
+        static bool Contained(IEnumerable<List<RuleSel>> lists) => lists.Any(l => l.Any(r => r.Rule.Container is not null));
+        var result = new ContainerReaders(
+            elements, boxes, Contained(HostRules.Values) || Contained(SlottedRules.Values) || Contained(PartRules.Values), Contained(ScopedPseudoRules.Values));
+        Volatile.Write(ref _containerReaders, result);
+        return result;
+    }
 
     private int _containerConditions;
 

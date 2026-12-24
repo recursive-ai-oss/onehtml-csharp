@@ -35,6 +35,10 @@ public sealed partial class MutableDocument
     private HashSet<int>? _scListed;
     private int _scContentsVersion;
 
+    // The node the parser is inserting, and a selectedcontent it appended that waits for its copy until the insertion is recorded.
+    private int _scParserNode = -1;
+    private (int Select, int Content)? _scAppended;
+
     private bool ScIs(int s, int name) => _kind[s] == (byte)NodeKind.Element && _ns[s] == (byte)ElementNamespace.Html && _name[s] == name;
 
     // HTML 4.10.7 "get the nearest ancestor select" for an element whose parent chain starts at `start`.
@@ -231,7 +235,9 @@ public sealed partial class MutableDocument
         try
         {
             int option = ScSelected(select);
-            foreach (int content in ScContentsOf(select))
+            List<int> contents = ScContentsOf(select);
+            ScCheckCopiesFit(option, contents.Count);
+            foreach (int content in contents)
             {
                 ScFill(content, option);
             }
@@ -240,6 +246,72 @@ public sealed partial class MutableDocument
         {
             _scBusy--;
         }
+    }
+
+    // Every selectedcontent element gets its own copy of the option, so their number times its size is checked against MaxNodes
+    // before the first copy, instead of after millions of nodes. Replaced copies keep their slots until the next commit, so the sum
+    // is never more than what the copies would take.
+    private void ScCheckCopiesFit(int option, int copies)
+    {
+        if (option < 0 || copies < 2)
+        {
+            return;
+        }
+
+        long nodes = 0;
+        var work = new Stack<int>();
+        work.Push(option);
+        while (work.Count > 0)
+        {
+            for (int c = _first[work.Pop()]; c >= 0; c = _next[c])
+            {
+                if (ScExcluded(this, c))
+                {
+                    continue;
+                }
+
+                nodes++;
+                if (_kind[c] == (byte)NodeKind.Element && _aux[c] >= 0 && _kind[_aux[c]] == (byte)NodeKind.DocumentFragment)
+                {
+                    nodes++;
+                    work.Push(_aux[c]);
+                }
+
+                work.Push(c);
+            }
+        }
+
+        if (_live + _pendingFree.Count + (nodes * copies) > _opt.MaxNodes)
+        {
+            throw new DomException(DomExceptionKind.LimitExceeded, "MaxNodes (" + _opt.MaxNodes + ") would be exceeded.");
+        }
+    }
+
+    // A selectedcontent the parser appended after everything else in its select changes neither the selectedness nor what the others
+    // hold, so it alone is filled, as Document.Parse does. Updating all of them for each one would copy the option a quadratic number
+    // of times. False when the remembered list cannot simply take it at its end.
+    private bool ScAppendedContent(int content)
+    {
+        int select = ScContentSelect(content);
+        if (select < 0 || _first[content] >= 0 || _scCache is null || !_scCache.TryGetValue(KeyOf(select), out ScCache? c) || !c.Valid
+            || c.Contents is null || c.ContentsVersion != _scContentsVersion || ScHasAttr(select, N.Multiple))
+        {
+            return false;
+        }
+
+        for (int x = content; x != select; x = _parent[x])
+        {
+            if (_next[x] >= 0)
+            {
+                return false;
+            }
+        }
+
+        c.Contents.Add(content);
+        (_scListed ??= []).Add(content);
+        c.ContentsVersion = ++_scContentsVersion;
+        _scAppended = (select, content);
+        return true;
     }
 
     // "update a selectedcontent": replace all with the clones of the option's children, or with nothing when no option is selected.
@@ -400,6 +472,11 @@ public sealed partial class MutableDocument
                 }
                 else if (_name[n] == N.Selectedcontent)
                 {
+                    if (n == _scParserNode && n == node && ScAppendedContent(n))
+                    {
+                        continue;
+                    }
+
                     ScContentMoved(n, linked: true);
                     select = ScContentSelect(n);
                 }
@@ -566,7 +643,29 @@ public sealed partial class MutableDocument
 
     private void ScEndDefer()
     {
-        if (--_scDefer > 0 || _scPending is null)
+        if (--_scDefer > 0)
+        {
+            return;
+        }
+
+        if (_scAppended is (int select, int content))
+        {
+            _scAppended = null;
+            if (_scBusy == 0 && (_flags[content] & FLive) != 0)
+            {
+                _scBusy++;
+                try
+                {
+                    ScFill(content, ScSelected(select));
+                }
+                finally
+                {
+                    _scBusy--;
+                }
+            }
+        }
+
+        if (_scPending is null)
         {
             return;
         }

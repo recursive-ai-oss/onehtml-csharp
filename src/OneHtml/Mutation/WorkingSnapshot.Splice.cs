@@ -25,6 +25,7 @@ public sealed partial class MutableDocument
 
         if (ch.IsApproximate || ch.Moved.Count != 0 || ch.Inserted.Count + ch.Removed.Count != 1 || ch.Attributes.Count != 0 || ch.Classes.Count != 0 || ch.InlineStyles.Count != 0
             || ch.Text.Count != 0 || ch.SlotsChanged.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.CustomElementsChanged.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
+            || ch.StyleAttributeIgnoredChanged.Count != 0
             || _rootCount != 0 || !LiveSerializable() || (_manualLists is not null && _manualLists.Count != 0))
         {
             return null;
@@ -371,7 +372,7 @@ public sealed partial class MutableDocument
                 a2.DataLen[i] = 0;
                 a2.AttrStart[i] = 0;
                 a2.AttrCount[i] = 0;
-                ushort flags = F.Synthesized;
+                var flags = (ushort)(F.Synthesized | (_flags[s] & F.StyleAttributeIgnored));
                 if ((_flags[s] & FIntegration) != 0)
                 {
                     flags |= F.IntegrationPoint;

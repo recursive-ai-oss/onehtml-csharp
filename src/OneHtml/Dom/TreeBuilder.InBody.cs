@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using RecursiveAI.OneHtml.Parsing;
 
@@ -364,6 +365,9 @@ internal sealed partial class TreeBuilder
         PopUntil(N.P, mark);
     }
 
+    // The end of the attribute rows that belong to html or body, used and kept for later.
+    private Dictionary<int, int>? _mergeRoom;
+
     /// <summary>Adds the token's attributes the element does not have yet (a later duplicate html or body start tag).</summary>
     private void MergeAttributes(int element)
     {
@@ -373,7 +377,8 @@ internal sealed partial class TreeBuilder
             return;
         }
 
-        // The element's rows move to the end of the table so that the new ones stay contiguous with them.
+        // The element's rows stay contiguous. When they have to move to the end of the table they get as much room again as they
+        // use, so tags that add to html and body in turn do not move them every time.
         int oldStart = _a.AttrStart[element];
         int oldCount = _a.AttrCount[element];
         int added = 0;
@@ -402,25 +407,37 @@ internal sealed partial class TreeBuilder
                 throw new HtmlLimitExceededException(nameof(ParseLimits.MaxAttributesPerTag), _limits.MaxAttributesPerTag, (long)oldCount + added + 1);
             }
 
-            // Rows already last in the table grow where they are, so tag after tag does not copy them each time.
-            if (added == 0 && oldStart + oldCount != _a.AttrTotal)
+            int row = oldStart + oldCount + added;
+            _mergeRoom ??= [];
+            if (!_mergeRoom.TryGetValue(element, out int room))
             {
-                int newStart = _a.AttrTotal;
-                _a.MovedAttributeRows += oldCount;
-                for (int j = 0; j < oldCount; j++)
-                {
-                    int from = oldStart + j;
-                    int row = _a.AddAttribute(_a.AName[from], _a.AFlags[from], _a.ANameStart[from], _a.ANameEnd[from]);
-                    _a.AValStart[row] = _a.AValStart[from];
-                    _a.AValEnd[row] = _a.AValEnd[from];
-                    _a.AValOff[row] = _a.AValOff[from];
-                    _a.AValLen[row] = _a.AValLen[from];
-                }
-
-                _a.AttrStart[element] = newStart;
+                room = oldStart + oldCount;
             }
 
-            AddTokenAttribute(av, Adjust.None);
+            if (row == room && room != _a.AttrTotal)
+            {
+                oldStart = _a.MoveAttributes(oldStart, oldCount + added);
+                _a.AttrStart[element] = oldStart;
+                row = oldStart + oldCount + added;
+                room = _a.AttrTotal;
+            }
+
+            if (row < room)
+            {
+                // A row kept for this element: write into it.
+                int end = _a.AttrTotal;
+                _a.MovedAttributeRows--;
+                _a.AttrTotal = row;
+                AddTokenAttribute(av, Adjust.None);
+                _a.AttrTotal = end;
+                _mergeRoom[element] = room;
+            }
+            else
+            {
+                AddTokenAttribute(av, Adjust.None);
+                _mergeRoom[element] = room + 1;
+            }
+
             if (_doc is not null)
             {
                 _doc.ParserAddAttributeIfMissing(RealOf(element), atom, av.Value);
@@ -439,31 +456,33 @@ internal sealed partial class TreeBuilder
     private void ListItemStart(ref Tok t, bool dd)
     {
         _framesetOk = false;
-        for (int i = _sp - 1; i >= 0; i--)
+        int item = -1;
+        if (DeepStackNames() is { } names)
         {
-            int node = _stack[i];
-            byte ns = _a.Ns[node];
-            int name = _a.Name[node];
-            if (ns == Html && (dd ? name is N.Dd or N.Dt : name == N.Li))
+            item = names.ListItemToClose(dd);
+        }
+        else
+        {
+            for (int i = _sp - 1; i >= 0; i--)
             {
-                if (dd)
+                int node = _stack[i];
+                byte ns = _a.Ns[node];
+                int name = _a.Name[node];
+                bool found = ns == Html && (dd ? name is N.Dd or N.Dt : name == N.Li);
+                if (found || (ElementInfo.IsSpecial(ns, name) && !(ns == Html && name is N.Address or N.Div or N.P)))
                 {
-                    GenerateImpliedEndTags(except: name);
-                    PopUntil(name, mark: false);
+                    _walked += _sp - i;
+                    item = found ? i : -1;
+                    break;
                 }
-                else
-                {
-                    GenerateImpliedEndTags(except: N.Li);
-                    PopUntil(N.Li, mark: false);
-                }
-
-                break;
             }
+        }
 
-            if (ElementInfo.IsSpecial(ns, name) && !(ns == Html && name is N.Address or N.Div or N.P))
-            {
-                break;
-            }
+        if (item >= 0)
+        {
+            int name = _a.Name[_stack[item]];
+            GenerateImpliedEndTags(except: name);
+            PopUntil(name, mark: false);
         }
 
         CloseParagraphIfInButtonScope();
@@ -610,6 +629,7 @@ internal sealed partial class TreeBuilder
         for (int i = _sp - 1; i >= 0; i--)
         {
             int node = _stack[i];
+            _walked++;
             if (_a.Ns[node] == Html && _a.Name[node] == t.Name)
             {
                 GenerateImpliedEndTags(except: t.Name);

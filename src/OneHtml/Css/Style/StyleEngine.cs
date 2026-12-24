@@ -694,17 +694,9 @@ internal sealed partial class StyleEngine
         {
             s.Extra.Clear();
             s.Extra.AddRange(hostRules);
-            SelectorBulkCache? bulk = options?.BulkCache;
-            if (bulk is not null)
+            using (var lease = new MatchLease(options))
             {
-                lock (bulk)
-                {
-                    SelectorMatcher.FilterMatching(el, s.Extra, options, s.Matched);
-                }
-            }
-            else
-            {
-                SelectorMatcher.FilterMatching(el, s.Extra, options, s.Matched);
+                SelectorMatcher.FilterMatching(el, s.Extra, lease.Options, s.Matched);
             }
         }
 
@@ -763,17 +755,9 @@ internal sealed partial class StyleEngine
         CascadeScratch s = GetScratch();
         s.Matched.Clear();
         s.Candidates.Clear();
-        SelectorBulkCache? bulk = options?.BulkCache;
-        if (bulk is not null)
+        using (var lease = new MatchLease(options))
         {
-            lock (bulk)
-            {
-                ScopedPasses(el, options, s, pseudo);
-            }
-        }
-        else
-        {
-            ScopedPasses(el, options, s, pseudo);
+            ScopedPasses(el, lease.Options, s, pseudo);
         }
 
         foreach (RuleSel m in s.Matched)
@@ -842,17 +826,8 @@ internal sealed partial class StyleEngine
 
     private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s, bool skipDynamic = false)
     {
-        if (options?.BulkCache is { } bulk)
-        {
-            lock (bulk)
-            {
-                SelectorMatcher.FilterMatching(el, s.Buckets, options, s.Matched, skipDynamic);
-            }
-        }
-        else
-        {
-            SelectorMatcher.FilterMatching(el, s.Buckets, options, s.Matched, skipDynamic);
-        }
+        using var lease = new MatchLease(options);
+        SelectorMatcher.FilterMatching(el, s.Buckets, lease.Options, s.Matched, skipDynamic);
     }
 
     // The rules that do not read an interaction state match an element the same way under every state of the document, so their
@@ -891,17 +866,8 @@ internal sealed partial class StyleEngine
             return;
         }
 
-        if (options?.BulkCache is { } bulk)
-        {
-            lock (bulk)
-            {
-                Filter(el, candidates, options, matched, pseudo);
-            }
-        }
-        else
-        {
-            Filter(el, candidates, options, matched, pseudo);
-        }
+        using var lease = new MatchLease(options);
+        Filter(el, candidates, lease.Options, matched, pseudo);
     }
 
     // A pseudo-element selector matches when everything before the pseudo-element matches the originating element.
@@ -1103,7 +1069,7 @@ internal sealed partial class StyleEngine
         int i = el.Index;
         if ((Volatile.Read(ref t.State[i]) & 2) == 0)
         {
-            t.Styles[i] = el.GetAttribute("style") is { Length: > 0 } text ? InlineRule(text, DeclarationKind.InlineStyle) : null;
+            t.Styles[i] = el.GetAttribute("style") is { Length: > 0 } text && !el.IsStyleAttributeIgnored ? InlineRule(text, DeclarationKind.InlineStyle) : null;
             Interlocked.Or(ref t.State[i], 2);
         }
 
@@ -1343,17 +1309,9 @@ internal sealed partial class StyleEngine
 
         s.ElCtx = ContextOf(el);
 
-        SelectorBulkCache? bulk = options?.BulkCache;
-        if (bulk is not null)
+        using (var lease = new MatchLease(options))
         {
-            lock (bulk)
-            {
-                SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
-            }
-        }
-        else
-        {
-            SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
+            SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, lease.Options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
         }
 
         if (scopedPseudo)

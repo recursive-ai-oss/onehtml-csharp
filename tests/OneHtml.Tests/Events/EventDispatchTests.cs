@@ -334,6 +334,44 @@ public class EventDispatchTests
         Assert.Equal("animationend", ev.Type);
     }
 
+    [Theory] // Not in DOM 2.9; browsers try a wheel event again as mousewheel, trusted or not
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Wheel_events_reach_mousewheel_listeners(bool trusted)
+    {
+        MutableDocument d = D();
+        MutableNode t = EV.In(d, "d");
+        var log = new List<string>();
+        t.AddEventListener("mousewheel", e => { log.Add(e.Type); e.PreventDefault(); });
+        var wheel = new DomEvent("wheel", bubbles: true, cancelable: true) { IsTrusted = trusted };
+        Assert.True(EventDispatcher.HasListeners(t, "wheel"));
+        Assert.True(EventDispatcher.HasNonPassiveListeners(t, wheel));
+
+        t.DispatchEvent(wheel);
+        Assert.Equal(["mousewheel"], log);
+        Assert.Equal("wheel", wheel.Type);
+        Assert.True(wheel.DefaultPrevented);
+
+        // With both kinds on the target only the wheel listener runs, and the mousewheel one cannot cancel.
+        log.Clear();
+        t.AddEventListener("wheel", e => log.Add(e.Type), new ListenerOptions { Passive = true });
+        var both = new DomEvent("wheel", bubbles: true, cancelable: true) { IsTrusted = trusted };
+        Assert.False(EventDispatcher.HasNonPassiveListeners(t, both));
+        t.DispatchEvent(both);
+        Assert.Equal(["wheel"], log);
+        Assert.False(both.DefaultPrevented);
+    }
+
+    [Fact] // DOM 2.7 default passive value: mousewheel on a global object, the document, its element and body
+    public void Mousewheel_listeners_are_passive_by_default_where_wheel_ones_are()
+    {
+        MutableDocument d = D();
+        d.DocumentElement.LastChild.AddEventListener("mousewheel", e => e.PreventDefault());
+        var wheel = new DomEvent("wheel", bubbles: true, cancelable: true);
+        EV.In(d, "d").DispatchEvent(wheel);
+        Assert.False(wheel.DefaultPrevented);
+    }
+
     [Fact] // HTML 8.1.8.1 event handler order and deactivation
     public void Event_handlers_keep_their_position()
     {

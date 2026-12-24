@@ -326,6 +326,9 @@ internal sealed class InvalidationMap
         return map;
     }
 
+    /// <summary>The name of the <see cref="FeatureKind.State"/> entry for <c>:state()</c> and <c>:defined</c>; the other state pseudo-classes, <c>:lang()</c> and <c>:dir()</c> have the empty name.</summary>
+    public const string CustomStates = "custom";
+
     public IReadOnlyList<Invalidation> Get(FeatureKind kind, string name, bool pseudo)
     {
         Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>> map;
@@ -484,7 +487,17 @@ internal sealed class InvalidationMap
                 break;
             case SimpleKind.PseudoClass or SimpleKind.Lang or SimpleKind.Dir
                 when (s.Deps & (SelectorDependencies.FormState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState)) != 0:
-                _found.Add((FeatureKind.State, string.Empty, reach));
+                // Custom states are listed apart: a change of one is a change of its element alone.
+                if ((s.Deps & (SelectorDependencies.FormState | SelectorDependencies.LangOrDir)) != 0)
+                {
+                    _found.Add((FeatureKind.State, string.Empty, reach));
+                }
+
+                if ((s.Deps & SelectorDependencies.CustomState) != 0)
+                {
+                    _found.Add((FeatureKind.State, InvalidationMap.CustomStates, reach));
+                }
+
                 break;
         }
     }

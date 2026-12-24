@@ -77,6 +77,9 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   unset. Absolute units use the CSS reference pixel.
 - Math functions: `calc min max clamp round mod rem sin cos tan asin acos atan atan2 pow sqrt hypot log exp abs sign`.
   Parsing uses an explicit stack, so nesting never recurses; the expression is capped at 65,536 nodes.
+  - Sums and products are flattened (Values 4 §10.13), so each step of a long chain of them, nested or not, copies the operands
+    before it. All those copies together may take 262,144 operand slots; an expression that needs more is invalid. A product of
+    several hundred factors that do not fold to a number is past it; a sum of constants folds and is not.
   - Type checking follows Values 4 §10.1: sums need the same type; a percentage in a calculation is invalid where the
     property takes no percentage, even when it cancels (`sign(50%)`).
   - Simplification: constants fold; `min`/`max`/`clamp` of constants with the same unit fold, percentages included; a
@@ -182,6 +185,7 @@ Conditional 3 as of 20 October 2026; this file records what those texts leave op
   non-empty `{}` block; a `{}` block cannot be mixed with other tokens there; whatever follows the first top-level
   comma is the fallback and may be empty. Whether the first argument names a custom property is checked at
   substitution, which accepts only a `--name` identifier (Variables 1).
+- The parse-time checks read each token a few times however deep `var()`, `env()` and `attr()` hold each other.
 
 ## Media queries
 
@@ -221,7 +225,13 @@ working when the interaction state (focus, hover, `:target`, `:active`) is added
 ## `@supports`
 
 `SupportsCondition` parses `not`, `and`, `or`, parentheses, `(property: value)`, `selector(...)`, and
-`<general-enclosed>` (false). `DeclarationSupport.IsSupported(property, value)` is true when:
+`<general-enclosed>` (false). A condition may nest to any depth: parsing and evaluating it take time and memory in
+proportion to its length and never recurse. `SupportsCondition.Parse(string)` is bounded only by the input length and token
+limits of `CssParseOptions`. In a style sheet (`@supports`, `@import ... supports()`) the sheet's `MaxNestingDepth` (see
+`css-syntax.md`) applies first: blocks nested past it are never closed, so the rule has no body and does not apply, unless
+the limit is raised.
+
+`DeclarationSupport.IsSupported(property, value)` is true when:
 
 1. the property is a custom property with a name; or
 2. it is in the property table (aliases included) and the value is non-empty and syntactically acceptable (no bad

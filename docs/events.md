@@ -21,7 +21,7 @@ Not here: hit testing, the UI Events input state machine and default actions (th
 - `ListenerOptions.Signal` is a `CancellationToken`: canceled before add means not added, canceled later removes the listener. `ListenerToken.Remove()` removes one listener.
 - Event handlers (`SetEventHandler`) follow HTML 8.1.8.1: the first non-null value registers one listener at the end of the list, later values replace its callback where it stands, null removes it (a later set goes to the end).
 - Dispatch walks the entries present when it started and skips those removed since (the DOM clone and removed flag, without the copy). A `once` listener is removed before it is called.
-- A listener exception goes to `EventHostHooks.ReportException` (default: ignored) and dispatch continues. A trusted event whose type is `animationend`, `animationiteration`, `animationstart` or `transitionend` and found no listener is tried again under the `webkit` name (DOM 2.9 invoke).
+- A listener exception goes to `EventHostHooks.ReportException` (default: ignored) and dispatch continues. A trusted event whose type is `animationend`, `animationiteration`, `animationstart` or `transitionend` and found no listener on a target is tried there again under the `webkit` name (DOM 2.9 invoke). A `wheel` event is tried again as `mousewheel` in the same way, so with listeners for both only the `wheel` ones run. **Differs from the Standard:** DOM 2.9 does not list `mousewheel`; this follows Chrome 156, and, as Chrome does, also applies to `wheel` events made by script. A `mousewheel` listener has the same passive default as a `wheel` one, and `HasListeners` and `HasNonPassiveListeners` count the listeners such a retry would reach.
 
 ## 3. Dispatch and paths
 

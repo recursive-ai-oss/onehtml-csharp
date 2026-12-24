@@ -91,7 +91,7 @@ should observe `reporter.CancellationToken` in loops over the document.
 
 One long text can be the accessible name of every element on a page, and a result for each would repeat it. So where a built-in
 rule puts a name or page text (a title, a label, a heading, the visible text of a control) into a finding's `value` or
-message, a text of more than 1,024 UTF-16 code units is cut to its first 1,024, or 1,023 when the cut would fall inside a
+message, or quotes a name in a result's message (links or frames that share a name), a text of more than 1,024 UTF-16 code units is cut to its first 1,024, or 1,023 when the cut would fall inside a
 surrogate pair, followed by `…`. Native JSON, the axe-compatible export and SARIF all carry the finding as cut. The names in
 the accessibility tree are whole, rules decide on the whole text, and a finding's `value` that is an attribute as written is
 not cut.

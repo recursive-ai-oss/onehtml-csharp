@@ -435,7 +435,7 @@ internal sealed class IdenticalLinksSameContextRule : AriaRule
                 }
                 else
                 {
-                    reporter.NeedsReview(n.DomNode, "Links named \"" + list[0].Name.Value + "\" in the same context go to different resources; check that they serve the same purpose.", [new Finding("href", n.DomNode.GetAttribute("href"), "Where the link points.")]);
+                    reporter.NeedsReview(n.DomNode, "Links named \"" + TextSupport.Excerpt(list[0].Name.Value) + "\" in the same context go to different resources; check that they serve the same purpose.", [new Finding("href", n.DomNode.GetAttribute("href"), "Where the link points.")]);
                 }
             }
         }

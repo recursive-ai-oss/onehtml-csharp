@@ -594,6 +594,11 @@ internal sealed partial class TreeBuilder
     /// <summary>The "any other end tag" entry of "in body".</summary>
     private void AnyOtherEndTag(ref Tok t)
     {
+        if (DeepStackNames() is { } names && !names.InBodyWalkFinds(t.Name))
+        {
+            return;
+        }
+
         for (int i = _sp - 1; i >= 0; i--)
         {
             int node = _stack[i];

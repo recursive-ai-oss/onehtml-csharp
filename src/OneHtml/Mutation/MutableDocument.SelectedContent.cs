@@ -18,6 +18,10 @@ public sealed partial class MutableDocument
         public int Selected = -1;
         public int FirstEnabled = -1;
         public bool Valid;
+
+        // The select's enabled selectedcontent elements in tree order, good while ContentsVersion is current.
+        public List<int>? Contents;
+        public int ContentsVersion;
     }
 
     private bool _scEver;
@@ -25,6 +29,11 @@ public sealed partial class MutableDocument
     private int _scDefer;
     private HashSet<int>? _scPending;
     private Dictionary<ulong, ScCache>? _scCache;
+
+    // The elements in any remembered list, and a count of the times one of them, or a new enabled one, was linked or unlinked. Without the lists
+    // every option a parser appends would walk its whole select again.
+    private HashSet<int>? _scListed;
+    private int _scContentsVersion;
 
     private bool ScIs(int s, int name) => _kind[s] == (byte)NodeKind.Element && _ns[s] == (byte)ElementNamespace.Html && _name[s] == name;
 
@@ -222,24 +231,7 @@ public sealed partial class MutableDocument
         try
         {
             int option = ScSelected(select);
-            var stack = new Stack<int>();
-            var contents = new List<int>();
-            stack.Push(select);
-            while (stack.Count > 0)
-            {
-                int n = stack.Pop();
-                if (n != select && ScIs(n, N.Selectedcontent) && ScContentSelect(n) == select)
-                {
-                    contents.Add(n);
-                }
-
-                for (int c = _last[n]; c >= 0; c = _prev[c])
-                {
-                    stack.Push(c);
-                }
-            }
-
-            foreach (int content in contents)
+            foreach (int content in ScContentsOf(select))
             {
                 ScFill(content, option);
             }
@@ -303,6 +295,71 @@ public sealed partial class MutableDocument
         }
     }
 
+    private List<int> ScContentsOf(int select)
+    {
+        ScCache? cache = null;
+        _scCache?.TryGetValue(KeyOf(select), out cache);
+        if (cache?.Contents is { } known && cache.ContentsVersion == _scContentsVersion)
+        {
+            return known;
+        }
+
+        var stack = new Stack<int>();
+        var contents = new List<int>();
+        stack.Push(select);
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            if (n != select && ScIs(n, N.Selectedcontent) && ScContentSelect(n) == select)
+            {
+                contents.Add(n);
+                (_scListed ??= []).Add(n);
+            }
+
+            for (int c = _last[n]; c >= 0; c = _prev[c])
+            {
+                stack.Push(c);
+            }
+        }
+
+        if (cache is not null)
+        {
+            cache.Contents = contents;
+            cache.ContentsVersion = _scContentsVersion;
+        }
+
+        return contents;
+    }
+
+    // A selectedcontent element was linked or unlinked: the lists are stale when it is in one, or could now belong in one.
+    private void ScContentMoved(int n, bool linked)
+    {
+        if ((_scListed is not null && _scListed.Contains(n)) || (linked && ScContentSelect(n) >= 0))
+        {
+            _scContentsVersion++;
+        }
+    }
+
+    // The same for every one in a subtree that the steps below do not otherwise walk (the copies the update itself makes and drops).
+    private void ScContentsMoved(int root, bool linked)
+    {
+        var stack = new Stack<int>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            if (ScIs(n, N.Selectedcontent))
+            {
+                ScContentMoved(n, linked);
+            }
+
+            for (int c = _last[n]; c >= 0; c = _prev[c])
+            {
+                stack.Push(c);
+            }
+        }
+    }
+
     private void ScNote(int select)
     {
         ScInvalidate(select);
@@ -312,8 +369,14 @@ public sealed partial class MutableDocument
     // After `node` was linked into the tree.
     private void ScAfterInsert(int node)
     {
-        if (!_scEver || _scBusy > 0)
+        if (!_scEver)
         {
+            return;
+        }
+
+        if (_scBusy > 0)
+        {
+            ScContentsMoved(node, linked: true);
             return;
         }
 
@@ -337,6 +400,7 @@ public sealed partial class MutableDocument
                 }
                 else if (_name[n] == N.Selectedcontent)
                 {
+                    ScContentMoved(n, linked: true);
                     select = ScContentSelect(n);
                 }
                 else if (_name[n] == N.Select)
@@ -378,7 +442,7 @@ public sealed partial class MutableDocument
     }
 
     // An option that went in at the end of the select's options changes the selectedness only when it has the selected attribute or is the first enabled one;
-    // true when the cache says nothing changes (the common case while a parser appends options one by one).
+    // true when the cache has taken it in (the common case while a parser appends options one by one).
     private bool ScAppendedOption(int select, int option)
     {
         if (_scCache is null || !_scCache.TryGetValue(KeyOf(select), out ScCache? c) || !c.Valid || _first[option] >= 0)
@@ -396,7 +460,15 @@ public sealed partial class MutableDocument
 
         if (ScHasAttr(option, N.Selected))
         {
-            return false;
+            // The last option with the attribute is the selected one, and this one is last.
+            if (c.FirstEnabled < 0 && !ScIsDisabledOption(option))
+            {
+                c.FirstEnabled = option;
+            }
+
+            c.Selected = option;
+            ScUpdateSelect(select);
+            return true;
         }
 
         if (c.FirstEnabled < 0 && !ScIsDisabledOption(option))
@@ -415,7 +487,17 @@ public sealed partial class MutableDocument
     // After `node` was unlinked from `oldParent`.
     private void ScAfterRemove(int oldParent, int node)
     {
-        if (!_scEver || _scBusy > 0)
+        if (!_scEver)
+        {
+            return;
+        }
+
+        if (_scListed is not null)
+        {
+            ScContentsMoved(node, linked: false);
+        }
+
+        if (_scBusy > 0)
         {
             return;
         }

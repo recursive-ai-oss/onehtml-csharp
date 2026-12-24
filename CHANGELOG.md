@@ -30,7 +30,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Findings carry at most the first 1,024 characters of an accessible name or page text, followed by "…". One long name shared by many
+- Findings, and the messages that quote a name, carry at most its first 1,024 characters followed by "…", and so for page text. One long name shared by many
   elements was repeated in every result: 90 KB of input made 73 MB of JSON.
 - Generated locators no longer anchor on an id, test hook, `name`, `role` or `aria-label` value of more than 1,024 characters, and write
   elements with a tag name of more than 128 characters as `*:nth-child(n)`. Locators change only on pages with such values; saved ones
@@ -66,6 +66,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `CssParseOptions.MaxInputLength` (4,194,304 characters by default).
 - Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their
   search at the same place share the answer.
+- The incremental parser no longer takes time quadratic in the number of options of a select with a selectedcontent element (over 90 s to\n  under 4 s for 1 MB).
+- A run of end tags that match nothing, under thousands of open elements, no longer walks them all each time (13 s to 0.3 s for 1 MB).
 - The colour contrast rules no longer take time quadratic in the number of positioned boxes on a page.
 - Checking a page with many results deep in one tree no longer walks to the root once for each of them.
 - Generating locators for many elements deep in one tree no longer works out the same ancestors again for each of them.

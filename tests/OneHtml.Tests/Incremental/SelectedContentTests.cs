@@ -91,6 +91,56 @@ public class SelectedContentTests
         Assert.True(timer.Elapsed < TimeSpan.FromSeconds(20), timer.Elapsed.ToString());
     }
 
+    // Taking the node from its old place refills the selectedcontent; were that done at once, the reference child would be gone before the node
+    // is linked beside it, and the list of children would be left broken.
+    [Theory]
+    [InlineData("insertBefore", false)]
+    [InlineData("insertBefore", true)]
+    [InlineData("replaceChild", false)]
+    [InlineData("replaceChild", true)]
+    [InlineData("replaceChildren", false)]
+    [InlineData("textContent", false)]
+    public void Moving_an_option_into_selectedcontent_leaves_sound_children(string how, bool observed)
+    {
+        MutableDocument d = Parsed("<select><button><selectedcontent></button><option selected>a<b>b</b></option><option>c</select>");
+        if (observed)
+        {
+            new MutationObserver((_, _) => { }).Observe(d.Root, new MutationObserverInit { ChildList = true, Subtree = true });
+        }
+
+        MutableNode content = Find(d, "selectedcontent");
+        MutableNode option = Find(d, "option");
+        switch (how)
+        {
+            case "insertBefore":
+                content.InsertBefore(option, content.FirstChild);
+                break;
+            case "replaceChild":
+                content.ReplaceChild(option, content.FirstChild);
+                break;
+            case "replaceChildren":
+                content.ReplaceChildren([option, d.CreateElement("i")]);
+                break;
+            default:
+                content.SetTextContent("z");
+                break;
+        }
+
+        int children = 0;
+        for (MutableNode c = content.FirstChild; !c.IsNull && children < 100; c = c.NextSibling)
+        {
+            Assert.Equal(content, c.Parent);
+            children++;
+        }
+
+        Assert.True(children < 100);
+
+        // The update ran once, after the change: with the selected option gone, the next one is shown; setting text moves no option, so the text stays.
+        Assert.Equal(how == "textContent" ? "z" : "c", d.SerializeChildren(content));
+        content.SetInnerHtml(string.Empty);
+        Assert.Equal(string.Empty, d.SerializeChildren(content));
+    }
+
     [Fact]
     public void The_parser_fills_selectedcontent_with_the_selected_options_children()
     {

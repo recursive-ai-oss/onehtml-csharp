@@ -18,7 +18,8 @@ public sealed record ParseLimits
 
     /// <summary>
     /// Most attributes kept on a single tag, duplicates included. Default 1024. Checked as each attribute starts,
-    /// so a tag with a million attributes is rejected after the 1025th rather than after it is read.
+    /// so a tag with a million attributes is rejected after the 1025th rather than after it is read. An <c>html</c> or <c>body</c>
+    /// element that takes attributes from later tags of its name is held to the same number.
     /// </summary>
     public int MaxAttributesPerTag { get; init; } = 1024;
 

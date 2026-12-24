@@ -203,14 +203,22 @@ public sealed partial class MutableDocument
             MoPrecheck();
         }
 
-        bool observed = MoOn;
-        int previous = observed ? (reference >= 0 ? _prev[reference] : _last[parent]) : -1;
         List<int>? post = _hooks is not null ? [] : null;
-        MoRemoveNode(node, false);
-        LinkInserted(parent, node, ref reference, post);
-        if (observed)
+        ScBeginDefer();
+        try
         {
-            MoQueueChildList(parent, [node], null, previous, reference);
+            bool observed = MoOn;
+            int previous = observed ? (reference >= 0 ? _prev[reference] : _last[parent]) : -1;
+            MoRemoveNode(node, false);
+            LinkInserted(parent, node, ref reference, post);
+            if (observed)
+            {
+                MoQueueChildList(parent, [node], null, previous, reference);
+            }
+        }
+        finally
+        {
+            ScEndDefer();
         }
 
         if (post is not null)

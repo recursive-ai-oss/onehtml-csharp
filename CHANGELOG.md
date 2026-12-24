@@ -71,6 +71,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `CssParseOptions.MaxInputLength` (4,194,304 characters by default).
 - Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their
   search at the same place share the answer.
+- Repeated `<html>` and `<body>` start tags no longer copy all the element's attributes for each tag and count the copies against
+  `MaxTotalAttributes`. An element merged from several tags is now held to `MaxAttributesPerTag` (1,024), and a page that goes over it is
+  refused with `HtmlLimitExceededException` as one oversized tag is.
+- A script that moved an `option` or other node into a `selectedcontent` element (`InsertBefore`, `ReplaceChild`, `SetInnerHtml` and the like)
+  could leave a broken list of children, after which removing all of them never ended. The element is now refilled once, after the whole
+  change.
+- Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
+  results.
 - The incremental parser no longer takes time quadratic in the number of options of a select with a selectedcontent element (over 90 s to\n  under 4 s for 1 MB).
 - A run of end tags that match nothing, under thousands of open elements, no longer walks them all each time (13 s to 0.3 s for 1 MB).
 - The colour contrast rules no longer take time quadratic in the number of positioned boxes on a page.

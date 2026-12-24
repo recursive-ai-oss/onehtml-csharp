@@ -179,6 +179,9 @@ public sealed partial class AccessibilityTree
     /// <summary>True when a limit stopped some computation, so some names are incomplete; see the <see cref="AxDiagnosticKind.LimitExceeded"/> diagnostics.</summary>
     public bool LimitReached { get; internal set; }
 
+    // The characters of the names and descriptions the tree holds, or more: a patched tree counts the replaced ones too.
+    internal long NameLength { get; set; }
+
     /// <summary>
     /// Builds the tree. Roles, hidden status, <c>aria-owns</c> re-parenting, names, states, relations and focus are all
     /// computed here, in time linear in the document (name computations are bounded by <see cref="AccessibilityOptions.MaxNameWork"/>), or, for

@@ -19,8 +19,20 @@ All walks are loops over explicit stacks or cursors; nothing recurses on the dep
 5. **Per node:** name and description, states, relations, focus, ignored status.
 6. **Whole tree:** sequential focus order, position in set, required context and owned elements, diagnostics.
 
-Cost: linear in the document apart from name computation, which is bounded by `AccessibilityOptions.MaxNameWork` (node
-visits across all names, default 32 million) and `MaxNameLength` (65,536). `aria-owns` ancestor checks are bounded by
+Cost: linear in the document apart from name computation, which is bounded by `AccessibilityOptions.MaxNameWork`, by the
+total length of the names, and by `MaxNameLength` (65,536 characters for one name or description).
+
+- **Work** (`MaxNameWork`), over all names and descriptions of a tree: one unit each time a node is met or entered, and one for each 64
+  characters of text put together for a name. Not set, the limit is 4,194,304 (4 Mi), or 16 for each node of the document where that is
+  more, so that it grows with a large page; a value a caller sets is used exactly. Past it the remaining names are cut short or left empty.
+  The default is that low because many elements can be named from the same content (references to one element, elements named from
+  their contents inside each other): at 32 million units, the earlier default, a page under 1 MB took many seconds. The largest page of
+  a test set of 18,000 uses about a thirtieth of it.
+- **Total length:** the names and descriptions one tree holds may have 33,554,432 (32 Mi) UTF-16 units in all, a string that several
+  nodes share counted for each, since what is built from a tree (a reading view, an export) writes it out each time. A name or
+  description that would pass the total is left empty; a shorter one later may still fit. Names of text nodes are not counted.
+
+ `aria-owns` ancestor checks are bounded by
 `MaxOwnsWork` (16 million steps) and ID lists by `MaxIdReferences` (4,096 per attribute). When a limit is reached the
 result is partial for the nodes affected, `AccessibilityTree.LimitReached` is true and a `LimitExceeded` diagnostic is
 recorded. The cancellation token is observed every few hundred nodes.
@@ -92,7 +104,8 @@ random pages, reads in any order and from several threads, and after edits that 
 Reads are safe from any thread; a first read of a node takes the tree's lock, later reads take none.
 
 A build is eager when the document is smaller than the threshold, when `Facts` are given (generated nodes make the order of the tree depend on layout),
-and when the names could spend `MaxNameWork` (so that the limit falls on the same nodes). A lazy tree decides whether a CSS counter may have taken
+and when the names could reach a limit on name computation (estimated from above from what is named from its contents and what is
+referenced, so that a limit falls on the same nodes). A lazy tree decides whether a CSS counter may have taken
 part in a name when it is first patched, and then rebuilds if one may have.
 
 ## Shadow roots

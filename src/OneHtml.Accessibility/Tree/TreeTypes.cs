@@ -505,8 +505,28 @@ public sealed class AccessibilityOptions
     /// </summary>
     public string? BaseUrl { get; init; }
 
-    /// <summary>The most nodes all name computations together may visit; past it, names fall back to attributes only and a limit diagnostic is recorded. Default 32 million.</summary>
-    public int MaxNameWork { get; init; } = 32_000_000;
+    /// <summary>
+    /// The most work all name and description computations of one tree may do together: a unit for each node met or entered, and one for
+    /// each 64 characters of text put together. Past it the remaining names are cut short or left empty,
+    /// <see cref="AccessibilityTree.LimitReached"/> is true and a limit diagnostic is recorded. When not set, the limit is 4,194,304, or
+    /// 16 for each node of the document where that is more, and the property reads 4,194,304; a value that is set is used as it is.
+    /// </summary>
+    /// <remarks>
+    /// The names and descriptions a tree holds are also limited to 33,554,432 characters in all, a string that several nodes share counted
+    /// for each; one that would pass that is left empty and reported in the same way.
+    /// </remarks>
+    public int MaxNameWork
+    {
+        get => SetNameWork ?? DefaultNameWork;
+        init => SetNameWork = value;
+    }
+
+    private const int DefaultNameWork = 4_194_304;
+
+    // MaxNameWork as the caller set it; null when not set, so that the default may grow with the document.
+    private int? SetNameWork { get; init; }
+
+    internal long NameWorkLimit(int nodeCount) => SetNameWork ?? Math.Max(DefaultNameWork, 16L * nodeCount);
 
     /// <summary>The longest name or description kept, in UTF-16 units; longer text is cut. Default 65536.</summary>
     public int MaxNameLength { get; init; } = 65536;
@@ -534,7 +554,7 @@ public sealed class AccessibilityOptions
     /// they are read instead of all at once, so the first look at a huge page costs what is read and not the size of the page. Every read gives the
     /// same value as an eager build; the tree's structure, <see cref="AxNode.Id"/> numbers and focus order are always complete. Smaller documents,
     /// and builds with <see cref="Facts"/>, are built eagerly. 0 builds every document lazily and <see cref="int.MaxValue"/> none. Default 8192.
-    /// A document whose names could reach <see cref="MaxNameWork"/> is built eagerly, so that the limit falls on the same nodes.
+    /// A document whose names could reach a limit on name computation (see <see cref="MaxNameWork"/>) is built eagerly, so that the limit falls on the same nodes.
     /// </summary>
     public int LazyBuildThreshold { get; init; } = 8192;
 
@@ -552,7 +572,7 @@ public sealed class AccessibilityOptions
     {
         LazyBuildThreshold = LazyBuildThreshold,
         BaseUrl = BaseUrl,
-        MaxNameWork = MaxNameWork,
+        SetNameWork = SetNameWork,
         MaxNameLength = MaxNameLength,
         MaxIdReferences = MaxIdReferences,
         MaxOwnsWork = MaxOwnsWork,

@@ -37,20 +37,105 @@ internal sealed partial class TreeBuilder
             return false;
         }
 
-        // Names are bounded by one shared budget; a build that could spend it must run in node order to spend it on the same nodes. A name from
-        // contents visits the element's subtree, so the sum of the depths bounds what the names can cost.
+        return !NamesCouldReachALimit();
+    }
+
+    // Names are bounded by budgets shared over the tree; a build that could spend one must run in node order to spend it on the
+    // same nodes. An estimate from above: each text is read once for every element over it that is named from its contents, and
+    // each referenced element once for every reference to it.
+    private bool NamesCouldReachALimit()
+    {
         IReadOnlyList<AxNode> nodes = _tree.Nodes;
-        var depth = new int[nodes.Count];
-        long sum = 0;
-        for (int i = 1; i < nodes.Count; i++)
+        var readers = new int[nodes.Count];
+        long workLimit = _opt.NameWorkLimit(_doc.NodeCount);
+        long work = nodes.Count * 8L;
+        long text = 0;
+        int cap = _opt.MaxNameLength;
+        Dictionary<int, (long Nodes, long Text)>? referenced = null;
+        for (int i = 1; i < nodes.Count && work < workLimit && text < NameComputer.MaxTotalLength; i++)
         {
-            AxNode? p = nodes[i].Parent;
-            int d = p is null ? 0 : depth[p.IdRaw] + 1;
-            depth[i] = d;
-            sum += d;
+            AxNode n = nodes[i];
+            int above = n.Parent is { } p ? readers[p.IdRaw] : 0;
+            readers[i] = above;
+            if (n.Kind == AxNodeKind.Text)
+            {
+                int length = n.DomNode.Data.Length;
+                work += above * (2L + (length / 64));
+                text += above * (long)Math.Min(length, cap);
+                continue;
+            }
+
+            if (n.Kind != AxNodeKind.Element)
+            {
+                continue;
+            }
+
+            Node el = n.DomNode;
+            if (ReadsContents(el))
+            {
+                readers[i] = above + 1;
+            }
+
+            work += 2L * readers[i];
+            foreach (Attr a in el.Attributes)
+            {
+                if (a.LocalName is "aria-label" or "aria-description" or "title" or "alt" or "value" or "placeholder")
+                {
+                    int length = a.Value.Length;
+                    work += length / 64;
+                    text += Math.Min(length, cap);
+                }
+                else if (a.LocalName is "aria-labelledby" or "aria-describedby")
+                {
+                    string ids = a.Value.ToString();
+                    int pos = 0;
+                    int count = 0;
+                    while (work < workLimit && count++ < _opt.MaxIdReferences && OwnsMap.NextToken(ids, ref pos, out string id))
+                    {
+                        Node target = el.GetReferencedElement(id);
+                        if (target.IsNull)
+                        {
+                            continue;
+                        }
+
+                        referenced ??= [];
+                        if (!referenced.TryGetValue(target.Index, out (long Nodes, long Text) size))
+                        {
+                            referenced[target.Index] = size = SizeOf(target, workLimit);
+                        }
+
+                        work += (2 * size.Nodes) + (size.Text / 64);
+                        text += Math.Min(size.Text, cap);
+                    }
+                }
+            }
         }
 
-        return sum * 4 + (long)nodes.Count * 8 < _opt.MaxNameWork;
+        return work >= workLimit || text >= NameComputer.MaxTotalLength;
+    }
+
+    // True when a name may be put together from what the element holds.
+    private bool ReadsContents(Node el)
+    {
+        NodeRole r = _roles[el];
+        return r.Role is { NameFromContents: true } || r.ExplicitRole is { NameFromContents: true } || r.ImplicitRole is { NameFromContents: true }
+            || (el.Namespace == ElementNamespace.Html && el.LocalName is "summary" or "dt" or "label");
+    }
+
+    private static (long Nodes, long Text) SizeOf(Node root, long most)
+    {
+        long count = 1;
+        long length = 0;
+        for (Node d = root.NextInDocumentOrder(root); !d.IsNull && count < most; d = d.NextInDocumentOrder(root))
+        {
+            count++;
+            if (d.Kind == NodeKind.Text)
+            {
+                length += d.Data.Length;
+            }
+        }
+
+        return (count, length);
     }
 
     private AccessibilityTree FinishLazy()
@@ -970,7 +1055,7 @@ internal sealed partial class TreeBuilder
         if (_names.LimitReached)
         {
             _tree.LimitReached = true;
-            list.Add(new AxDiagnostic(AxDiagnosticKind.LimitExceeded, _doc.Root, null, null, "The name computation work limit was reached; some names are incomplete."));
+            list.Add(new AxDiagnostic(AxDiagnosticKind.LimitExceeded, _doc.Root, null, null, "A limit on name computation was reached; some names are incomplete."));
         }
 
         return list;

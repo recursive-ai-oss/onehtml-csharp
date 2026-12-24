@@ -218,6 +218,11 @@ internal sealed class NameComputer
     private LabelIndex? _labels;
     private readonly Func<Node, IReadOnlyList<Node>>? _labelsOf;
     private long _work;
+    private readonly long _workLimit;
+
+    // The most characters the names and descriptions of one tree may hold together. Nested elements and many references to one
+    // element give names that grow with the square of the page.
+    internal const long MaxTotalLength = 32 << 20;
     private int _topIndex = -1;
 
     private readonly StringBuilder _sb = new();
@@ -256,7 +261,14 @@ internal sealed class NameComputer
         _options = options;
         _counters = counters;
         _ct = ct;
+        _workLimit = options.NameWorkLimit(doc.NodeCount);
     }
+
+    /// <summary>False for names that are only looked at, not held by the tree: they do not count towards <see cref="MaxTotalLength"/>.</summary>
+    public bool HoldsNames { get; init; } = true;
+
+    /// <summary>The characters of the names and descriptions held so far.</summary>
+    public long TotalLength { get; set; }
 
     /// <summary>True once the work limit stopped a computation.</summary>
     public bool LimitReached { get; private set; }
@@ -269,12 +281,32 @@ internal sealed class NameComputer
 
     /// <summary>The accessible name of an element (AccName 1.2 section 4.3.2 with the element as the root of the computation).</summary>
     public AxText ComputeName(Node element) =>
-        Run(new Frame { Node = element, Top = true, Stage = Stage.Start });
+        Keep(Run(new Frame { Node = element, Top = true, Stage = Stage.Start }));
 
     /// <summary>The accessible description (AccName 1.2 section 4.3.3 as HTML-AAM and Core-AAM apply it).</summary>
     /// <param name="element">The element.</param>
     /// <param name="nameSource">Where the element's name came from; a <c>title</c> already used there is not the description.</param>
-    public AxText ComputeDescription(Node element, AxTextSource nameSource)
+    public AxText ComputeDescription(Node element, AxTextSource nameSource) => Keep(Describe(element, nameSource));
+
+    // A name or description that would take the tree past its total is left empty; a shorter one after it may still fit.
+    private AxText Keep(AxText text)
+    {
+        if (!HoldsNames || text.Value.Length == 0)
+        {
+            return text;
+        }
+
+        if (TotalLength + text.Value.Length > MaxTotalLength)
+        {
+            LimitReached = true;
+            return AxText.Empty;
+        }
+
+        TotalLength += text.Value.Length;
+        return text;
+    }
+
+    private AxText Describe(Node element, AxTextSource nameSource)
     {
         List<Node> refs = ResolveRefs(element, "aria-describedby");
         if (refs.Count > 0)
@@ -371,6 +403,7 @@ internal sealed class NameComputer
             Step(_stack[^1]);
         }
 
+        _work += _sb.Length / 64;
         string? text = CollapseBuilder();
         _sb.Clear();
         if (text is null)
@@ -676,7 +709,7 @@ internal sealed class NameComputer
     private void DoStart(Frame f)
     {
         Node n = f.Node;
-        if (++_work > _options.MaxNameWork)
+        if (++_work > _workLimit)
         {
             LimitReached = true;
             Fail(f);
@@ -1314,7 +1347,7 @@ internal sealed class NameComputer
     /// <summary>Handles one child of a contents traversal; true when a frame was pushed for it.</summary>
     private bool VisitChild(Frame f, Node c)
     {
-        if (++_work > _options.MaxNameWork)
+        if (++_work > _workLimit)
         {
             LimitReached = true;
             return false;

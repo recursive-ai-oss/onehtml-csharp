@@ -645,7 +645,7 @@ internal sealed partial class TreeBuilder
         NameComputer? probe = null;
         RoleMap roles = RoleComputer.Reprocess(seedRoles, doc, formState, elements, n =>
         {
-            probe ??= new NameComputer(doc, restyle.Styles, hidden, seedRoles, owns, old.Options, new CounterResolver(doc, restyle.Styles, hidden), ct, c => PatchLabels(doc, refs, c));
+            probe ??= new NameComputer(doc, restyle.Styles, hidden, seedRoles, owns, old.Options, new CounterResolver(doc, restyle.Styles, hidden), ct, c => PatchLabels(doc, refs, c)) { HoldsNames = false };
             return !probe.ComputeName(n).IsEmpty;
         }, ct);
 
@@ -671,7 +671,8 @@ internal sealed partial class TreeBuilder
             _patching = true,
         };
         b._counters = new CounterResolver(doc, restyle.Styles, hidden);
-        b._names = new NameComputer(doc, restyle.Styles, hidden, roles, owns, old.Options, b._counters, ct, c => PatchLabels(doc, refs, c));
+        // The names that are replaced stay counted, so a patch reaches the total no later than a whole build, and then one is made.
+        b._names = new NameComputer(doc, restyle.Styles, hidden, roles, owns, old.Options, b._counters, ct, c => PatchLabels(doc, refs, c)) { TotalLength = old.NameLength };
 
         var res = new PatchResult { Old = old, New = tree, OldToNew = oldToNew, NewToOld = newToOld };
         AxNode root0 = new(tree, 0, AxNodeKind.Document, doc.Root) { LazyChildren = true };
@@ -776,6 +777,8 @@ internal sealed partial class TreeBuilder
             declined = "a name used counters or reached its work limit";
             return null;
         }
+
+        tree.NameLength = b._names.TotalLength;
 
         // What reads the neighbours is worked out once every node that is read again is in place.
         foreach ((AxNode? _, AxNode a) in created)

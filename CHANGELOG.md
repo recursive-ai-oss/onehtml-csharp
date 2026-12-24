@@ -38,6 +38,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Generating locators for many elements deep in one tree no longer works out the same ancestors again for each of them.
 - Checking a page with many results deep in one tree no longer walks to the root once for each of them.
 - The colour contrast rules no longer take time quadratic in the number of positioned boxes on a page.
+- Reading a long computed value (a list of hundreds of backgrounds or animations, a long `calc()`) from every element that shares a style
+  writes it out once, not once per element.
 
 ## [1.14.0] - 2026-12-24
 

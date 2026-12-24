@@ -585,6 +585,10 @@ internal sealed partial class TreeBuilder
         _sp++;
         _a.Flags[node] |= F.InStack;
         CountChange(node, 1);
+        if (_stackNames is not null)
+        {
+            IndexPushed(_sp - 1);
+        }
     }
 
     private int Pop()
@@ -593,6 +597,7 @@ internal sealed partial class TreeBuilder
         int node = _stack[_sp];
         _a.Flags[node] &= unchecked((ushort)~F.InStack);
         CountChange(node, -1);
+        _stackNames?.Pop(_a.Ns[node], _a.Name[node], _names.NameOf(_a.Name[node]), IsSpecialNode(node));
         if (node == _lastTt)
         {
             _lastTt = _ttPrev[_sp];
@@ -630,6 +635,7 @@ internal sealed partial class TreeBuilder
         Array.Copy(_stack, index + 1, _stack, index, _sp - index - 1);
         Array.Copy(_ttPrev, index + 1, _ttPrev, index, _sp - index - 1);
         _sp--;
+        _stackNames = null;
     }
 
     private void InsertStackAt(int index, int node)
@@ -652,6 +658,7 @@ internal sealed partial class TreeBuilder
         _sp++;
         _a.Flags[node] |= F.InStack;
         CountChange(node, 1);
+        _stackNames = null;
     }
 
     private int StackIndexOf(int node)

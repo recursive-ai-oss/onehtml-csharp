@@ -720,7 +720,13 @@ RecursiveAI.OneHtml.Mutation.MutableDocument cssomDoc = RecursiveAI.OneHtml.Muta
 RecursiveAI.OneHtml.Mutation.DocumentCommit cssomFirst = cssomDoc.Commit();
 RecursiveAI.OneHtml.Css.DocumentStyles cssomBefore = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomFirst.Snapshot.Document, null, cssomDoc.CreateStyleSourceOptions(cssomFirst.Snapshot));
 RecursiveAI.OneHtml.Mutation.MutableNode cssomStyle = cssomDoc.Root.QuerySelector("#s");
-cssomStyle.OwnSheet = RecursiveAI.OneHtml.Css.ElementSheet.FromText("p{color:green}");
+cssomStyle.OwnSheet = RecursiveAI.OneHtml.Css.ElementSheet.FromSheet(
+    Stylesheet.Parse("p{color:red}").InsertRule("p{color:green}", 1).InsertRule("a{}", 0).ReplaceRule("b{}", 0).DeleteRule(0));
+if (RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("@media print{}").InsertRule("a{}", 0, [0]).DeleteRule(0, [0]).Text != "@media print{}"
+    || Stylesheet.Parse("a{}").CountRules() != 1)
+{
+    throw new InvalidOperationException("insertRule");
+}
 RecursiveAI.OneHtml.Mutation.DocumentCommit cssomCommit = cssomDoc.Commit();
 RecursiveAI.OneHtml.Css.RestyleResult cssomRestyle = cssomBefore.Restyle(cssomCommit);
 bool cssomSheetOk = cssomStyle.TextContent == "p{color:red}" && cssomRestyle.Styles.GetStyle(cssomCommit.Snapshot.Document.GetElementById("a")).GetComputedValue("color") == "rgb(0, 128, 0)";

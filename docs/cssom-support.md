@@ -21,8 +21,47 @@ CSSOM 6.1: the sheet of a `style` or `link` element is an object the cascade rea
   restyles without a full recompute), and the result equals `DocumentStyles.Create` with `MutableDocument.CreateStyleSourceOptions`.
 - `StyleSourceOptions.ElementSheets` (node to `ElementSheet`) is the same thing for callers that build styles over an immutable `Document`.
   `CreateStyleSourceOptions` fills it from the document's state at the snapshot's version, so older snapshots keep the sheets they had.
-- The sheet is held as text or bytes and parsed when styles are gathered, like a `style` element's text; a host that edits rules
-  keeps its own rule list and sets the serialized text. A sheet set on an element that is removed and inserted again stays with it.
+- A sheet held as text or bytes is parsed when styles are gathered, like a `style` element's text. A host whose script edits rules holds a
+  parsed `Stylesheet` instead and sets `ElementSheet.FromSheet(sheet)` (see below), which parses nothing. A sheet set on an element that is
+  removed and inserted again stays with it.
+
+### `insertRule` and `deleteRule`
+
+`Stylesheet.InsertRule(rule, index, groups)`, `DeleteRule(index, groups)` and `ReplaceRule(rule, index, groups)` return a new sheet; the old
+one does not change. Only the text of the new rule is parsed. `ConstructedStyleSheet` has the same three.
+
+**What a host calls.** Parse the element's text once, keep the `Stylesheet`, and for each call of script replace it with the result and set
+`element.OwnSheet = ElementSheet.FromSheet(sheet)` before the next commit; a `link` resolver can answer `StylesheetResource.FromSheet(sheet)`.
+For an adopted sheet, call the method on the `ConstructedStyleSheet` and put the result where the old one was. Give the same instance wherever
+the same rules apply, so that they are kept once.
+
+**Indexes and groups.** The rules of a list are its qualified rules and at-rules, `@charset` excepted. A rule whose selector is invalid and an
+unknown at-rule that were in the parsed text count too, so a host whose rule list leaves them out maps its index. `groups` leads into
+`@media`, `@supports`, `@layer` and `@container` blocks: the index of the rule in each list on the way. `CountRules(groups)` gives the length.
+
+**Refusals** are `DomException`s with the CSSOM names. `SyntaxError`: not exactly one rule; a selector the library cannot parse; an at-rule
+other than `@media`, `@supports`, `@layer`, `@container`, `@scope`, `@font-face`, `@keyframes`, `@-webkit-keyframes`, `@page`, `@property`,
+`@counter-style`, `@font-feature-values`, `@font-palette-values`, `@starting-style`, `@position-try`, `@view-transition`, `@import` and
+`@namespace`; one of those without the block it needs; in a constructed sheet, `@import`. `HierarchyRequestError`: `@import` after anything
+but `@import` and `@layer` statements, `@namespace` after anything but those and `@namespace`, any other rule but a `@layer` statement before
+an `@import` or `@namespace`, and `@import` or `@namespace` inside a rule. `InvalidStateError`: `@namespace` added to or removed from a list
+with other rules. `IndexSizeError`: the index. Declaration blocks of the new rule are not checked: invalid declarations are dropped by the
+cascade, as for parsed text.
+
+**The text.** An inserted rule is put in, followed by a line feed, right before the rule that had its index (at the end of the list: after
+everything in it). Comments and space around the rule in the argument are left out, and what was left open is closed. A removed rule takes
+the white space after it. The sheet's tree equals a parse of its text. A parsed sheet whose text ends inside something (an open block,
+string or comment, a statement without `;`, discarded source) is first ended or cut there, so that a rule after it stays a rule of its own;
+the same holds for the last construct of a grouping rule that rules are inserted into. A sheet that already nests past
+`CssParseOptions.MaxNestingDepth` takes no change (`CssLimitExceededException`), and neither does one that would.
+
+**Cost.** A call parses the new rule and copies a path of a balanced tree of the list's rules: it does not grow with the sheet, except that
+
+- the first change of a parsed sheet, and the first change inside each of its grouping rules, list the rules there (linear, once);
+- reading `Tree`, `Rules` or `Text` of a changed sheet, which the next restyle does, puts the tree together by copying the parses it is made
+  of (linear, without tokenizing);
+- the restyle itself gathers and compares the sheet's rules (linear) and matches only the changed rule;
+- `@namespace` checks and selector parsing look at the leading `@import`, `@namespace` and `@layer` statements.
 
 ## 2. Selector text
 

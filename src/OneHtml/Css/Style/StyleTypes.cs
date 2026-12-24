@@ -28,9 +28,27 @@ public enum StyleOrigin : byte
 /// <returns>True to keep the declaration; false to drop it.</returns>
 public delegate bool DeclarationValidator(string property, TokenRange value, StyleOrigin origin);
 
-/// <summary>The bytes or text of a style sheet the caller fetched.</summary>
+/// <summary>The bytes or text of a style sheet the caller fetched, or a sheet the caller already has parsed.</summary>
 public sealed class StylesheetResource
 {
+    private readonly string? _text;
+
+    private StylesheetResource(Stylesheet sheet) => Sheet = sheet;
+
+    /// <summary>
+    /// A sheet that is already parsed, for example one made by <see cref="Stylesheet.InsertRule"/>: the cascade uses it as it is and parses
+    /// nothing. Give the same instance wherever the same rules apply, so that they are kept once. The sheet's limits are checked against
+    /// <see cref="StyleSourceOptions.ParseOptions"/>.
+    /// </summary>
+    /// <param name="sheet">The sheet. Its <see cref="Stylesheet.Location"/> is not used: relative references resolve as for text in the same place.</param>
+    public static StylesheetResource FromSheet(Stylesheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        return new StylesheetResource(sheet);
+    }
+
+    /// <summary>The parsed sheet, or null when the resource is bytes or text.</summary>
+    public Stylesheet? Sheet { get; }
     /// <summary>A sheet as bytes. The encoding is decided by the CSS Syntax rules: the label, an <c>@charset</c>, then UTF-8.</summary>
     /// <param name="bytes">The bytes.</param>
     /// <param name="protocolEncodingLabel">The <c>charset</c> of the transport's <c>Content-Type</c>, if any.</param>
@@ -46,14 +64,14 @@ public sealed class StylesheetResource
     public StylesheetResource(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        Text = text;
+        _text = text;
     }
 
     /// <summary>The bytes, or null when the resource is text.</summary>
     public byte[]? Bytes { get; }
 
-    /// <summary>The text, or null when the resource is bytes.</summary>
-    public string? Text { get; }
+    /// <summary>The text, or null when the resource is bytes. Reading it on a resource made by <see cref="FromSheet"/> builds the sheet's text.</summary>
+    public string? Text => _text ?? Sheet?.Text;
 
     /// <summary>The transport's encoding label, or null.</summary>
     public string? ProtocolEncodingLabel { get; }

@@ -21,6 +21,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A change of the style sheets costs what the changed sheets cost. A restyle or a change of the context that leaves a sheet
   in place takes over its flattened rules and their index entries instead of building them again, so inserting, removing
   or replacing a few sheets on a page with many is several times faster and allocates a fraction of what it did.
+- A restyle after a style sheet change no longer cascades elements that the new or removed rules leave as they were, such as
+  rules that repeat `*{box-sizing:border-box}`; finding what a large sheet reaches is many times faster, and elements below a
+  changed one only inherit again instead of being matched.
 - A `MutableDocument` ends `FormStateKind.Modal` and `PopoverOpen` when the element or an ancestor is removed, as it does `Fullscreen`; before,
   they stayed and applied again when the element was put back. `MoveBefore` keeps them.
 

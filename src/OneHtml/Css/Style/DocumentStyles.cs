@@ -1679,7 +1679,10 @@ public sealed partial class DocumentStyles
         }
 
         view._match.TreeMap = newRulesMap;
-        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld);
+        // After a gather, too, an element that is not listed only inherits something new: no changed rule reaches it, or what it reaches says what
+        // its style holds already. Trees of shadow roots and container queries read more than the rules, and are matched again.
+        bool reinherit = !roots && !engine.Db.HasContainerRules && !_engine.Db.HasContainerRules && !engine.Db.HasScopedKeyframes;
+        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit);
         var changed = new List<int>(view._overlay!.Keys);
         changed.Sort();
         List<int> pseudoList = [];
@@ -2653,13 +2656,16 @@ public sealed partial class DocumentStyles
     {
         var oldIndex = new RuleIndex(_engine.Db.Quirks);
         var newIndex = new RuleIndex(newDb.Quirks);
-        AddRules(oldIndex, changes.Removed, pseudo);
-        AddRules(newIndex, changes.Added, pseudo);
+        AddRules(oldIndex, changes.Removed, pseudo, _doc);
+        AddRules(newIndex, changes.Added, pseudo, view._doc);
         if (oldIndex.Count == 0 && newIndex.Count == 0)
         {
             return;
         }
 
+        // An element that a changed rule matches is left alone when its style would come out as it is (see NeutralRules). Generated boxes
+        // have no key to compare with: they are reported whenever a changed rule reaches them.
+        NeutralRules? neutral = pseudo ? null : new NeutralRules(_engine.Db, newDb, changes.Removed, _doc.Shadow.HasRoots || view._doc.Shadow.HasRoots);
         var cand = new List<List<RuleSel>>();
         var m = new List<RuleSel>();
         int count = 0;
@@ -2671,32 +2677,53 @@ public sealed partial class DocumentStyles
             }
 
             int oi = OldIndex(newToOld, e.Index);
-            if (oi < 0)
+            if (oi < 0 || affected.Contains(e.Index))
             {
                 continue;
             }
 
-            StyleEngine.MatchSet(_doc.GetNode(oi), oldIndex, _match, cand, m, pseudo);
-            if (m.Count > 0)
+            Node was = _doc.GetNode(oi);
+            StyleEngine.MatchSet(was, oldIndex, _match, cand, m, pseudo);
+            if (m.Count > 0 && (neutral is null || !neutral.Removed(m, was, _match)))
             {
                 affected.Add(e.Index);
                 continue;
             }
 
             StyleEngine.MatchSet(e, newIndex, view._match, cand, m, pseudo);
-            if (m.Count > 0)
+            if (m.Count > 0 && (neutral is null || !neutral.Added(m, StyleOf(oi), e, InTopLayer(view._match, e.Index))))
             {
                 affected.Add(e.Index);
             }
         }
 
-        static void AddRules(RuleIndex index, List<StyleRule> rules, bool pseudo)
+        // A selector that needs a name on an ancestor, when no element of the document has that name, can match nothing here: it is left out,
+        // so that a large sheet for parts the page does not show is not tried on every element.
+        static void AddRules(RuleIndex index, List<StyleRule> rules, bool pseudo, Document doc)
         {
+            HashSet<uint>? missing = null;
+            if (rules.Count >= NameFilterRules && !doc.IsLive)
+            {
+                var required = new HashSet<uint>();
+                foreach (StyleRule r in rules)
+                {
+                    for (int s = 0; s < r.Selectors!.Count; s++)
+                    {
+                        if (r.Selectors.HasPseudoElement(s) == pseudo)
+                        {
+                            required.UnionWith(r.Selectors.Items[s].AncestorNames);
+                        }
+                    }
+                }
+
+                missing = AncestorFilter.Missing(doc, required);
+            }
+
             foreach (StyleRule r in rules)
             {
                 for (int s = 0; s < r.Selectors!.Count; s++)
                 {
-                    if (r.Selectors.HasPseudoElement(s) == pseudo)
+                    if (r.Selectors.HasPseudoElement(s) == pseudo && (missing is null || !missing.Overlaps(r.Selectors.Items[s].AncestorNames)))
                     {
                         index.Add(new RuleSel(r, s, r.Selectors.GetSpecificity(s)), r.Selectors.GetKey(s));
                     }
@@ -2705,13 +2732,20 @@ public sealed partial class DocumentStyles
         }
     }
 
+    // Below this many rules, collecting the names of the document costs more than trying the rules.
+    private const int NameFilterRules = 64;
+
+    // Whether the element is in the top layer as fullscreen content, which changes what `display: contents` computes to.
+    private static bool InTopLayer(SelectorMatchOptions options, int index) =>
+        options.State?.FormState is { HasFullscreen: true } form && FormStateOverrides.FullscreenOf(form.Get(index));
+
     // ---- recompute the affected set and what inheritance carries below it ----
 
     // With inheritOnlyFrom (the document before the change), `affected` holds every element whose matching rules or own declarations may differ,
     // and the rules are the ones the old styles were built from: the others reached below them only inherit something new, and are not matched again (see Reparent).
     // It returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none was found.
     // An element is looked at when its custom properties or its parent's style object are new, so a restyle that replaces no parent pays nothing.
-    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null)
+    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false)
     {
         if (affected.Count == 0)
         {
@@ -2734,7 +2768,8 @@ public sealed partial class DocumentStyles
         HashSet<int>? restyled = inheritOnly && db.HasContainerRules ? [] : null;
 
         // HTML 15.3.1: a link takes its colour from an attribute of the body element, which is not one of its own.
-        bool linkHints = inheritOnly && (PresentationalHints.BodyColorsLinks(_doc) || PresentationalHints.BodyColorsLinks(inheritOnlyFrom!));
+        bool linkHints = (inheritOnly && (PresentationalHints.BodyColorsLinks(_doc) || PresentationalHints.BodyColorsLinks(inheritOnlyFrom!)))
+            || (reinherit && PresentationalHints.BodyColorsLinks(_doc));
         ulong[]? customOnly = null;
 
         // The replaced elements whose new style passes down to a child what the old one did, apart from custom properties.
@@ -2752,7 +2787,7 @@ public sealed partial class DocumentStyles
             ComputedStyle? parent = p >= 0 && a.Kind[p] == (byte)NodeKind.Element ? StyleOf(p) : null;
             ComputedStyle? fresh = null;
             ComputedStyle? old = null;
-            if (inheritOnly && parent is not null && !affected.Contains(idx) && (restyled is null || !restyled.Contains(p))
+            if ((inheritOnly || reinherit) && parent is not null && !affected.Contains(idx) && (restyled is null || !restyled.Contains(p))
                 && !(linkHints && a.Kind[idx] == (byte)NodeKind.Element && new Node(_doc, idx).LocalName is "a" or "area"))
             {
                 old = _fallback!.StyleOf(idx);

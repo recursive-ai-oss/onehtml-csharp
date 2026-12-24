@@ -10,6 +10,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   nothing summed them. The sum is now bounded, at 4,194,304 characters or four times the length of the document's sheets when that
   is larger; nested rules past it are left out with a `LimitExceeded` diagnostic. A nested
   selector of many `&` also stops being built once it is too long.
+- Deeply nested selectors could overflow the stack, which ends the process. Matching a selector thousands of compounds deep, which a
+  few kilobytes of nested style rules make, on a thread with little stack now throws `InsufficientExecutionStackException`; parsing a
+  selector nested past the stack, under a raised `MaxNesting`, throws `SelectorLimitExceededException`.
 
 ### Added
 

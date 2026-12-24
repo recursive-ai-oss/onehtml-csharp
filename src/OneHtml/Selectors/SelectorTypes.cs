@@ -160,10 +160,16 @@ public sealed class SelectorLimits
     /// <summary>The longest selector text. Default 65,536.</summary>
     public int MaxLength { get; init; } = 1 << 16;
 
-    /// <summary>How deeply <c>:is()</c>, <c>:not()</c>, <c>:has()</c> and the like nest. Default 16.</summary>
+    /// <summary>
+    /// How deeply <c>:is()</c>, <c>:not()</c>, <c>:has()</c> and the like nest. Default 16. Raised past what the thread's stack holds,
+    /// parsing still ends in <see cref="SelectorLimitExceededException"/>.
+    /// </summary>
     public int MaxNesting { get; init; } = 16;
 
-    /// <summary>Compound selectors in one complex selector. Default 128.</summary>
+    /// <summary>
+    /// Compound selectors in one complex selector. Default 128. Matching a selector that is thousands of compounds deep, its nested
+    /// arguments included, on a thread with little stack throws <see cref="System.InsufficientExecutionStackException"/>.
+    /// </summary>
     public int MaxCompounds { get; init; } = 128;
 
     /// <summary>Complex selectors in the whole parse, nested ones included. Default 4,096.</summary>

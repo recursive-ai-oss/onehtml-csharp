@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using RecursiveAI.OneHtml.Css;
 
 namespace RecursiveAI.OneHtml.Selectors;
 
 /// <summary>
 /// Selectors Level 4 parser over CSS component values. Nesting of functional pseudo-classes is bounded by
-/// <see cref="SelectorLimits.MaxNesting"/> (checked before descending), so the call depth never follows the input.
+/// <see cref="SelectorLimits.MaxNesting"/> (checked before descending). A caller can raise that, so deep nesting also looks at the stack.
 /// </summary>
 internal static class SelectorParser
 {
@@ -163,9 +164,13 @@ internal static class SelectorParser
 
     // ---- lists and complex selectors ----
 
+    // Twice the default MaxNesting: the levels parsed before the stack is looked at.
+    private const int UncheckedNesting = 32;
+
     private static SelectorList? ParseList(State st, ComponentValue[] v, int s, int e, ListKind kind, int depth, bool insideHas, bool allowPseudoElement)
     {
-        if (depth > st.Limits.MaxNesting)
+        // A raised MaxNesting can allow more levels than the thread's stack holds; that ends as the same limit.
+        if (depth > st.Limits.MaxNesting || (depth > UncheckedNesting && !RuntimeHelpers.TryEnsureSufficientExecutionStack()))
         {
             throw new SelectorLimitExceededException(nameof(SelectorLimits.MaxNesting));
         }

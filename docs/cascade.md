@@ -790,6 +790,15 @@ inside a nested `@media` and the like) counts the parent's text once. The rule t
 rule after it in the order the sheets apply, is left out together with the rules inside it; rules that are not nested still apply.
 `DocumentStyles.Diagnostics` then holds one `LimitExceeded` entry naming `MaxNestedSelectorLength`.
 
+### Limiting the time
+
+The limits bound memory and the worst shapes, not time: the cascade costs elements times the rules that match them, as in a
+browser, and a page or sheet built for it can take minutes. A caller who serves unknown input gives the work a deadline:
+`DocumentStyles.Create(document, context, options, cancellationToken)` and then `ComputeAll(cancellationToken)` on the
+result, with a `CancellationTokenSource` that cancels after the time allowed. Both throw `OperationCanceledException`,
+usually within 100 ms of the cancellation, also in the middle of one element. After `ComputeAll` returns, `GetStyle` only
+reads what it computed. A `DocumentStyles` whose `ComputeAll` was cancelled stays usable.
+
 ## Container queries
 
 There is no layout, so the caller measures the containers and hands the sizes in (CSS Conditional 5 section 5, CSS Containment 3).

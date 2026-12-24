@@ -266,6 +266,11 @@ internal static class SelectorMatcher
         AncestorFilter? ancestors = null;
         for (int i = 0; i < candidates.Count; i++)
         {
+            if ((i & 63) == 0)
+            {
+                CallerStop.Token.ThrowIfCancellationRequested();
+            }
+
             Css.RuleSel rs = candidates[i];
             if (skipDynamic && rs.Rule.Dynamic)
             {
@@ -602,8 +607,14 @@ internal static class SelectorMatcher
 
     private static bool AnyOf(ref MatchCtx c, ComplexSelector[] items, int el)
     {
-        foreach (ComplexSelector s in items)
+        for (int i = 0; i < items.Length; i++)
         {
+            if ((i & 63) == 63)
+            {
+                CallerStop.Token.ThrowIfCancellationRequested();
+            }
+
+            ComplexSelector s = items[i];
             if (MatchComplex(ref c, s, el))
             {
                 return true;
@@ -1931,10 +1942,14 @@ internal static class SelectorMatcher
 
             if (!cache.Done[parent])
             {
-                cache.Done[parent] = true;
                 int k = 0;
                 for (int x = a.First[parent]; x >= 0; x = a.Next[x])
                 {
+                    if ((x & 255) == 0)
+                    {
+                        CallerStop.Token.ThrowIfCancellationRequested();
+                    }
+
                     if (a.Kind[x] == (byte)NodeKind.Element && MatchList(ref c, s.Sub, x))
                     {
                         cache.FromStart[x] = ++k;
@@ -1948,6 +1963,9 @@ internal static class SelectorMatcher
                         cache.FromEnd[x] = k - cache.FromStart[x] + 1;
                     }
                 }
+
+                // Only now: a walk that was cancelled is made again.
+                cache.Done[parent] = true;
             }
 
             return AnB(s.A, s.B, fromEnd ? cache.FromEnd[el] : cache.FromStart[el]);
@@ -2269,6 +2287,11 @@ internal static class SelectorMatcher
         Arena a = c.A;
         for (int x = Node.NextPreorder(a, tree, tree); x >= 0; x = Node.NextPreorder(a, x, tree))
         {
+            if ((x & 1023) == 0)
+            {
+                CallerStop.Token.ThrowIfCancellationRequested();
+            }
+
             if (a.Kind[x] != (byte)NodeKind.Element || (among is not null && (among[x >> 6] & (1UL << (x & 63))) == 0) || !MatchCompound(ref c, k, x))
             {
                 continue;

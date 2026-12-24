@@ -44,6 +44,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Findings carry at most the first 1,024 characters of an accessible name or page text, followed by "…". One long name shared by many
   elements was repeated in every result: 90 KB of input made 73 MB of JSON.
 - Reading font-relative values no longer walks up to the root element each time, which was slow in trees thousands of elements deep.
+- `DocumentStyles.ComputeAll` looks at its cancellation token inside the work for one element too, so a deadline holds on a page or
+  sheet built to be slow.
 
 ## [1.14.0] - 2026-12-24
 

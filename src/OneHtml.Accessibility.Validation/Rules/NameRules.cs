@@ -230,7 +230,7 @@ internal sealed class ReviewOnlyRule : AriaRule
 
             if (node.Kind == AxNodeKind.Element && context.IsExposed(node.DomNode) && !NameSupport.IsEmptyText(node.Name.Value) && _applies(context, node))
             {
-                reporter.NeedsReview(node.DomNode, _message, [new Finding(null, node.Name.Value, "The accessible name.")]);
+                reporter.NeedsReview(node.DomNode, _message, [new Finding(null, TextSupport.Excerpt(node.Name.Value), "The accessible name.")]);
             }
         }
     }
@@ -866,7 +866,7 @@ internal sealed class LabelContentNameRule : AriaRule
             else
             {
                 reporter.Failed(node.DomNode, "The accessible name does not contain the visible text.",
-                    [new Finding(node.Name.Attribute, node.Name.Value, "The name."), new Finding(null, label.Trim(), "The visible text.")], null, used);
+                    [new Finding(node.Name.Attribute, TextSupport.Excerpt(node.Name.Value), "The name."), new Finding(null, TextSupport.Excerpt(label.Trim()), "The visible text.")], null, used);
             }
         }
     }

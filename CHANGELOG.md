@@ -41,6 +41,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Reading a long computed value (a list of hundreds of backgrounds or animations, a long `calc()`) from every element that shares a style
   writes it out once, not once per element.
 - A long declaration of a registered custom property (`@property`) is checked once, not once for every element it applies to.
+- Findings carry at most the first 1,024 characters of an accessible name or page text, followed by "…". One long name shared by many
+  elements was repeated in every result: 90 KB of input made 73 MB of JSON.
 
 ## [1.14.0] - 2026-12-24
 

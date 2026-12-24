@@ -161,7 +161,7 @@ internal sealed class LandmarkUniqueRule : StructureRule
             else
             {
                 reporter.Failed(n.DomNode, "Another " + n.AriaRole!.Name + " landmark has the same accessible name.",
-                    [new Finding("role", n.AriaRole.Name, Normalize(n.Name.Value).Length == 0 ? "No accessible name." : "Name: " + n.Name.Value)]);
+                    [new Finding("role", n.AriaRole.Name, Normalize(n.Name.Value).Length == 0 ? "No accessible name." : "Name: " + TextSupport.Excerpt(n.Name.Value))]);
             }
         }
     }

@@ -124,7 +124,7 @@ internal sealed class DocumentTitleDescriptiveRule : AriaRule
 
                 if (text)
                 {
-                    reporter.NeedsReview(e, "Check that the title describes the topic or purpose of the page.", [new Finding(null, e.TextContent, "The title text.")]);
+                    reporter.NeedsReview(e, "Check that the title describes the topic or purpose of the page.", [new Finding(null, TextSupport.Excerpt(e.TextContent ?? string.Empty), "The title text.")]);
                 }
 
                 return;
@@ -301,7 +301,7 @@ internal sealed class LabelDescriptiveRule : AriaRule
                 // The label must be visible (not display: none or visibility: hidden); aria-hidden does not hide it from sighted people.
                 if (seen.Add(label.Index) && context.Find(label) is { } lax && !lax.Hidden.IsNotRendered && (lax.Hidden.Reasons & HiddenReasons.VisibilityHidden) == 0 && !NameSupport.IsEmptyText(label.TextContent ?? string.Empty))
                 {
-                    reporter.NeedsReview(label, "Check that the label, with its visual context, describes the purpose of the field.", [new Finding(null, label.TextContent, "The label text.")]);
+                    reporter.NeedsReview(label, "Check that the label, with its visual context, describes the purpose of the field.", [new Finding(null, TextSupport.Excerpt(label.TextContent ?? string.Empty), "The label text.")]);
                 }
             }
         }
@@ -484,7 +484,7 @@ internal sealed class HeadingDescriptiveRule : AriaRule
                 && !(NameSupport.IsEmptyText(n.Name.Value) && NameSupport.IsEmptyText(n.DomNode.TextContent ?? string.Empty)))
             {
                 string text = NameSupport.IsEmptyText(n.Name.Value) ? n.DomNode.TextContent ?? string.Empty : n.Name.Value;
-                reporter.NeedsReview(n.DomNode, "Check that the heading describes the topic or purpose of its section.", [new Finding(null, text, "The heading text.")]);
+                reporter.NeedsReview(n.DomNode, "Check that the heading describes the topic or purpose of its section.", [new Finding(null, TextSupport.Excerpt(text), "The heading text.")]);
             }
         }
     }

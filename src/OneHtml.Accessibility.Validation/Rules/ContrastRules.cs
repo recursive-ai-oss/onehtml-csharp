@@ -17,6 +17,23 @@ internal static class TextSupport
 
     internal static readonly string[] SampleFacts = ["background samples (median and 5th/95th percentile colours) behind the text"];
 
+    private const int MaxFindingText = 1024;
+
+    /// <summary>
+    /// A name or a piece of page text as a finding carries it. One long text can be the name of every element on a page, so a finding
+    /// gives its start only: at most 1,024 characters, not ending inside a surrogate pair, and an ellipsis.
+    /// </summary>
+    internal static string Excerpt(string text)
+    {
+        if (text.Length <= MaxFindingText)
+        {
+            return text;
+        }
+
+        int length = char.IsHighSurrogate(text[MaxFindingText - 1]) ? MaxFindingText - 1 : MaxFindingText;
+        return string.Concat(text.AsSpan(0, length), "\u2026");
+    }
+
     /// <summary>True when the text has a character other than white space.</summary>
     internal static bool HasVisibleChar(ReadOnlySpan<char> text)
     {

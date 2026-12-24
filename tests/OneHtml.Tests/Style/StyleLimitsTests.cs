@@ -81,6 +81,23 @@ public class StyleLimitsTests
         });
     }
 
+    [Theory]
+    [InlineData("<!DOCTYPE html>", 3)]
+    [InlineData("<!DOCTYPE html>", 20_000)]
+    [InlineData("", 3)] // quirks mode: the names match whatever their case
+    [InlineData("", 20_000)]
+    public void A_repeated_class_takes_its_rules_once(string doctype, int times)
+    {
+        string css = string.Concat(Enumerable.Repeat(".y{color:red}", 2_000)) + ".z{width:1px}";
+        string names = string.Join(' ', Enumerable.Range(0, times).Select(i => doctype.Length == 0 && i % 2 == 0 ? "Y" : "y")) + " z";
+        Document doc = Document.Parse(doctype + "<style>" + css + "</style><p class='" + names + "'>x");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ComputedStyle style = DocumentStyles.Create(doc).GetStyle(doc.Root.QuerySelector("p"));
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 20_000_000);
+        Assert.Equal("red", style.GetPropertyValue("color"));
+        Assert.Equal("1px", style.GetPropertyValue("width"));
+    }
+
     [Fact]
     public void One_very_long_layer_name_costs_its_length()
     {

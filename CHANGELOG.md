@@ -27,6 +27,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Style sheets that import each other, or one long sheet again and again, no longer take minutes or gigabytes: the
   imported sheets together, each counted every time it is applied, are bounded by a quarter of
   `CssParseOptions.MaxInputLength` (4,194,304 characters by default).
+- A class attribute that repeats a name no longer takes its rules once for each time, which could take gigabytes.
 
 ## [1.14.0] - 2026-12-24
 

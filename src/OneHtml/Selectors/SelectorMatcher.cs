@@ -66,7 +66,7 @@ internal ref struct MatchCtx
     /// <summary>How many :is()/:where()/:not() evaluations enclose the current one, and how many nested evaluations ran: the one-off query paths start a memo only once nesting shows up.</summary>
     public int LogicalDepth;
 
-    /// <summary>The number of compounds the current match is nested in, through combinators and through the arguments of pseudo-classes.</summary>
+    /// <summary>The number of compounds the current match is nested in, through combinators and through nested selector lists.</summary>
     public int Depth;
 
     public int LogicalNested;
@@ -606,7 +606,10 @@ internal static class SelectorMatcher
     public static bool MatchList(ref MatchCtx c, SelectorList list, int el)
     {
         // Whether any item matches is all that is asked: what :is() adds to specificity is its most specific argument, matched or not.
-        return list.Items.Length > SubjectIndex.Above ? AnyIndexed(ref c, list, el, subjectOnly: false) : AnyOf(ref c, list.Items, el);
+        Deeper(ref c);
+        bool matched = list.Items.Length > SubjectIndex.Above ? AnyIndexed(ref c, list, el, subjectOnly: false) : AnyOf(ref c, list.Items, el);
+        c.Depth--;
+        return matched;
     }
 
     private static bool AnyOf(ref MatchCtx c, ComplexSelector[] items, int el)
@@ -713,23 +716,20 @@ internal static class SelectorMatcher
         FailedEverywhere,
     }
 
-    // Every recursion of the matcher passes here, once for each compound. Nested style rules and limits raised by the caller can make
-    // that thousands deep, so past what selectors are ever written with, make sure the stack has room left before going on.
+    // Matching recurses once for each compound to the left and once for each selector list nested in another. Nested style rules and
+    // limits raised by the caller can make that thousands deep, so past what selectors are ever written with, make sure the stack has
+    // room left before going on. A match that succeeds or fails on its first compound costs nothing for this.
     private const int UncheckedDepth = 64;
 
-    private static Outcome MatchFrom(ref MatchCtx c, ComplexSelector s, int i, int el)
+    private static void Deeper(ref MatchCtx c)
     {
         if (++c.Depth % UncheckedDepth == 0)
         {
             RuntimeHelpers.EnsureSufficientExecutionStack();
         }
-
-        Outcome outcome = MatchStep(ref c, s, i, el);
-        c.Depth--;
-        return outcome;
     }
 
-    private static Outcome MatchStep(ref MatchCtx c, ComplexSelector s, int i, int el)
+    private static Outcome MatchFrom(ref MatchCtx c, ComplexSelector s, int i, int el)
     {
         if (!MatchCompound(ref c, s.Compounds[i], el))
         {
@@ -741,6 +741,16 @@ internal static class SelectorMatcher
             return Outcome.Matched;
         }
 
+        Deeper(ref c);
+        Outcome outcome = MatchLeft(ref c, s, i, el);
+        c.Depth--;
+        return outcome;
+    }
+
+    // What is left of compound i, which matched el.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Outcome MatchLeft(ref MatchCtx c, ComplexSelector s, int i, int el)
+    {
         Arena a = c.A;
 
         // The host is featureless and sits outside the tree its selector belongs to, so nothing is left of it to relate to.

@@ -98,7 +98,12 @@ public sealed class StyleSourceOptions
     /// <summary>Whether the user-agent sheet applies; true by default.</summary>
     public bool IncludeUserAgentSheet { get; init; } = true;
 
-    /// <summary>Limits for sheets the library parses (<c>style</c> text, resolved sheets, <c>style=""</c>); the defaults of <see cref="CssParseOptions"/> when null.</summary>
+    /// <summary>
+    /// Limits for sheets the library parses (<c>style</c> text, resolved sheets, <c>style=""</c>); the defaults of <see cref="CssParseOptions"/> when null.
+    /// <see cref="CssParseOptions.MaxInputLength"/> also bounds the imported sheets together, to a quarter of it (4,194,304 characters by
+    /// default): their characters are added up, a sheet each time an <c>@import</c> applies it, and the first that does not fit and all
+    /// imports after it are ignored, with <see cref="StyleDiagnosticKind.LimitExceeded"/> reported.
+    /// </summary>
     public CssParseOptions? ParseOptions { get; init; }
 
     /// <summary>The deepest <c>@import</c> chain followed. Deeper imports are ignored and reported. Default 16.</summary>

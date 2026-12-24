@@ -29,6 +29,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Style sheets that import each other, or one long sheet again and again, no longer take minutes or gigabytes: the
+  imported sheets together, each counted every time it is applied, are bounded by a quarter of
+  `CssParseOptions.MaxInputLength` (4,194,304 characters by default).
 - A `@layer` name of very many parts no longer takes memory quadratic in its length.
 - Selectors that fail no longer take time exponential or quadratic in the page: long chains of descendant, child,
   `+` and `~` combinators over deep or wide trees, `~` on long lists of siblings, and `:has()` arguments of several

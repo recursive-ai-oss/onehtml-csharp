@@ -1036,6 +1036,11 @@ internal sealed class RuleGatherer
     private readonly SupportsOptions _supports;
     private string? _baseUrl;
     private int _sheetCount;
+    private long _importedLength;
+    private bool _importsExhausted;
+
+    // A rule costs a hundred times the memory of its text, so what imports apply is held to a quarter of what one sheet may hold.
+    private int ImportedLengthLimit => _parse.MaxInputLength / 4;
     private int _order;
     private int _ruleCount;
     private bool _limitReported;
@@ -1307,7 +1312,8 @@ internal sealed class RuleGatherer
         {
             segment.Diagnostics.Add(new StyleDiagnostic(kind, message, url));
         }
-        if (_db.Diagnostics.Count < MaxDiagnostics)
+        // A limit that was reached is kept past the cap too: it says that part of the input was left out, and it happens once.
+        if (_db.Diagnostics.Count < MaxDiagnostics || kind == StyleDiagnosticKind.LimitExceeded)
         {
             _db.Diagnostics.Add(new StyleDiagnostic(kind, message, url));
         }
@@ -2422,6 +2428,12 @@ internal sealed class RuleGatherer
             return;
         }
 
+        if (_importsExhausted)
+        {
+            NotReusable();
+            return;
+        }
+
         string? baseUrl = f.Sheet.Url ?? _baseUrl;
         string? url = ResolveUrl(baseUrl, ir.Url);
         if (url is null)
@@ -2440,7 +2452,12 @@ internal sealed class RuleGatherer
         {
             if (string.Equals(s.Url, url, StringComparison.Ordinal))
             {
-                Report(StyleDiagnosticKind.ImportCycle, "@import of " + url + " would import a sheet that is already being imported.", url);
+                // Not worded once no more is kept: a sheet may hold very many of them.
+                if (_db.Diagnostics.Count < MaxDiagnostics)
+                {
+                    Report(StyleDiagnosticKind.ImportCycle, "@import of " + url + " would import a sheet that is already being imported.", url);
+                }
+
                 return;
             }
         }
@@ -2469,6 +2486,20 @@ internal sealed class RuleGatherer
         {
             NotReusable();
             return;
+        }
+
+        // A sheet that imports itself under other names, or one long sheet imported again and again, multiplies a small input.
+        if (_importedLength + sheet.Text.Length > ImportedLengthLimit)
+        {
+            _importsExhausted = true;
+            Report(StyleDiagnosticKind.LimitExceeded, "The imported style sheets exceed the length limit; the rest are ignored.", url);
+            return;
+        }
+
+        _importedLength += sheet.Text.Length;
+        if (_segment is { } segment)
+        {
+            segment.ImportedLength += sheet.Text.Length;
         }
 
         _segment?.Imports.Add((url, sheet));
@@ -2575,6 +2606,7 @@ internal sealed class RuleGatherer
         GatherSegment s = _before!.Segments[place];
         if (_db.Rules.Count + s.Rules.Length > _opts.MaxRules || _sheetCount + s.Sheets.Count > _opts.MaxSheets
             || _db.KeyframeEntries.Count + s.Keyframes.Count > _opts.MaxRules || _db.CounterStyleEntries.Count + s.CounterStyles.Count > _opts.MaxRules
+            || (s.Imports.Count > 0 && (_importsExhausted || _importedLength + s.ImportedLength > ImportedLengthLimit))
             || s.LayerPath != _db.Layers.PathOf(key.Layer) || !_db.Layers.CanReplay(s.Layers, _opts.MaxLayers))
         {
             return false;
@@ -2636,6 +2668,7 @@ internal sealed class RuleGatherer
         _db.HasContainerRules |= s.HasContainerRules;
         _db.HasContainerCustomReaders |= s.HasContainerCustomReaders;
         _sheetCount += s.Sheets.Count;
+        _importedLength += s.ImportedLength;
         _db.Segments.Add(s);
         _orderBases.Add(_order);
         _reusedFrom.Add(place);

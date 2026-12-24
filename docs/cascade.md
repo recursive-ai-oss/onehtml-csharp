@@ -896,7 +896,11 @@ compute of the new document; a declaration change in the `style` element takes 3
 
 ## Limits
 
-`StyleSourceOptions`: `MaxImportDepth` 16, `MaxSheets` 4096, `MaxRules` 2,000,000, `MaxLayers` 65,536. Reaching one is
+`StyleSourceOptions`: `MaxImportDepth` 16, `MaxSheets` 4096, `MaxRules` 2,000,000, `MaxLayers` 65,536. The imported sheets
+together are bounded by a quarter of `CssParseOptions.MaxInputLength` (4,194,304 characters by default, `ParseOptions`):
+a sheet counts each time an `@import` applies it, and the first that does not fit and all imports after it are ignored.
+A caller who lowers that limit to refuse large sheets lowers the sum of the imports with it. Linked sheets and `style`
+elements do not count. Reaching one is
 reported as a diagnostic (`LimitExceeded`, `ImportDepthExceeded`) and the excess is dropped. Diagnostics are capped at 256.
 No loop follows input depth: gathering uses an explicit stack, ancestor chains and the restyle worklist are iterative, and
 `var()` substitution has step and size limits. Selector complexity limits are those of `selectors.md`.

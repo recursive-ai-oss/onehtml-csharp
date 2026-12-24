@@ -4,75 +4,47 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-24
+
 ### Security
 
-- A few kilobytes of nested style rules could take gigabytes and minutes: each nested rule carries its parent's selector list, and
-  nothing summed them. The sum is now bounded, at 4,194,304 characters or four times the length of the document's sheets when that
-  is larger; nested rules past it are left out with a `LimitExceeded` diagnostic. A nested
-  selector of many `&` also stops being built once it is too long.
+Pages and style sheets of up to 1 MB, some of only a few kilobytes, could keep the library busy for minutes, use gigabytes or make it
+throw. What honest pages get is unchanged; the bounds named here are far above any page we know.
+
+- **Selectors:** chains of descendant, child, `+` and `~` combinators that fail late, `~` over long lists of siblings, `:has()` with several
+  compounds, and long `:is()` lists take time in proportion to the page instead of exponential or quadratic time.
+- **Nested style rules:** each carries its parent's selector list, and nothing summed them, so 64 KB could take 3 GB. The sum is bounded at
+  4,194,304 characters, or four times the length of the document's own sheets where that is more; later nested rules are left out with a
+  `LimitExceeded` diagnostic.
+- **`@import`:** imported sheets, each counted every time it is applied, are bounded together by a quarter of `CssParseOptions.MaxInputLength`
+  (4,194,304 characters by default); later imports are left out with a `LimitExceeded` diagnostic.
+- **Cascade:** very long `@layer` names, class attributes that repeat a name, many `@container` rules, long values of `background`,
+  `animation`, `calc()` and others read from many elements, and long declarations of registered custom properties.
+- **Accessibility tree, reading view and outline:** nested headings, tables with many or wide spans, and many references to one long name.
+  `AccessibilityOptions.MaxNameWork` now defaults to 4,194,304, or 16 for each node of the document where that is more (it was 32,000,000),
+  and also counts one unit for each 64 characters of name text; a value the caller sets is used as it is. The names and descriptions of one
+  tree are limited to 33,554,432 characters in all. Past either limit names are cut short or left empty and `LimitReached` is true.
+- **Checker:** many results deep in one tree, and many positioned boxes in the contrast rules. Findings, and messages that quote a name,
+  carry at most its first 1,024 characters followed by "…". Generated locators no longer anchor on values of more than 1,024 characters, and
+  write tag names of more than 128 characters as `*:nth-child(n)`; saved locators still replay.
+- **Parser:** end tags that match nothing under thousands of open elements, and options of a select with `selectedcontent` parsed in chunks.
+  Repeated `<html>` and `<body>` start tags no longer copy all the element's attributes for each tag; an element merged from several tags is
+  held to `MaxAttributesPerTag` (1,024), and a page that goes over it is refused with `HtmlLimitExceededException`, as one oversized tag is.
+- `DocumentStyles.ComputeAll` looks at its cancellation token inside the work for one element too, so a caller's deadline holds on a page
+  built to be slow. Tens of thousands of rules that each match every element still take minutes at 1 MB; use the token there.
+- **Exceptions and hangs a page could cause:** `GetPseudoStyle` threw `IndexOutOfRangeException` for a rule such as
+  `div:hover:is(.a, ::nope)::before`, and `AccessibilityTree.Build` threw for an `aria-colindex` of 2147483647 with a column span.
+  A script that moved an `option` or another node around a `selectedcontent` element could break its list of children, and removing them
+  later never ended.
+- **Stack overflows:** extremely deep selectors on a thread with little stack (256 KB) now throw `InsufficientExecutionStackException`
+  instead of ending the process. The same holds under raised limits for nested selectors and `repeat()`, for edit targets built in code with a
+  long chain of parents, and for custom elements that nest their own creation on a small stack.
 
 ### Fixed
 
 - A computed math function whose terms all share a relative unit gave the number as pixels: `padding-top: calc(.75rem + .25rem)` read
   `1px` and now reads `16px`. This affected `calc()`, `min()`, `max()`, `clamp()`, `round()` and others with font, line-height,
   viewport and container units, in `padding`, `margin`, `width`, `gap`, `border-radius`, `letter-spacing`, `text-indent` and more.
-- The accessibility tree and `PageOutline` no longer take minutes on deeply nested elements that are named from their contents, such as
-  headings inside headings. Names are unchanged; equal long names now share one string.
-- Selectors that fail no longer take time exponential or quadratic in the page: long chains of descendant, child,
-  `+` and `~` combinators over deep or wide trees, `~` on long lists of siblings, and `:has()` arguments of several
-  compounds such as `:has(~.y ~.z)`. What matches is unchanged.
-- A `@layer` name of very many parts no longer takes memory quadratic in its length.
-- Many `@container` rules on a deep or wide page no longer cost a walk up the tree for every element and rule: elements that start their
-  search at the same place share the answer.
-- Style sheets that import each other, or one long sheet again and again, no longer take minutes or gigabytes: the
-  imported sheets together, each counted every time it is applied, are bounded by a quarter of
-  `CssParseOptions.MaxInputLength` (4,194,304 characters by default).
-- A class attribute that repeats a name no longer takes its rules once for each time, which could take gigabytes.
-- `GetPseudoStyle` threw `IndexOutOfRangeException` for a rule with an invalid item in `:is()` or `:where()` beside a state
-  pseudo-class, such as `div:hover:is(.a, ::nope)::before`.
-- A selector with a long `:is()` or `:where()` list, such as the one a nested rule stands for, is looked up by the element's id,
-  classes and name instead of being tried item by item: 4,000 items against 25,000 elements took minutes.
-- Generated locators no longer anchor on an id, test hook, `name`, `role` or `aria-label` value of more than 1,024 characters, and write
-  elements with a tag name of more than 128 characters as `*:nth-child(n)`. Locators change only on pages with such values; saved ones
-  still replay. Every element below such a value repeated it, so a 100 KB page could make hundreds of megabytes of results.
-- Generating locators for many elements deep in one tree no longer works out the same ancestors again for each of them.
-- Checking a page with many results deep in one tree no longer walks to the root once for each of them.
-- The colour contrast rules no longer take time quadratic in the number of positioned boxes on a page.
-- Reading a long computed value (a list of hundreds of backgrounds or animations, a long `calc()`) from every element that shares a style
-  writes it out once, not once per element.
-- A long declaration of a registered custom property (`@property`) is checked once, not once for every element it applies to.
-- Findings carry at most the first 1,024 characters of an accessible name or page text, followed by "…". One long name shared by many
-  elements was repeated in every result: 90 KB of input made 73 MB of JSON.
-- Reading font-relative values no longer walks up to the root element each time, which was slow in trees thousands of elements deep.
-- `DocumentStyles.ComputeAll` looks at its cancellation token inside the work for one element too, so a deadline holds on a page or
-  sheet built to be slow.
-- Tables with many or wide column and row spans no longer take minutes or run out of memory in the accessibility tree, the reading view,
-  navigation lists and the table rules. Results are unchanged.
-- An `aria-colindex` of 2147483647 with a column span no longer throws from `AccessibilityTree.Build`.
-- Deeply nested selectors could overflow the stack, which ends the process. Matching a selector thousands of compounds deep, which a
-  few kilobytes of nested style rules make, on a thread with little stack now throws `InsufficientExecutionStackException`; parsing a
-  selector nested past the stack, under a raised `MaxNesting`, throws `SelectorLimitExceededException`.
-- Pages that name many elements from the same text (many references to one element, buttons nested in buttons) cost seconds and
-  gigabytes. The default of `AccessibilityOptions.MaxNameWork` is now 4,194,304, or 16 for each node of the document where that is more
-  (it was 32,000,000), and it also counts a unit for each 64 characters of name text put together; a value a caller sets is used as it
-  is. The names and descriptions of one tree are now limited to 33,554,432 characters in all. Past either limit names are cut short or
-  left empty and `LimitReached` is true. No page of a test set of 18,000 comes within a tenth of either.
-- The `heading-descriptive` rule quotes at most 65,536 characters of the text of a heading that has no name; on many nested headings
-  without names it took gigabytes.
-- Findings, and the messages that quote a name, carry at most its first 1,024 characters followed by "…", and so for page text. One long name shared by many
-- A run of end tags that match nothing, under thousands of open elements, no longer walks them all each time (13 s to 0.3 s for 1 MB).
-- The incremental parser no longer takes time quadratic in the number of options of a select with a selectedcontent element (over 90 s to\n  under 4 s for 1 MB).
-- A `repeat()` nested thousands deep in a `grid-lanes` value, under a raised `MaxNestingDepth`, overflowed the stack.
-- An edit target built in code with a long chain of parents overflowed the stack in `ToJson` and `Replay`; both now throw
-  `InsufficientExecutionStackException`.
-- Custom elements that nest their own creation overflowed the stack of a small thread before `MaxCustomElementNesting` was reached;
-  they now end in the same `DomException` (`LimitExceeded`).
-- A script that moved an `option` or other node into a `selectedcontent` element (`InsertBefore`, `ReplaceChild`, `SetInnerHtml` and the like)
-  could leave a broken list of children, after which removing all of them never ended. The element is now refilled once, after the whole
-  change.
-- Repeated `<html>` and `<body>` start tags no longer copy all the element's attributes for each tag and count the copies against
-  `MaxTotalAttributes`. An element merged from several tags is now held to `MaxAttributesPerTag` (1,024), and a page that goes over it is
-  refused with `HtmlLimitExceededException` as one oversized tag is.
 
 ## [1.14.0] - 2026-12-24
 

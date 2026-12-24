@@ -39,6 +39,7 @@ the set of `HiddenReasons`, the element that causes the strongest one (`Origin`)
 | `DisplayNone` | computed `display: none` on the element | no tree node, for it and its subtree |
 | `HiddenAttribute` | the `hidden` attribute through the user-agent sheet (HTML 15.3.1); `until-found` is `content-visibility` instead | as above |
 | `Template` | a `template` element | as above |
+| `DisplayNone` | SVG and MathML `style` and `script`, whatever `display` computes to (SVG 2 and MathML never render them; profile entry `svg-unrendered-elements`, which also says which other SVG contents get no nodes) | as above |
 | `ClosedDetails` | any child of a `details` without `open` except its first `summary` | as above |
 | `ContentVisibilityHidden` | the parent (or an ancestor) has `content-visibility: hidden` | the element has a node; its contents have none |
 | `VisibilityHidden` | computed `visibility: hidden` or `collapse` on the element; a descendant with `visibility: visible` shows again; a text node follows its parent | node present and ignored |

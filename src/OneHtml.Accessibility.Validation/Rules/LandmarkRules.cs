@@ -286,10 +286,13 @@ internal sealed class RegionRule : StructureRule
         return false;
     }
 
+    // Text of these is never drawn; SVG's title is already in the list above, by name.
+    private static bool IsSvgDescription(Node e) => e.Namespace == ElementNamespace.Svg && e.LocalName is "desc" or "metadata";
+
     private static bool HasOwnContent(CheckContext c, Node e)
     {
         // axe-core does not count a button, a frame or an inline graphic (or the text inside a button) as page content for this rule.
-        if (s_inert.Contains(e.LocalName) || IsHtml(e, "button") || IsExempt(c, e) || !IsRendered(c, e) || !c.IsExposed(e))
+        if (s_inert.Contains(e.LocalName) || IsSvgDescription(e) || IsHtml(e, "button") || IsExempt(c, e) || !IsRendered(c, e) || !c.IsExposed(e))
         {
             return false;
         }

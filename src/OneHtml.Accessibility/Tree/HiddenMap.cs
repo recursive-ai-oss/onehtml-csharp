@@ -161,6 +161,13 @@ internal sealed class HiddenMap
                 own |= HiddenReasons.DisplayNone;
             }
 
+            // SVG 2 and MathML: style and script are never rendered, whatever display computes to (Chromium computes inline or block
+            // for them and still leaves them out; profile entry svg-unrendered-elements).
+            if (n.Namespace is ElementNamespace.Svg or ElementNamespace.MathMl && n.LocalName is "style" or "script")
+            {
+                own |= HiddenReasons.DisplayNone;
+            }
+
             if ((own & NotRenderedMask) == 0 && (inherited & NotRenderedMask) == 0 && NoBoxDespiteStyle(n, style))
             {
                 // Profile entry layout-hidden: the capture says the element has no box although the cascade renders it.

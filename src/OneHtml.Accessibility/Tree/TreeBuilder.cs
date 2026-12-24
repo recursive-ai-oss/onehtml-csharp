@@ -383,14 +383,40 @@ internal sealed partial class TreeBuilder
         return UrlResolver.Resolve(_baseUrl, value);
     }
 
-    private static bool IsLeafControl(Node el) =>
-        el.Namespace == ElementNamespace.Html ? el.LocalName is "textarea" or "option" : el.Namespace == ElementNamespace.Svg && el.LocalName is "title" or "desc" or "metadata";
+    /// <summary>
+    /// True when the element's contents get no nodes: a text control, and the SVG elements whose contents Chromium leaves out of the tree
+    /// (profile entry svg-unrendered-elements). Names are still computed from the document.
+    /// </summary>
+    private static bool IsLeafControl(Node el) => el.Namespace switch
+    {
+        ElementNamespace.Html => el.LocalName is "textarea" or "option",
+        ElementNamespace.Svg => el.LocalName is "title" or "desc" or "metadata" or "linearGradient" or "radialGradient" or "filter"
+            || (el.LocalName == "foreignObject" && IsInNeverRenderedContainer(el)),
+        _ => false,
+    };
+
+    /// <summary>An SVG element whose children are only drawn where another element refers to them (SVG 2, never-rendered elements).</summary>
+    private static bool IsNeverRenderedContainer(Node el) =>
+        el.Namespace == ElementNamespace.Svg && el.LocalName is "defs" or "symbol" or "clipPath" or "mask" or "marker" or "pattern";
+
+    private static bool IsInNeverRenderedContainer(Node el)
+    {
+        for (Node a = el.FlatParent; a.IsElement && a.Namespace == ElementNamespace.Svg; a = a.FlatParent)
+        {
+            if (IsNeverRenderedContainer(a))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Text that is only white space is kept only between inline neighbours, where it is a visible space.</summary>
     private bool KeepText(Node text)
     {
         ReadOnlySpan<char> d = text.Data;
-        if (d.IsEmpty)
+        if (d.IsEmpty || IsNeverRenderedContainer(text.FlatParent))
         {
             return false;
         }

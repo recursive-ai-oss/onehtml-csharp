@@ -36,6 +36,14 @@ public sealed class StructureRuleTests
         "meta-refresh", "meta-refresh-no-exceptions", "meta-viewport", "meta-viewport-large",
     ];
 
+    [Theory]
+    [InlineData("<svg><style>.a{fill:red}</style><rect/></svg>")]
+    [InlineData("<svg><script>var x</script><metadata>M</metadata><desc>D</desc></svg>")]
+    public void Unrendered_svg_and_mathml_content_is_not_page_content(string graphic)
+    {
+        Assert.DoesNotContain("F", V("<main><p>m</p></main><div>" + graphic + "</div>", "region"));
+    }
+
     [Fact]
     public void A_plain_container_between_a_context_role_and_its_child_is_looked_through_but_one_with_aria_is_not()
     {

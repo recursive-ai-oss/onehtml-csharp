@@ -1108,8 +1108,10 @@ internal sealed class NameComputer
             return false;
         }
 
-        // SVG 2 (Rendering): style and script elements are never rendered, so their text is no content (profile entry svg-unrendered-elements).
-        if (c.Namespace == ElementNamespace.Svg && c.LocalName is "style" or "script")
+        // SVG 2 (Rendering): style, script and metadata are never rendered, so their text is no content, and Chromium reads a desc only for
+        // an aria-labelledby or aria-describedby reference (profile entry svg-unrendered-elements). This also covers a hidden referenced
+        // root, whose hidden descendants are otherwise read.
+        if (c.Namespace == ElementNamespace.Svg && (c.LocalName is "style" or "script" or "metadata" || (c.LocalName == "desc" && !f.InLabelledBy)))
         {
             return false;
         }

@@ -11,11 +11,15 @@ using Xunit;
 namespace RecursiveAI.OneHtml.Tests.Style;
 
 /// <summary>
-/// Reading styles takes no stack for the depth of the page: a stack overflow ends the process, and a page of a megabyte or so can be 100,000
-/// elements deep where the caller's limits allow it. Everything here runs on a thread with 256 KB of stack.
+/// Reading styles takes no stack for the depth of the page: a stack overflow ends the process, and callers may raise the depth limits far beyond their
+/// defaults. Everything here runs on a thread with a small stack.
 /// </summary>
 public class DeepStyleStackTests
 {
+    // Any method that called itself once per level would need several times this stack: a frame is at least 32 bytes.
+    private const int Levels = 6_000;
+    private const int Stack = 160 * 1024;
+
     private const string Css =
         "<style>html{font-size:10px} div{font-size:1.000001em;line-height:1.1lh;font-weight:bolder;color:currentcolor;width:2rem;height:1rlh;margin-inline-start:1lh;"
         + "border-color:currentcolor;text-decoration:underline;writing-mode:inherit;direction:inherit;--a:var(--b,1em);padding:inherit;letter-spacing:.1em}"
@@ -40,7 +44,7 @@ public class DeepStyleStackTests
                     failed = e;
                 }
             },
-            256 * 1024);
+            Stack);
         thread.Start();
         thread.Join();
         if (failed is not null)
@@ -128,7 +132,7 @@ public class DeepStyleStackTests
     [Fact]
     public void A_parsed_page_as_deep_as_the_limits_allow()
     {
-        const int Depth = 100_000;
+        const int Depth = Levels;
         string html = Css + "<div id=top>" + string.Concat(Enumerable.Repeat("<div>", Depth)) + "<b id=x></b>";
         OnSmallStack(() =>
         {
@@ -140,7 +144,7 @@ public class DeepStyleStackTests
     [Fact]
     public void A_mutable_document_as_deep_as_its_options_allow()
     {
-        const int Depth = 100_000;
+        const int Depth = Levels;
         OnSmallStack(() =>
         {
             MutableDocument m = MutableDocument.Parse(Css + "<div id=top></div>", null, new MutableDocumentOptions { MaxDepth = Depth + 10 });

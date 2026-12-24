@@ -938,7 +938,7 @@ compute of the new document; a declaration change in the `style` element takes 3
 
 `StyleSourceOptions`: `MaxImportDepth` 16, `MaxSheets` 4096, `MaxRules` 2,000,000, `MaxLayers` 65,536, `MaxNestedSelectorLength`
 4,194,304 (below). The imported sheets together are bounded by a quarter of `CssParseOptions.MaxInputLength` (4,194,304
-characters by default, `ParseOptions`): a sheet counts each time an `@import` applies it, and the first that does not fit and
+characters by default, `ParseOptions`; `MaxImportedLength` sets the sum itself): a sheet counts each time an `@import` applies it, and the first that does not fit and
 all imports after it are ignored. A caller who lowers that limit to refuse large sheets lowers the sum of the imports with
 it. Linked sheets and `style` elements do not count. Reaching one is
 reported as a diagnostic (`LimitExceeded`, `ImportDepthExceeded`) and the excess is dropped. Diagnostics are capped at 256.
@@ -953,6 +953,45 @@ text once for every `&` in the prelude (at least once), at most 65,536; each fur
 inside a nested `@media` and the like) counts the parent's text once. The rule that takes the sum past the limit, and every nested
 rule after it in the order the sheets apply, is left out together with the rules inside it; rules that are not nested still apply.
 `DocumentStyles.Diagnostics` then holds one `LimitExceeded` entry naming `MaxNestedSelectorLength`.
+
+### Limiting the work (`MaxMatchSteps`)
+
+A time limit gives different results on different machines. `MaxMatchSteps` limits the work of applying style rules by counting
+it, so the same input passes or fails everywhere. It is off by default. 500,000,000 is over twenty times what the largest of
+13,857 real pages took (median 0.1 million, 99.9th percentile 8.5 million, largest 23 million, with `::before`, `::after` and
+`::marker`), and stops pages built to be slow after seconds. A step costs some nanoseconds to some tens of them: the limit bounds
+work, not time.
+
+**What is counted.** For each element and pseudo-element that is computed:
+
+- 1 for each rule tried: a selector of the rule index whose key the element has, and each item of a selector list inside a
+  pseudo-class;
+- 1 for each further element a selector looks at (ancestors, siblings, the elements `:has()` and `:nth-child(of)` visit), each
+  text or comment passed over between siblings, and each ancestor `:lang()` and `:dir()` walk;
+- 1 for each 64 characters of text `:dir()` reads;
+- 16 for each element a container query looks at, and at least 16 for each query;
+- for each rule that matches, 32 and 4 for each longhand it declares.
+
+Parsing, gathering sheets, inheritance, reading typed values and finding what a change reaches are not counted.
+
+**Independent of caches and threads.** An answer that was kept (`:is()` inside `:is()`, the first matching sibling, a container
+query) is charged as if it had been found again. What many elements share and is built once (the marks of a `:has()` argument,
+the table of `:nth-child(of)`) is charged once, to whichever element needs it first. An element computed twice, by two threads
+or with custom property overrides, is charged once. So the total, and whether it passes the limit, depends on which elements and
+pseudo-elements are computed, not on their order or on the number of threads. Under a limit a `:has()` argument is always
+answered by marking the tree, never by walking from the element.
+
+**Whose count.** Building the styles and every read from them share one count. A view made by `WithContext`, a `Restyle`, and
+each change of state of a `LiveDocumentStyles` start their own. A live document keeps rules that no state change can reach
+matched, so its changes count less than a first computation.
+
+**Passing it.** `MatchLimitExceeded` turns true and `Diagnostics` gains a `LimitExceeded` entry. With `MatchLimitBehavior.Throw`
+the call that needed the element throws `CssLimitExceededException` (`CssLimit.MatchSteps`); what was computed stays readable,
+and a live document whose change threw is to be discarded. With `StopRules` no call throws: from the element that would pass the
+limit on, elements and pseudo-elements not computed before get the user-agent sheet, their attributes and inheritance. Which
+elements those are depends on the order they are read in; call `ComputeAll` first (document order) for the same output every
+time. Nothing is derived from styles that passed the limit: `WithContext` gives a fresh view, `Restyle` recomputes everything
+(`FullRecomputeReason.MatchLimit`), and a live view stops renewing its count.
 
 ### Limiting the time
 

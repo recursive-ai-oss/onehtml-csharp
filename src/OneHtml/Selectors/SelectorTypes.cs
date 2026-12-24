@@ -396,6 +396,9 @@ public sealed class SelectorMatchOptions
     /// <summary>The state of the scrollbar box being styled; none outside such a match.</summary>
     internal Css.ScrollbarState Scrollbar { get; private init; }
 
+    /// <summary>The limit on the work of the cascade these options are matched for; null when there is none. A live document renews it at each change.</summary>
+    internal MatchBudget? Budget { get; set; }
+
     // The same options with another cache. The working storage is each thread's own already.
     internal SelectorMatchOptions WithCache(SelectorBulkCache cache) => new()
     {
@@ -409,6 +412,7 @@ public sealed class SelectorMatchOptions
         ScopeOverride = ScopeOverride,
         Scrollbar = Scrollbar,
         BulkCache = cache,
+        Budget = Budget,
     };
 
     // Without the bulk cache: the answers it keeps do not say which box they were found for.
@@ -423,6 +427,7 @@ public sealed class SelectorMatchOptions
         TreeMap = TreeMap,
         ScopeOverride = ScopeOverride,
         Scrollbar = scrollbar,
+        Budget = Budget,
     };
 }
 
@@ -489,6 +494,9 @@ internal sealed class SelectorBulkCache
 
     public LogicalMemo Logical { get; } = new();
 
+    /// <summary>The steps building each selector's marks took, for the budgets that use them.</summary>
+    public Dictionary<ComplexSelector, long> HasSteps { get; } = [];
+
     internal sealed record Spare(SelectorMatchOptions Source, SelectorMatchOptions Options);
 
     // Caches for the threads that found this one locked: no more of them than processors are kept.
@@ -507,7 +515,9 @@ internal sealed class SelectorBulkCache
 
         // Walking from the anchor first: a spare is asked about a part of the document, and marking all of it for every :has() argument would
         // repeat on each thread what the first cache does once.
-        return new Spare(source, source.WithCache(new SelectorBulkCache { HasWalked = [] }));
+        var cache = new SelectorBulkCache { HasWalked = [] };
+        cache.Logical.Counting = Logical.Counting;
+        return new Spare(source, source.WithCache(cache));
     }
 
     public void ReturnSpare(Spare spare)

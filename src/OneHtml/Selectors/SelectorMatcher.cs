@@ -53,6 +53,9 @@ internal ref struct MatchCtx
     public Dictionary<ComplexSelector, ulong[]>? HasMarks;
     public HashSet<ComplexSelector>? StaleHasMarks;
 
+    /// <summary>The steps building each selector's marks took.</summary>
+    public Dictionary<ComplexSelector, long>? HasSteps;
+
     /// <summary>See <see cref="SelectorBulkCache.HasWalked"/>.</summary>
     public Dictionary<ComplexSelector, int>? HasWalked;
 
@@ -105,6 +108,12 @@ internal ref struct MatchCtx
     public int ElScope;
 
     public bool ElScopeKnown;
+
+    /// <summary>The steps of work so far: rules tried, and the further elements and nodes their selectors looked at.</summary>
+    public long Steps;
+
+    /// <summary>The cascade's counter, when the work is limited; null for queries and for the comparisons of a restyle.</summary>
+    public MatchMeter? Meter;
 }
 
 /// <summary>The <c>:is()</c>/<c>:not()</c> memo and the <c>:has()</c> lists of matches made one after another, reused instead of allocated per match.</summary>
@@ -115,10 +124,11 @@ internal sealed class MatchScratch
     // One per thread: reads of a live view match on several threads with the same options, and all of this is written while it is used.
     public Storage Own => LazyInitializer.EnsureInitialized(ref _storage, static () => new ThreadLocal<Storage>(static () => new()))!.Value!;
 
-    public LogicalMemo TakeLogical()
+    public LogicalMemo TakeLogical(bool counting = false)
     {
         LogicalMemo memo = Own.Logical;
         memo.Clear();
+        memo.Counting = counting;
         return memo;
     }
 
@@ -153,17 +163,24 @@ internal sealed class LogicalMemo
     private readonly Dictionary<(Simple Simple, int Block), ulong> _blocks = [];
 
     // Per selector, combinator, scope and parent: the position of the first child that matches left of the combinator.
-    private readonly Dictionary<(int, int, int, int), int> _first = [];
+    private readonly Dictionary<(int, int, int, int), (int Position, long Steps)> _first = [];
 
-    public bool TryGetFirst((int, int, int, int) key, out int position) => _first.TryGetValue(key, out position);
+    // While work is limited: the steps each kept answer took, charged again to whoever reads it, as if it had not been kept.
+    private Dictionary<(Simple Simple, int El), long>? _steps;
 
-    public void SetFirst((int, int, int, int) key, int position)
+    public bool Counting;
+
+    public bool TryGetFirst((int, int, int, int) key, out (int Position, long Steps) found) => _first.TryGetValue(key, out found);
+
+    public void SetFirst((int, int, int, int) key, int position, long steps)
     {
         if (_first.Count < MaxEntries)
         {
-            _first[key] = position;
+            _first[key] = (position, steps);
         }
     }
+
+    public long StepsOf(Simple s, int el) => _steps is not null && _steps.TryGetValue((s, el), out long steps) ? steps : 0;
 
     public void Clear()
     {
@@ -176,6 +193,8 @@ internal sealed class LogicalMemo
         {
             _blocks.Clear();
         }
+
+        _steps?.Clear();
     }
 
     public bool TryGet(Simple s, int el, out bool matches)
@@ -186,8 +205,13 @@ internal sealed class LogicalMemo
         return (bits & 1) != 0;
     }
 
-    public void Set(Simple s, int el, bool matches)
+    public void Set(Simple s, int el, bool matches, long steps)
     {
+        if (Counting && steps > 0 && (_steps?.Count ?? 0) < MaxEntries)
+        {
+            (_steps ??= [])[(s, el)] = steps;
+        }
+
         (Simple, int) key = (s, el >> 5);
 
         // Read again: evaluating the selector may have filled in neighbours of this element.
@@ -215,7 +239,11 @@ internal sealed class NthOfCache
         Array.Clear(FromStart);
         Array.Clear(FromEnd);
         Array.Clear(Done);
+        Steps.Clear();
     }
+
+    /// <summary>Per parent: the steps numbering its children took.</summary>
+    public Dictionary<int, long> Steps { get; } = [];
 
     public int[] FromStart { get; }
 
@@ -241,22 +269,46 @@ internal static class SelectorMatcher
     /// context serves all candidates, so the per-element setup is paid once. The cascade needs the individual selector
     /// that matched for its specificity.
     /// </summary>
-    internal static void FilterMatching(Node element, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched)
+    internal static void FilterMatching(Node element, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched, MatchMeter? meter = null)
     {
         MatchCtx c = CreateForFilter(element, options);
+        c.Meter = meter;
         Filter(ref c, element.Index, candidates, matched, false);
+        AddSteps(ref c);
     }
 
     /// <summary>As the flat overload, over the rule index's buckets as they are, so no candidate is copied.</summary>
     // skipDynamic leaves out the rules that read an interaction state.
-    internal static void FilterMatching(Node element, List<List<Css.RuleSel>> buckets, SelectorMatchOptions? options, List<Css.RuleSel> matched, bool skipDynamic = false)
+    internal static void FilterMatching(Node element, List<List<Css.RuleSel>> buckets, SelectorMatchOptions? options, List<Css.RuleSel> matched, bool skipDynamic = false, MatchMeter? meter = null)
     {
         MatchCtx c = CreateForFilter(element, options);
+        c.Meter = meter;
         foreach (List<Css.RuleSel> bucket in buckets)
         {
             Filter(ref c, element.Index, bucket, matched, skipDynamic);
         }
 
+        AddSteps(ref c);
+
+    }
+
+    private static void AddSteps(ref MatchCtx c)
+    {
+        if (c.Meter is { } meter)
+        {
+            meter.Steps += c.Steps;
+        }
+    }
+
+    // Looked at every few rules: an element that alone would pass the limit does not try the rest.
+    private static bool GiveUp(ref MatchCtx c, MatchMeter meter)
+    {
+        if (c.Steps > meter.Allowance - meter.Steps)
+        {
+            meter.Over = true;
+        }
+
+        return meter.Over;
     }
 
     private static MatchCtx CreateForFilter(Node element, SelectorMatchOptions? options)
@@ -268,6 +320,7 @@ internal static class SelectorMatcher
             c.HasWalked = cache.HasWalked;
             c.Walked = cache.Walked;
             c.StaleHasMarks = cache.StaleHasMarks;
+            c.HasSteps = cache.HasSteps;
             c.NthCaches = cache.Nth;
             c.LogicalMemo = cache.Logical;
         }
@@ -284,13 +337,19 @@ internal static class SelectorMatcher
             if ((i & 63) == 0)
             {
                 CallerStop.Token.ThrowIfCancellationRequested();
+                if (c.Meter is { } meter && GiveUp(ref c, meter))
+                {
+                    return;
+                }
             }
 
             Css.RuleSel rs = candidates[i];
-            if (skipDynamic && rs.Rule.Dynamic)
+            if (skipDynamic && rs.Rule.Dynamic || c.Meter is { UserAgentOnly: true } && rs.Rule.Origin != Css.StyleOrigin.UserAgent)
             {
                 continue;
             }
+
+            c.Steps++;
 
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
             if (LacksAncestor(ref c, sel, el, ref ancestors))
@@ -328,9 +387,10 @@ internal static class SelectorMatcher
     /// Tests the selectors of a shadow tree's sheet that end in <c>::slotted()</c> for one slotted element: everything before the pseudo-element is
     /// matched against the <paramref name="slot"/> inside the sheet's tree, and the pseudo-element's argument against the element (CSS Scoping 1 §3.3).
     /// </summary>
-    internal static void FilterSlotted(Node slotted, int slot, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched)
+    internal static void FilterSlotted(Node slotted, int slot, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched, MatchMeter? meter = null)
     {
         MatchCtx c = Create(slotted, options, false);
+        c.Meter = meter;
         c.IgnoreTrailingPseudo = true;
         c.SlottedEl = slotted.Index;
         foreach (Css.RuleSel rs in candidates)
@@ -338,11 +398,14 @@ internal static class SelectorMatcher
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
             c.ScopeRoot = InDocument(c.TreeMap, rs.Rule.ScopeRoot);
             c.HostEl = c.ScopeRoot >= 0 ? c.A.Aux[c.ScopeRoot] : -1;
+            c.Steps++;
             if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, slot) == Outcome.Matched)
             {
                 matched.Add(rs);
             }
         }
+
+        AddSteps(ref c);
     }
 
     // A rule names its shadow tree by a key, which TreeMap turns into the root's index in this document.
@@ -353,9 +416,10 @@ internal static class SelectorMatcher
     /// <paramref name="host"/> in the sheet's tree, the part names against <paramref name="names"/> (the names the part has as seen from that tree), and
     /// the pseudo-classes after it against the part element (CSS Shadow Parts 1 §4).
     /// </summary>
-    internal static void FilterPart(Node part, int host, string[] names, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched)
+    internal static void FilterPart(Node part, int host, string[] names, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched, MatchMeter? meter = null)
     {
         MatchCtx c = Create(part, options, false);
+        c.Meter = meter;
         c.IgnoreTrailingPseudo = true;
         c.PartEl = part.Index;
         c.PartNames = names;
@@ -368,11 +432,14 @@ internal static class SelectorMatcher
                 continue;
             }
 
+            c.Steps++;
             if (MatchFrom(ref c, sel, sel.Compounds.Length - 1, host) == Outcome.Matched)
             {
                 matched.Add(rs);
             }
         }
+
+        AddSteps(ref c);
     }
 
     /// <summary>
@@ -421,22 +488,27 @@ internal static class SelectorMatcher
     /// Tests candidate selectors that end in a pseudo-element against the element the pseudo-element hangs from, ignoring
     /// the pseudo-element itself, and appends the ones that match.
     /// </summary>
-    internal static void FilterMatchingPseudo(Node element, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched, int buttonKind = -1)
+    internal static void FilterMatchingPseudo(Node element, List<Css.RuleSel> candidates, SelectorMatchOptions? options, List<Css.RuleSel> matched, int buttonKind = -1, MatchMeter? meter = null)
     {
         MatchCtx c = CreateForPseudo(element, options, buttonKind);
+        c.Meter = meter;
         AncestorFilter? ancestors = null;
         FilterPseudo(ref c, element.Index, candidates, matched, ref ancestors);
+        AddSteps(ref c);
     }
 
     /// <summary>As the flat overload, over the rule index's buckets as they are, so no candidate is copied.</summary>
-    internal static void FilterMatchingPseudo(Node element, List<List<Css.RuleSel>> buckets, SelectorMatchOptions? options, List<Css.RuleSel> matched, int buttonKind = -1)
+    internal static void FilterMatchingPseudo(Node element, List<List<Css.RuleSel>> buckets, SelectorMatchOptions? options, List<Css.RuleSel> matched, int buttonKind = -1, MatchMeter? meter = null)
     {
         MatchCtx c = CreateForPseudo(element, options, buttonKind);
+        c.Meter = meter;
         AncestorFilter? ancestors = null;
         foreach (List<Css.RuleSel> bucket in buckets)
         {
             FilterPseudo(ref c, element.Index, bucket, matched, ref ancestors);
         }
+
+        AddSteps(ref c);
 
     }
 
@@ -453,6 +525,12 @@ internal static class SelectorMatcher
         bool roots = c.Doc.Shadow.HasRoots;
         foreach (Css.RuleSel rs in candidates)
         {
+            if (c.Meter is { } meter && (meter.UserAgentOnly && rs.Rule.Origin != Css.StyleOrigin.UserAgent || (c.Steps & 63) == 0 && GiveUp(ref c, meter)))
+            {
+                continue;
+            }
+
+            c.Steps++;
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
             if (LacksAncestor(ref c, sel, el, ref ancestors))
             {
@@ -633,6 +711,7 @@ internal static class SelectorMatcher
             }
 
             ComplexSelector s = items[i];
+            c.Steps++;
             if (MatchComplex(ref c, s, el))
             {
                 return true;
@@ -742,6 +821,12 @@ internal static class SelectorMatcher
 
     private static Outcome MatchFrom(ref MatchCtx c, ComplexSelector s, int i, int el)
     {
+        // The subject is counted with the rule it is tried for.
+        if (i != s.Compounds.Length - 1)
+        {
+            c.Steps++;
+        }
+
         if (!MatchCompound(ref c, s.Compounds[i], el))
         {
             return Outcome.Failed;
@@ -803,14 +888,14 @@ internal static class SelectorMatcher
 
             case Combinator.NextSibling:
             {
-                int q = PrevElement(a, el);
+                int q = PrevElement(a, el, ref c.Steps);
                 return q >= 0 ? MatchFrom(ref c, s, i - 1, q) : Outcome.FailedAmongSiblings;
             }
 
             case Combinator.SubsequentSibling:
             {
                 int tried = 0;
-                for (int q = PrevElement(a, el); q >= 0; q = PrevElement(a, q))
+                for (int q = PrevElement(a, el, ref c.Steps); q >= 0; q = PrevElement(a, q, ref c.Steps))
                 {
                     Outcome r = MatchFrom(ref c, s, i - 1, q);
                     if (r != Outcome.Failed)
@@ -842,11 +927,12 @@ internal static class SelectorMatcher
     {
         Arena a = c.A;
         int parent = a.Parent[el];
-        LogicalMemo memo = c.LogicalMemo ??= c.Scratch?.TakeLogical() ?? new();
+        LogicalMemo memo = c.LogicalMemo ??= c.Scratch?.TakeLogical(c.Meter is not null) ?? new();
         (int, int, int, int) key = (s.Id, i, c.ScopeRoot, parent);
-        if (!memo.TryGetFirst(key, out int first))
+        if (!memo.TryGetFirst(key, out (int Position, long Steps) found))
         {
-            first = int.MaxValue;
+            long before = c.Steps;
+            int first = int.MaxValue;
             for (int q = a.First[parent]; q >= 0; q = a.Next[q])
             {
                 if (a.Kind[q] == (byte)NodeKind.Element && MatchFrom(ref c, s, i - 1, q) == Outcome.Matched)
@@ -856,11 +942,14 @@ internal static class SelectorMatcher
                 }
             }
 
-            memo.SetFirst(key, first);
+            found = (first, c.Steps - before);
+            c.Steps = before;
+            memo.SetFirst(key, found.Position, found.Steps);
         }
 
+        c.Meter?.Share((s, i, c.ScopeRoot), parent, found.Steps);
         SiblingPosition(ref c, el, false, out int position, out _);
-        return first < position ? Outcome.Matched : Outcome.FailedAmongSiblings;
+        return found.Position < position ? Outcome.Matched : Outcome.FailedAmongSiblings;
     }
 
     /// <summary>The parent element, or, from a top-level node of the scope's shadow root, that root's host.</summary>
@@ -943,6 +1032,22 @@ internal static class SelectorMatcher
             {
                 return q;
             }
+        }
+
+        return -1;
+    }
+
+    // PrevElement, counting the text and comment nodes passed over.
+    private static int PrevElement(Arena a, int el, ref long steps)
+    {
+        for (int q = a.Prev[el]; q >= 0; q = a.Prev[q])
+        {
+            if (a.Kind[q] == (byte)NodeKind.Element)
+            {
+                return q;
+            }
+
+            steps++;
         }
 
         return -1;
@@ -1261,7 +1366,7 @@ internal static class SelectorMatcher
 
             case SimpleKind.Lang:
             {
-                if (!ElementState.TryGetLanguage(new Node(c.Doc, el), out ReadOnlySpan<char> lang))
+                if (!ElementState.TryGetLanguage(new Node(c.Doc, el), out ReadOnlySpan<char> lang, ref c.Steps))
                 {
                     return false;
                 }
@@ -1278,7 +1383,7 @@ internal static class SelectorMatcher
             }
 
             case SimpleKind.Dir:
-                return ElementState.IsRtl(new Node(c.Doc, el)) == (s.Value == "rtl");
+                return ElementState.IsRtl(new Node(c.Doc, el), ref c.Steps) == (s.Value == "rtl");
 
             case SimpleKind.Heading:
             {
@@ -1857,7 +1962,7 @@ internal static class SelectorMatcher
         LogicalMemo? memo = c.LogicalMemo;
         if (memo is null && c.LogicalDepth > 0 && ++c.LogicalNested > NestedBeforeMemo)
         {
-            c.LogicalMemo = memo = c.Scratch?.TakeLogical() ?? new();
+            c.LogicalMemo = memo = c.Scratch?.TakeLogical(c.Meter is not null) ?? new();
         }
 
         if (s.CheapArguments == 0)
@@ -1872,9 +1977,11 @@ internal static class SelectorMatcher
 
         if (memo is not null && memo.TryGet(s, el, out bool known))
         {
+            c.Steps += memo.StepsOf(s, el);
             return known;
         }
 
+        long before = c.Steps;
         c.LogicalDepth++;
         bool r = MatchList(ref c, s.Sub!, el);
         c.LogicalDepth--;
@@ -1883,7 +1990,7 @@ internal static class SelectorMatcher
             r = !r;
         }
 
-        memo?.Set(s, el, r);
+        memo?.Set(s, el, r, c.Steps - before);
 
         return r;
     }
@@ -1983,6 +2090,7 @@ internal static class SelectorMatcher
 
             if (!cache.Done[parent])
             {
+                long before = c.Steps;
                 int k = 0;
                 for (int x = a.First[parent]; x >= 0; x = a.Next[x])
                 {
@@ -1991,6 +2099,7 @@ internal static class SelectorMatcher
                         CallerStop.Token.ThrowIfCancellationRequested();
                     }
 
+                    c.Steps++;
                     if (a.Kind[x] == (byte)NodeKind.Element && MatchList(ref c, s.Sub, x))
                     {
                         cache.FromStart[x] = ++k;
@@ -2005,9 +2114,14 @@ internal static class SelectorMatcher
                     }
                 }
 
+                cache.Steps[parent] = c.Steps - before;
+                c.Steps = before;
+
                 // Only now: a walk that was cancelled is made again.
                 cache.Done[parent] = true;
             }
+
+            c.Meter?.Share(s, parent, cache.Steps.GetValueOrDefault(parent));
 
             return AnB(s.A, s.B, fromEnd ? cache.FromEnd[el] : cache.FromStart[el]);
         }
@@ -2017,6 +2131,7 @@ internal static class SelectorMatcher
         {
             for (int x = el; x >= 0; x = a.Next[x])
             {
+                c.Steps++;
                 if (a.Kind[x] == (byte)NodeKind.Element && MatchList(ref c, s.Sub, x))
                 {
                     index++;
@@ -2027,6 +2142,7 @@ internal static class SelectorMatcher
         {
             for (int x = el; x >= 0; x = a.Prev[x])
             {
+                c.Steps++;
                 if (a.Kind[x] == (byte)NodeKind.Element && MatchList(ref c, s.Sub, x))
                 {
                     index++;
@@ -2126,7 +2242,8 @@ internal static class SelectorMatcher
                 // An argument of several compounds walks from the anchors first and marks only once that has cost what
                 // marking does: a restyle after a state change asks about a few anchors.
                 bool many = rel.Compounds.Length > 1;
-                Dictionary<ComplexSelector, int>? walked = c.HasWalked ?? (many ? c.Walked ??= [] : null);
+                // Under a limit always mark: what walks cost depends on which elements were asked before.
+                Dictionary<ComplexSelector, int>? walked = c.Meter is not null ? null : c.HasWalked ?? (many ? c.Walked ??= [] : null);
                 if (walked is not null && (many || !stale) && walked.GetValueOrDefault(rel) is int before && before < a.Count)
                 {
                     bool found = WalkForward(ref c, rel, anchor, ref visited);
@@ -2134,11 +2251,15 @@ internal static class SelectorMatcher
                     return found;
                 }
 
+                long unbuilt = c.Steps;
                 marks = BuildHasMarks(ref c, rel, marks);
                 all[rel] = marks;
+                (c.HasSteps ??= [])[rel] = c.Steps - unbuilt;
+                c.Steps = unbuilt;
                 c.StaleHasMarks?.Remove(rel);
             }
 
+            c.Meter?.Share(rel, 0, c.HasSteps?.GetValueOrDefault(rel) ?? 0);
             return (marks![anchor >> 6] & (1UL << (anchor & 63))) != 0;
         }
 
@@ -2151,8 +2272,13 @@ internal static class SelectorMatcher
         Arena a = c.A;
         if (rel.Compounds.Length == 1)
         {
-            return WalkRelative(ref c, rel.Leading, rel.Compounds[0], anchor, ref visited);
+            int seenBefore = visited;
+            bool one = WalkRelative(ref c, rel.Leading, rel.Compounds[0], anchor, ref visited);
+            c.Steps += visited - seenBefore;
+            return one;
         }
+
+        int before = visited;
 
         // General case: walk forward from the anchor one compound at a time, keeping the set of elements reached.
         // The lists and the set come from the owner's scratch when it has one (a :has() cannot nest in a :has(), but a busy flag keeps
@@ -2251,6 +2377,7 @@ internal static class SelectorMatcher
                     sc.HasBusy = false;
                 }
 
+                c.Steps += visited - before;
                 return false;
             }
 
@@ -2262,6 +2389,7 @@ internal static class SelectorMatcher
             sc.HasBusy = false;
         }
 
+        c.Steps += visited - before;
         return true;
     }
 
@@ -2333,6 +2461,7 @@ internal static class SelectorMatcher
                 CallerStop.Token.ThrowIfCancellationRequested();
             }
 
+            c.Steps++;
             if (a.Kind[x] != (byte)NodeKind.Element || (among is not null && (among[x >> 6] & (1UL << (x & 63))) == 0) || !MatchCompound(ref c, k, x))
             {
                 continue;

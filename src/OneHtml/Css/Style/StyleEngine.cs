@@ -71,6 +71,9 @@ internal sealed class CascadeScratch
     public readonly List<List<RuleSel>> Buckets = [];
     public readonly List<RuleSel> Matched = [];
     public readonly List<RuleSel> DynamicMatched = [];
+
+    /// <summary>The count of the element being cascaded, when the work is limited.</summary>
+    public MatchMeter? Meter;
     public readonly List<(StyleRule Rule, long Spec)> Sources = [];
     public int[] RuleStamp = [];
     public int[] RuleSlot = [];
@@ -629,14 +632,15 @@ internal sealed partial class StyleEngine
     {
         s.Buckets.Clear();
         s.Matched.Clear();
-        bool scoped = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
-        if (staticMatches is not null)
+        bool userAgentOnly = s.Meter is { UserAgentOnly: true };
+        bool scoped = !userAgentOnly && Db.HasScopedRules && el.Document!.Shadow.HasRoots;
+        if (staticMatches is not null && !userAgentOnly)
         {
             MatchRulesSplit(el, options, s, staticMatches);
         }
         else
         {
-            Db.Index.Collect(el, s.Buckets);
+            (userAgentOnly ? Db.Index.Shared ?? Db.Index : Db.Index).Collect(el, s.Buckets);
             if (s.Buckets.Count == 0 && !scoped)
             {
                 return;
@@ -696,7 +700,7 @@ internal sealed partial class StyleEngine
             s.Extra.AddRange(hostRules);
             using (var lease = new MatchLease(options))
             {
-                SelectorMatcher.FilterMatching(el, s.Extra, lease.Options, s.Matched);
+                SelectorMatcher.FilterMatching(el, s.Extra, lease.Options, s.Matched, s.Meter);
             }
         }
 
@@ -707,7 +711,7 @@ internal sealed partial class StyleEngine
             List<RuleSel>? list = null;
             if (pseudo is null ? Db.SlottedRules.TryGetValue(root, out list) : Db.ScopedPseudoRules.TryGetValue((root, pseudo), out list))
             {
-                SelectorMatcher.FilterSlotted(el, slot, list!, options, s.Matched);
+                SelectorMatcher.FilterSlotted(el, slot, list!, options, s.Matched, s.Meter);
             }
         }
 
@@ -730,7 +734,7 @@ internal sealed partial class StyleEngine
                 if (pseudo is null ? Db.PartRules.TryGetValue(scope, out list) : Db.ScopedPseudoRules.TryGetValue((-1000 - scope, pseudo), out list))
                 {
                     int before = s.Matched.Count;
-                    SelectorMatcher.FilterPart(el, host, names, list!, options, s.Matched);
+                    SelectorMatcher.FilterPart(el, host, names, list!, options, s.Matched, s.Meter);
                     for (int k = before; k < s.Matched.Count; k++)
                     {
                         s.AttrHost[s.Matched[k].Rule.Id] = host;
@@ -827,7 +831,7 @@ internal sealed partial class StyleEngine
     private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s, bool skipDynamic = false)
     {
         using var lease = new MatchLease(options);
-        SelectorMatcher.FilterMatching(el, s.Buckets, lease.Options, s.Matched, skipDynamic);
+        SelectorMatcher.FilterMatching(el, s.Buckets, lease.Options, s.Matched, skipDynamic, s.Meter);
     }
 
     // The rules that do not read an interaction state match an element the same way under every state of the document, so their
@@ -846,17 +850,22 @@ internal sealed partial class StyleEngine
             }
 
             kept = s.Matched.Count == 0 ? [] : s.Matched.ToArray();
-            staticMatches[el.Index] = kept;
+            if (s.Meter is not { Over: true })
+            {
+                // A search that gave up is not the element's matches.
+                staticMatches[el.Index] = kept;
+            }
+
             s.Matched.Clear();
         }
 
         s.Matched.AddRange(kept);
-        MatchSet(el, Db.DynamicIndex, options, s.Buckets, s.DynamicMatched);
+        MatchSet(el, Db.DynamicIndex, options, s.Buckets, s.DynamicMatched, meter: s.Meter);
         s.Matched.AddRange(s.DynamicMatched);
     }
 
     /// <summary>The selectors of a rule set that match an element, as (rule id, selector index) pairs; used by overlay and restyle to see which rules a state change reaches.</summary>
-    public static void MatchSet(Node el, RuleIndex index, SelectorMatchOptions? options, List<List<RuleSel>> candidates, List<RuleSel> matched, bool pseudo = false)
+    public static void MatchSet(Node el, RuleIndex index, SelectorMatchOptions? options, List<List<RuleSel>> candidates, List<RuleSel> matched, bool pseudo = false, MatchMeter? meter = null)
     {
         candidates.Clear();
         matched.Clear();
@@ -867,19 +876,19 @@ internal sealed partial class StyleEngine
         }
 
         using var lease = new MatchLease(options);
-        Filter(el, candidates, lease.Options, matched, pseudo);
+        Filter(el, candidates, lease.Options, matched, pseudo, meter);
     }
 
     // A pseudo-element selector matches when everything before the pseudo-element matches the originating element.
-    private static void Filter(Node el, List<List<RuleSel>> candidates, SelectorMatchOptions? options, List<RuleSel> matched, bool pseudo)
+    private static void Filter(Node el, List<List<RuleSel>> candidates, SelectorMatchOptions? options, List<RuleSel> matched, bool pseudo, MatchMeter? meter)
     {
         if (pseudo)
         {
-            SelectorMatcher.FilterMatchingPseudo(el, candidates, options, matched);
+            SelectorMatcher.FilterMatchingPseudo(el, candidates, options, matched, meter: meter);
         }
         else
         {
-            SelectorMatcher.FilterMatching(el, candidates, options, matched);
+            SelectorMatcher.FilterMatching(el, candidates, options, matched, meter: meter);
         }
     }
 
@@ -1080,7 +1089,62 @@ internal sealed partial class StyleEngine
 
     /// <summary>Computes (or finds the shared) style of an element, given its parent element's style.</summary>
     public ComputedStyle Compute(Node el, ComputedStyle? parent, SelectorMatchOptions? options, NodeSlots<RuleSel[]?>? staticMatches = null, List<(StyleValue Value, bool Transition)>? overrides = null) =>
-        CascadeElement(el, parent, options, staticMatches, overrides, -1);
+        options?.Budget is { } budget
+            ? ComputeLimited(budget, el, parent, options, staticMatches, overrides)
+            : CascadeElement(el, parent, options, staticMatches, overrides, -1);
+
+    // Apart from Compute, so that a cascade without a limit allocates no closure.
+    private ComputedStyle ComputeLimited(MatchBudget budget, Node el, ComputedStyle? parent, SelectorMatchOptions options, NodeSlots<RuleSel[]?>? staticMatches, List<(StyleValue Value, bool Transition)>? overrides) =>
+        Limited(budget, (string.Empty, el.Index), () => CascadeElement(el, parent, options, staticMatches, overrides, -1));
+
+    // Cascades one element or pseudo-element and charges it. When that would pass the limit, throws, or cascades it again with the
+    // user-agent sheet's rules alone, which is what every element and pseudo-element not charged before then gets.
+    private T Limited<T>(MatchBudget budget, (object, long) key, Func<T> cascade)
+    {
+        CascadeScratch s = GetScratch();
+        var meter = new MatchMeter(budget, key);
+        bool charged = budget.IsCharged(key);
+        meter.UserAgentOnly = !charged && budget.Exceeded;
+        meter.Allowance = charged || meter.UserAgentOnly ? long.MaxValue : budget.Max - budget.Spent;
+        if (meter.UserAgentOnly && budget.Throws)
+        {
+            throw new CssLimitExceededException(CssLimit.MatchSteps, budget.Max);
+        }
+
+        MatchMeter? outer = s.Meter;
+        s.Meter = meter;
+        try
+        {
+            T result = cascade();
+            if (meter.UserAgentOnly || (!meter.Over && budget.TryCharge(key, meter.Steps)))
+            {
+                return result;
+            }
+
+            if (budget.IsCharged(key))
+            {
+                // Another thread charged it meanwhile, so it keeps its rules.
+                meter.Allowance = long.MaxValue;
+                meter.Over = false;
+                return cascade();
+            }
+
+            budget.Exceed();
+            if (budget.Throws)
+            {
+                throw new CssLimitExceededException(CssLimit.MatchSteps, budget.Max);
+            }
+
+            meter.UserAgentOnly = true;
+            meter.Allowance = long.MaxValue;
+            meter.Over = false;
+            return cascade();
+        }
+        finally
+        {
+            s.Meter = outer;
+        }
+    }
 
     // knownMode is the element's writing mode when a first pass had to work it out from var(), else -1.
     private ComputedStyle CascadeElement(Node el, ComputedStyle? parent, SelectorMatchOptions? options, NodeSlots<RuleSel[]?>? staticMatches, List<(StyleValue Value, bool Transition)>? overrides, int knownMode)
@@ -1116,6 +1180,14 @@ internal sealed partial class StyleEngine
         if (StyleAttributeRule(el) is { } ir)
         {
             s.Sources.Add((ir, 0));
+        }
+
+        if (s.Meter is { UserAgentOnly: false } meter)
+        {
+            foreach ((StyleRule rule, long _) in s.Sources)
+            {
+                meter.Steps += rule.MatchSteps;
+            }
         }
 
         // 1. Offer every declaration to its property. The custom ones are left out when the rules that declare them have been cascaded before.
@@ -1282,6 +1354,29 @@ internal sealed partial class StyleEngine
 
     private ComputedStyle? ComputePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight, ComputedStyle? highlightParent, bool force, bool boxOnly, int knownMode, out bool contextual, out bool boxless)
     {
+        if (options?.Budget is { } budget)
+        {
+            return ComputePseudoLimited(budget, el, pseudo, elementStyle, options, highlight, highlightParent, force, boxOnly, out contextual, out boxless);
+        }
+
+        return CascadePseudo(el, pseudo, elementStyle, options, highlight, highlightParent, force, boxOnly, knownMode, out contextual, out boxless);
+    }
+
+    private ComputedStyle? ComputePseudoLimited(MatchBudget budget, Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions options, bool highlight, ComputedStyle? highlightParent, bool force, bool boxOnly, out bool contextual, out bool boxless)
+    {
+        object owner = boxOnly ? (pseudo, boxOnly) : pseudo;
+        (ComputedStyle? Style, bool Contextual, bool Boxless) made = Limited(budget, (owner, (uint)el.Index | (long)options.Scrollbar << 32), () =>
+        {
+            ComputedStyle? style = CascadePseudo(el, pseudo, elementStyle, options, highlight, highlightParent, force, boxOnly, -1, out bool reads, out bool none);
+            return (style, reads, none);
+        });
+        contextual = made.Contextual;
+        boxless = made.Boxless;
+        return made.Style;
+    }
+
+    private ComputedStyle? CascadePseudo(Node el, string pseudo, ComputedStyle elementStyle, SelectorMatchOptions? options, bool highlight, ComputedStyle? highlightParent, bool force, bool boxOnly, int knownMode, out bool contextual, out bool boxless)
+    {
         contextual = false;
         boxless = false;
         // With force the style exists even when no rule styles this pseudo-element anywhere: the default highlight style of a name no rule uses.
@@ -1299,8 +1394,9 @@ internal sealed partial class StyleEngine
         s.Buckets.Clear();
         s.Matched.Clear();
         s.AttrHost.Clear();
-        index?.Collect(el, s.Buckets);
-        bool scopedPseudo = Db.HasScopedRules && el.Document!.Shadow.HasRoots;
+        bool userAgentOnly = s.Meter is { UserAgentOnly: true };
+        (userAgentOnly ? index?.Shared ?? index : index)?.Collect(el, s.Buckets);
+        bool scopedPseudo = !userAgentOnly && Db.HasScopedRules && el.Document!.Shadow.HasRoots;
         contextual = PseudoNames.InShadowScope(el.Document!, el.Index) || ReadsContext(el, s.Buckets, options, PseudoNames.ScrollButtonKindOf(pseudo) >= 0);
         if (s.Buckets.Count == 0 && !inherits && !scopedPseudo)
         {
@@ -1311,12 +1407,20 @@ internal sealed partial class StyleEngine
 
         using (var lease = new MatchLease(options))
         {
-            SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, lease.Options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo));
+            SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, lease.Options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo), s.Meter);
         }
 
         if (scopedPseudo)
         {
             ScopedPasses(el, options, s, pseudo);
+        }
+
+        if (s.Meter is { UserAgentOnly: false } meter)
+        {
+            foreach (RuleSel m in s.Matched)
+            {
+                meter.Steps += m.Rule.MatchSteps;
+            }
         }
 
         if (s.Matched.Count == 0 && !inherits)
@@ -1434,7 +1538,7 @@ internal sealed partial class StyleEngine
         s.Touched.Sort();
         if (knownMode < 0 && SubstitutedMode(el, s, elementStyle, mode) is var substituted && substituted != mode)
         {
-            return ComputePseudo(el, pseudo, elementStyle, options, highlight, highlightParent, force, boxOnly, substituted, out contextual, out boxless);
+            return CascadePseudo(el, pseudo, elementStyle, options, highlight, highlightParent, force, boxOnly, substituted, out contextual, out boxless);
         }
 
         ComputedStyle built = Finish(el, s, elementStyle, mode);
@@ -1564,12 +1668,13 @@ internal sealed partial class StyleEngine
     private static void FilterContainers(Node el, SelectorMatchOptions? options, CascadeScratch s, bool inclusive)
     {
         ContainerEnv? env = options?.Containers;
+        MatchMeter? meter = s.Meter;
         s.CondMemo.Clear();
         int w = 0;
         for (int i = 0; i < s.Sources.Count; i++)
         {
             (StyleRule rule, long spec) = s.Sources[i];
-            if (rule.Container is null || (env is not null && ContainerEvaluator.Holds(rule.Container, el.Index, inclusive, env, s.CondMemo)))
+            if (rule.Container is null || (env is not null && ContainerEvaluator.Holds(rule.Container, el.Index, inclusive, env, s.CondMemo, meter)))
             {
                 s.Sources[w++] = (rule, spec);
             }

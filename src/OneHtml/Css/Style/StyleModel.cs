@@ -584,6 +584,29 @@ internal sealed class StyleRule
 
     private static readonly int ContentId = PropertyIds.Get("content");
 
+    private int _matchSteps;
+
+    /// <summary>What a match of this rule counts towards <see cref="StyleSourceOptions.MaxMatchSteps"/>: 32, and 4 for each declared longhand.</summary>
+    public int MatchSteps
+    {
+        get
+        {
+            int known = Volatile.Read(ref _matchSteps);
+            if (known == 0)
+            {
+                long steps = 32;
+                foreach (ParsedDeclaration d in Parsed)
+                {
+                    steps += 4L * d.Values.Length;
+                }
+
+                Volatile.Write(ref _matchSteps, known = (int)Math.Min(steps, int.MaxValue));
+            }
+
+            return known;
+        }
+    }
+
     /// <summary>The declarations, validated and expanded to longhands; built on first use.</summary>
     public ParsedDeclaration[] Parsed
     {

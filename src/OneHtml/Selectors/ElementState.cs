@@ -1593,10 +1593,18 @@ internal static class ElementState
     /// </summary>
     public static bool TryGetLanguage(Node el, out ReadOnlySpan<char> language)
     {
+        long steps = 0;
+        return TryGetLanguage(el, out language, ref steps);
+    }
+
+    // As above, adding the ancestors walked to the steps.
+    internal static bool TryGetLanguage(Node el, out ReadOnlySpan<char> language, scoped ref long steps)
+    {
         Document doc = el.Document!;
         bool xmlContent = doc.IsXmlContent;
         for (Node n = el.IsElement ? el : ParentAcrossRoot(el); !n.IsNull; n = ParentAcrossRoot(n))
         {
+            steps++;
             AttributeList list = n.Attributes;
             bool plainAllowed = n.Namespace is ElementNamespace.Html or ElementNamespace.Svg;
             bool haveXml = false;
@@ -1719,8 +1727,16 @@ internal static class ElementState
     /// <summary>HTML 3.2.6.1: the directionality of an element: true for rtl.</summary>
     public static bool IsRtl(Node el)
     {
+        long steps = 0;
+        return IsRtl(el, ref steps);
+    }
+
+    // As above, adding the elements walked and the text read to the steps.
+    internal static bool IsRtl(Node el, ref long steps)
+    {
         for (Node n = el; !n.IsNull; n = ParentAcrossRoot(n))
         {
+            steps++;
             if (n.Namespace != ElementNamespace.Html)
             {
                 continue;
@@ -1740,7 +1756,7 @@ internal static class ElementState
             bool auto = LowerEquals(d, "auto") || (IsHtml(n, "bdi") && !(LowerEquals(d, "ltr") || LowerEquals(d, "rtl")));
             if (auto)
             {
-                return AutoIsRtl(n);
+                return AutoIsRtl(n, ref steps);
             }
 
             if (GetInputType(n) == InputType.Tel)
@@ -1752,12 +1768,13 @@ internal static class ElementState
         return false;
     }
 
-    private static bool AutoIsRtl(Node n)
+    private static bool AutoIsRtl(Node n, ref long steps)
     {
         InputType t = GetInputType(n);
         if (IsHtml(n, "textarea") || t is InputType.Text or InputType.Search or InputType.Tel or InputType.Url or InputType.Email)
         {
             string text = IsHtml(n, "textarea") ? n.TextContent ?? string.Empty : AttrString(n, "value");
+            steps += text.Length / 64;
             return FirstStrong(text.AsSpan()) == 2;
         }
 

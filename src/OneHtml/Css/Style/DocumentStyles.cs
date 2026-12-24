@@ -195,6 +195,9 @@ public enum FullRecomputeReason
 
     /// <summary>A custom property registration (<c>@property</c>) was added, removed or changed (CSS Properties and Values API 1), which changes how every <c>var()</c> of it computes.</summary>
     RegisteredPropertiesChanged,
+
+    /// <summary>The old or the new styles passed <see cref="StyleSourceOptions.MaxMatchSteps"/>, so none are kept.</summary>
+    MatchLimit,
 }
 
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>
@@ -285,6 +288,15 @@ public sealed partial class DocumentStyles
             Environment = context.Environment,
             TreeMap = engine.FrameOf(doc)?.RootOfKey,
         };
+        if (options.MaxMatchSteps is { } steps)
+        {
+            _match.Budget = new MatchBudget(steps, options.MatchLimitBehavior == MatchLimitBehavior.Throw);
+            if (_match.BulkCache is { } counting)
+            {
+                counting.Logical.Counting = true;
+            }
+        }
+
         if (fallback is null)
         {
             _styles = new NodeSlots<ComputedStyle?>(doc.NodeCount);
@@ -395,7 +407,35 @@ public sealed partial class DocumentStyles
     public IReadOnlyList<StyleSheetInfo> Sheets => _engine.Db.Sheets;
 
     /// <summary>What could not be gathered: missing sheets, import cycles, skipped rules, dropped selectors (at most 256 are kept).</summary>
-    public IReadOnlyList<StyleDiagnostic> Diagnostics => _engine.Db.Diagnostics;
+    public IReadOnlyList<StyleDiagnostic> Diagnostics => !MatchLimitExceeded ? _engine.Db.Diagnostics
+        : [.. _engine.Db.Diagnostics, new StyleDiagnostic(StyleDiagnosticKind.LimitExceeded,
+            "Applying the style rules would take more than " + _options.MaxMatchSteps?.ToString(System.Globalization.CultureInfo.InvariantCulture) + " match steps.")];
+
+    /// <summary>
+    /// True once computing these styles would have passed <see cref="StyleSourceOptions.MaxMatchSteps"/>, so that an element was left
+    /// without author and user rules, or a call threw (<see cref="StyleSourceOptions.MatchLimitBehavior"/>). Styles are computed on
+    /// first request, so call <see cref="ComputeAll"/> before reading this to learn it for the whole document.
+    /// </summary>
+    public bool MatchLimitExceeded => ExceededBudget() is not null;
+
+    private MatchBudget? ExceededBudget()
+    {
+        for (DocumentStyles? v = this; v is not null; v = v._fallback)
+        {
+            if (v._match.Budget is { Exceeded: true } budget)
+            {
+                return budget;
+            }
+        }
+
+        return null;
+    }
+
+    // The count a live view goes on from: the one that ran out, which knows what kept its rules, else this view's.
+    internal MatchBudget? Budget => ExceededBudget() ?? _match.Budget;
+
+    // What the count of this view stands at, for the tests.
+    internal long MatchSteps => _match.Budget?.Spent ?? 0;
 
     /// <summary>True when a rule that styles <c>::before</c>, <c>::after</c> or <c>::marker</c> reads an interaction state (<c>:hover</c>, <c>:focus</c>, …), so a change of <see cref="StyleContext"/> can change generated content that <see cref="ChangedElements"/> does not list.</summary>
     public bool HasInteractivePseudoElementRules => _engine.Db.PseudoElementDynamic;
@@ -882,6 +922,27 @@ public sealed partial class DocumentStyles
     {
         ArgumentNullException.ThrowIfNull(context);
         CheckContext(_doc, context);
+        if (_match.Budget is null)
+        {
+            return WithContextFrom(context, cancellationToken);
+        }
+
+        // Styles that ran out of match steps lack rules in places that depend on the order they were read in: nothing is derived
+        // from them, and finding what a change reaches in such a document is itself unbounded work.
+        if (!MatchLimitExceeded)
+        {
+            DocumentStyles view = WithContextFrom(context, cancellationToken);
+            if (ReferenceEquals(view, this) || !view.MatchLimitExceeded)
+            {
+                return view;
+            }
+        }
+
+        return context.Equals(_context) ? this : Create(_doc, context, _options, cancellationToken);
+    }
+
+    private DocumentStyles WithContextFrom(StyleContext context, CancellationToken cancellationToken)
+    {
         // A host asks again with the same container sizes at every layout: the view of the last call answers.
         if (Volatile.Read(ref _lastSized) is { } last && last._context.Equals(context with { ContainerSizes = last._context.ContainerSizes })
             && ContainerSizes.Same(last._context.ContainerSizes, context.ContainerSizes))
@@ -968,9 +1029,10 @@ public sealed partial class DocumentStyles
 
     // The styles under a context whose element styles the caller holds already (live styles): `styles` by node index, `replaced` the elements whose
     // style object may not be this view's, `replacedEver` those that may not be `start`'s. Nothing is matched or computed.
-    internal DocumentStyles WithStyles(StyleContext context, NodeSlots<ComputedStyle?> styles, ulong[] replaced, ulong[] replacedEver, DocumentStyles start)
+    internal DocumentStyles WithStyles(StyleContext context, NodeSlots<ComputedStyle?> styles, ulong[] replaced, ulong[] replacedEver, DocumentStyles start, MatchBudget? budget)
     {
         var view = new DocumentStyles(_doc, context, _options, _engine, this) { _scopedCandidates = Volatile.Read(ref _scopedCandidates) };
+        view._match.Budget = budget;
         for (int w = 0; w < replaced.Length; w++)
         {
             for (ulong bits = replaced[w]; bits != 0; bits &= bits - 1)
@@ -1576,7 +1638,20 @@ public sealed partial class DocumentStyles
     // the resolver (see DocumentStylesEditing).
     internal RestyleResult RestyleWith(Document newDocument, StyleChange change, StyleSourceOptions options, CancellationToken cancellationToken)
     {
-        RestyleResult result = RestyleCore(newDocument, change, options, cancellationToken);
+        RestyleResult result;
+        if (_match.Budget is null)
+        {
+            result = RestyleCore(newDocument, change, options, cancellationToken);
+        }
+        else
+        {
+            // As for WithContext: nothing is derived from styles that ran out of match steps.
+            RestyleResult? derived = MatchLimitExceeded ? null : RestyleCore(newDocument, change, options, cancellationToken);
+            result = derived is not null && (derived.FullRecompute || !derived.Styles.MatchLimitExceeded)
+                ? derived
+                : RecomputeAfterLimit(newDocument, change, options, cancellationToken);
+        }
+
         result = result with { ClearedContexts = ClearedBy(_context, result.Styles._context) };
         return ReferenceEquals(result.Styles._engine.Db, _engine.Db) ? result : result with { ChangedKeyframes = KeyframesDiff(this, result.Styles) };
     }
@@ -1612,35 +1687,51 @@ public sealed partial class DocumentStyles
         return c;
     }
 
+    private RestyleResult RecomputeAfterLimit(Document newDocument, StyleChange change, StyleSourceOptions options, CancellationToken cancellationToken)
+    {
+        int[]? oldToNew = OldToNewOf(newDocument, change);
+        StyleContext context = NewContext(newDocument, change, oldToNew);
+        return new RestyleResult(Create(newDocument, context, options, cancellationToken), [], true) { Reason = FullRecomputeReason.MatchLimit };
+    }
+
+    private int[]? OldToNewOf(Document newDocument, StyleChange change)
+    {
+        if (change.OldToNew is not { } map)
+        {
+            return null;
+        }
+
+        if (map.Count != _doc.NodeCount)
+        {
+            throw new ArgumentException("OldToNew must have one entry per node of the old document.", nameof(change));
+        }
+
+        // The map is only read, so one that needs no correction is used as it is.
+        int[]? oldToNew = map as int[];
+        if (oldToNew is null || !IsMap(oldToNew, newDocument.NodeCount))
+        {
+            oldToNew = new int[map.Count];
+            for (int i = 0; i < oldToNew.Length; i++)
+            {
+                oldToNew[i] = map[i] >= 0 && map[i] < newDocument.NodeCount ? map[i] : -1;
+            }
+        }
+
+        return oldToNew;
+    }
+
+    private StyleContext NewContext(Document newDocument, StyleChange change, int[]? oldToNew)
+    {
+        StyleContext context = Rebind(_context, newDocument, oldToNew);
+        return change.EndedStates is { } ended ? context with { FormState = EndStates(context.FormState, newDocument, ended) } : context;
+    }
+
     private RestyleResult RestyleCore(Document newDocument, StyleChange change, StyleSourceOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(newDocument);
         ArgumentNullException.ThrowIfNull(change);
-        int[]? oldToNew = null;
-        if (change.OldToNew is { } map)
-        {
-            if (map.Count != _doc.NodeCount)
-            {
-                throw new ArgumentException("OldToNew must have one entry per node of the old document.", nameof(change));
-            }
-
-            // The map is only read, so one that needs no correction is used as it is.
-            oldToNew = map as int[];
-            if (oldToNew is null || !IsMap(oldToNew, newDocument.NodeCount))
-            {
-                oldToNew = new int[map.Count];
-                for (int i = 0; i < oldToNew.Length; i++)
-                {
-                    oldToNew[i] = map[i] >= 0 && map[i] < newDocument.NodeCount ? map[i] : -1;
-                }
-            }
-        }
-
-        StyleContext newContext = Rebind(_context, newDocument, oldToNew);
-        if (change.EndedStates is { } ended)
-        {
-            newContext = newContext with { FormState = EndStates(newContext.FormState, newDocument, ended) };
-        }
+        int[]? oldToNew = OldToNewOf(newDocument, change);
+        StyleContext newContext = NewContext(newDocument, change, oldToNew);
 
         bool sameShape = SameShape(_doc, newDocument);
         if (!sameShape && oldToNew is null)
@@ -1712,6 +1803,12 @@ public sealed partial class DocumentStyles
         // The old rules are also matched against the new document. A tree has one number in both rule sets, so the view's map of numbers to
         // roots serves them both.
         var view = new DocumentStyles(newDocument, newContext, options, engine, fallback);
+        if (!ReferenceEquals(fallback, this))
+        {
+            // The styles carried to new indices compute what they lack as part of this restyle.
+            view._match.Budget = fallback._match.Budget;
+        }
+
         if (view._match.BulkCache is { } bulk)
         {
             // A restyle matches a few elements: walking for their :has() beats marking the whole tree for every selector.
@@ -1996,6 +2093,12 @@ public sealed partial class DocumentStyles
         if (changed is not null)
         {
             _changed = [.. changed];
+        }
+
+        // The views merged away here take their counts with them: keep one that ran out.
+        if (_fallback.ExceededBudget() is { } ran)
+        {
+            _match.Budget = ran;
         }
 
         while (_fallback is { _fallback: not null } below)

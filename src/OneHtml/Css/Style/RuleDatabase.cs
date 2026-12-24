@@ -160,6 +160,9 @@ internal sealed class RuleIndex
 
     public int Count => OwnCount + (_base?.Count ?? 0);
 
+    /// <summary>The index of the user-agent sheet's rules this one builds on, if it does.</summary>
+    public RuleIndex? Shared => _base;
+
     private int OwnCount { get; set; }
 
     /// <summary>True when this index holds selectors of its own, apart from the shared user-agent ones it builds on.</summary>
@@ -1159,7 +1162,7 @@ internal sealed class RuleGatherer
     private bool _importsExhausted;
 
     // A rule costs a hundred times the memory of its text, so what imports apply is held to a quarter of what one sheet may hold.
-    private int ImportedLengthLimit => _parse.MaxInputLength / 4;
+    private long ImportedLengthLimit => _opts.MaxImportedLength ?? _parse.MaxInputLength / 4;
     private int _order;
     private int _ruleCount;
     private bool _limitReported;
@@ -1296,7 +1299,7 @@ internal sealed class RuleGatherer
         _db.UserAgentMedia = (_ctx.Media.Scripting != "none", _ctx.Media.ForcedColors);
         _baseUrl = ResolveBase();
         _db.Rules.EnsureCapacity(_before?.Rules.Count ?? 0);
-        _db.GatheredWith = new GatherOptions(_opts.DeclarationValidator, _opts.MaxRules, _opts.MaxSheets, _opts.MaxLayers, _opts.MaxImportDepth, _opts.IncludeUserAgentSheet, _opts.MaxNestedSelectorLength);
+        _db.GatheredWith = new GatherOptions(_opts.DeclarationValidator, _opts.MaxRules, _opts.MaxSheets, _opts.MaxLayers, _opts.MaxImportDepth, _opts.IncludeUserAgentSheet, _opts.MaxNestedSelectorLength, _opts.MaxImportedLength);
         var frames = new Stack<Frame>();
 
         if (_opts.IncludeUserAgentSheet)

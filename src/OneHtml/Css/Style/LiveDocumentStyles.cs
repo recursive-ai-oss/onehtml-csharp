@@ -365,6 +365,11 @@ public sealed class LiveDocumentStyles
 
         int n = _doc.NodeCount;
         _styles = new NodeSlots<ComputedStyle?>(n);
+        if (_bulk is not null && snapshot.Budget is not null)
+        {
+            _bulk.Logical.Counting = true;
+        }
+
         _replacedSinceLast = new ulong[(n + 63) >> 6];
         _replacedEver = new ulong[(n + 63) >> 6];
         _depth = new NodeSlots<int>(n);
@@ -398,6 +403,9 @@ public sealed class LiveDocumentStyles
             _styles.Fill(piece, styles, previous?._styles, mayShare: true);
             _depth.Fill(piece, depths, previous?._depth, mayShare: true);
         }
+
+        // Reading the snapshot is reading the styles it was built with: the count goes on until the first change.
+        _cur.Budget = snapshot.Budget;
 
         // Boxes the snapshot already knows that no state can change.
         foreach ((long key, ComputedStyle style) in snapshot.CarriedPseudoStyles.Present)
@@ -594,6 +602,22 @@ public sealed class LiveDocumentStyles
 
     /// <summary>The document.</summary>
     public Document Document => _doc;
+
+    /// <summary>
+    /// True once the styles this view started from, or a change since, would have passed <see cref="StyleSourceOptions.MaxMatchSteps"/>.
+    /// Each change otherwise starts a count of its own. From then on the count is not renewed: what was computed with its rules keeps
+    /// them, and nothing else gets author and user rules.
+    /// </summary>
+    public bool MatchLimitExceeded => _cur.Budget is { Exceeded: true } || _snapshot.MatchLimitExceeded;
+
+    // Each change of state is a computation of its own, unless the limit was already passed.
+    private void RenewBudget()
+    {
+        if (_cur.Budget is { Exceeded: false } budget)
+        {
+            _cur.Budget = new MatchBudget(budget.Max, budget.Throws);
+        }
+    }
 
     /// <summary>
     /// The <c>@keyframes</c> rule that wins for <paramref name="name"/> (case-sensitive; a string and an identifier name the same rule), or null. See <see cref="KeyframesRule"/>
@@ -808,7 +832,7 @@ public sealed class LiveDocumentStyles
         {
             if (_last is null || _lastVersion != _stateVersion || _lastButtons != _buttonGeneration)
             {
-                _last = (_last ?? _snapshot).WithStyles(GetContext(), _styles, _replacedSinceLast, _replacedEver, _snapshot);
+                _last = (_last ?? _snapshot).WithStyles(GetContext(), _styles, _replacedSinceLast, _replacedEver, _snapshot, _cur.Budget);
                 _lastVersion = _stateVersion;
                 _lastButtons = _buttonGeneration;
                 Array.Clear(_replacedSinceLast);
@@ -1370,6 +1394,7 @@ public sealed class LiveDocumentStyles
             return;
         }
 
+        RenewBudget();
         _prevState.CopyFrom(_state);
         _hover = hover;
         _active = active;
@@ -1422,6 +1447,7 @@ public sealed class LiveDocumentStyles
             return;
         }
 
+        RenewBudget();
         _env = environment;
         _cur.Environment = environment;
         _prev.Environment = environment;
@@ -1484,6 +1510,7 @@ public sealed class LiveDocumentStyles
         }
 
         _formSnapshot = null;
+        RenewBudget();
 
         try
         {

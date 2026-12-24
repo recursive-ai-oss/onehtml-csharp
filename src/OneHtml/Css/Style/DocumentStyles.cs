@@ -2803,12 +2803,12 @@ public sealed partial class DocumentStyles
             // Looked at only where custom properties are new. Elements share styles, and what holds for one pair of them holds for every element
             // that has the pair. Otherwise only below parents known to compute as before: the old style hung below the very style the parent
             // still has, or had before it was replaced by one that is marked.
-            if (!same && inheritOnly && !ReferenceEquals(old.Custom, fresh.Custom) && (newToOld is null || newToOld[idx] >= 0))
+            if (inheritOnly && !ReferenceEquals(old.Custom, fresh.Custom) && (newToOld is null || newToOld[idx] >= 0))
             {
                 ref (ComputedStyle? Old, ComputedStyle? Fresh) alike = ref (pairs ??= new (ComputedStyle?, ComputedStyle?)[PairCacheSize])[fresh.Id & (PairCacheSize - 1)];
                 bool known = ReferenceEquals(alike.Fresh, fresh) && ReferenceEquals(alike.Old, old);
                 if (!known
-                    && (sameParent || (customOnly is not null && parent is not null && IsMarked(customOnly, p) && ReferenceEquals(old.Parent, _fallback!.StyleOf(p))))
+                    && (ReferenceEquals(old.Parent, parent) || (customOnly is not null && parent is not null && IsMarked(customOnly, p) && ReferenceEquals(old.Parent, _fallback!.StyleOf(p))))
                     && old.DiffersAtMostInCustomProperties(fresh))
                 {
                     alike = (old, fresh);

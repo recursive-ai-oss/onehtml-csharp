@@ -145,6 +145,12 @@ internal sealed partial class TreeBuilder
     private bool ForeignAnyOtherEndTag(ref Tok t)
     {
         ReadOnlySpan<char> tagName = _tz.Name;
+        if (DeepStackNames() is { } names && _a.Ns[_stack[0]] == Html && !names.ForeignWalkFinds(tagName, _sp - 1))
+        {
+            // The walk would reach that HTML element without a match.
+            return ProcessInMode(_mode, ref t);
+        }
+
         for (int i = _sp - 1; i > 0; i--)
         {
             int node = _stack[i];

@@ -28,6 +28,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   imported sheets together, each counted every time it is applied, are bounded by a quarter of
   `CssParseOptions.MaxInputLength` (4,194,304 characters by default).
 - A class attribute that repeats a name no longer takes its rules once for each time, which could take gigabytes.
+- `GetPseudoStyle` threw `IndexOutOfRangeException` for a rule with an invalid item in `:is()` or `:where()` beside a state
+  pseudo-class, such as `div:hover:is(.a, ::nope)::before`.
 
 ## [1.14.0] - 2026-12-24
 

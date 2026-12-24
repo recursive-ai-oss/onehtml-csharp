@@ -16,6 +16,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `MutableDocument.GetFormStateOverrides` built its result again on every call (about 150 bytes per element with state). For one snapshot it now
+  returns the same instance, without allocating, until the form state changes.
 - The accessibility tree no longer shows content an SVG or MathML never renders: the text of `style` and `script` (the CSS of inline icons read as
   page text), the contents of gradients and filters, and SVG `metadata` and `desc` text in names from contents. Computed styles are unchanged.
 - `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The

@@ -55,7 +55,7 @@ public sealed partial class MutableDocument
         }
 
         SetFormFlag(element.Key, FormStateKind.Value, text is null ? null : true);
-        _formOverrides = null;
+        ForgetFormOverrides(); // the flag stays when only the text changes
         NoteFormChange(element.Key);
     }
 
@@ -165,6 +165,11 @@ public sealed partial class MutableDocument
     /// attributes, disabled and indeterminate overrides, and the validity, user-interacted, popover and modal state the host fed. Put it in a
     /// <see cref="StyleContext"/> (<c>FormState</c>) to style the snapshot, or pass it to the accessibility tree through that context. Elements that are not
     /// in the snapshot are left out.
+    /// <para>
+    /// The same instance comes back, without allocating, for the same snapshot until the form state changes (a call of <see cref="SetFormState"/>, a
+    /// state the document changes itself, a typed value, or the release of an element that has state), so callers can compare it by reference.
+    /// An instance never changes once returned. Each snapshot keeps the last one made for it, no longer than the snapshot itself is kept.
+    /// </para>
     /// </summary>
     /// <param name="snapshot">A snapshot of this document.</param>
     /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is null.</exception>
@@ -177,7 +182,29 @@ public sealed partial class MutableDocument
             throw new ArgumentException("The snapshot is of another document.", nameof(snapshot));
         }
 
-        return _formStates is { Count: > 0 } ? BuildFormOverrides(snapshot.Document, snapshot) : FormStateOverrides.Empty;
+        if (_formStates is not { Count: > 0 })
+        {
+            return FormStateOverrides.Empty;
+        }
+
+        // Kept on the snapshot: it lives no longer than the snapshot does, and a caller who alternates between snapshots gets each one's own.
+        if (snapshot.FormOverrides is not { } kept || snapshot.FormOverridesStamp != _formStamp)
+        {
+            snapshot.FormOverrides = kept = BuildFormOverrides(snapshot.Document, snapshot);
+            snapshot.FormOverridesStamp = _formStamp;
+        }
+
+        return kept;
+    }
+
+    // Counts what can change the overrides of a snapshot: a change of state, and the release of an element that has some.
+    private long _formStamp;
+
+    // The overrides handed out are never changed; the next call for them builds others.
+    private void ForgetFormOverrides()
+    {
+        _formOverrides = null;
+        _formStamp++;
     }
 
     /// <summary>

@@ -669,6 +669,11 @@ formDoc.SetFormState(formDoc.Root.QuerySelector("#p"), RecursiveAI.OneHtml.Selec
 RecursiveAI.OneHtml.Mutation.WorkingSnapshot formSnap = formDoc.Snapshot();
 var formChanges = new List<RecursiveAI.OneHtml.Selectors.FormStateChange>();
 int formTaken = formDoc.TakeFormStateChanges(formSnap, formChanges);
+var dataText = formDoc.CreateTextNode(" \n");
+if (dataText.DataLength != 2 || !dataText.IsDataWhitespace || formSnap.Document.DocumentElement.DataLength != 0 || formSnap.Document.DocumentElement.IsDataWhitespace)
+{
+    throw new InvalidOperationException("DataLength/IsDataWhitespace");
+}
 var formStyles = RecursiveAI.OneHtml.Css.LiveDocumentStyles.Create(RecursiveAI.OneHtml.Css.DocumentStyles.Create(formSnap.Document, new RecursiveAI.OneHtml.Css.StyleContext { FormState = formDoc.GetFormStateOverrides(formSnap) }));
 RecursiveAI.OneHtml.Events.Focus.FocusElementWithSource(formC, RecursiveAI.OneHtml.Css.FocusSource.Keyboard);
 formStyles.ApplyState(formDoc.GetElementStateChange(formSnap));

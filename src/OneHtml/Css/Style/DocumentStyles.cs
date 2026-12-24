@@ -209,6 +209,9 @@ public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> Res
 {
     internal IReadOnlyList<(int Index, FormStateKind Kind)>? EndedStates { get; init; }
 
+    // Set on the result for a snapshot that is the one the styles are of.
+    internal bool IsUnchanged { get; init; }
+
     /// <summary>
     /// The indices, ascending, of elements in <see cref="RestyledElements"/> whose old and new styles differ at most in custom properties: every other
     /// property computes to the same value and is specified the same way, so a renderer can leave what it made from them. An element in which nothing
@@ -1639,6 +1642,10 @@ public sealed partial class DocumentStyles
 
         return rules;
     }
+
+    private RestyleResult? _unchanged;
+
+    internal RestyleResult Unchanged => _unchanged ??= new RestyleResult(this, [], false) { IsUnchanged = true };
 
     // The options of the new view: the same as this view's, except that an edit of a linked sheet swaps that sheet's text in
     // the resolver (see DocumentStylesEditing).

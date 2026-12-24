@@ -509,12 +509,17 @@ public sealed class LiveDocumentStyles
         return new LiveDocumentStyles(styles);
     }
 
+    // The result of rebasing this view onto the snapshot it is already of.
+    private RebaseResult? _unchanged;
+
     /// <summary>
     /// The live styles for the snapshot a commit of a <see cref="MutableDocument"/> produced, from the live styles of the snapshot before it and the
     /// restyle of that commit. The result equals <see cref="Create"/> on the restyled styles with the previous interaction state (focus, hover, active,
     /// target and form state) applied through the node map; state that pointed at a node the new snapshot does not have is dropped and reported in
     /// <see cref="RebaseResult.ClearedContexts"/>. Styles the restyle did not replace are carried over as objects, so the cost is the restyled
-    /// elements plus a pass over the arrays, not a cascade per element. <paramref name="previous"/> is not changed.
+    /// elements plus a pass over the arrays, not a cascade per element. <paramref name="previous"/> is not changed. When
+    /// <paramref name="from"/> and <paramref name="to"/> are the same snapshot and <paramref name="restyle"/> is the restyle of no changes of what
+    /// <paramref name="previous"/>.<see cref="ToSnapshot"/> last returned, <see cref="RebaseResult.Styles"/> is <paramref name="previous"/> itself.
     /// </summary>
     /// <param name="previous">The live styles of <paramref name="from"/>.</param>
     /// <param name="restyle">The restyle of the commit (<c>previous.ToSnapshot().Restyle(commit)</c>, or a restyle of any styles of <paramref name="from"/>).</param>
@@ -539,6 +544,18 @@ public sealed class LiveDocumentStyles
             throw new ArgumentException("The restyle is not of the second snapshot.", nameof(restyle));
         }
 
+        // Nothing changed and the restyle is of what previous last gave out: previous is already what would be built here.
+        if (restyle.IsUnchanged && ReferenceEquals(from, to) && ReferenceEquals(restyle.Styles, previous._last) && restyle.ClearedContexts == InteractionContexts.None)
+        {
+            return previous._unchanged ??= new RebaseResult(previous, InteractionContexts.None);
+        }
+
+        return RebaseOnto(previous, restyle, from, to, cancellationToken);
+    }
+
+    // Apart from Rebase so that the way out above does not pay for the closure in here.
+    private static RebaseResult RebaseOnto(LiveDocumentStyles previous, RestyleResult restyle, WorkingSnapshot from, WorkingSnapshot to, CancellationToken cancellationToken)
+    {
         StyleContext old = previous.GetContext();
         int[] oldToNew = from.MapToShared(to);
         Node Map(Node n) => n.IsNull ? default : to.ToNode(from.ToMutable(n));

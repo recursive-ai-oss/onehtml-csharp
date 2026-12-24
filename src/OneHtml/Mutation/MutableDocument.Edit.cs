@@ -585,6 +585,10 @@ public sealed partial class MutableDocument
 
         _treeVersion++;
         _structVersion++;
+        if (_formWaiting is not null && IsInSnapshotTree(p))
+        {
+            WakeFormStates(n);
+        }
     }
 
     internal void InsertNode(int parent, int node, int reference, int replacing = -1, bool suppress = false)
@@ -927,6 +931,9 @@ public sealed partial class MutableDocument
     }
 
     internal string DataOf(int slot) => new(_pool, _dataOff[slot], _dataLen[slot]);
+
+    // For reading at once: the pool moves when the document changes.
+    internal ReadOnlySpan<char> DataSpanOf(int slot) => _pool.AsSpan(_dataOff[slot], _dataLen[slot]);
 
     internal string TextContentOf(int slot)
     {
@@ -1645,10 +1652,7 @@ public sealed partial class MutableDocument
 
             MoForgetSlot(s);
             CeForget(s);
-            if (_formStates is not null && _formStates.ContainsKey(Pack(s, _gen[s])))
-            {
-                ForgetFormOverrides(); // older snapshots that hold the element leave it out from now on
-            }
+            ForgetFormSlot(s);
 
             _gen[s]++;
             _flags[s] = 0;

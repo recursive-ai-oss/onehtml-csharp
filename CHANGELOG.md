@@ -42,6 +42,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   so; a restyle of styles that passed it recomputes everything (`FullRecomputeReason.MatchLimit`).
 - `StyleSourceOptions.MaxImportedLength` bounds what imported sheets add up to (by default a quarter of the CSS input limit, as
   before).
+- `MutableNode.DataLength` and `IsDataWhitespace`, and the same on `Node`: the length of character data, and whether it is only ASCII
+  whitespace, without making a string.
 
 ### Changed
 
@@ -137,6 +139,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   4,097th component with its own copy of a `style` element is styled like the first (before, it and all later ones got no styles).
   Time and memory follow the different sheets: a page of 10,000 such components computed all styles in 42 s before and in under half
   a second now.
+- A flush that changes nothing allocates nothing (`Restyle` and `LiveDocumentStyles.Rebase` of a snapshot onto itself, `ChangesSince`,
+  `GetElementStateChange`), and form state of controls outside the tree costs `TakeFormStateChanges` nothing until they are inserted.
+- Released elements no longer keep their form state (typed values among it) in memory.
+- `AdoptNode` keeps the form state of the controls it moves, such as checkedness and typed values.
 
 ## [1.14.1] - 2026-12-24
 

@@ -1,5 +1,6 @@
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Dom;
+using System.Linq;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
@@ -45,11 +46,35 @@ public class InheritedRestyleTests
         {
             doc.DocumentElement.SetAttribute("data-mode", mode);
             DocumentCommit commit = doc.Commit();
+            DocumentStyles before = styles;
             RestyleResult result = styles.Restyle(commit);
             styles = result.Styles;
+            AssertOnlyCustomPropertiesDiffer(before, result);
             snapshot = commit.Snapshot;
             Assert.False(result.FullRecompute);
             AssertFresh(doc, snapshot, styles, options);
+        }
+    }
+
+    private static void AssertOnlyCustomPropertiesDiffer(DocumentStyles before, RestyleResult result)
+    {
+        // No element is added or removed here, so the elements pair up in order; their indices need not. (The first snapshot still holds the
+        // template of a declarative shadow root.)
+        Node[] was = [.. DocumentStyles.AllElements(before.Document).Where(e => e.LocalName != "template")], isNow = [.. DocumentStyles.AllElements(result.Styles.Document)];
+        Assert.Equal(was.Length, isNow.Length);
+        var listed = result.CustomPropertiesOnly.ToHashSet();
+        for (int i = 0; i < isNow.Length; i++)
+        {
+            if (!listed.Contains(isNow[i].Index))
+            {
+                continue;
+            }
+
+            ComputedStyle old = before.GetStyle(was[i]), now = result.Styles.GetStyle(isNow[i]);
+            foreach (PropertyInfo property in PropertyTable.All)
+            {
+                Assert.True(old.GetComputedValue(property.Name) == now.GetComputedValue(property.Name), "#" + isNow[i].Index + " " + property.Name);
+            }
         }
     }
 

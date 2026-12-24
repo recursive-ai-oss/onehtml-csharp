@@ -12,6 +12,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `FormStateChange.Fullscreen` and `FormStateOverrides.WithFullscreen`, on any number of elements; it keeps their order itself. Such an element
   matches `:modal`, is in the top layer and gets the Fullscreen Standard's user-agent styles and `::backdrop`; the shadow hosts above it match
   `:fullscreen`. A `MutableDocument` ends the state when the element or an ancestor is removed; `MoveBefore` keeps it.
+- `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
+  not lay out or paint again for their other properties.
 
 ### Changed
 

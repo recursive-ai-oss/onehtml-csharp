@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Mutation;
@@ -204,6 +205,15 @@ public enum FullRecomputeReason
 public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> RestyledElements, bool FullRecompute, IReadOnlyList<int>? PseudoElementsMayDiffer = null)
 {
     internal IReadOnlyList<int>? FullscreenEnded { get; init; }
+
+    /// <summary>
+    /// The indices, ascending, of elements in <see cref="RestyledElements"/> whose old and new styles differ at most in custom properties: every other
+    /// property computes to the same value and is specified the same way, so a renderer can leave what it made from them. It has to take the new style
+    /// object from <see cref="Styles"/>, and look again at whatever it reads from custom properties itself (<c>var()</c> in keyframes among it) and at
+    /// the pseudo-element styles (<see cref="PseudoElementsMayDiffer"/>). The list may be incomplete, and is empty after a full recompute or when the
+    /// style sheets were gathered again: an element of <see cref="RestyledElements"/> that is not listed may differ in anything.
+    /// </summary>
+    public IReadOnlyList<int> CustomPropertiesOnly { get; init; } = [];
 
     /// <summary>Why <see cref="FullRecompute"/> is true; <see cref="FullRecomputeReason.None"/> otherwise.</summary>
     public FullRecomputeReason Reason { get; init; }
@@ -1647,7 +1657,7 @@ public sealed partial class DocumentStyles
         }
 
         view._match.TreeMap = newRulesMap;
-        view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null);
+        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld);
         var changed = new List<int>(view._overlay!.Keys);
         changed.Sort();
         List<int> pseudoList = [];
@@ -1672,7 +1682,39 @@ public sealed partial class DocumentStyles
             view._pseudo = _pseudo.Carry(oldToNew, pseudoAffected is null ? changed : pseudoList, newDocument.Shadow.HasRoots ? i => !PseudoNames.InShadowScope(newDocument, i) : null);
         }
 
-        return new RestyleResult(view, changed, false, pseudoList);
+        return new RestyleResult(view, changed, false, pseudoList) { CustomPropertiesOnly = Marked(changed, customOnly) };
+    }
+
+    // Pairs of old and new styles found alike while restyling; a power of two. A pair that was pushed out is compared again.
+    private const int PairCacheSize = 256;
+
+    private static bool IsMarked(ulong[] bits, int index) => (bits[index >> 6] & (1UL << index)) != 0;
+
+    // Those of the indices whose bit is set, in the order given.
+    private static int[] Marked(List<int> indices, ulong[]? bits)
+    {
+        if (bits is null)
+        {
+            return [];
+        }
+
+        int count = 0;
+        foreach (ulong word in bits)
+        {
+            count += BitOperations.PopCount(word);
+        }
+
+        var marked = new int[count];
+        int n = 0;
+        foreach (int i in indices)
+        {
+            if (IsMarked(bits, i))
+            {
+                marked[n++] = i;
+            }
+        }
+
+        return marked;
     }
 
     // Where the old rules' trees are in the new document: by key in the old one, then by node from old to new.
@@ -2640,11 +2682,12 @@ public sealed partial class DocumentStyles
 
     // With inheritOnlyFrom (the document before the change), `affected` holds every element whose matching rules or own declarations may differ,
     // and the rules are the ones the old styles were built from: the others reached below them only inherit something new, and are not matched again (see Reparent).
-    private void RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null)
+    // It returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none was found.
+    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null)
     {
         if (affected.Count == 0)
         {
-            return;
+            return null;
         }
 
         Arena a = _doc.Arena;
@@ -2664,6 +2707,8 @@ public sealed partial class DocumentStyles
 
         // HTML 15.3.1: a link takes its colour from an attribute of the body element, which is not one of its own.
         bool linkHints = inheritOnly && (PresentationalHints.BodyColorsLinks(_doc) || PresentationalHints.BodyColorsLinks(inheritOnlyFrom!));
+        ulong[]? customOnly = null;
+        (ComputedStyle? Old, ComputedStyle? Fresh)[]? pairs = null;
         int n = 0;
         while (queue.TryDequeue(out int idx, out int depth))
         {
@@ -2695,6 +2740,27 @@ public sealed partial class DocumentStyles
 
             _overlay![idx] = fresh;
 
+            // Looked at only where custom properties are new. Elements share styles, and what holds for one pair of them holds for every element
+            // that has the pair. Otherwise only below parents known to compute as before: the old style hung below the very style the parent
+            // still has, or had before it was replaced by one that is marked.
+            if (inheritOnly && !ReferenceEquals(old.Custom, fresh.Custom) && (newToOld is null || newToOld[idx] >= 0))
+            {
+                ref (ComputedStyle? Old, ComputedStyle? Fresh) alike = ref (pairs ??= new (ComputedStyle?, ComputedStyle?)[PairCacheSize])[fresh.Id & (PairCacheSize - 1)];
+                bool known = ReferenceEquals(alike.Fresh, fresh) && ReferenceEquals(alike.Old, old);
+                if (!known
+                    && (ReferenceEquals(old.Parent, parent) || (customOnly is not null && parent is not null && IsMarked(customOnly, p) && ReferenceEquals(old.Parent, _fallback!.StyleOf(p))))
+                    && old.DiffersAtMostInCustomProperties(fresh))
+                {
+                    alike = (old, fresh);
+                    known = true;
+                }
+
+                if (known)
+                {
+                    (customOnly ??= new ulong[(_doc.NodeCount + 63) >> 6])[idx >> 6] |= 1UL << idx;
+                }
+            }
+
             // Marked: a standard value changed here or above.
             if (restyled is not null && (restyled.Contains(p) || !fresh.StandardValuesEqual(old)))
             {
@@ -2722,6 +2788,8 @@ public sealed partial class DocumentStyles
                 }
             }
         }
+
+        return customOnly;
     }
 
     // The number of flat-tree ancestors: what orders a worklist so that every parent style is computed before its children's.

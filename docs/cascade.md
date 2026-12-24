@@ -641,6 +641,28 @@ any `@container` rule, when a property other than a custom one changed on an anc
 root therefore costs far less than a full cascade, although every element below still gets a new style and is listed in
 `RestyledElements`.
 
+**Only custom properties.** `RestyleResult.CustomPropertiesOnly` names those of `RestyledElements` whose old and new styles differ
+at most in custom properties: every other property has the same computed value and was specified the same way (`GetSpecified`,
+`IsDeclared`, `IsExplicitInherit`). Where a value was declared (`GetSource`) is not compared. A renderer can keep what it made
+from a listed element's standard properties. It still has to:
+
+- take the element's new style object from `Styles` where it keeps one, since the old one answers the old custom properties;
+- look again at what it reads from custom properties itself: its own lookups, paint worklets, and `var()` in keyframes, which
+  is substituted by `GetAnimationKeyframes` and is not part of the computed style (`ChangedKeyframes` speaks of rules only);
+- read the pseudo-element styles again (`PseudoElementsMayDiffer` holds every restyled element): a `::before`, `::selection` or
+  other pseudo-element of a listed element may read the custom property in an ordinary property;
+- look at `FullRecompute`, after which the list is empty.
+
+A value substituted by `var()` that comes out written the same counts as unchanged, also when another custom property or a
+fallback now supplies it; one written another way counts as changed, even when it computes alike (`#000` and `#000000`).
+Registered custom properties are custom properties: a change of their values does not keep an element off the list unless an
+ordinary property reads it, and a changed registration recomputes everything.
+
+The list is never wrong but may be incomplete. It is empty when the sheets were gathered again, with an `@container` rule that
+asks a `style()` query or compares a size with a function, and it leaves out new elements, elements that use container units,
+and every element below one that is restyled and not listed. It is made while restyling: an element is looked at only when its
+custom properties are new, so a change that reaches no custom property costs nothing more.
+
 **Changed rules.** Two rules are the same rule when they have the same origin, layer, `@container` conditions, `@namespace`
 declarations, selector text and declarations as written. The rules that stayed are a longest common subsequence of the old and
 new rule lists (the *k*-th occurrence of a rule in one list paired with the *k*-th in the other); they are in the same order

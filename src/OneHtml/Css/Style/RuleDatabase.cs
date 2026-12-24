@@ -968,6 +968,18 @@ internal sealed class RuleDatabase
         }
     }
 
+    // Carries what an earlier database had built of its map over to this one, which differs from it by these rules.
+    public void DeriveInvalidation(RuleDatabase earlier, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming)
+    {
+        InvalidationMap? built;
+        lock (earlier)
+        {
+            built = earlier._invalidation;
+        }
+
+        _invalidation = built?.Derive(this, leaving, coming);
+    }
+
     private Invalidation? _hasSlotted;
 
     /// <summary>
@@ -2994,7 +3006,9 @@ internal sealed class RuleGatherer
             _db.PseudoIndex[kv.Key] = kv.Value;
         }
 
-        _edit = new IndexEdit([.. leaving], _db);
+        var gone = new HashSet<StyleRule>(leaving);
+        _db.DeriveInvalidation(before, gone, coming.SelectMany(s => s.Rules));
+        _edit = new IndexEdit(gone, _db);
         var facts = new RuleFacts();
         foreach (StyleRule r in leaving)
         {

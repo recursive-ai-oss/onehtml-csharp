@@ -238,6 +238,9 @@ public sealed partial class DocumentStyles
     private readonly StyleContext _context;
     private readonly StyleSourceOptions _options;
     private readonly StyleEngine _engine;
+
+    // The rules behind these styles, for the tests of what a gather takes over.
+    internal RuleDatabase Database => _engine.Db;
     private readonly SelectorMatchOptions _match;
     private ComputedStyle?[]? _styles;
     private DocumentStyles? _fallback;

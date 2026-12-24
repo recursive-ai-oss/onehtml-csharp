@@ -239,6 +239,46 @@ public static class DeclarationSupport
     /// <param name="value">The value, without <c>!important</c>.</param>
     public static bool IsSupported(string property, ComponentValueList value) => Check(property, value, strict: true);
 
+    /// <summary>
+    /// Whether a style declaration setter (<c>style.top = "3"</c>, <c>setProperty</c>) takes the value on an element of a document in
+    /// <paramref name="mode"/>, and what it stores. In quirks mode a unitless length or hashless hex colour is taken in the properties that
+    /// have the quirk (Quirks Mode Standard 3.1 and 3.2) and stored with its unit or <c>#</c> (<c>3</c> as <c>3px</c>). As in Chrome 156, a
+    /// value given to <c>color</c>, <c>background-color</c> or a single border side's colour that is, as a whole, 3 or 6 hex digits is
+    /// that hex colour (<c>123</c> is <c>#123</c>, where a style sheet reads <c>#000123</c>); this asks for <paramref name="value"/> to be
+    /// all of the text it was parsed from. In limited-quirks and standards mode the answer is that of
+    /// <see cref="IsSupported(string, ComponentValueList)"/>. Not for <c>CSS.supports()</c> or Typed OM, which have no quirks.
+    /// </summary>
+    /// <param name="property">The property name.</param>
+    /// <param name="value">The value, without <c>!important</c>.</param>
+    /// <param name="mode">The mode of the element's document (<see cref="Document.Mode"/>).</param>
+    /// <param name="stored">The value to keep: <paramref name="value"/> itself unless a quirk applied, then a newly parsed list. Also
+    /// <paramref name="value"/> itself when the answer is false.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is the default, uninitialized list.</exception>
+    public static bool IsSupported(string property, ComponentValueList value, QuirksMode mode, out ComponentValueList stored)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        stored = value;
+        if (mode != QuirksMode.Quirks || !PropertyTable.TryGet(property, out PropertyInfo? info))
+        {
+            return IsSupported(property, value);
+        }
+
+        ComponentValueList read = value;
+        if (!QuirkyValues.RewriteSetterColor(info.Name, ref read))
+        {
+            QuirkyValues.Rewrite(info.Name, ref read);
+        }
+
+        if (!IsSupported(property, read))
+        {
+            return false;
+        }
+
+        stored = read;
+        return true;
+    }
+
     // The cascade's parse-time check: the same rules without the value-definition matcher, so which declarations the cascade drops is unchanged.
     internal static bool IsSupportedForCascade(string property, ComponentValueList value) => Check(property, value, strict: false);
 

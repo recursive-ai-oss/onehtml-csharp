@@ -171,8 +171,13 @@ property's value once substituted.
 **Where they do not.** Inside functions (`calc()`, `color-mix()`, ...), in custom properties themselves, in the other shorthands (`border`,
 `border-top`, `background`, `font`, `outline`, `inset`, the logical properties), in user-agent rules and presentational attributes, in media
 and container queries, and in custom property overrides. `DeclarationSupport`, `SupportsCondition.Evaluate` and `CSS.supports`-like checks
-have no document and answer as standards mode does. A caller that implements a CSSOM setter for a quirks document writes the text and lets the
-cascade read it; `DeclarationSupport` rejects the unitless form.
+have no document and answer as standards mode does.
+
+**Setters.** Chrome 156 applies both quirks to `style.top = "3"` and `setProperty` on an element of a quirks document. A caller implementing them
+asks `DeclarationSupport.IsSupported(property, value, document.Mode, out stored)` and keeps `stored`: `3px`, `#ff0000`, `10px 20px`. One thing
+differs from a style sheet, also as in Chrome 156: given to `color`, `background-color` or one border side's colour, a value that is as a whole 3
+or 6 hex digits is that hex colour, so `123` is `#123` there and `#000123` in a sheet, a `style` attribute, `cssText` or `border-color`. A zero
+is stored as written, as in standards mode.
 
 **Read back.** The computed, specified and declared-in-the-cascade values carry the unit and the `#` (`3px`, `#ff0000`;
 `GetComputedValue` writes the colour as `rgb()`), so a consumer needs no knowledge of the quirk. `DeclarationSource.Declaration` and edits

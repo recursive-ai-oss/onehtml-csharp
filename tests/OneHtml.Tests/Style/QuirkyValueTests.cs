@@ -148,6 +148,89 @@ public class QuirkyValueTests
         Assert.Equal("rgb(0, 0, 0)", s.GetStyle(s.Document.GetElementById("t")).GetComputedValue("color"));
     }
 
+    // What element.style takes and reads back in Chrome 156 (colours written here as the hex that rgb() stands for).
+    [Theory]
+    [InlineData("top", "3", "3px")]
+    [InlineData("top", " 3 ", "3px")]
+    [InlineData("top", "+3", "3px")]
+    [InlineData("top", ".5", "0.5px")]
+    [InlineData("top", "1e1", "10px")]
+    [InlineData("top", "3.50", "3.5px")]
+    [InlineData("margin", "10 20", "10px 20px")]
+    [InlineData("margin", "10 auto", "10px auto")]
+    [InlineData("padding", "5", "5px")]
+    [InlineData("border-spacing", "3 4", "3px 4px")]
+    [InlineData("background-position", "3 4", "3px 4px")]
+    [InlineData("font-size", "30", "30px")]
+    [InlineData("color", "ff0000", "#ff0000")]
+    [InlineData("COLOR", "ff0000", "#ff0000")]
+    [InlineData("color", "123", "#123")]
+    [InlineData("color", "00f", "#00f")]
+    [InlineData("background-color", "1e3", "#1e3")]
+    [InlineData("border-top-color", "1ab", "#1ab")]
+    [InlineData("color", " 123", "#000123")]
+    [InlineData("color", "123 ", "#000123")]
+    [InlineData("color", "+123", "#000123")]
+    [InlineData("color", "12", "#000012")]
+    [InlineData("color", "1234", "#001234")]
+    [InlineData("border-color", "123", "#000123")]
+    [InlineData("border-color", "ff0000 00ff00", "#ff0000 #00ff00")]
+    public void A_setter_in_quirks_mode_takes_a_quirky_value_and_says_what_to_store(string property, string value, string expected)
+    {
+        ComponentValueList given = CssTree.ParseComponentValueList(value).Values;
+        Assert.True(DeclarationSupport.IsSupported(property, given, QuirksMode.Quirks, out ComponentValueList stored));
+        Assert.Equal(expected, stored.Raw.ToString().Trim());
+        foreach (QuirksMode mode in new[] { QuirksMode.NoQuirks, QuirksMode.LimitedQuirks })
+        {
+            Assert.False(DeclarationSupport.IsSupported(property, given, mode, out ComponentValueList same));
+            Assert.Equal(value, same.Raw.ToString());
+        }
+
+        Assert.False(DeclarationSupport.IsSupported(property, given));
+    }
+
+    [Theory]
+    [InlineData("top", "calc(3)")]
+    [InlineData("top", "3 4")]
+    [InlineData("top", "abc")]
+    [InlineData("top", "3 !important")]
+    [InlineData("width", "-5")]
+    [InlineData("width", "1.")]
+    [InlineData("color", "ff000")]
+    [InlineData("color", "-1")]
+    [InlineData("color", "1234567")]
+    [InlineData("color", "123;")]
+    [InlineData("border", "3 solid")]
+    [InlineData("border", "1px solid ff0000")]
+    [InlineData("background", "ff0000")]
+    [InlineData("font", "30 serif")]
+    [InlineData("inset", "3")]
+    [InlineData("no-such-property", "3")]
+    public void A_setter_in_quirks_mode_still_refuses(string property, string value)
+    {
+        ComponentValueList given = CssTree.ParseComponentValueList(value).Values;
+        Assert.False(DeclarationSupport.IsSupported(property, given, QuirksMode.Quirks, out ComponentValueList stored));
+        Assert.Equal(value, stored.Raw.ToString());
+    }
+
+    [Theory]
+    [InlineData("top", "3px")]
+    [InlineData("top", "0")]
+    [InlineData("top", "inherit")]
+    [InlineData("margin", "var(--a) 3")]
+    [InlineData("color", "#ff0000")]
+    [InlineData("color", "red")]
+    [InlineData("--x", "3")]
+    public void A_setter_stores_other_values_as_given(string property, string value)
+    {
+        ComponentValueList given = CssTree.ParseComponentValueList(value).Values;
+        foreach (QuirksMode mode in new[] { QuirksMode.Quirks, QuirksMode.NoQuirks })
+        {
+            Assert.True(DeclarationSupport.IsSupported(property, given, mode, out ComponentValueList stored));
+            Assert.Equal(value, stored.Raw.ToString());
+        }
+    }
+
     [Theory]
     [InlineData("", "<!doctype html>")]
     [InlineData("<!doctype html>", "")]

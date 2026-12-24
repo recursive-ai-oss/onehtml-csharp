@@ -129,6 +129,27 @@ internal static class QuirkyValues
         }
     }
 
+    /// <summary>
+    /// Chrome 156's reading of a value a script gives one colour longhand: text that is as a whole 3 or 6 hex digits is that hex colour,
+    /// whatever tokens it would make (<c>123</c>, <c>1e3</c>). Anything else, spaces around the digits included, is read as in a style sheet.
+    /// </summary>
+    public static bool RewriteSetterColor(string property, ref ComponentValueList value)
+    {
+        if (property is not ("color" or "background-color" or "border-top-color" or "border-right-color" or "border-bottom-color" or "border-left-color"))
+        {
+            return false;
+        }
+
+        string text = TokenRange.Of(value).Tree.Text;
+        if (text.Length is not (3 or 6) || !IsHex(text) || value.Raw.Length != text.Length)
+        {
+            return false;
+        }
+
+        value = CssTree.ParseComponentValueList("#" + text).Values;
+        return true;
+    }
+
     // A zero is a length without the quirk, and reads back the same in every mode.
     private static bool IsQuirkyLength(TokenRange r, int i) => r.Kind(i) == CssTokenKind.Number && r.Number(i) is var n && n != 0 && double.IsFinite(n);
 

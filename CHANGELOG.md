@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   not lay out or paint again for their other properties.
 - Quirks-mode documents read unitless lengths (`top: 3`, `padding: 5`) and hashless hex colours (`color: ff0000`) in the properties the
   standards list, and give them back with their unit and `#`.
+- `DeclarationSupport.IsSupported(property, value, mode, out stored)` answers for a style declaration setter on an element of a document in
+  that mode, and gives the value to store (`style.top = "3"` in quirks mode stores `3px`).
 - `EventDispatcher.Dispatch` takes a target override, the DOM Standard's legacy target override flag: a host that fires `load` or `pageshow`
   at a window passes the document, which the listeners then see as the event's target.
 

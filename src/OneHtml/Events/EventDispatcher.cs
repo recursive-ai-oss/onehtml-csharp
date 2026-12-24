@@ -167,7 +167,8 @@ public static class EventDispatcher
             }
         }
 
-        if (!activationTarget.IsNull)
+        // A listener may have released the element. There is then nothing left to activate or to revert.
+        if (!activationTarget.IsNull && !activationTarget.Node.IsStale)
         {
             if (!e.DefaultPrevented)
             {

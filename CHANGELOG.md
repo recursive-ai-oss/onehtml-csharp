@@ -21,6 +21,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A click on a `label` whose `for` is empty or names no element threw `ArgumentException`; such a label has no labeled control. A listener
+  or host hook that releases an element during a click (the control, its form, the label, the link) no longer makes the activation throw.
 - `writing-mode`, `direction` and `text-orientation` written with `var()` now decide how the element's own logical properties map.
 - A change of the `body` element's `link` attribute restyles the links, in restyled and in live styles.
 - `MutableDocument.GetFormStateOverrides` built its result again on every call (about 150 bytes per element with state). For one snapshot it now

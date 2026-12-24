@@ -824,7 +824,7 @@ combinators to the right of the compound that reads the feature:
 | `.a + .x`, `.a ~ .x` | its next sibling; its later siblings |
 | `.a ~ .y .x` | what is below its later siblings |
 | `:has(.a) .x` | what is below it and its ancestors (the possible anchors), and below their earlier siblings for `:has(+ …)`, `:has(~ …)` and the like |
-| `.b:has(> .a) .x`, `:has(> * > .a) .x` | the same from the possible anchors alone: the ancestor that many levels up where only child combinators lie between, and of those the ones with the id, a class or the type the anchor's compound names |
+| `.b:has(> .a) .x`, `:has(> * > .a) .x` | the same from the possible anchors alone: the ancestor that many levels up where only child combinators lie between, and of those the ones with the id, a class or the type the anchor's compound names, in itself or through an `:is()`, `:where()` or `:not()` around the `:has()` |
 | `:nth-child(2 of .a)` | all its siblings |
 | `.x:not(.a .y)`, `:is(.a ~ *) .x` | the combinators inside the argument, then those outside it |
 

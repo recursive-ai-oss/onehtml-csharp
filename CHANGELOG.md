@@ -47,6 +47,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A tree change compares far fewer elements for a `:has()` written inside `:not()`, `:is()` or `:where()`, such as
+  `.slot:not(:has(> :not(:empty)))`: its anchor is looked for above the change instead of everywhere below.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document

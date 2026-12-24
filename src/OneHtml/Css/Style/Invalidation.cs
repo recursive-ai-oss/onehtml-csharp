@@ -173,7 +173,7 @@ internal sealed class InvalidationMap
         {
             _found.Clear();
             steps.Clear();
-            Walk(list.Items[i], steps, false, null);
+            Walk(list.Items[i], steps, false, null, null);
             if (!names && (list.Items[i].Deps & PositionDeps) != 0)
             {
                 _found.Add((FeatureKind.Position, string.Empty, Reach.Everything));
@@ -374,7 +374,7 @@ internal sealed class InvalidationMap
 
     // Records the features of a complex selector. "after" holds the combinators between this selector's subject and the subject of
     // the rule's selector (for a list nested in :is() and the like). The recursion follows selector nesting, which the parser bounds.
-    private void Walk(ComplexSelector s, List<ReachStep> after, bool scoped, Reach? wide)
+    private void Walk(ComplexSelector s, List<ReachStep> after, bool scoped, Reach? wide, string? subject)
     {
         scoped |= s.HasHostForm;
         bool anywhere = false;
@@ -423,7 +423,7 @@ internal sealed class InvalidationMap
 
                 if (part.Kind == SimpleKind.Logical && part.Logical == LogicalKind.Has)
                 {
-                    WalkHas(part.Sub, steps, cross ? Reach.Host : fixedReach, AnchorOf(s.Compounds[i]));
+                    WalkHas(part.Sub, steps, cross ? Reach.Host : fixedReach, AnchorAt(s, i, subject));
                     continue;
                 }
 
@@ -432,7 +432,9 @@ internal sealed class InvalidationMap
                 Reach? below = part.Kind is SimpleKind.Logical or SimpleKind.Nth || part.Scope != ScopeKind.None ? fixedReach : Reach.Everything;
                 foreach (ComplexSelector item in part.Sub.Items)
                 {
-                    Walk(item, nested, scoped, below);
+                    // An argument of :is(), :where() or :not() is matched against the element of this compound, so what the compound
+                    // requires holds for the argument's subject too.
+                    Walk(item, nested, scoped, below, part.Kind == SimpleKind.Logical ? AnchorAt(s, i, subject) : null);
                 }
             }
         }
@@ -484,7 +486,19 @@ internal sealed class InvalidationMap
         }
     }
 
-    // What the element that holds a :has() must be for its compound to match: its id, else a class, else its type.
+    // What compound i of a selector requires of its element, the subject's compound of an argument also what the compound around it does.
+    private static string? AnchorAt(ComplexSelector s, int i, string? subject) =>
+        i == s.Compounds.Length - 1 ? Stronger(AnchorOf(s.Compounds[i]), subject) : AnchorOf(s.Compounds[i]);
+
+    // An id says more than a class, and a class more than a type.
+    private static string? Stronger(string? a, string? b)
+    {
+        static int Rank(string? x) => x is null ? 0 : x[0] == '#' ? 3 : x[0] == '.' ? 2 : 1;
+        return Rank(b) > Rank(a) ? b : a;
+    }
+
+    // What the element that holds a :has() must be for its compound to match: its id, else a class, else its type. An :is() or
+    // :where() of one selector requires what that selector's subject does.
     private static string? AnchorOf(Compound k)
     {
         string? found = null;
@@ -502,6 +516,10 @@ internal sealed class InvalidationMap
             else if (s.Kind == SimpleKind.Type && s.Name != "*")
             {
                 found ??= s.Name;
+            }
+            else if (s.Kind == SimpleKind.Logical && s.Logical is LogicalKind.Is or LogicalKind.Where && s.Sub is { Items: [{ Invalid: false, Compounds.Length: > 0 } only] })
+            {
+                found = Stronger(found, AnchorOf(only.Compounds[^1]));
             }
         }
 

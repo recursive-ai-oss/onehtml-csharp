@@ -35,6 +35,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Checking a page with many results deep in one tree no longer walks to the root once for each of them.
 - Generating locators for many elements deep in one tree no longer works out the same ancestors again for each of them.
 - A computed math function whose terms all share a relative unit gave the number as pixels: `padding-top: calc(.75rem + .25rem)` read
   `1px` and now reads `16px`. This affected `calc()`, `min()`, `max()`, `clamp()`, `round()` and others with font, line-height,

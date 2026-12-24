@@ -605,60 +605,70 @@ public sealed partial class MutableDocument
             reference = _next[node];
         }
 
-        bool observed = MoOn;
-        // DOM 4.2.3 "insert": previousSibling is read before the node leaves its old place.
-        int previous = observed ? (reference >= 0 ? _prev[reference] : _last[parent]) : -1;
         List<int>? post = _hooks is not null ? [] : null;
-        if (IsFragmentLike(node))
+        // A select's selectedcontent update rewrites children, so it waits until the whole mutation is done: run at the removal half of a
+        // move, it could drop the reference child and leave the node linked beside a child that is gone.
+        ScBeginDefer();
+        try
         {
-            var kids = new List<int>();
-            for (int c = _first[node]; c >= 0; c = _next[c])
+            bool observed = MoOn;
+            // DOM 4.2.3 "insert": previousSibling is read before the node leaves its old place.
+            int previous = observed ? (reference >= 0 ? _prev[reference] : _last[parent]) : -1;
+            if (IsFragmentLike(node))
             {
-                kids.Add(c);
-            }
+                var kids = new List<int>();
+                for (int c = _first[node]; c >= 0; c = _next[c])
+                {
+                    kids.Add(c);
+                }
 
-            MutableNode[]? kidsH = observed ? HandlesOf(kids) : null;
-            foreach (int c in kids)
-            {
-                MoRemoveNode(c, true);
-            }
+                MutableNode[]? kidsH = observed ? HandlesOf(kids) : null;
+                foreach (int c in kids)
+                {
+                    MoRemoveNode(c, true);
+                }
 
-            if (observed && kids.Count > 0)
-            {
-                MoQueueChildList(node, null, kids, -1, -1, kidsH);
-            }
+                if (observed && kids.Count > 0)
+                {
+                    MoQueueChildList(node, null, kids, -1, -1, kidsH);
+                }
 
-            if (_lrOn)
-            {
-                // DOM 4.2.3 "insert" step 5, before any node goes in.
-                LrInsert(parent, reference, kids.Count);
-            }
+                if (_lrOn)
+                {
+                    // DOM 4.2.3 "insert" step 5, before any node goes in.
+                    LrInsert(parent, reference, kids.Count);
+                }
 
-            foreach (int c in kids)
-            {
-                LinkInserted(parent, c, ref reference, post);
-            }
+                foreach (int c in kids)
+                {
+                    LinkInserted(parent, c, ref reference, post);
+                }
 
-            _height[node] = 0;
-            if (observed && !suppress && kids.Count > 0)
+                _height[node] = 0;
+                if (observed && !suppress && kids.Count > 0)
+                {
+                    MoQueueChildList(parent, kids, null, previous, reference);
+                }
+            }
+            else
             {
-                MoQueueChildList(parent, kids, null, previous, reference);
+                MoRemoveNode(node, false);
+                if (_lrOn)
+                {
+                    // The node has left its old place first, so a move within one parent counts its removal before the insertion.
+                    LrInsert(parent, reference, 1);
+                }
+
+                LinkInserted(parent, node, ref reference, post);
+                if (observed && !suppress)
+                {
+                    MoQueueChildList(parent, [node], null, previous, reference);
+                }
             }
         }
-        else
+        finally
         {
-            MoRemoveNode(node, false);
-            if (_lrOn)
-            {
-                // The node has left its old place first, so a move within one parent counts its removal before the insertion.
-                LrInsert(parent, reference, 1);
-            }
-
-            LinkInserted(parent, node, ref reference, post);
-            if (observed && !suppress)
-            {
-                MoQueueChildList(parent, [node], null, previous, reference);
-            }
+            ScEndDefer();
         }
 
         if (post is not null)
@@ -702,56 +712,65 @@ public sealed partial class MutableDocument
             return;
         }
 
-        int reference = _next[old];
-        if (reference == node)
+        // As in InsertNode: the reference child must still be there after the node and the old child have left.
+        ScBeginDefer();
+        try
         {
-            reference = _next[node];
-        }
-
-        ValidatePreInsert(parent, node, reference, old);
-        bool observed = MoOn;
-        int previous = _prev[old];
-        List<int>? added = null;
-        if (observed)
-        {
-            added = [];
-            if (IsFragmentLike(node))
+            int reference = _next[old];
+            if (reference == node)
             {
-                for (int c = _first[node]; c >= 0; c = _next[c])
-                {
-                    added.Add(c);
-                }
+                reference = _next[node];
             }
-            else
-            {
-                added.Add(node);
-                // The node is adopted first: it leaves its old place with a record of its own, before the child is removed.
-                MoRemoveNode(node, false);
-            }
-        }
-        else if (_lrOn && !IsFragmentLike(node))
-        {
-            // DOM 4.2.3 "replace" adopts the node before the child is removed, and that removal moves live ranges.
-            MoRemoveNode(node, false);
-        }
 
-        List<int>? removed = null;
-        MutableNode[]? removedH = null;
-        if (_parent[old] == parent)
-        {
+            ValidatePreInsert(parent, node, reference, old);
+            bool observed = MoOn;
+            int previous = _prev[old];
+            List<int>? added = null;
             if (observed)
             {
-                removed = [old];
-                removedH = [Make(old)];
+                added = [];
+                if (IsFragmentLike(node))
+                {
+                    for (int c = _first[node]; c >= 0; c = _next[c])
+                    {
+                        added.Add(c);
+                    }
+                }
+                else
+                {
+                    added.Add(node);
+                    // The node is adopted first: it leaves its old place with a record of its own, before the child is removed.
+                    MoRemoveNode(node, false);
+                }
+            }
+            else if (_lrOn && !IsFragmentLike(node))
+            {
+                // DOM 4.2.3 "replace" adopts the node before the child is removed, and that removal moves live ranges.
+                MoRemoveNode(node, false);
             }
 
-            MoRemoveNode(old, true);
-        }
+            List<int>? removed = null;
+            MutableNode[]? removedH = null;
+            if (_parent[old] == parent)
+            {
+                if (observed)
+                {
+                    removed = [old];
+                    removedH = [Make(old)];
+                }
 
-        InsertNode(parent, node, reference, -1, true);
-        if (observed)
+                MoRemoveNode(old, true);
+            }
+
+            InsertNode(parent, node, reference, -1, true);
+            if (observed)
+            {
+                MoQueueChildList(parent, added, removed, previous, reference, removedH);
+            }
+        }
+        finally
         {
-            MoQueueChildList(parent, added, removed, previous, reference, removedH);
+            ScEndDefer();
         }
     }
 
@@ -789,10 +808,19 @@ public sealed partial class MutableDocument
             return;
         }
 
-        RemoveAllChildren(parent);
-        foreach (int n in nodes)
+        // One update after the last child, as for the observed replace all.
+        ScBeginDefer();
+        try
         {
-            InsertNode(parent, n, -1);
+            RemoveAllChildren(parent);
+            foreach (int n in nodes)
+            {
+                InsertNode(parent, n, -1);
+            }
+        }
+        finally
+        {
+            ScEndDefer();
         }
     }
 
@@ -837,10 +865,19 @@ public sealed partial class MutableDocument
                     break;
                 }
 
-                RemoveAllChildren(slot);
-                if (t >= 0)
+                // One update after the text is in, as for the observed replace all.
+                ScBeginDefer();
+                try
                 {
-                    InsertNode(slot, t, -1);
+                    RemoveAllChildren(slot);
+                    if (t >= 0)
+                    {
+                        InsertNode(slot, t, -1);
+                    }
+                }
+                finally
+                {
+                    ScEndDefer();
                 }
 
                 _dirty = true;

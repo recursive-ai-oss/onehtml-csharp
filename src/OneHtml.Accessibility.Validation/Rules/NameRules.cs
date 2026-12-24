@@ -651,7 +651,7 @@ internal sealed class FrameTitleUniqueRule : AriaRule
                 }
                 else
                 {
-                    reporter.NeedsReview(n.DomNode, "Frames named \"" + list[0].Name.Value + "\" show different resources; check that they serve the same purpose.", [new Finding("src", n.DomNode.GetAttribute("src"), "Where the frame points.")]);
+                    reporter.NeedsReview(n.DomNode, "Frames named \"" + TextSupport.Excerpt(list[0].Name.Value) + "\" show different resources; check that they serve the same purpose.", [new Finding("src", n.DomNode.GetAttribute("src"), "Where the frame points.")]);
                 }
             }
         }
@@ -717,7 +717,7 @@ internal sealed class IdenticalLinksRule : AriaRule
                 }
                 else
                 {
-                    reporter.NeedsReview(n.DomNode, "Links named \"" + list[0].Name.Value + "\" go to different resources; check that they serve the same purpose.", [new Finding("href", n.DomNode.GetAttribute("href"), "Where the link points.")]);
+                    reporter.NeedsReview(n.DomNode, "Links named \"" + TextSupport.Excerpt(list[0].Name.Value) + "\" go to different resources; check that they serve the same purpose.", [new Finding("href", n.DomNode.GetAttribute("href"), "Where the link points.")]);
                 }
             }
         }

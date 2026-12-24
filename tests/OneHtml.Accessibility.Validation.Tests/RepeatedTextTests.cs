@@ -40,6 +40,17 @@ public sealed class RepeatedTextTests
     }
 
     [Fact]
+    public void A_long_name_shared_by_links_and_frames_is_cut_in_the_messages()
+    {
+        string name = new('v', 3000);
+        CheckReport report = new Checker().Check(Document.Parse(
+            "<!doctype html><p id=l>" + name + "</p><p><a href=a aria-labelledby=l></a><a href=b aria-labelledby=l></a></p><iframe src=a aria-labelledby=l></iframe><iframe src=b aria-labelledby=l></iframe>"));
+        RuleResult[] quoting = [.. report.Results.Where(r => r.Message.Contains(" named \"v", StringComparison.Ordinal))];
+        Assert.Equal(3, quoting.Select(r => r.RuleId).Distinct().Count());
+        Assert.All(quoting, r => Assert.Contains("\"" + name[..1024] + "\u2026\"", r.Message, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Results_deep_inside_a_form_or_dialog_block_a_task()
     {
         var html = new StringBuilder("<!doctype html><main><img id=out><form aria-label=f>");

@@ -89,6 +89,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Restyling after a form control comes, goes or moves, or after form state set through `FormStateOverrides` changes, compares only what that
   control can reach (its form and fieldsets, radio group, select and the default button), not every control or element of the page.
   Rules with `:host` forms, `::slotted()` and `::part()` are followed from the changed elements too.
+- A restyle after elements come and go compares only for the `:has()` and position selectors the change can turn, not the whole page
+  for each; a shadow root without style sheets comes and goes without the rules being gathered again; and after a change of the rules,
+  elements below a changed one inherit on pages with shadow roots too, instead of being cascaded anew.
+- A restyle after a style sheet is added to a page that links another sheet twice no longer takes thousands of rules as moved.
 
 ### Fixed
 

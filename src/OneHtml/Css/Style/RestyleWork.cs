@@ -12,4 +12,8 @@ internal static class RestyleWork
     // Elements whose style was computed, or computed from a new parent style.
     [ThreadStatic]
     public static int Cascaded;
+
+    // Of those, the ones cascaded rather than given their old declared values below the new parent.
+    [ThreadStatic]
+    public static int FromNothing;
 }

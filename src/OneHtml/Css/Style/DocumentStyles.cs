@@ -1770,7 +1770,7 @@ public sealed partial class DocumentStyles
         bool gather = change.SheetsChanged;
         if (roots && !gather)
         {
-            if (_doc.Shadow.HasRoots && newDocument.Shadow.HasRoots && TreeFrame.TryFollow(_doc, engine.FrameOf(_doc), newDocument, oldToNew, out TreeFrame? frame)
+            if (_doc.Shadow.HasRoots && newDocument.Shadow.HasRoots && TreeFrame.TryFollow(_doc, engine.FrameOf(_doc), newDocument, oldToNew, engine.Db, options, out TreeFrame? frame)
                 && (change.Seed is { Moved.Length: 0 } || TreeFrame.KeepsSheetOrder(_doc, newDocument, oldToNew, options)))
             {
                 engine.SetFrame(newDocument, frame);
@@ -1837,11 +1837,13 @@ public sealed partial class DocumentStyles
         // Elements beside and below what came, went or moved. Their own content and ancestors are as before, so they are restyled only where a
         // selector that reads positions answers otherwise for them (AddPositionReach).
         var beside = new HashSet<int>();
+        ShapeNames? names = null;
         if (newToOld is not null)
         {
             if (change.Seed is { Gaps: not null } precise)
             {
-                AddPreciseShape(newDocument, newToOld, precise, engine.StructureNeeds | _engine.StructureNeeds, engine.UsesStructure || _engine.UsesStructure, engine.UsesHas || _engine.UsesHas, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected, beside);
+                AddPreciseShape(newDocument, newToOld, precise, engine.StructureNeeds | _engine.StructureNeeds, engine.UsesStructure || _engine.UsesStructure, engine.UsesHas || _engine.UsesHas, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected, beside, out HashSet<int>? siblings);
+                names = NamesOfShape(newDocument, oldToNew!, newToOld, precise, siblings);
             }
             else if (change.Seed is { } seed)
             {
@@ -1888,10 +1890,10 @@ public sealed partial class DocumentStyles
 
         if (beside.Count > 0)
         {
-            AddPositionReach(view, beside, newToOld!, affected, pseudo: false, cancellationToken);
+            AddPositionReach(view, beside, newToOld!, affected, pseudo: false, names, cancellationToken);
             if (pseudoAffected is not null)
             {
-                AddPositionReach(view, beside, newToOld!, pseudoAffected, pseudo: true, cancellationToken);
+                AddPositionReach(view, beside, newToOld!, pseudoAffected, pseudo: true, names, cancellationToken);
 
                 // The pseudo-element rules of another tree (:host(), ::slotted(), ::part()) are not compared, so what they can style counts as changed.
                 if (roots)
@@ -1919,7 +1921,7 @@ public sealed partial class DocumentStyles
 
             if (hasSeeds is not null)
             {
-                AddHasReach(view, hasSeeds, newToOld, pseudoAffected, pseudo: true, cancellationToken);
+                AddHasReach(view, hasSeeds, newToOld, pseudoAffected, pseudo: true, names, cancellationToken);
             }
 
             AddSelectorReach(view, change, newToOld, pseudoAffected, cancellationToken, pseudo: true);
@@ -1931,7 +1933,7 @@ public sealed partial class DocumentStyles
 
         if (hasSeeds is not null)
         {
-            AddHasReach(view, hasSeeds, newToOld, affected, pseudo: false, cancellationToken);
+            AddHasReach(view, hasSeeds, newToOld, affected, pseudo: false, names, cancellationToken);
         }
 
         AddSelectorReach(view, change, newToOld, affected, cancellationToken);
@@ -2001,7 +2003,7 @@ public sealed partial class DocumentStyles
 
         // After a gather, too, an element that is not listed only inherits something new: no changed rule reaches it, or what it reaches says what
         // its style holds already. Trees of shadow roots and container queries read more than the rules, and are matched again.
-        bool reinherit = !roots && !engine.Db.HasContainerRules && !_engine.Db.HasContainerRules && !engine.Db.HasScopedKeyframes;
+        bool reinherit = !engine.Db.HasContainerRules && !_engine.Db.HasContainerRules && !engine.Db.HasScopedKeyframes;
         ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit);
         var changed = new List<int>(view._overlay!.Keys);
         changed.Sort();
@@ -2043,7 +2045,10 @@ public sealed partial class DocumentStyles
         var below = new Stack<int>();
         foreach ((int tree, int root) in now.TreeRoots)
         {
-            if (before.TreeRoots.ContainsKey(tree) && before.ScopeOf(tree) != now.ScopeOf(tree))
+            // A tree taken in without a gather is not listed by the rules before, and read none of them.
+            bool other = before.TreeRoots.ContainsKey(tree) ? before.ScopeOf(tree) != now.ScopeOf(tree)
+                : tree >= before.NextTreeId && now.ScopeOf(tree) != tree && now.ScopeOf(tree) > 0;
+            if (other)
             {
                 below.Push(a.Aux[root]);
             }
@@ -2360,8 +2365,9 @@ public sealed partial class DocumentStyles
     // What a tree edit can change among the siblings, looked up from the places it changed (ShapeSeed.Gaps) instead of by restyling every child of
     // each touched parent: only the neighbours and the sides of the list the rules read (see StructureNeeds). Equal in effect to
     // AddSeededShape for these rules.
-    private void AddPreciseShape(Document newDoc, int[] newToOld, ShapeSeed seed, StructureNeeds needs, bool structural, bool hasRules, bool below, HashSet<int> affected, HashSet<int> beside)
+    private void AddPreciseShape(Document newDoc, int[] newToOld, ShapeSeed seed, StructureNeeds needs, bool structural, bool hasRules, bool below, HashSet<int> affected, HashSet<int> beside, out HashSet<int>? positional)
     {
+        positional = null;
         Arena na = newDoc.Arena;
         var stack = new Stack<int>();
         // A moved subtree has new ancestors and a new place, so everything in it is looked at, like an inserted one.
@@ -2398,6 +2404,7 @@ public sealed partial class DocumentStyles
 
         // The siblings whose match can differ, and the parents that became or stopped being empty.
         var siblings = new HashSet<int>();
+        positional = siblings;
         void Add(int i)
         {
             if (i >= 0 && siblings.Add(i))
@@ -3053,9 +3060,71 @@ public sealed partial class DocumentStyles
     // Elements whose :has() selectors match differently after a change of the tree shape (Selectors 4 section 4.5): the anchor is
     // an ancestor of what changed (or, for a relative selector with a sibling combinator, an earlier sibling of one), and the
     // selector's subject is where its combinators lead from the anchor.
-    private void AddHasReach(DocumentStyles view, List<int> seeds, int[]? newToOld, HashSet<int> affected, bool pseudo, CancellationToken ct)
+    // The names of what came, went and moved and of what can have a new place, for leaving out the selectors the change cannot turn.
+    private ShapeNames NamesOfShape(Document newDoc, int[] oldToNew, int[] newToOld, ShapeSeed seed, HashSet<int>? siblings)
+    {
+        var names = new ShapeNames();
+        Arena na = newDoc.Arena;
+        foreach (int r in seed.Inserted.Concat(seed.Moved))
+        {
+            for (int i = r; i >= 0; i = Node.NextPreorder(na, i, r))
+            {
+                if (na.Kind[i] == (byte)NodeKind.Element)
+                {
+                    names.Changed.Add(new Node(newDoc, i));
+                    if (newToOld[i] >= 0)
+                    {
+                        names.Changed.Add(_doc.GetNode(newToOld[i]));
+                    }
+                }
+            }
+        }
+
+        for (int o = 0; o < oldToNew.Length; o++)
+        {
+            if (oldToNew[o] < 0 && _doc.Arena.Kind[o] == (byte)NodeKind.Element)
+            {
+                names.Changed.Add(_doc.GetNode(o));
+            }
+        }
+
+        void Take(ElementNames into, int i)
+        {
+            if (na.Kind[i] == (byte)NodeKind.Element)
+            {
+                into.Add(new Node(newDoc, i));
+                if (newToOld[i] >= 0)
+                {
+                    into.Add(_doc.GetNode(newToOld[i]));
+                }
+            }
+        }
+
+        foreach (int p in seed.Parents)
+        {
+            Take(names.Parents, p);
+            Take(names.Beside, p);
+        }
+
+        if (siblings is not null)
+        {
+            foreach (int s in siblings)
+            {
+                Take(names.Beside, s);
+            }
+        }
+
+        return names;
+    }
+
+    private void AddHasReach(DocumentStyles view, List<int> seeds, int[]? newToOld, HashSet<int> affected, bool pseudo, ShapeNames? names, CancellationToken ct)
     {
         IReadOnlyList<Invalidation> has = _engine.Db.Invalidation.Get(FeatureKind.Has, string.Empty, pseudo);
+        if (names is not null)
+        {
+            has = ShapeNames.Relevant(has, names.Changed.CanTurnHas, _engine.Db.Quirks);
+        }
+
         if (has.Count == 0)
         {
             return;
@@ -3110,9 +3179,14 @@ public sealed partial class DocumentStyles
 
     // Adds those of the elements that match a selector reading positions (+, ~, :empty, :nth-* and the like, Selectors 4 sections 14 and 16)
     // differently in the old and the new document.
-    private void AddPositionReach(DocumentStyles view, HashSet<int> beside, int[] newToOld, HashSet<int> affected, bool pseudo, CancellationToken ct)
+    private void AddPositionReach(DocumentStyles view, HashSet<int> beside, int[] newToOld, HashSet<int> affected, bool pseudo, ShapeNames? names, CancellationToken ct)
     {
         IReadOnlyList<Invalidation> sets = _engine.Db.Invalidation.Get(FeatureKind.Position, string.Empty, pseudo);
+        if (names is not null)
+        {
+            sets = ShapeNames.Relevant(sets, c => names.Beside.CanMove(c, names.Parents), _engine.Db.Quirks);
+        }
+
         if (sets.Count == 0)
         {
             return;
@@ -3496,7 +3570,11 @@ public sealed partial class DocumentStyles
 
             RestyleWork.Cascaded++;
 
-            fresh ??= _engine.Compute(new Node(_doc, idx), parent, _match);
+            if (fresh is null)
+            {
+                RestyleWork.FromNothing++;
+                fresh = _engine.Compute(new Node(_doc, idx), parent, _match);
+            }
 
             // A new element has no old style, and computing one only to compare would cascade it twice. Below a parent that kept its style
             // the element is not listed: its style goes where the view reads what it did not replace.

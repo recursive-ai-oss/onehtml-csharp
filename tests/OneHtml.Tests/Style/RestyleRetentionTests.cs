@@ -33,7 +33,7 @@ public class RestyleRetentionTests
     }
 
     [Fact]
-    public void A_tree_change_keeps_the_gathered_rules_until_a_shadow_root_comes_or_goes()
+    public void A_tree_change_keeps_the_gathered_rules_until_a_shadow_root_with_a_sheet_comes_or_goes()
     {
         MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><style>p{color:red}</style><div id=h></div><div id=d></div>");
         doc.GetElementById("h").AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<style>:host{color:blue} b{color:green}</style><b>x</b>");
@@ -53,6 +53,10 @@ public class RestyleRetentionTests
         Assert.Same(rules, styles.Engine.Db);
 
         doc.GetElementById("d").AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<i>y</i>");
+        styles = Restyled(doc, styles);
+        Assert.Same(rules, styles.Engine.Db);
+
+        doc.GetElementById("d").ShadowRoot.SetInnerHtml("<style>i{color:green}</style><i>y</i>");
         styles = Restyled(doc, styles);
         Assert.NotSame(rules, styles.Engine.Db);
     }

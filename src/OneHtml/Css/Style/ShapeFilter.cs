@@ -1,0 +1,304 @@
+using System;
+using System.Collections.Generic;
+using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Selectors;
+
+namespace RecursiveAI.OneHtml.Css;
+
+/// <summary>
+/// The names of the elements a tree change involves: their types, ids, classes and attribute names, taken together. A compound selector that
+/// requires a name none of them has matches none of them. A selector whose answer the change could turn only through such an element is then
+/// left out of the comparison, so that removing one plain element does not compare a whole page for every selector that reads positions or
+/// has a <c>:has()</c>. The test is one of necessity only: it may keep a selector that cannot change, never drop one that can.
+/// </summary>
+internal sealed class ElementNames
+{
+    private const SelectorDependencies Positions = SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator | SelectorDependencies.Empty;
+
+    // Without regard to case, which covers quirks mode and type and attribute names in HTML.
+    private readonly HashSet<string> _types = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _ids = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _classes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _attributes = new(StringComparer.OrdinalIgnoreCase);
+
+    public void Add(Node element)
+    {
+        _types.Add(element.LocalName);
+        foreach (Attr a in element.Attributes)
+        {
+            _attributes.Add(a.LocalName);
+            _attributes.Add(a.QualifiedName);
+        }
+
+        if (element.GetAttribute("id") is { } id)
+        {
+            _ids.Add(id);
+        }
+
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> classes = _classes.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (ReadOnlySpan<char> name in element.ClassList)
+        {
+            classes.Add(name);
+        }
+    }
+
+    // Whether one of the elements could match the compound. Selector nesting is bounded by the parser's limit.
+    private bool CouldMatch(Compound compound)
+    {
+        // The names beside ::slotted() and ::part() are those of the slot or the host, not of the element the pseudo-classes read.
+        if (compound.Slotted is not null || compound.Part is not null || compound.HasHostForm)
+        {
+            return true;
+        }
+
+        foreach (Simple part in compound.Parts)
+        {
+            bool possible = part.Kind switch
+            {
+                SimpleKind.Type => part.IsUniversal || _types.Contains(part.Name),
+                SimpleKind.Id => _ids.Contains(part.Name),
+                SimpleKind.Class => _classes.Contains(part.Name),
+                SimpleKind.Attribute => _attributes.Contains(part.Name),
+                SimpleKind.Logical when part.Logical is LogicalKind.Is or LogicalKind.Where && part.Sub is { } sub => CouldMatchSubject(sub),
+                _ => true,
+            };
+            if (!possible)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool CouldMatchSubject(SelectorList list)
+    {
+        foreach (ComplexSelector item in list.Items)
+        {
+            if (!item.Invalid && item.Compounds.Length > 0 && CouldMatch(item.Compounds[^1]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether inserting, moving or removing the named elements can change what a <c>:has()</c> of the selector answers. A match of an argument
+    /// made of descendant and child steps that comes or goes holds one of those elements. An argument that reads positions, or holds another
+    /// <c>:has()</c>, can change with no such element in it.
+    /// </summary>
+    public bool CanTurnHas(ComplexSelector selector)
+    {
+        foreach (Compound compound in selector.Compounds)
+        {
+            foreach (Simple part in compound.Parts)
+            {
+                if (part.Sub is not { } sub)
+                {
+                    continue;
+                }
+
+                bool has = part.Kind == SimpleKind.Logical && part.Logical == LogicalKind.Has;
+                foreach (ComplexSelector item in sub.Items)
+                {
+                    if (item.Invalid)
+                    {
+                        continue;
+                    }
+
+                    if (!has)
+                    {
+                        if (CanTurnHas(item))
+                        {
+                            return true;
+                        }
+
+                        continue;
+                    }
+
+                    // A pseudo-class may read state that follows from elsewhere in the tree (a radio group, a disabled fieldset, a slot).
+                    if (item.Deps != SelectorDependencies.None || item.Leading is Combinator.NextSibling or Combinator.SubsequentSibling
+                        || Array.Exists(item.Compounds, c => Array.Exists(c.Parts, x => x.Kind == SimpleKind.PseudoClass && x.Pseudo == PseudoKind.HasSlotted)))
+                    {
+                        return true;
+                    }
+
+                    foreach (Compound inner in item.Compounds)
+                    {
+                        if (CouldMatch(inner))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a part of the selector that reads positions can answer otherwise for one of the named elements, where these are the elements
+    /// whose place among their siblings changed, or that became or stopped being empty.
+    /// </summary>
+    /// <param name="selector">A selector with a sibling combinator or a positional pseudo-class.</param>
+    /// <param name="parents">The names of the elements whose children changed.</param>
+    public bool CanMove(ComplexSelector selector, ElementNames parents)
+    {
+        bool found = false;
+        for (int j = 0; j < selector.Compounds.Length; j++)
+        {
+            if (ReadsOwnPosition(selector, j))
+            {
+                found = true;
+                if (CouldMatch(selector.Compounds[j]) && ParentCouldMatch(selector, j, parents))
+                {
+                    return true;
+                }
+            }
+
+            if (MovesInside(selector.Compounds[j], parents, ref found))
+            {
+                return true;
+            }
+        }
+
+        // Nothing found that reads a position: the selector reads one in a way this walk does not know.
+        return !found;
+    }
+
+    // Whether matching compound j reads where its own element stands: by a combinator before it, by a pseudo-class, or by a list in it
+    // (other than :has()) whose subject does.
+    private static bool ReadsOwnPosition(ComplexSelector selector, int j)
+    {
+        if (j > 0 ? selector.Combs[j - 1] is Combinator.NextSibling or Combinator.SubsequentSibling
+            : selector.IsRelative && selector.Leading is Combinator.NextSibling or Combinator.SubsequentSibling)
+        {
+            return true;
+        }
+
+        foreach (Simple part in selector.Compounds[j].Parts)
+        {
+            if (part.Kind == SimpleKind.Nth || (part.Kind == SimpleKind.PseudoClass && (part.Deps & Positions) != 0))
+            {
+                return true;
+            }
+
+            if (part.Sub is { } sub && !(part.Kind == SimpleKind.Logical && part.Logical == LogicalKind.Has) && part.Kind != SimpleKind.Nth)
+            {
+                foreach (ComplexSelector item in sub.Items)
+                {
+                    if (!item.Invalid && item.Compounds.Length > 0 && ReadsOwnPosition(item, item.Compounds.Length - 1))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // Positions read of other elements than the compound's own: the other compounds of a list in it, and every compound of a :has().
+    private bool MovesInside(Compound compound, ElementNames parents, ref bool found)
+    {
+        foreach (Simple part in compound.Parts)
+        {
+            if (part.Sub is not { } sub)
+            {
+                continue;
+            }
+
+            bool has = part.Kind == SimpleKind.Logical && part.Logical == LogicalKind.Has;
+            foreach (ComplexSelector item in sub.Items)
+            {
+                if (item.Invalid)
+                {
+                    continue;
+                }
+
+                for (int k = 0; k < item.Compounds.Length; k++)
+                {
+                    if ((has || k < item.Compounds.Length - 1) && ReadsOwnPosition(item, k))
+                    {
+                        found = true;
+                        if (CouldMatch(item.Compounds[k]) && ParentCouldMatch(item, k, parents))
+                        {
+                            return true;
+                        }
+                    }
+
+                    if (MovesInside(item.Compounds[k], parents, ref found))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // The parent of the compound's element, where the selector names it with a child combinator, is one whose children changed. An element
+    // that only became or stopped being :empty is itself such a parent, so selectors with :empty are not asked.
+    private static bool ParentCouldMatch(ComplexSelector selector, int j, ElementNames parents)
+    {
+        if ((selector.Deps & SelectorDependencies.Empty) != 0)
+        {
+            return true;
+        }
+
+        while (j > 0 && selector.Combs[j - 1] is Combinator.NextSibling or Combinator.SubsequentSibling)
+        {
+            j--;
+        }
+
+        return j == 0 || selector.Combs[j - 1] != Combinator.Child || parents.CouldMatch(selector.Compounds[j - 1]);
+    }
+}
+
+/// <summary>What a tree change involves, by name: see <see cref="ElementNames"/>.</summary>
+internal sealed class ShapeNames
+{
+    /// <summary>The elements inserted, moved and removed, with everything inside them.</summary>
+    public readonly ElementNames Changed = new();
+
+    /// <summary>The elements whose place among their siblings can have changed, and the parents whose children changed.</summary>
+    public readonly ElementNames Beside = new();
+
+    /// <summary>The parents whose children changed.</summary>
+    public readonly ElementNames Parents = new();
+
+    /// <summary>The selectors of the sets that <paramref name="can"/> keeps, with their reaches; the set itself when it keeps all of one.</summary>
+    public static List<Invalidation> Relevant(IReadOnlyList<Invalidation> sets, Func<ComplexSelector, bool> can, bool quirks)
+    {
+        var relevant = new List<Invalidation>();
+        var kept = new List<RuleSel>();
+        foreach (Invalidation set in sets)
+        {
+            kept.Clear();
+            foreach (RuleSel rs in set.Selectors)
+            {
+                if (can(rs.Rule.Selectors!.Items[rs.Sel]))
+                {
+                    kept.Add(rs);
+                }
+            }
+
+            if (kept.Count == set.Selectors.Count)
+            {
+                relevant.Add(set);
+            }
+            else if (kept.Count > 0)
+            {
+                var some = new Invalidation(set.Reach, quirks);
+                some.Selectors.AddRange(kept);
+                relevant.Add(some);
+            }
+        }
+
+        return relevant;
+    }
+}

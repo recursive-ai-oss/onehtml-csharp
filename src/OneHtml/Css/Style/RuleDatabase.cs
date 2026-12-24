@@ -1313,7 +1313,17 @@ internal sealed class RuleGatherer
             _before = earlier;
         }
 
-        _db.NextTreeId = earlier.NextTreeId;
+        // A frame that took new trees in without a gather has keys beyond the earlier database's.
+        bool byKey = rootOfTree is not null && earlier.TreeRoots.Count > 0;
+        _db.NextTreeId = Math.Max(earlier.NextTreeId, byKey ? rootOfTree!.Length : 0);
+        for (int id = earlier.NextTreeId; byKey && id < rootOfTree!.Length; id++)
+        {
+            if (rootOfTree[id] >= 0)
+            {
+                _carriedIds[rootOfTree[id]] = id;
+            }
+        }
+
         foreach ((int id, int root) in earlier.TreeRoots)
         {
             int now = rootOfTree is null ? root : id < rootOfTree.Length ? rootOfTree[id] : -1;
@@ -3394,6 +3404,20 @@ internal sealed class RuleGatherer
         }
 
         Changes = new RuleChanges(removed, added);
+
+        // Sheets are taken over in the order they were in, so one that moved forward takes the ones it passed with it: with a page that
+        // links one sheet twice, thousands of rules leave and come back for one small sheet between them. Comparing the whole lists finds
+        // the fewest rules that moved.
+        if (removed.Count > 0 && added.Count > 0)
+        {
+            RuleChanges whole = RuleChanges.Between(_before!.Rules, _db.Rules);
+            if (whole.Removed.Count + whole.Added.Count < removed.Count + added.Count)
+            {
+                Changes = whole;
+            }
+        }
+
+
         return 2 * (leaving.Count + fresh) > _db.Rules.Count ? null : (leaving, coming, replaced);
     }
 

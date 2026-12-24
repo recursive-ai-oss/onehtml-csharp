@@ -886,7 +886,14 @@ internal sealed partial class StyleEngine
 
         Arena a = el.Document!.Arena;
         int r = Node.RootIndex(a, el.Index);
-        return a.Kind[r] == (byte)NodeKind.ShadowRoot && Db.ContextRanks.TryGetValue(KeyOf(el.Document!, r), out int rank) ? rank : 0;
+        if (a.Kind[r] != (byte)NodeKind.ShadowRoot)
+        {
+            return 0;
+        }
+
+        // A tree taken in without a gather holds no sheet, and its host is in the document tree: it is inside every tree whose rules reach it.
+        int key = KeyOf(el.Document!, r);
+        return Db.ContextRanks.TryGetValue(key, out int rank) ? rank : key >= Db.NextTreeId ? 1 : 0;
     }
 
     private static void FilterLocked(Node el, SelectorMatchOptions? options, CascadeScratch s, bool skipDynamic = false)

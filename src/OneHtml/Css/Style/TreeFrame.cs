@@ -116,15 +116,19 @@ internal sealed class TreeFrame
     }
 
     /// <summary>
-    /// The frame of <paramref name="now"/>, or false when the rules must be gathered again: a shadow root came or went, a host moved to another tree,
-    /// or the trees changed their order (which decides the cascade between them).
+    /// The frame of <paramref name="now"/>, or false when the rules must be gathered again: a shadow root with style sheets came or went, a host
+    /// moved to another tree, or the trees changed their order (which decides the cascade between them). A tree without a sheet gives a database
+    /// no rule, so it comes and goes with the database kept: a removed root leaves the frame, and a new one whose host is in the document tree
+    /// takes a key from <see cref="RuleDatabase.NextTreeId"/> on.
     /// </summary>
     /// <param name="before">The document <paramref name="earlier"/> belongs to.</param>
     /// <param name="earlier">Its frame; null when it has none.</param>
     /// <param name="now">The later document.</param>
     /// <param name="oldToNew">The new index of each old node, or -1; null when the indices are the same.</param>
     /// <param name="frame">The frame of the later document; null when its root indices are still the keys.</param>
-    public static bool TryFollow(Document before, TreeFrame? earlier, Document now, int[]? oldToNew, out TreeFrame? frame)
+    /// <param name="db">The database the frame belongs to.</param>
+    /// <param name="options">The sources of the later document.</param>
+    public static bool TryFollow(Document before, TreeFrame? earlier, Document now, int[]? oldToNew, RuleDatabase db, StyleSourceOptions options, out TreeFrame? frame)
     {
         frame = earlier;
         if (oldToNew is null)
@@ -134,17 +138,9 @@ internal sealed class TreeFrame
 
         Arena oa = before.Arena;
         Arena na = now.Arena;
-        int roots = 0;
-        for (int i = 0; i < na.Count; i++)
-        {
-            if (na.Kind[i] == (byte)NodeKind.ShadowRoot)
-            {
-                roots++;
-            }
-        }
-
-        var keys = new List<(int Key, int Root)>(roots);
-        var keyOfRoot = new Dictionary<int, int>(roots);
+        var keys = new List<(int Key, int Root)>();
+        var keyOfRoot = new Dictionary<int, int>();
+        int next = Math.Max(db.NextTreeId, earlier?.RootOfKey.Length ?? 0);
         int last = -1;
         for (int o = 0; o < oa.Count; o++)
         {
@@ -155,13 +151,25 @@ internal sealed class TreeFrame
 
             // Old roots are visited in index order, so their new indices have to rise too.
             int n = oldToNew[o];
+            int key = earlier?.KeyOf(o) ?? -1;
+            if (n < 0)
+            {
+                // Trees share rules by scope; a tree that reads none has scope 0, or none filed under its own number.
+                int scope = key < 0 ? 0 : db.ScopeOf(key);
+                if (key < 0 || (scope > 0 && db.Segments.Exists(s => s.Key.ScopeTree == scope)))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
             if (n <= last || na.Kind[n] != (byte)NodeKind.ShadowRoot)
             {
                 return false;
             }
 
             last = n;
-            roots--;
             int oldTree = Node.RootIndex(oa, oa.Aux[o]);
             int newTree = Node.RootIndex(na, na.Aux[n]);
             if (oa.Kind[oldTree] != na.Kind[newTree] || (oa.Kind[oldTree] == (byte)NodeKind.ShadowRoot && oldToNew[oldTree] != newTree))
@@ -169,7 +177,6 @@ internal sealed class TreeFrame
                 return false;
             }
 
-            int key = earlier?.KeyOf(o) ?? -1;
             if (key < 0)
             {
                 return false;
@@ -179,9 +186,20 @@ internal sealed class TreeFrame
             keyOfRoot.Add(n, key);
         }
 
-        if (roots != 0)
+        for (int i = 0; i < na.Count; i++)
         {
-            return false;
+            if (na.Kind[i] != (byte)NodeKind.ShadowRoot || keyOfRoot.ContainsKey(i))
+            {
+                continue;
+            }
+
+            if (!CanJoin(now, i, options))
+            {
+                return false;
+            }
+
+            keys.Add((next, i));
+            keyOfRoot.Add(i, next++);
         }
 
         int size = 0;
@@ -198,6 +216,28 @@ internal sealed class TreeFrame
         }
 
         frame = new TreeFrame(rootOfKey, keyOfRoot);
+        return true;
+    }
+
+    // Whether a new tree can be taken in without a gather: its host is in the document tree (so the names its styles refer to are looked up
+    // there), and it holds no source of a style sheet.
+    private static bool CanJoin(Document doc, int root, StyleSourceOptions options)
+    {
+        Arena a = doc.Arena;
+        if (a.Kind[Node.RootIndex(a, a.Aux[root])] == (byte)NodeKind.ShadowRoot
+            || (options.ShadowAdoptedStyleSheets is { } adopted && adopted.TryGetValue(new Node(doc, root), out var sheets) && sheets.Count > 0))
+        {
+            return false;
+        }
+
+        for (int i = Node.NextPreorder(a, root, root); i >= 0; i = Node.NextPreorder(a, i, root))
+        {
+            if (a.Kind[i] == (byte)NodeKind.Element && IsSheetSource(doc, i, null))
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 }

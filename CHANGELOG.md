@@ -18,6 +18,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
+  changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document
+  again, which took up to a second on a large page with many state selectors.
 - A change of the style sheets costs what the changed sheets cost. A restyle or a change of the context that leaves a sheet
   in place takes over its flattened rules and their index entries instead of building them again, so inserting, removing
   or replacing a few sheets on a page with many is several times faster and allocates a fraction of what it did.

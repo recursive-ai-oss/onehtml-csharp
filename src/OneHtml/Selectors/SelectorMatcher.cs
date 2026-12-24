@@ -107,30 +107,38 @@ internal ref struct MatchCtx
     public bool ElScopeKnown;
 }
 
-/// <summary>The <c>:is()</c>/<c>:not()</c> memo and the <c>:has()</c> lists of matches made one after another by a single owner, reused instead of allocated per match.</summary>
+/// <summary>The <c>:is()</c>/<c>:not()</c> memo and the <c>:has()</c> lists of matches made one after another, reused instead of allocated per match.</summary>
 internal sealed class MatchScratch
 {
-    private ThreadLocal<LogicalMemo>? _logical;
+    private ThreadLocal<Storage>? _storage;
 
-    private readonly ulong[]?[] _marks = new ulong[]?[2];
+    // One per thread: reads of a live view match on several threads with the same options, and all of this is written while it is used.
+    public Storage Own => LazyInitializer.EnsureInitialized(ref _storage, static () => new ThreadLocal<Storage>(static () => new()))!.Value!;
 
-    public ulong[] Marks(int which, int words) => _marks[which] is { } kept && kept.Length == words ? kept : _marks[which] = new ulong[words];
-
-    /// <summary>The frontier lists and visited set of the general <c>:has()</c> walk, and whether a walk is using them.</summary>
-    public List<int> FrontierA { get; } = [];
-
-    public List<int> FrontierB { get; } = [];
-
-    public HashSet<int> Seen { get; } = [];
-
-    public bool HasBusy { get; set; }
-
-    // One per thread: reads of a live view match on several threads with the same options, and a memo is written while it is used.
     public LogicalMemo TakeLogical()
     {
-        LogicalMemo memo = LazyInitializer.EnsureInitialized(ref _logical, static () => new ThreadLocal<LogicalMemo>(static () => new()))!.Value!;
+        LogicalMemo memo = Own.Logical;
         memo.Clear();
         return memo;
+    }
+
+    /// <summary>What one thread works in.</summary>
+    internal sealed class Storage
+    {
+        private readonly ulong[]?[] _marks = new ulong[]?[2];
+
+        public LogicalMemo Logical { get; } = new();
+
+        public ulong[] Marks(int which, int words) => _marks[which] is { } kept && kept.Length == words ? kept : _marks[which] = new ulong[words];
+
+        /// <summary>The frontier lists and visited set of the general <c>:has()</c> walk, and whether a walk is using them.</summary>
+        public List<int> FrontierA { get; } = [];
+
+        public List<int> FrontierB { get; } = [];
+
+        public HashSet<int> Seen { get; } = [];
+
+        public bool HasBusy { get; set; }
     }
 }
 
@@ -2149,7 +2157,7 @@ internal static class SelectorMatcher
         // General case: walk forward from the anchor one compound at a time, keeping the set of elements reached.
         // The lists and the set come from the owner's scratch when it has one (a :has() cannot nest in a :has(), but a busy flag keeps
         // a re-entrant call safe), so the walk allocates nothing after the first use.
-        MatchScratch? sc = c.Scratch is { HasBusy: false } owner ? owner : null;
+        MatchScratch.Storage? sc = c.Scratch?.Own is { HasBusy: false } owner ? owner : null;
         List<int> frontier = sc?.FrontierA ?? [];
         List<int> next = sc?.FrontierB ?? [];
         HashSet<int> seen = sc?.Seen ?? [];
@@ -2283,8 +2291,8 @@ internal static class SelectorMatcher
         ulong[]? other = null;
         if (rel.Compounds.Length > 1)
         {
-            one = c.Scratch?.Marks(0, words) ?? new ulong[words];
-            other = rel.Compounds.Length > 2 ? c.Scratch?.Marks(1, words) ?? new ulong[words] : null;
+            one = c.Scratch?.Own.Marks(0, words) ?? new ulong[words];
+            other = rel.Compounds.Length > 2 ? c.Scratch?.Own.Marks(1, words) ?? new ulong[words] : null;
         }
 
         // "reached" holds the elements that the compound at hand and all to its right match from; null stands for all.

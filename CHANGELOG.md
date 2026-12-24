@@ -111,6 +111,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   remaining stack from the 17th level, not the 33rd: in builds without optimisation, 32 levels overflowed a 128 KB stack.
 - Reading generated boxes of `LiveDocumentStyles` on several threads could share working storage between them for selectors that
   nest `:is()` or `:not()` deeply.
+- Reading scrollbar styles of `LiveDocumentStyles`, or `::before` and other boxes that `::slotted()` or `::part()` rules style, on several
+  threads at once could give wrong styles or throw `InvalidOperationException` when a selector has a `:has()` argument of more than one
+  compound.
 
 ## [1.14.1] - 2026-12-24
 

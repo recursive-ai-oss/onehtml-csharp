@@ -73,6 +73,44 @@ public class RestyleWorkTests
         }
     }
 
+    // Each item is a component with its own shadow root and the same sheet: a new one brings its own elements to look at and no other.
+    [Theory]
+    [InlineData(":host{display:flex} label{flex:1}")]
+    [InlineData(":host(.a){color:red} ::slotted(p){color:red} x-i::part(t){color:red}")]
+    public void A_new_component_does_not_make_the_others_be_looked_at(string css)
+    {
+        static (int Compared, int Cascaded) Components(string css, int items)
+        {
+            MutableDocument document = MutableDocument.Parse("<!DOCTYPE html><ul></ul>");
+            MutableNode list = document.Root.QuerySelector("ul");
+            void Add()
+            {
+                MutableNode item = document.CreateElement("x-i");
+                list.AppendChild(item);
+                item.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<style>" + css + "</style><label part=t>item</label>");
+            }
+
+            for (int i = 0; i < items; i++)
+            {
+                Add();
+            }
+
+            document.Commit();
+            WorkingSnapshot snapshot = document.Snapshot();
+            DocumentStyles styles = DocumentStyles.Create(snapshot.Document, null, document.CreateStyleSourceOptions(snapshot));
+            styles.ComputeAll();
+            Add();
+            DocumentCommit commit = document.Commit();
+            (RestyleWork.Compared, RestyleWork.Cascaded) = (0, 0);
+            Assert.False(styles.Restyle(commit).FullRecompute);
+            return (RestyleWork.Compared, RestyleWork.Cascaded);
+        }
+
+        (int Compared, int Cascaded) few = Components(css, 20), many = Components(css, 2000);
+        Assert.Equal(few, many);
+        Assert.InRange(many.Compared, 0, 8);
+    }
+
     // Every item after the new one changes colour; those before it are left alone.
     [Fact]
     public void Odd_items_are_looked_at_from_the_change_on()

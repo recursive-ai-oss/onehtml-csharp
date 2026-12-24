@@ -164,7 +164,7 @@ public class SharedShadowSheetTests
 
                 MutableNode host = hosts[random.Next(hosts.Count)], other = hosts[random.Next(hosts.Count)];
                 MutableNode sheet = host.ShadowRoot.FirstChild;
-                switch (random.Next(5))
+                switch (random.Next(8))
                 {
                     case 0: // takes another component's sheet
                         sheet.SetTextContent(other.ShadowRoot.FirstChild.TextContent);
@@ -182,12 +182,31 @@ public class SharedShadowSheetTests
                     case 3: // one goes, perhaps the first of its kind
                         host.Parent.RemoveChild(host);
                         break;
+                    case 4: // light children come, to be slotted
+                        host.AppendChild(document.CreateElement(random.Next(2) == 0 ? "p" : "span"));
+                        break;
+                    case 5: // or go
+                        if (!host.FirstChild.IsNull)
+                        {
+                            host.RemoveChild(host.FirstChild);
+                        }
+
+                        break;
+                    case 6: // a slot comes before the one that was there
+                        host.ShadowRoot.InsertBefore(document.CreateElement("slot"), host.ShadowRoot.FirstChild.NextSibling);
+                        break;
                     default:
                         host.SetAttribute("class", host.GetAttribute("class") == "a" ? "b" : "a");
                         break;
                 }
 
-                RestyleResult result = styles.Restyle(document.Commit());
+                DocumentCommit commit = document.Commit();
+                if (commit.IsEmpty)
+                {
+                    continue;
+                }
+
+                RestyleResult result = styles.Restyle(commit);
                 styles = result.Styles;
                 DocumentStyles fresh = DocumentStyles.Create(styles.Document);
                 List<string> expected = Read(fresh), actual = Read(styles);

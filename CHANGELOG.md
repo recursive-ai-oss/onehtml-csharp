@@ -90,6 +90,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Shadow trees with the same style sheets share one set of rules. `StyleSourceOptions.MaxSheets` now counts different sheets, so the
+  4,097th component with its own copy of a `style` element is styled like the first (before, it and all later ones got no styles).
+  Time and memory follow the different sheets: a page of 10,000 such components computed all styles in 42 s before and in under half
+  a second now.
+- Appending a component with its own shadow root no longer matches the :host, ::slotted() and ::part() rules of every other
+  component again: with 5,000 of them a restyle takes 7 ms where it took 40 to 80.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

@@ -111,7 +111,7 @@ internal static class GridPositions
             runEnd[r] = r + 1 < ordered.Count && ReferenceEquals(ordered[r + 1].Group, ordered[r].Group) ? runEnd[r + 1] : r + 1;
         }
 
-        var carry = new List<int>();
+        var spanned = new SpannedColumns();
         AxNode? group = null;
         int prevRow = 0;
         int columns = 0;
@@ -122,7 +122,7 @@ internal static class GridPositions
             if (r > 0 && !ReferenceEquals(g, group))
             {
                 // Spans do not run past the end of their row group.
-                carry.Clear();
+                spanned.Clear();
             }
 
             group = g;
@@ -156,10 +156,7 @@ internal static class GridPositions
                 }
                 else
                 {
-                    while (col < carry.Count && carry[col] > 0)
-                    {
-                        col++;
-                    }
+                    col = spanned.FirstFree(col, r);
                 }
 
                 model.ColIndex(cell, col + 1);
@@ -170,31 +167,16 @@ internal static class GridPositions
                     model.RowSpan(cell, rawRs);
                 }
 
-                if (col + cs > 100_000)
+                // In long arithmetic: an author's column index may be the largest number there is.
+                if ((long)col + cs > 100_000)
                 {
                     continue;
                 }
 
-                while (carry.Count < col + cs)
-                {
-                    carry.Add(0);
-                }
-
-                for (int k = 0; k < cs; k++)
-                {
-                    carry[col + k] = Math.Max(carry[col + k], rs);
-                }
+                spanned.Hold(col, col + cs, r, r + rs);
 
                 col += cs;
                 columns = Math.Max(columns, col);
-            }
-
-            for (int i = 0; i < carry.Count; i++)
-            {
-                if (carry[i] > 0)
-                {
-                    carry[i]--;
-                }
             }
         }
 

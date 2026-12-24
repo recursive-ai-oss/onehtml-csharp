@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RecursiveAI.OneHtml.Accessibility.Tree;
 
 namespace RecursiveAI.OneHtml.Accessibility.Views;
 
@@ -66,7 +67,7 @@ internal sealed class TableModel
             }
         }
 
-        var carry = new List<int>();
+        var spanned = new SpannedColumns();
         int total = 0;
         for (int r = 0; r < rows.Count; r++)
         {
@@ -79,36 +80,17 @@ internal sealed class TableModel
                     return model;
                 }
 
-                while (col < carry.Count && carry[col] > 0)
-                {
-                    col++;
-                }
-
+                col = spanned.FirstFree(col, r);
                 int cs = Span(cellNode, "colspan", "aria-colspan", 1, 1000);
                 int rs = Span(cellNode, "rowspan", "aria-rowspan", 1, 65534);
                 var cell = new Cell(cellNode, r, col, rs, cs);
                 model.Cells.Add(cell);
                 model._byNode[cellNode] = cell;
-                while (carry.Count < col + cs)
-                {
-                    carry.Add(0);
-                }
 
-                for (int k = 0; k < cs; k++)
-                {
-                    carry[col + k] = Math.Max(carry[col + k], rs);
-                }
-
+                // No row follows the last, so spans that reach past it are alike and their columns one run.
+                spanned.Hold(col, col + cs, r, Math.Min(r + rs, rows.Count));
                 col += cs;
                 model.Columns = Math.Max(model.Columns, col);
-            }
-
-            for (int i = 0; i < carry.Count; i++)
-            {
-                if (carry[i] > 0)
-                {
-                    carry[i]--;
-                }
             }
         }
 
@@ -159,8 +141,10 @@ internal sealed class TableModel
     /// <summary>The most header cells listed for one cell; a table with more has no useful answer and the bound keeps the work linear.</summary>
     public const int MaxHeaders = 16;
 
-    private Dictionary<int, List<Cell>>? _columnHeaders;
-    private Dictionary<int, List<Cell>>? _rowHeaders;
+    private readonly List<Cell> _columnCells = [];
+    private readonly List<Cell> _rowCells = [];
+    private HeaderIndex? _columnHeaders;
+    private HeaderIndex? _rowHeaders;
 
     /// <summary>The header cells that apply to a data cell, in grid order: column headers above it, then row headers to its left.</summary>
     public (List<AxNode> Columns, List<AxNode> Rows) HeadersOf(Cell cell)
@@ -174,66 +158,39 @@ internal sealed class TableModel
 
         if (_columnHeaders is null)
         {
-            _columnHeaders = [];
-            _rowHeaders = [];
+            var columnHeaders = new List<HeaderIndex.Header>();
+            var rowHeaders = new List<HeaderIndex.Header>();
             foreach (Cell c in Cells)
             {
                 if (c.Node.Role == "columnheader")
                 {
-                    for (int k = 0; k < c.ColumnSpan; k++)
-                    {
-                        Add(_columnHeaders, c.Column + k, c);
-                    }
+                    columnHeaders.Add(new HeaderIndex.Header(c.Column, c.Column + c.ColumnSpan, c.Row));
+                    _columnCells.Add(c);
                 }
                 else if (c.Node.Role == "rowheader")
                 {
-                    for (int k = 0; k < Math.Min(c.RowSpan, Rows); k++)
-                    {
-                        Add(_rowHeaders, c.Row + k, c);
-                    }
+                    rowHeaders.Add(new HeaderIndex.Header(c.Row, c.Row + Math.Min(c.RowSpan, Rows), c.Column));
+                    _rowCells.Add(c);
                 }
             }
+
+            _columnHeaders = new HeaderIndex(columnHeaders, MaxHeaders);
+            _rowHeaders = new HeaderIndex(rowHeaders, MaxHeaders);
         }
 
-        var seen = new HashSet<AxNode>();
-        for (int k = 0; k < cell.ColumnSpan && cols.Count < MaxHeaders; k++)
+        var found = new List<int>();
+        _columnHeaders.Find(cell.Column, cell.Column + cell.ColumnSpan, cell.Row, found);
+        foreach (int h in found)
         {
-            if (_columnHeaders.TryGetValue(cell.Column + k, out List<Cell>? l))
-            {
-                foreach (Cell h in l)
-                {
-                    if (h.Row < cell.Row && seen.Add(h.Node) && cols.Count < MaxHeaders)
-                    {
-                        cols.Add(h.Node);
-                    }
-                }
-            }
+            cols.Add(_columnCells[h].Node);
         }
 
-        for (int k = 0; k < Math.Min(cell.RowSpan, Rows) && rows.Count < MaxHeaders; k++)
+        found.Clear();
+        _rowHeaders!.Find(cell.Row, cell.Row + Math.Min(cell.RowSpan, Rows), cell.Column, found);
+        foreach (int h in found)
         {
-            if (_rowHeaders!.TryGetValue(cell.Row + k, out List<Cell>? l))
-            {
-                foreach (Cell h in l)
-                {
-                    if (h.Column < cell.Column && seen.Add(h.Node) && rows.Count < MaxHeaders)
-                    {
-                        rows.Add(h.Node);
-                    }
-                }
-            }
+            rows.Add(_rowCells[h].Node);
         }
-
         return (cols, rows);
-    }
-
-    private static void Add(Dictionary<int, List<Cell>> map, int key, Cell c)
-    {
-        if (!map.TryGetValue(key, out List<Cell>? l))
-        {
-            map[key] = l = [];
-        }
-
-        l.Add(c);
     }
 }

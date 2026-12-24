@@ -46,6 +46,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Reading font-relative values no longer walks up to the root element each time, which was slow in trees thousands of elements deep.
 - `DocumentStyles.ComputeAll` looks at its cancellation token inside the work for one element too, so a deadline holds on a page or
   sheet built to be slow.
+- Tables with many or wide column and row spans no longer take minutes or run out of memory in the accessibility tree, the reading view,
+  navigation lists and the table rules. Results are unchanged.
+- An `aria-colindex` of 2147483647 with a column span no longer throws from `AccessibilityTree.Build`.
 
 ## [1.14.0] - 2026-12-24
 

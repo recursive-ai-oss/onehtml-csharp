@@ -49,6 +49,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Tables with many or wide column and row spans no longer take minutes or run out of memory in the accessibility tree, the reading view,
   navigation lists and the table rules. Results are unchanged.
 - An `aria-colindex` of 2147483647 with a column span no longer throws from `AccessibilityTree.Build`.
+- Deeply nested selectors could overflow the stack, which ends the process. Matching a selector thousands of compounds deep, which a
+  few kilobytes of nested style rules make, on a thread with little stack now throws `InsufficientExecutionStackException`; parsing a
+  selector nested past the stack, under a raised `MaxNesting`, throws `SelectorLimitExceededException`.
 
 ## [1.14.0] - 2026-12-24
 

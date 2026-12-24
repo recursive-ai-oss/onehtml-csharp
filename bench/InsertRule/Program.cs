@@ -77,11 +77,24 @@ foreach (int count in new[] { 100, 1000, 8000 })
         };
     }
 
+    // The restyle two ways, then with the whole-sheet parse or copy done beforehand, to show what the restyle itself costs.
     var whole = new StringBuilder(text);
     Stylesheet growing = listed;
-    Row($"{count} end, then a restyle", 21,
+    Row($"{count} end, then a restyle", 31,
         Restyler(step => ElementSheet.FromText(step == 0 ? whole.ToString() : whole.Append(Rule).Append('\n').ToString())),
         Restyler(step => ElementSheet.FromSheet(step == 0 ? growing : growing = growing.InsertRule(Rule, growing.CountRules()))));
+
+    var longer = new StringBuilder(text);
+    var parses = Enumerable.Range(0, 35).Select(step => Stylesheet.Parse(step == 0 ? longer.ToString() : longer.Append(Rule).Append('\n').ToString())).ToArray();
+    var mutations = new Stylesheet[35];
+    mutations[0] = listed;
+    for (int i = 1; i < mutations.Length; i++)
+    {
+        mutations[i] = mutations[i - 1].InsertRule(Rule, mutations[i - 1].CountRules());
+        _ = mutations[i].Tree;
+    }
+
+    Row($"{count} restyle alone, parse | mutated", 31, Restyler(step => ElementSheet.FromSheet(parses[step])), Restyler(step => ElementSheet.FromSheet(mutations[step])));
 }
 
 string[] thousand = Enumerable.Range(0, 1000).Select(Css).ToArray();

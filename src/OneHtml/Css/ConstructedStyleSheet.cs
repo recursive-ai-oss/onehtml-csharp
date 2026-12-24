@@ -15,9 +15,19 @@ public sealed class ConstructedStyleSheet
     private readonly object _lock = new();
     private Stylesheet? _parsed;
 
+    private readonly string? _text;
+
+    private ConstructedStyleSheet(Stylesheet sheet, string? media, bool disabled, string? pendingKey)
+    {
+        _parsed = sheet;
+        Media = media;
+        Disabled = disabled;
+        PendingKey = pendingKey;
+    }
+
     private ConstructedStyleSheet(string text, string? media, bool disabled, string? pendingKey = null)
     {
-        Text = text;
+        _text = text;
         Media = media;
         Disabled = disabled;
         PendingKey = pendingKey;
@@ -33,8 +43,11 @@ public sealed class ConstructedStyleSheet
 
     internal static ConstructedStyleSheet CreatePending(string key) => new(string.Empty, null, false, key);
 
-    /// <summary>The text last given to <see cref="Create"/> or <see cref="ReplaceSync"/>.</summary>
-    public string Text { get; }
+    /// <summary>
+    /// The text last given to <see cref="Create"/> or <see cref="ReplaceSync"/>, with the rules that <see cref="InsertRule"/>, <see cref="DeleteRule"/> and
+    /// <see cref="ReplaceRule"/> have changed since. After those, reading it builds the sheet's text.
+    /// </summary>
+    public string Text => _text ?? _parsed!.Text;
 
     /// <summary>The media query list text, or null for none (the sheet always applies). A sheet whose media does not match the style context contributes no rules.</summary>
     public string? Media { get; }
@@ -57,17 +70,80 @@ public sealed class ConstructedStyleSheet
 
     /// <summary>The same sheet with another media query list.</summary>
     /// <param name="media">A media query list, or null for none.</param>
-    public ConstructedStyleSheet WithMedia(string? media) => new(Text, media, Disabled, PendingKey);
+    public ConstructedStyleSheet WithMedia(string? media) => With(media, Disabled);
 
     /// <summary>The same sheet, enabled or disabled.</summary>
     /// <param name="disabled">The new <see cref="Disabled"/> flag.</param>
-    public ConstructedStyleSheet WithDisabled(bool disabled) => new(Text, Media, disabled, PendingKey);
+    public ConstructedStyleSheet WithDisabled(bool disabled) => With(Media, disabled);
+
+    /// <summary>
+    /// A sheet with one more rule (CSSOM <c>insertRule()</c> on a constructed sheet): <see cref="Stylesheet.InsertRule"/>, and <c>@import</c> is a
+    /// <c>SyntaxError</c>. Only <paramref name="rule"/> is parsed, once the sheet's own text has been.
+    /// </summary>
+    /// <param name="rule">The text of exactly one rule.</param>
+    /// <param name="index">The index the rule gets; the number of rules appends.</param>
+    /// <param name="groups">The grouping rules that lead to the list, as for <see cref="Stylesheet.InsertRule"/>.</param>
+    /// <param name="options">Limits; <see cref="CssParseOptions.Default"/> when null.</param>
+    /// <param name="cancellationToken">Cancels the parse.</param>
+    public ConstructedStyleSheet InsertRule(string rule, int index, ReadOnlySpan<int> groups = default, CssParseOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return Mutated(Parsed(options ?? CssParseOptions.Default, cancellationToken).MutateConstructed(rule, index, groups, false, options, cancellationToken));
+    }
+
+    /// <summary>A sheet without one rule (CSSOM <c>deleteRule()</c>), as <see cref="Stylesheet.DeleteRule"/>.</summary>
+    /// <param name="index">The rule's index.</param>
+    /// <param name="groups">The grouping rules that lead to the list.</param>
+    /// <param name="options">Limits; <see cref="CssParseOptions.Default"/> when null.</param>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    public ConstructedStyleSheet DeleteRule(int index, ReadOnlySpan<int> groups = default, CssParseOptions? options = null, CancellationToken cancellationToken = default)
+        => Mutated(Parsed(options ?? CssParseOptions.Default, cancellationToken).MutateConstructed(null, index, groups, false, options, cancellationToken));
+
+    /// <summary>A sheet with one rule exchanged, as <see cref="Stylesheet.ReplaceRule"/>; <c>@import</c> is a <c>SyntaxError</c>.</summary>
+    /// <param name="rule">The text of the new rule.</param>
+    /// <param name="index">The index of the rule to replace.</param>
+    /// <param name="groups">The grouping rules that lead to the list.</param>
+    /// <param name="options">Limits; <see cref="CssParseOptions.Default"/> when null.</param>
+    /// <param name="cancellationToken">Cancels the parse.</param>
+    public ConstructedStyleSheet ReplaceRule(string rule, int index, ReadOnlySpan<int> groups = default, CssParseOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return Mutated(Parsed(options ?? CssParseOptions.Default, cancellationToken).MutateConstructed(rule, index, groups, true, options, cancellationToken));
+    }
+
+    private ConstructedStyleSheet Mutated(Stylesheet sheet) => new(sheet, Media, Disabled, PendingKey);
+
+    private ConstructedStyleSheet With(string? media, bool disabled)
+    {
+        if (_text is null)
+        {
+            return new ConstructedStyleSheet(_parsed!, media, disabled, PendingKey);
+        }
+
+        return new ConstructedStyleSheet(_text, media, disabled, PendingKey);
+    }
 
     internal Stylesheet Parsed(CssParseOptions options, CancellationToken cancellationToken)
     {
         lock (_lock)
         {
-            return _parsed ??= Stylesheet.Parse(Text, null, options, cancellationToken);
+            if (_parsed is null)
+            {
+                return _parsed = Stylesheet.Parse(Text, null, options, cancellationToken);
+            }
+
+            (long length, long tokens) = _parsed.Measure();
+            if (length > options.MaxInputLength)
+            {
+                throw new CssLimitExceededException(CssLimit.InputLength, options.MaxInputLength);
+            }
+
+            if (tokens > options.MaxTokens)
+            {
+                throw new CssLimitExceededException(CssLimit.TokenCount, options.MaxTokens);
+            }
+
+            return _parsed;
         }
     }
 }

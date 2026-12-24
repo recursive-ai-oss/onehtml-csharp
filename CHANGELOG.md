@@ -21,6 +21,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `Stylesheet.InsertRule`, `DeleteRule`, `ReplaceRule` and `CountRules` (CSSOM `insertRule` and `deleteRule`, also inside `@media`,
+  `@supports`, `@layer` and `@container`), the same three changes on `ConstructedStyleSheet`, and `ElementSheet.FromSheet` and
+  `StylesheetResource.FromSheet` to give the cascade a parsed sheet. Only the new rule is parsed, instead of the whole sheet's text.
 - `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
   rules add up to.
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need

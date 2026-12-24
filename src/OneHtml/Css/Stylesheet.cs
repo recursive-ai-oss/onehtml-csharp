@@ -82,11 +82,11 @@ public static class CssEncoding
 /// every rule, declaration, token and comment has a source range, and the unedited sheet serializes back to the exact
 /// source text.
 /// </summary>
-public sealed class Stylesheet
+public sealed partial class Stylesheet
 {
     private Stylesheet(CssTree tree, string? location)
     {
-        Tree = tree;
+        _tree = tree;
         Location = location;
     }
 
@@ -143,9 +143,6 @@ public sealed class Stylesheet
             return list;
         }
     }
-
-    /// <summary>The parse.</summary>
-    public CssTree Tree { get; }
 
     /// <summary>The URL or name the caller gave the sheet, or <c>null</c>. The library never fetches it.</summary>
     public string? Location { get; }

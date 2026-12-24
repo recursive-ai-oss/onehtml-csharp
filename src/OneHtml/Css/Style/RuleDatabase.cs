@@ -2022,6 +2022,23 @@ internal sealed class RuleGatherer
 
     private Stylesheet ParseResource(StylesheetResource res, string? url, string? charsetHint)
     {
+        // Parsed already: held to the same limits as a sheet parsed here, then taken as it is.
+        if (res.Sheet is { } given)
+        {
+            (long length, long tokens) = given.Measure();
+            if (length > _parse.MaxInputLength)
+            {
+                throw new CssLimitExceededException(CssLimit.InputLength, _parse.MaxInputLength);
+            }
+
+            if (tokens > _parse.MaxTokens)
+            {
+                throw new CssLimitExceededException(CssLimit.TokenCount, _parse.MaxTokens);
+            }
+
+            return given;
+        }
+
         var key = new SheetResourceKey(res, url, charsetHint);
         if (_db.ParsedResources.TryGetValue(key, out (SheetResourceKey Key, Stylesheet Sheet) parsed) || (_before?.ParsedResources.TryGetValue(key, out parsed) ?? false))
         {

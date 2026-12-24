@@ -3121,8 +3121,8 @@ public sealed partial class DocumentStyles
                 }
             }
 
-            // Marked: a standard value changed here or above.
-            if (restyled is not null && (restyled.Contains(p) || !fresh.StandardValuesEqual(old)))
+            // Marked: queries below can answer differently, because of this element or one above.
+            if (restyled is not null && (restyled.Contains(p) || MovesContainerQueries(old, fresh, p < 0 || a.Kind[p] != (byte)NodeKind.Element)))
             {
                 restyled.Add(idx);
             }
@@ -3151,6 +3151,11 @@ public sealed partial class DocumentStyles
 
         return customOnly;
     }
+
+    // Whether a style that replaced another can change what a container query below answers, when no query reads custom properties: a size
+    // query reads the computed values of its query container, and of the root for rem and rlh units, and of no other element.
+    internal static bool MovesContainerQueries(ComputedStyle old, ComputedStyle fresh, bool root) =>
+        (root || old.ContainerTraits.Type != 0 || fresh.ContainerTraits.Type != 0) && !fresh.StandardValuesEqual(old);
 
     // The number of flat-tree ancestors: what orders a worklist so that every parent style is computed before its children's.
     private int FlatDepth(int index)

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
 namespace RecursiveAI.OneHtml.Tests.Style;
@@ -69,5 +70,32 @@ public class ContainerViewRestyleTests
         Assert.Same(plain.GetStyle(d.GetElementById("deep")), view.GetStyle(d.GetElementById("deep")));
         Assert.Same(view, plain.WithContext(Width(d, 300)));
         Assert.NotSame(view, plain.WithContext(Width(d, 301)));
+    }
+
+    // A change above a query container, on it or on the root reaches the queries below, although what lies between only inherits.
+    [Theory]
+    [InlineData("w", "tint")]
+    [InlineData("w", "big")]
+    [InlineData("c", "big")]
+    [InlineData("c", "off")]
+    [InlineData("root", "big")]
+    [InlineData("w", "contain")]
+    public void Restyle_under_container_rules_equals_fresh_styles(string target, string name)
+    {
+        const string Sheet = ".tint{color:teal}.big{font-size:40px}.off{container-type:normal}.contain{container-type:inline-size}";
+        MutableDocument m = MutableDocument.Parse(Page.Replace("<style>", "<style>" + Sheet, System.StringComparison.Ordinal).Replace("(width > 400px)", "(width > 20rem)", System.StringComparison.Ordinal));
+        WorkingSnapshot first = m.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(first.Document, Width(first.Document, 500), m.CreateStyleSourceOptions(first));
+        styles.ComputeAll();
+        MutableNode element = target == "root" ? m.DocumentElement : m.GetElementById(target);
+        foreach (string value in new[] { name, string.Empty })
+        {
+            element.SetAttribute("class", value);
+            RestyleResult result = styles.Restyle(m.Commit());
+            styles = result.Styles;
+            Document d = styles.Document;
+            DocumentStyles fresh = DocumentStyles.Create(d, styles.Context, m.CreateStyleSourceOptions(m.Commit().Snapshot));
+            Assert.Equal(Ids.Select(x => Describe(fresh, d, x)), Ids.Select(x => Describe(styles, d, x)));
+        }
     }
 }

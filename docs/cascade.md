@@ -699,7 +699,8 @@ the new parent style. It is cascaded in full when the sheets were gathered again
 `@container` rules or with `@keyframes` in a shadow tree; when its old or new parent has another writing
 mode or direction; when the element writes `writing-mode`, `direction` or `text-orientation` with `var()`; when its old style reads `cq` units or `env()`; when it is an `a` or `area` element and a `body` element has a
 `link` attribute; when an `@container` rule asks a `style()` query or compares a size with a function such as `var()`; and, with
-any `@container` rule, when a property other than a custom one changed on an ancestor. A change to custom properties near the
+any `@container` rule, when a property other than a custom one changed on an ancestor that is or was a query container, or on the
+root element (below any other element a size query answers as before). A change to custom properties near the
 root therefore costs far less than a full cascade, although every element below still gets a new style and is listed in
 `RestyledElements`.
 

@@ -47,6 +47,9 @@ internal sealed class GatherSegment
     public bool HasContainerRules;
     public bool HasContainerCustomReaders;
 
+    /// <summary>What the sheet's nested rules count towards <see cref="StyleSourceOptions.MaxNestedSelectorLength"/>.</summary>
+    public long NestedLength;
+
     /// <summary>False when what the sheet gave depends on more than its key: a limit was reached or an import could not be fetched.</summary>
     public bool Reusable = true;
 

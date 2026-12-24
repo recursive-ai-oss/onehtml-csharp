@@ -4,8 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Security
+
+- A few kilobytes of nested style rules could take gigabytes and minutes: each nested rule carries its parent's selector list, and
+  nothing summed them. The sum is now bounded, at 4,194,304 characters or four times the length of the document's sheets when that
+  is larger; nested rules past it are left out with a `LimitExceeded` diagnostic. A nested
+  selector of many `&` also stops being built once it is too long.
+
 ### Added
 
+- `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
+  rules add up to.
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
   not lay out or paint again for their other properties. That includes the elements restyled only because their parent's style object is
   new, such as everything below a `body` that gets a border.

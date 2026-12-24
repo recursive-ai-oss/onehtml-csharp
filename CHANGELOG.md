@@ -32,6 +32,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Reading font-relative values no longer walks up to the root element each time, which was slow in trees thousands of elements deep.
 - A long declaration of a registered custom property (`@property`) is checked once, not once for every element it applies to.
 - Reading a long computed value (a list of hundreds of backgrounds or animations, a long `calc()`) from every element that shares a style
   writes it out once, not once per element.

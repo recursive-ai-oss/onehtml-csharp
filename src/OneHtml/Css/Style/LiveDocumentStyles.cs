@@ -189,9 +189,9 @@ public sealed class LiveDocumentStyles
     private readonly StyleEngine _engine;
 
     internal StyleEngine Engine => _engine;
-    private readonly ComputedStyle?[] _styles;
-    private readonly int[] _depth;
-    private readonly RuleSel[]?[] _staticMatches;
+    private readonly NodeSlots<ComputedStyle?> _styles;
+    private readonly NodeSlots<int> _depth;
+    private readonly NodeSlots<RuleSel[]?> _staticMatches;
     private readonly InteractionState _state = new();
     private readonly InteractionState _prevState = new();
     private readonly FormStateOverrides _formCur;
@@ -223,15 +223,15 @@ public sealed class LiveDocumentStyles
     private int _buttonGeneration;
 
     // Per-change scratch, reused so a change allocates nothing.
-    private readonly int[] _fullStamp;
-    private readonly int[] _withinStamp;
-    private readonly int[] _affectedStamp;
-    private readonly int[] _queuedStamp;
+    private readonly NodeSlots<int> _fullStamp;
+    private readonly NodeSlots<int> _withinStamp;
+    private readonly NodeSlots<int> _affectedStamp;
+    private readonly NodeSlots<int> _queuedStamp;
 
     // Under container rules: the elements below which a container query can answer differently, by the style replaced there or above.
-    private int[]? _queriesStamp;
+    private NodeSlots<int>? _queriesStamp;
     // With shadow roots the two walks of TestBelow meet most elements twice; each is matched once per anchor.
-    private readonly int[] _testedStamp;
+    private readonly NodeSlots<int> _testedStamp;
     private int _reach;
     private int _epoch;
     private int[] _affected = new int[64];
@@ -279,7 +279,7 @@ public sealed class LiveDocumentStyles
         return d;
     }
 
-    private LiveDocumentStyles(DocumentStyles snapshot)
+    private LiveDocumentStyles(DocumentStyles snapshot, LiveDocumentStyles? previous = null)
     {
         _snapshot = snapshot;
         _doc = snapshot.Document;
@@ -325,37 +325,50 @@ public sealed class LiveDocumentStyles
         _prev = new SelectorMatchOptions { Scope = _doc.DocumentElement, State = _prevState, Scratch = scratch, Containers = containers, Environment = _env, TreeMap = _engine.FrameOf(_doc)?.RootOfKey };
 
         int n = _doc.NodeCount;
-        _styles = new ComputedStyle?[n];
+        _styles = new NodeSlots<ComputedStyle?>(n);
         _replacedSinceLast = new ulong[(n + 63) >> 6];
         _replacedEver = new ulong[(n + 63) >> 6];
-        _depth = new int[n];
-        _staticMatches = new RuleSel[]?[n];
-        _fullStamp = new int[n];
-        _withinStamp = new int[n];
-        _affectedStamp = new int[n];
-        _queuedStamp = new int[n];
-        _testedStamp = _flat ? new int[n] : [];
-        for (int i = 0; i < n; i++)
+        _depth = new NodeSlots<int>(n);
+        _staticMatches = new NodeSlots<RuleSel[]?>(n);
+        _fullStamp = new NodeSlots<int>(n);
+        _withinStamp = new NodeSlots<int>(n);
+        _affectedStamp = new NodeSlots<int>(n);
+        _queuedStamp = new NodeSlots<int>(n);
+        _testedStamp = new NodeSlots<int>(_flat ? n : 0);
+
+        // Piece by piece, so that the pieces which hold what those of the styles before hold are theirs.
+        var styles = new ComputedStyle?[NodeSlots<ComputedStyle?>.PieceSize];
+        var depths = new int[NodeSlots<int>.PieceSize];
+        for (int piece = 0; piece < _styles.PieceCount; piece++)
         {
-            if (_a.Kind[i] != (byte)NodeKind.Element)
+            Array.Clear(styles);
+            Array.Clear(depths);
+            int first = piece * styles.Length;
+            for (int i = first; i < n && i < first + styles.Length; i++)
             {
-                continue;
+                if (_a.Kind[i] != (byte)NodeKind.Element)
+                {
+                    continue;
+                }
+
+                int p = _flat ? _doc.Shadow.FlatParent(_a, i) : _a.Parent[i];
+                depths[i - first] = _flat ? FlatDepthOf(i) : (p >= 0 && _a.Kind[p] == (byte)NodeKind.Element ? (p >= first ? depths[p - first] : _depth[p]) + 1 : 0);
+                styles[i - first] = snapshot.StyleOf(i);
             }
 
-            int p = _flat ? _doc.Shadow.FlatParent(_a, i) : _a.Parent[i];
-            _depth[i] = _flat ? FlatDepthOf(i) : (p >= 0 && _a.Kind[p] == (byte)NodeKind.Element ? _depth[p] + 1 : 0);
-            _styles[i] = snapshot.StyleOf(i);
+            _styles.Fill(piece, styles, previous?._styles, mayShare: true);
+            _depth.Fill(piece, depths, previous?._depth, mayShare: true);
         }
 
         // Boxes the snapshot already knows that no state can change.
         foreach ((long key, ComputedStyle style) in snapshot.CarriedPseudoStyles.Present)
         {
-            _pseudo[key] = new PseudoSlot(style, _styles[key >> 6], null, _stateVersion, 0, false);
+            _pseudo[key] = new PseudoSlot(style, _styles[(int)(key >> 6)], null, _stateVersion, 0, false);
         }
 
         foreach (long key in snapshot.CarriedPseudoStyles.Absent)
         {
-            SetAbsentBit(key, _styles[key >> 6]!);
+            SetAbsentBit(key, _styles[(int)(key >> 6)]!);
         }
 
         foreach (long key in snapshot.CarriedPseudoStyles.Boxless)
@@ -423,7 +436,7 @@ public sealed class LiveDocumentStyles
                     {
                         long key = PseudoNames.Key((w << 6) + BitOperations.TrailingZeroCount(bits), (PseudoElementKind)k);
                         int now = Target(key);
-                        if (now >= 0 && previous.AbsentBitSet(key, previous._styles[key >> 6]!))
+                        if (now >= 0 && previous.AbsentBitSet(key, previous._styles[(int)(key >> 6)]!))
                         {
                             SetAbsentBit(PseudoNames.Key(now, (PseudoElementKind)k), _styles[now]!);
                         }
@@ -533,7 +546,7 @@ public sealed class LiveDocumentStyles
             styles = styles.WithContext(have with { Environment = old.Environment, Focus = focus, FocusSource = focus.IsNull ? have.FocusSource : old.FocusSource, Hover = hover, Active = active, Target = target, TargetCurrent = targetCurrent, TargetCurrentSet = NodeSet.From(currentSet), DisabledScrollButtons = buttons, FormState = form }, cancellationToken);
         }
 
-        LiveDocumentStyles live = Create(styles);
+        var live = new LiveDocumentStyles(styles, previous);
         live.CarryPseudoStyles(previous, restyle, oldToNew);
         return new RebaseResult(live, cleared);
     }
@@ -1034,7 +1047,7 @@ public sealed class LiveDocumentStyles
         }
 
         long idx = key >> 6;
-        return idx < _styles.Length && ReferenceEquals(_styles[idx], origin) && ButtonStampOf(key) == 0;
+        return idx < _styles.Length && ReferenceEquals(_styles[(int)idx], origin) && ButtonStampOf(key) == 0;
     }
 
     private bool AbsentBitSet(long key, ComputedStyle origin)
@@ -1529,13 +1542,13 @@ public sealed class LiveDocumentStyles
     {
         if (++_epoch == int.MaxValue)
         {
-            Array.Clear(_fullStamp);
-            Array.Clear(_withinStamp);
-            Array.Clear(_affectedStamp);
-            Array.Clear(_queuedStamp);
+            _fullStamp.Clear();
+            _withinStamp.Clear();
+            _affectedStamp.Clear();
+            _queuedStamp.Clear();
             if (_queriesStamp is not null)
             {
-                Array.Clear(_queriesStamp);
+                _queriesStamp.Clear();
             }
 
             _epoch = 1;
@@ -1729,7 +1742,7 @@ public sealed class LiveDocumentStyles
     {
         if (_flat && ++_reach == int.MaxValue)
         {
-            Array.Clear(_testedStamp);
+            _testedStamp.Clear();
             _reach = 1;
         }
 
@@ -2011,7 +2024,7 @@ public sealed class LiveDocumentStyles
 
             if (db.HasContainerRules && (queries || old is null || DocumentStyles.MovesContainerQueries(old, fresh, p < 0 || _a.Kind[p] != (byte)NodeKind.Element)))
             {
-                (_queriesStamp ??= new int[_queuedStamp.Length])[idx] = _epoch;
+                (_queriesStamp ??= new NodeSlots<int>(_queuedStamp.Length))[idx] = _epoch;
             }
 
             _styles[idx] = fresh;

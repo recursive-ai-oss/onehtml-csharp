@@ -27,6 +27,9 @@ internal interface IBaseline
 
     bool ChildOrder(ulong parent, out ReadOnlySpan<ulong> order);
 
+    // Whether children that stayed under the parent may have changed place among themselves. False spares asking for the order.
+    bool MayHaveReordered(ulong parent);
+
     bool IsBaselineChild(ulong child, ulong parent);
 
     // Whether the node was a style sheet link then. False is also the answer when nothing was recorded because the node is unchanged.
@@ -79,6 +82,8 @@ public sealed partial class MutableDocument
             order = default;
             return false;
         }
+
+        public bool MayHaveReordered(ulong parent) => d._orderSnap.ContainsKey((int)(uint)parent);
 
         public bool IsBaselineChild(ulong child, ulong parent)
         {
@@ -209,6 +214,37 @@ public sealed partial class MutableDocument
         }
 
         public bool IsBaselineChild(ulong child, ulong parent) => true;
+
+        private Dictionary<ulong, bool>? _reordered;
+
+        // A snapshot numbers its nodes in document order, so the children that stayed are in the old order exactly when their indices there
+        // still rise. Finding that out takes no memory, where the order itself and what compares it take as much as the list is long.
+        public bool MayHaveReordered(ulong parent)
+        {
+            _reordered ??= [];
+            if (!_reordered.TryGetValue(parent, out bool reordered))
+            {
+                int i = e.IndexOf(parent);
+                if (i >= 0)
+                {
+                    var d = e.Source;
+                    int last = -1;
+                    for (int c = d._first[(int)(uint)parent]; c >= 0 && !reordered; c = d._next[c])
+                    {
+                        int was = e.IndexOf(d.KeyOf(c));
+                        if (was >= 0 && _a.Parent[was] == i)
+                        {
+                            reordered = was < last;
+                            last = was;
+                        }
+                    }
+                }
+
+                _reordered[parent] = reordered;
+            }
+
+            return reordered;
+        }
 
         public bool WasSheetLink(ulong key)
         {
@@ -510,9 +546,9 @@ public sealed partial class MutableDocument
                         impact |= StyleImpact.StyleSheets;
                     }
                 }
-                else if (bp != 0 && p.ChildOrder(np, out _))
+                else if (bp != 0 && Alive(np) && p.MayHaveReordered(np))
                 {
-                    // Only a parent whose child order was recorded can have survivors that changed place among their siblings.
+                    // Only under a parent whose children may have been reordered can a survivor have changed place among its siblings.
                     groups ??= [];
                     groupOrder ??= [];
                     if (!groups.TryGetValue(np, out List<ulong>? g))

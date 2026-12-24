@@ -134,7 +134,7 @@ public sealed class WorkingSnapshot
 
     /// <summary>
     /// <see cref="MapTo(WorkingSnapshot)"/> for readers inside the library: when the two versions share their node numbering (a commit that
-    /// changed only values) the answer is one identity array kept by the working document, which must not be written to.
+    /// changed only values) the answer is one identity array kept by the working document. The array returned is never to be written to.
     /// </summary>
     internal int[] MapToShared(WorkingSnapshot newer)
     {
@@ -143,8 +143,21 @@ public sealed class WorkingSnapshot
             return Source.IdentityMap(Document.NodeCount);
         }
 
-        return MapTo(newer);
+        // A restyle and the live styles after it ask for the same map. It is kept by the newer version, by number: keeping the version itself
+        // would let an old snapshot hold every one after it.
+        if (newer._mapFrom is { } kept && kept.Older == Version && ReferenceEquals(Source, newer.Source))
+        {
+            return kept.Map;
+        }
+
+        int[] map = MapTo(newer);
+        newer._mapFrom = new SharedMap(Version, map);
+        return map;
     }
+
+    private sealed record SharedMap(long Older, int[] Map);
+
+    private volatile SharedMap? _mapFrom;
 
     /// <summary>The same, written into <paramref name="oldToNew"/>; allocates nothing.</summary>
     /// <param name="newer">Another version of the same document.</param>
@@ -622,14 +635,18 @@ public sealed partial class MutableDocument
         return _lastNamesClone;
     }
 
+    private List<int>? _buildOrder;
+
     // Writes the arena columns of the subtree at root in document order (a template's content follows the template element).
     private Document BuildArena(int root, bool wantMaps, CancellationToken ct, out int[]? indexOfSlot, out ulong[]? keys)
     {
         // Sized by what the walk finds, not by the document: serializing a small subtree of a big document must not allocate for the whole of it.
-        var order = new List<int>(wantMaps ? Math.Min(_live, 1 << 16) : 16);
+        // The list of a whole document is kept for the next build: a page builds one for nearly every change.
+        List<int> order = wantMaps ? Interlocked.Exchange(ref _buildOrder, null) ?? new List<int>(Math.Min(_live, 1 << 16)) : new List<int>(16);
         var stack = new Stack<int>();
         stack.Push(root);
         int attrTotal = 0;
+        bool aux = false;
         int[]? idx = wantMaps ? new int[_count] : null;
         Dictionary<int, int>? dict = null;
         if (idx is not null)
@@ -654,6 +671,11 @@ public sealed partial class MutableDocument
             if (_kind[n] == (byte)NodeKind.Element)
             {
                 attrTotal += _attrCount[n];
+                aux |= _aux[n] >= 0;
+            }
+            else if (_kind[n] == (byte)NodeKind.ShadowRoot)
+            {
+                aux = true;
             }
 
             for (int c = _last[n]; c >= 0; c = _prev[c])
@@ -677,7 +699,27 @@ public sealed partial class MutableDocument
             }
         }
 
-        var a = new Arena(count, attrTotal, int.MaxValue, int.MaxValue);
+        // What a snapshot of this document never has (places in a source) is one column of -1 or zeros, shared by every snapshot: a finished
+        // arena is not written to. The columns that are written are made to size.
+        int[] none = MinusOnes(count);
+        int rows = Math.Max(attrTotal, 1);
+        int[] zeros = Zeros(rows);
+        var a = new Arena
+        {
+            Count = count,
+            Kind = new byte[count], Ns = new byte[count], Flags = new ushort[count], Name = new int[count],
+            Parent = new int[count], First = new int[count], Last = new int[count], Next = new int[count], Prev = new int[count],
+            AttrStart = new int[count], AttrCount = new int[count], DataOff = new int[count], DataLen = new int[count],
+            SrcStart = none, SrcEnd = none, EndStart = none, EndEnd = none, Aux = none,
+            AName = new int[rows], AFlags = new byte[rows], AValOff = new int[rows], AValLen = new int[rows],
+            ANameStart = zeros, ANameEnd = zeros, AValStart = zeros, AValEnd = zeros,
+        };
+        if (aux)
+        {
+            a.Aux = new int[count];
+            Array.Fill(a.Aux, -1);
+        }
+
         int documentElement = -1;
         int doctype = -1;
         for (int i = 0; i < count; i++)
@@ -689,7 +731,9 @@ public sealed partial class MutableDocument
 
             int s = order[i];
             NodeKind kind = (NodeKind)_kind[s];
-            a.AddNode(kind, _ns[s], kind is NodeKind.Element or NodeKind.DocumentType or NodeKind.ProcessingInstruction ? _name[s] : 0);
+            a.Kind[i] = (byte)kind;
+            a.Ns[i] = _ns[s];
+            a.Name[i] = kind is NodeKind.Element or NodeKind.DocumentType or NodeKind.ProcessingInstruction ? _name[s] : 0;
             a.Parent[i] = s == root ? -1 : Map(idx, dict, _parent[s]);
             a.First[i] = Map(idx, dict, _first[s]);
             a.Last[i] = Map(idx, dict, _last[s]);
@@ -708,18 +752,21 @@ public sealed partial class MutableDocument
                     a.Uris ??= _uris.ToArray();
                     if (_ns[s] == (byte)ElementNamespace.Other)
                     {
-                        a.NodeUri ??= new int[a.Kind.Length];
+                        a.NodeUri ??= new int[count];
                         a.NodeUri[i] = _uriOf[s];
                     }
 
                     if (_pfxOf![s] != 0)
                     {
-                        a.NodePrefix ??= new int[a.Kind.Length];
+                        a.NodePrefix ??= new int[count];
                         a.NodePrefix[i] = _pfxOf[s];
                     }
                 }
 
-                a.Aux[i] = _aux[s] >= 0 ? Map(idx, dict, _aux[s]) : -1;
+                if (_aux[s] >= 0)
+                {
+                    a.Aux[i] = Map(idx, dict, _aux[s]);
+                }
                 a.AttrStart[i] = a.AttrTotal;
                 a.AttrCount[i] = _attrCount[s];
                 for (int k = 0; k < _attrCount[s]; k++)
@@ -727,7 +774,9 @@ public sealed partial class MutableDocument
                     int row = _attrStart[s] + k;
                     AttrRec r = AttrRecAt(row);
                     bool other = r.Ns == AttributeNamespace.Other;
-                    int ai = a.AddAttribute(r.Name, (byte)(AF.ValueSide | (other ? AF.Ext : (byte)r.Ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted), 0, 0);
+                    int ai = a.AttrTotal++;
+                    a.AName[ai] = r.Name;
+                    a.AFlags[ai] = (byte)(AF.ValueSide | (other ? AF.Ext : (byte)r.Ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted);
                     a.AValOff[ai] = r.Off;
                     a.AValLen[ai] = r.Len;
                     if (other)
@@ -744,7 +793,10 @@ public sealed partial class MutableDocument
             {
                 // The root's host is its owner; its properties travel in the column a root has no text for.
                 // The host is in the arena unless the root itself is the top of it (serializing a root).
-                a.Aux[i] = s != root && _owner[s] >= 0 ? Map(idx, dict, _owner[s]) : -1;
+                if (s != root && _owner[s] >= 0)
+                {
+                    a.Aux[i] = Map(idx, dict, _owner[s]);
+                }
                 a.DataOff[i] = _dataOff[s];
                 a.SetRefTarget(i, RefTargetOf(s));
                 a.SetAdoptedSpecs(i, AdoptedSpecsOf(s));
@@ -797,6 +849,12 @@ public sealed partial class MutableDocument
         {
             keys = null;
             indexOfSlot = null;
+        }
+
+        if (wantMaps && order.Capacity / 4 <= count)
+        {
+            order.Clear();
+            Volatile.Write(ref _buildOrder, order);
         }
 
         return doc;

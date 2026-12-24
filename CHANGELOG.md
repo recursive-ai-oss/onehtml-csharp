@@ -35,6 +35,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A flush of a mutable document (snapshot, `ChangesSince`, `Restyle`, `LiveDocumentStyles.Rebase`) allocates far less. On 24,000
+  elements an attribute change takes 0.2 MB instead of 4.5 MB, and replaced or inserted content 3.5 to 4.4 MB instead of 8.5 MB; what
+  is left mostly is the snapshot's columns. Live styles share their tables with the ones before.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document

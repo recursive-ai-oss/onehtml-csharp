@@ -268,7 +268,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
 
     private readonly Document? _doc;
     private readonly Dictionary<int, uint>? _sparse;
-    private readonly uint[]? _dense;
+    private readonly Css.NodeSlots<uint>? _dense;
     private Dictionary<int, string>? _text;
 
     // The elements with the fullscreen flag, and (built when first asked for) the shadow hosts whose shadow trees hold one.
@@ -288,7 +288,7 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     private FormStateOverrides(Document doc)
     {
         _doc = doc;
-        _dense = new uint[doc.NodeCount];
+        _dense = new Css.NodeSlots<uint>(doc.NodeCount);
         _deltaDense = new int[doc.Index.Forms.RadioGroupMembers.Length];
     }
 

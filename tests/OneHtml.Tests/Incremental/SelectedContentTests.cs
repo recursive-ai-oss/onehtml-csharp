@@ -42,6 +42,55 @@ public class SelectedContentTests
         return p.Document;
     }
 
+    // The parser remembers where a select's selectedcontent elements are between options; a script between two writes changes that.
+    [Fact]
+    public void Options_written_one_by_one_follow_selectedcontent_elements_that_come_and_go()
+    {
+        var p = new IncrementalParser();
+        p.Feed("<select><button><selectedcontent></selectedcontent></button><option selected>a</option><option selected>b</option>".AsSpan());
+        MutableDocument d = p.Document;
+        MutableNode button = Find(d, "button");
+        MutableNode first = Find(d, "selectedcontent");
+        Assert.Equal("b", Content(d));
+
+        MutableNode added = d.CreateElement("selectedcontent");
+        button.AppendChild(added);
+        p.Feed("<option selected>c</option>".AsSpan());
+        Assert.Equal("c", d.SerializeChildren(first));
+        Assert.Equal("c", d.SerializeChildren(added));
+
+        button.RemoveChild(first);
+        p.Feed("<option selected>d</option>".AsSpan());
+        Assert.Equal("c", d.SerializeChildren(first));
+        Assert.Equal("d", d.SerializeChildren(added));
+
+        // Moved out of the select with its parent, then back.
+        MutableNode select = button.Parent;
+        select.RemoveChild(button);
+        p.Feed("<option selected>e</option>".AsSpan());
+        Assert.Equal("d", d.SerializeChildren(added));
+        select.PrependChild(button);
+        p.Feed("<option selected>f</option></select>".AsSpan());
+        p.End();
+        Assert.Equal("f", d.SerializeChildren(added));
+    }
+
+    // Each option used to walk the whole select again; 30,000 of them took half a minute.
+    [Fact]
+    public void A_long_run_of_selected_options_is_parsed_in_time()
+    {
+        var html = new StringBuilder("<select><button><selectedcontent></selectedcontent></button>");
+        for (int i = 0; i < 40_000; i++)
+        {
+            html.Append("<option selected>x</option>");
+        }
+
+        var timer = Stopwatch.StartNew();
+        MutableDocument d = Parsed(html.Append("<option selected>last").ToString());
+        Assert.Equal("last", Content(d));
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(20), timer.Elapsed.ToString());
+    }
+
     [Fact]
     public void The_parser_fills_selectedcontent_with_the_selected_options_children()
     {

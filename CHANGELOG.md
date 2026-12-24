@@ -57,6 +57,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The accessibility tree and `PageOutline` no longer take minutes on deeply nested elements that are named from their contents, such as
   headings inside headings. Names are unchanged; equal long names now share one string.
 - A `@layer` name of very many parts no longer takes memory quadratic in its length.
+- A selector with a long `:is()` or `:where()` list, such as the one a nested rule stands for, is looked up by the element's id,
+  classes and name instead of being tried item by item: 4,000 items against 25,000 elements took minutes.
+- `GetPseudoStyle` threw `IndexOutOfRangeException` for a rule with an invalid item in `:is()` or `:where()` beside a state
+  pseudo-class, such as `div:hover:is(.a, ::nope)::before`.
 - Selectors that fail no longer take time exponential or quadratic in the page: long chains of descendant, child,
   `+` and `~` combinators over deep or wide trees, `~` on long lists of siblings, and `:has()` arguments of several
   compounds such as `:has(~.y ~.z)`. What matches is unchanged.

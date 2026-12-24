@@ -14,6 +14,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   few kilobytes of nested style rules make, on a thread with little stack now throws `InsufficientExecutionStackException`; parsing a
   selector nested past the stack, under a raised `MaxNesting`, throws `SelectorLimitExceededException`.
 - A `repeat()` nested thousands deep in a `grid-lanes` value, under a raised `MaxNestingDepth`, overflowed the stack.
+- An edit target built in code with a long chain of parents overflowed the stack in `ToJson` and `Replay`; both now throw
+  `InsufficientExecutionStackException`.
 
 ### Added
 

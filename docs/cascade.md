@@ -570,7 +570,9 @@ foreach (int i in live.ChangedElementIndices)          // ascending element indi
   shared objects of the style table. Typed values (`ComputedStyle.Color` and so on) are built on first read of a style and cached on
   it.
 - **Threads.** One writer: `ApplyState` must not run beside another call on the same object. Between calls any number of threads
-  may read. `ComputedStyle` objects handed out stay valid and unchanged after later moves.
+  may read. `ComputedStyle` objects handed out stay valid and unchanged after later moves. A read
+  that finds its answer built takes no lock. A read that has to match selectors does not wait for another one either: when the
+  cache that matching shares is in use it takes a spare one, of which at most one per processor is kept until the next state change.
 - **Steady state allocates 0 bytes.** After a warm-up in which each element and state combination was reached once, `ApplyState`,
   `ChangedElementsInto`, `ChangedElementIndices`, `GetStyle` and `GetValue` allocate nothing. Excluded: the first meeting of a style
   with a state (the style is built and joins the shared table), the first read of a typed value, the first match of a `:has()` that

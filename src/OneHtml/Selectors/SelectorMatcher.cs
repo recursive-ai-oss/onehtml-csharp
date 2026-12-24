@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using RecursiveAI.OneHtml.Dom;
@@ -109,7 +110,7 @@ internal ref struct MatchCtx
 /// <summary>The <c>:is()</c>/<c>:not()</c> memo and the <c>:has()</c> lists of matches made one after another by a single owner, reused instead of allocated per match.</summary>
 internal sealed class MatchScratch
 {
-    public LogicalMemo Logical { get; } = new();
+    private ThreadLocal<LogicalMemo>? _logical;
 
     private readonly ulong[]?[] _marks = new ulong[]?[2];
 
@@ -124,10 +125,12 @@ internal sealed class MatchScratch
 
     public bool HasBusy { get; set; }
 
+    // One per thread: reads of a live view match on several threads with the same options, and a memo is written while it is used.
     public LogicalMemo TakeLogical()
     {
-        Logical.Clear();
-        return Logical;
+        LogicalMemo memo = LazyInitializer.EnsureInitialized(ref _logical, static () => new ThreadLocal<LogicalMemo>(static () => new()))!.Value!;
+        memo.Clear();
+        return memo;
     }
 }
 

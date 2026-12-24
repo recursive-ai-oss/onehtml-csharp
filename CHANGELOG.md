@@ -35,6 +35,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Reading styles from several threads no longer queues. A pseudo-element or element style built by a read used to wait for a
+  lock shared by all reads whenever a sheet used `:has()`, `:nth-*` or sibling combinators, and `LiveDocumentStyles` also locked
+  to hand out a generated box it already had.
+- A parsed style sheet gives back the unused part of its arrays: about a tenth of what OneHtml holds for a page with large sheets.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document
@@ -55,6 +59,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Reading generated boxes of `LiveDocumentStyles` on several threads could share working storage between them for selectors that
+  nest `:is()` or `:not()` deeply.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

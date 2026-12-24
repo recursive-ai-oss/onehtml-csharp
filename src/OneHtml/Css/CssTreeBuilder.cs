@@ -112,6 +112,17 @@ internal sealed class CssTreeBuilder
                 break;
         }
 
+        // The arrays grew from an estimate or by doubling, and the tree lives as long as its style sheet: give back the unused part.
+        if (_t.Length - _total > Math.Max(16, _total >> 3))
+        {
+            _t = _t.AsSpan(0, _total).ToArray();
+        }
+
+        if (_items.Length - _itemCount > Math.Max(4, _itemCount >> 3))
+        {
+            _items = _items.AsSpan(0, _itemCount).ToArray();
+        }
+
         return new CssTree(_text, _t, _n, _match, _comments, _commentInts, _items, _itemCount, error, valuesFrom, valuesTo, groups)
         {
             NestingLimitReached = NestingLimitReached,

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Collections.Generic;
 
 namespace RecursiveAI.OneHtml.Selectors;
@@ -395,6 +396,21 @@ public sealed class SelectorMatchOptions
     /// <summary>The state of the scrollbar box being styled; none outside such a match.</summary>
     internal Css.ScrollbarState Scrollbar { get; private init; }
 
+    // The same options with another cache, and working storage of its own.
+    internal SelectorMatchOptions WithCache(SelectorBulkCache cache) => new()
+    {
+        Scope = Scope,
+        State = State,
+        Custom = Custom,
+        Containers = Containers,
+        Environment = Environment,
+        Scratch = Scratch is null ? null : new MatchScratch(),
+        TreeMap = TreeMap,
+        ScopeOverride = ScopeOverride,
+        Scrollbar = Scrollbar,
+        BulkCache = cache,
+    };
+
     // Without the bulk cache: the answers it keeps do not say which box they were found for.
     internal SelectorMatchOptions ForScrollbar(Css.ScrollbarState scrollbar) => new()
     {
@@ -410,7 +426,52 @@ public sealed class SelectorMatchOptions
     };
 }
 
-/// <summary>Persistent bulk state for repeated matching. Not thread-safe: callers lock around its use.</summary>
+/// <summary>
+/// The options to match with while this is held: the given ones, with their bulk cache locked, or, when another thread holds that cache,
+/// a copy with a spare cache of this thread's own. A read therefore never waits for another one. What a cache holds only saves work, so
+/// the matches are the same with either.
+/// </summary>
+internal readonly ref struct MatchLease
+{
+    private readonly SelectorBulkCache? _held;
+    private readonly SelectorBulkCache? _primary;
+    private readonly SelectorBulkCache.Spare? _spare;
+
+    public MatchLease(SelectorMatchOptions? options)
+    {
+        Options = options;
+        if (options?.BulkCache is not { } primary)
+        {
+            return;
+        }
+
+        if (Monitor.TryEnter(primary))
+        {
+            _held = primary;
+            return;
+        }
+
+        _primary = primary;
+        _spare = primary.TakeSpare(options);
+        Options = _spare.Options;
+    }
+
+    public SelectorMatchOptions? Options { get; }
+
+    public void Dispose()
+    {
+        if (_held is not null)
+        {
+            Monitor.Exit(_held);
+        }
+        else if (_spare is not null)
+        {
+            _primary!.ReturnSpare(_spare);
+        }
+    }
+}
+
+/// <summary>Persistent bulk state for repeated matching. Not thread-safe: callers lock around its use, or take a <see cref="MatchLease"/>.</summary>
 internal sealed class SelectorBulkCache
 {
     public Dictionary<ComplexSelector, ulong[]> HasMarks { get; } = [];
@@ -427,6 +488,39 @@ internal sealed class SelectorBulkCache
     public Dictionary<Simple, NthOfCache> Nth { get; } = [];
 
     public LogicalMemo Logical { get; } = new();
+
+    internal sealed record Spare(SelectorMatchOptions Source, SelectorMatchOptions Options);
+
+    // Caches for the threads that found this one locked: no more of them than processors are kept.
+    private Spare?[]? _spares;
+
+    public Spare TakeSpare(SelectorMatchOptions source)
+    {
+        Spare?[] spares = LazyInitializer.EnsureInitialized(ref _spares, static () => new Spare?[Environment.ProcessorCount])!;
+        for (int i = 0; i < spares.Length; i++)
+        {
+            if (Volatile.Read(ref spares[i]) is not null && Interlocked.Exchange(ref spares[i], null) is { } spare && ReferenceEquals(spare.Source, source))
+            {
+                return spare;
+            }
+        }
+
+        // Walking from the anchor first: a spare is asked about a part of the document, and marking all of it for every :has() argument would
+        // repeat on each thread what the first cache does once.
+        return new Spare(source, source.WithCache(new SelectorBulkCache { HasWalked = [] }));
+    }
+
+    public void ReturnSpare(Spare spare)
+    {
+        Spare?[]? spares = Volatile.Read(ref _spares);
+        for (int i = 0; spares is not null && i < spares.Length; i++)
+        {
+            if (Interlocked.CompareExchange(ref spares[i], spare, null) is null)
+            {
+                return;
+            }
+        }
+    }
 
     /// <summary>Selectors whose cached <c>:has()</c> marks were cleared by <see cref="InvalidateInteraction"/> and are rebuilt, into the same array, the next time they are asked.</summary>
     public HashSet<ComplexSelector> StaleHasMarks { get; } = [];
@@ -467,5 +561,8 @@ internal sealed class SelectorBulkCache
         }
 
         Logical.Clear();
+
+        // The spares answered under the old state too. State changes are not made while another thread reads.
+        _spares = null;
     }
 }

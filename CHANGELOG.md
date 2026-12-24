@@ -69,6 +69,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   lock shared by all reads whenever a sheet used `:has()`, `:nth-*` or sibling combinators, and `LiveDocumentStyles` also locked
   to hand out a generated box it already had.
 - A parsed style sheet gives back the unused part of its arrays: about a tenth of what OneHtml holds for a page with large sheets.
+- A flush of a mutable document (snapshot, `ChangesSince`, `Restyle`, `LiveDocumentStyles.Rebase`) allocates far less. On 24,000
+  elements an attribute change takes 0.2 MB instead of 4.5 MB, and replaced or inserted content 3.5 to 4.4 MB instead of 8.5 MB; what
+  is left mostly is the snapshot's columns. Live styles share their tables with the ones before.
 
 ### Fixed
 

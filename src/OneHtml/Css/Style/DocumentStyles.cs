@@ -254,7 +254,7 @@ public sealed partial class DocumentStyles
     // The rules behind these styles, for the tests of what a gather takes over.
     internal RuleDatabase Database => _engine.Db;
     private readonly SelectorMatchOptions _match;
-    private ComputedStyle?[]? _styles;
+    private NodeSlots<ComputedStyle?>? _styles;
     private DocumentStyles? _fallback;
     private Dictionary<int, ComputedStyle>? _overlay;
 
@@ -287,7 +287,7 @@ public sealed partial class DocumentStyles
         };
         if (fallback is null)
         {
-            _styles = new ComputedStyle?[doc.NodeCount];
+            _styles = new NodeSlots<ComputedStyle?>(doc.NodeCount);
         }
         else
         {
@@ -798,7 +798,7 @@ public sealed partial class DocumentStyles
             return _overlay.TryGetValue(index, out ComputedStyle? s) ? s : _fallback!.StyleOf(index);
         }
 
-        ComputedStyle? cur = Volatile.Read(ref _styles![index]);
+        ComputedStyle? cur = _styles![index];
         if (cur is not null)
         {
             return cur;
@@ -816,7 +816,7 @@ public sealed partial class DocumentStyles
             return ComputeAndShare(index, null);
         }
 
-        if (Volatile.Read(ref _styles[up]) is { } known)
+        if (_styles[up] is { } known)
         {
             return ComputeAndShare(index, known);
         }
@@ -833,7 +833,7 @@ public sealed partial class DocumentStyles
                 break;
             }
 
-            ComputedStyle? ps = Volatile.Read(ref _styles[p]);
+            ComputedStyle? ps = _styles[p];
             if (ps is not null)
             {
                 parent = ps;
@@ -847,7 +847,7 @@ public sealed partial class DocumentStyles
         {
             int idx = pending[i];
             ComputedStyle built = _engine.Compute(new Node(_doc, idx), parent, _match);
-            ComputedStyle? prior = Interlocked.CompareExchange(ref _styles[idx], built, null);
+            ComputedStyle? prior = Interlocked.CompareExchange(ref _styles.Slot(idx), built, null);
             parent = prior ?? built;
         }
 
@@ -858,7 +858,7 @@ public sealed partial class DocumentStyles
     private ComputedStyle ComputeAndShare(int index, ComputedStyle? parent)
     {
         ComputedStyle built = _engine.Compute(new Node(_doc, index), parent, _match);
-        return Interlocked.CompareExchange(ref _styles![index], built, null) ?? built;
+        return Interlocked.CompareExchange(ref _styles!.Slot(index), built, null) ?? built;
     }
 
     // ---- interaction overlay ----
@@ -968,7 +968,7 @@ public sealed partial class DocumentStyles
 
     // The styles under a context whose element styles the caller holds already (live styles): `styles` by node index, `replaced` the elements whose
     // style object may not be this view's, `replacedEver` those that may not be `start`'s. Nothing is matched or computed.
-    internal DocumentStyles WithStyles(StyleContext context, ComputedStyle?[] styles, ulong[] replaced, ulong[] replacedEver, DocumentStyles start)
+    internal DocumentStyles WithStyles(StyleContext context, NodeSlots<ComputedStyle?> styles, ulong[] replaced, ulong[] replacedEver, DocumentStyles start)
     {
         var view = new DocumentStyles(_doc, context, _options, _engine, this) { _scopedCandidates = Volatile.Read(ref _scopedCandidates) };
         for (int w = 0; w < replaced.Length; w++)
@@ -1624,10 +1624,15 @@ public sealed partial class DocumentStyles
                 throw new ArgumentException("OldToNew must have one entry per node of the old document.", nameof(change));
             }
 
-            oldToNew = new int[map.Count];
-            for (int i = 0; i < oldToNew.Length; i++)
+            // The map is only read, so one that needs no correction is used as it is.
+            oldToNew = map as int[];
+            if (oldToNew is null || !IsMap(oldToNew, newDocument.NodeCount))
             {
-                oldToNew[i] = map[i] >= 0 && map[i] < newDocument.NodeCount ? map[i] : -1;
+                oldToNew = new int[map.Count];
+                for (int i = 0; i < oldToNew.Length; i++)
+                {
+                    oldToNew[i] = map[i] >= 0 && map[i] < newDocument.NodeCount ? map[i] : -1;
+                }
             }
         }
 
@@ -2019,17 +2024,47 @@ public sealed partial class DocumentStyles
 
         if (_overlay!.Count > (_doc.NodeCount / 8) + 64 && _fallback is { _overlay: null } dense)
         {
-            var styles = new ComputedStyle?[_doc.NodeCount];
-            Array.Copy(dense._styles!, styles, Math.Min(styles.Length, dense._styles!.Length));
-            foreach ((int index, ComputedStyle style) in _overlay)
-            {
-                styles[index] = style;
-            }
-
+            NodeSlots<ComputedStyle?> styles = Copied(_doc, dense._styles!, i => _overlay.TryGetValue(i, out ComputedStyle? mine) ? mine : i < dense._styles!.Length ? dense._styles[i] : null);
             _styles = styles;
             _overlay = null;
             _fallback = null;
         }
+    }
+
+    // A table of styles for a document, sharing the pieces of an earlier one where they hold the same styles. A piece is shared only when it
+    // lacks the style of no element: styles computed later are written into a table in place, which must not be seen by another document.
+    private static NodeSlots<ComputedStyle?> Copied(Document doc, NodeSlots<ComputedStyle?>? prior, Func<int, ComputedStyle?> style)
+    {
+        var styles = new NodeSlots<ComputedStyle?>(doc.NodeCount);
+        var values = new ComputedStyle?[NodeSlots<ComputedStyle?>.PieceSize];
+        for (int piece = 0; piece < styles.PieceCount; piece++)
+        {
+            Array.Clear(values);
+            bool complete = true;
+            int first = piece * values.Length;
+            for (int i = first; i < styles.Length && i < first + values.Length; i++)
+            {
+                values[i - first] = style(i);
+                complete &= values[i - first] is not null || doc.Arena.Kind[i] != (byte)NodeKind.Element;
+            }
+
+            styles.Fill(piece, values, prior, complete);
+        }
+
+        return styles;
+    }
+
+    private static bool IsMap(int[] map, int newCount)
+    {
+        foreach (int to in map)
+        {
+            if (to < -1 || to >= newCount)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool IsIdentity(int[] map, int newCount)
@@ -2054,14 +2089,7 @@ public sealed partial class DocumentStyles
     private DocumentStyles Remapped(Document newDocument, StyleContext context, StyleEngine engine, int[] newToOld)
     {
         var mid = new DocumentStyles(newDocument, context, _options, engine, null);
-        for (int n = 0; n < newToOld.Length; n++)
-        {
-            if (newToOld[n] >= 0 && newDocument.Arena.Kind[n] == (byte)NodeKind.Element)
-            {
-                mid._styles![n] = StyleOf(newToOld[n]);
-            }
-        }
-
+        mid._styles = Copied(newDocument, _styles ?? _fallback?._styles, n => n < newToOld.Length && newToOld[n] >= 0 && newDocument.Arena.Kind[n] == (byte)NodeKind.Element ? StyleOf(newToOld[n]) : null);
         return mid;
     }
 

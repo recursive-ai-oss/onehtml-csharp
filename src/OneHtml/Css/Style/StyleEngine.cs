@@ -357,11 +357,11 @@ internal sealed partial class StyleEngine
 
     private sealed class InlineRules(int count)
     {
-        public readonly StyleRule?[] Hints = new StyleRule?[count];
-        public readonly StyleRule?[] Styles = new StyleRule?[count];
+        public readonly NodeSlots<StyleRule?> Hints = new(count);
+        public readonly NodeSlots<StyleRule?> Styles = new(count);
 
         /// <summary>Bit 1: the hints of the element are done; bit 2: its style attribute is.</summary>
-        public readonly int[] State = new int[count];
+        public readonly NodeSlots<int> State = new(count);
 
         /// <summary>Where the rule database's shadow trees are in this document; null when their keys are its root indices. Set before the document is styled.</summary>
         public TreeFrame? Frame;
@@ -625,7 +625,7 @@ internal sealed partial class StyleEngine
     // ---- matching ----
 
     /// <summary>Appends the rules whose selectors match the element (each once, with its highest matching specificity) to <paramref name="s"/>.</summary>
-    private void MatchRules(Node el, SelectorMatchOptions? options, CascadeScratch s, RuleSel[]?[]? staticMatches)
+    private void MatchRules(Node el, SelectorMatchOptions? options, CascadeScratch s, NodeSlots<RuleSel[]?>? staticMatches)
     {
         s.Buckets.Clear();
         s.Matched.Clear();
@@ -833,7 +833,7 @@ internal sealed partial class StyleEngine
     // The rules that do not read an interaction state match an element the same way under every state of the document, so their
     // matches are found once per element and kept; only the rules that do read state are matched again. This is what makes
     // re-cascading an element after a state change cheap on pages with thousands of rules.
-    private void MatchRulesSplit(Node el, SelectorMatchOptions? options, CascadeScratch s, RuleSel[]?[] staticMatches)
+    private void MatchRulesSplit(Node el, SelectorMatchOptions? options, CascadeScratch s, NodeSlots<RuleSel[]?> staticMatches)
     {
         RuleSel[]? kept = staticMatches[el.Index];
         if (kept is null)
@@ -1051,10 +1051,10 @@ internal sealed partial class StyleEngine
     {
         InlineRules t = InlineFor(el.Document!);
         int i = el.Index;
-        if ((Volatile.Read(ref t.State[i]) & 1) == 0)
+        if ((Volatile.Read(ref t.State.Slot(i)) & 1) == 0)
         {
             t.Hints[i] = PresentationalHints.For(el) is { } hints ? InlineRule(hints, DeclarationKind.PresentationalHint, el.Namespace == ElementNamespace.Svg) : null;
-            Interlocked.Or(ref t.State[i], 1);
+            Interlocked.Or(ref t.State.Slot(i), 1);
         }
 
         return t.Hints[i];
@@ -1067,10 +1067,10 @@ internal sealed partial class StyleEngine
     {
         InlineRules t = InlineFor(el.Document!);
         int i = el.Index;
-        if ((Volatile.Read(ref t.State[i]) & 2) == 0)
+        if ((Volatile.Read(ref t.State.Slot(i)) & 2) == 0)
         {
             t.Styles[i] = el.GetAttribute("style") is { Length: > 0 } text && !el.IsStyleAttributeIgnored ? InlineRule(text, DeclarationKind.InlineStyle) : null;
-            Interlocked.Or(ref t.State[i], 2);
+            Interlocked.Or(ref t.State.Slot(i), 2);
         }
 
         return t.Styles[i];
@@ -1079,11 +1079,11 @@ internal sealed partial class StyleEngine
     // ---- the cascade for one element ----
 
     /// <summary>Computes (or finds the shared) style of an element, given its parent element's style.</summary>
-    public ComputedStyle Compute(Node el, ComputedStyle? parent, SelectorMatchOptions? options, RuleSel[]?[]? staticMatches = null, List<(StyleValue Value, bool Transition)>? overrides = null) =>
+    public ComputedStyle Compute(Node el, ComputedStyle? parent, SelectorMatchOptions? options, NodeSlots<RuleSel[]?>? staticMatches = null, List<(StyleValue Value, bool Transition)>? overrides = null) =>
         CascadeElement(el, parent, options, staticMatches, overrides, -1);
 
     // knownMode is the element's writing mode when a first pass had to work it out from var(), else -1.
-    private ComputedStyle CascadeElement(Node el, ComputedStyle? parent, SelectorMatchOptions? options, RuleSel[]?[]? staticMatches, List<(StyleValue Value, bool Transition)>? overrides, int knownMode)
+    private ComputedStyle CascadeElement(Node el, ComputedStyle? parent, SelectorMatchOptions? options, NodeSlots<RuleSel[]?>? staticMatches, List<(StyleValue Value, bool Transition)>? overrides, int knownMode)
     {
         CascadeScratch s = GetScratch();
         if (++s.Epoch == int.MaxValue)

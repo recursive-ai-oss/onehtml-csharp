@@ -262,7 +262,9 @@ public sealed partial class ComputedStyle
         return WithContainer(Basis.BaseLength with
         {
             FontSize = fontSizePx,
-            RootFontSize = ReferenceEquals(root, this) ? 16 : root.FontSizePx,
+            // On the root element too, rem is its own computed size; only its font-size reads the initial value (CSS Values 4 section 6.1.1),
+            // and that is worked out in FontSizePx.
+            RootFontSize = ReferenceEquals(root, this) ? fontSizePx : root.FontSizePx,
             VerticalWritingMode = (_mode >> 1) != 0,
         });
     }
@@ -546,13 +548,13 @@ public sealed partial class ComputedStyle
             case "position":
                 return TypedProperties.PositionToCss(Position, RunningName);
             case "top":
-                return OffsetText(Top);
+                return OffsetText(Top, id);
             case "right":
-                return OffsetText(Right);
+                return OffsetText(Right, id);
             case "bottom":
-                return OffsetText(Bottom);
+                return OffsetText(Bottom, id);
             case "left":
-                return OffsetText(Left);
+                return OffsetText(Left, id);
             case "overflow-x":
                 return OverflowName(ComputedOverflowX);
             case "overflow-y":
@@ -741,12 +743,19 @@ public sealed partial class ComputedStyle
     private string ComputedMath(StyleValue v, string property = "", string? syntax = null)
     {
         TokenRange r = TokenRange.Of(v.Tokens).Trim();
-        if (r.IsEmpty || r.Kind(r.From) != CssTokenKind.Function || r.Next(r.From) != r.To || !CalcParser.IsMathFunctionName(r.Name(r.From, out _))
-            || r.Close(r.From) >= r.To || !CalcParser.TryParse(r, r.From, null, out CalcParser.Result res))
+        if (r.IsEmpty || !ContainsMathFunction(r))
+        {
+            return v.Text;
+        }
+
+        // Relative lengths are made absolute before a function is simplified, so terms that share a unit do not fold in it.
+        LengthContext context = LengthContextFor(FontSizePx);
+        if (r.Kind(r.From) != CssTokenKind.Function || r.Next(r.From) != r.To || !CalcParser.IsMathFunctionName(r.Name(r.From, out _))
+            || r.Close(r.From) >= r.To || !CalcParser.TryParse(r, r.From, null, out CalcParser.Result res, context))
         {
             // A math function inside another value (`inset(0 calc(100% - 2 * 4px))`, a gradient stop `min(40%, 0%)`) is simplified in place (CSS Values 4 section 10.10);
             // the text around it stays as cascaded.
-            return !r.IsEmpty && ContainsMathFunction(r) ? SpecifiedValueText.Serialize(v.Tokens, computed: true) : v.Text;
+            return SpecifiedValueText.Serialize(v.Tokens, context);
         }
 
         if (res.Type.Dimension == CssDimension.Length)
@@ -758,7 +767,7 @@ public sealed partial class ComputedStyle
 
             if (res.Expression is { ContainsPercentage: false } e)
             {
-                return CssUnits.FormatNumber(ClampToRange(e.Resolve(LengthContextFor(FontSizePx)), property, syntax, CssDimension.Length, false)) + "px";
+                return CssUnits.FormatNumber(ClampToRange(e.Resolve(context), property, syntax, CssDimension.Length, false)) + "px";
             }
         }
 
@@ -771,7 +780,7 @@ public sealed partial class ComputedStyle
             return new CssQuantity(v0, res.Unit, null, false).ToCss();
         }
 
-        return SpecifiedValueText.TryMath(r, r.From, out string? text, computed: true) ? text! : v.Text;
+        return SpecifiedValueText.TryMath(r, r.From, out string? text, context) ? text! : v.Text;
     }
 
     // CSS Values 4 section 10.12: the computed value of a calculation that is out of the range its property allows is the nearest value in range.
@@ -867,7 +876,7 @@ public sealed partial class ComputedStyle
             {
                 parts.Add("0px");
             }
-            else if (inner.Kind(i) == CssTokenKind.Function && CalcParser.IsMathFunctionName(inner.Name(i, out _)) && SpecifiedValueText.TryMath(inner, i, out string? math, computed: true))
+            else if (inner.Kind(i) == CssTokenKind.Function && CalcParser.IsMathFunctionName(inner.Name(i, out _)) && SpecifiedValueText.TryMath(inner, i, out string? math, LengthContextFor(FontSizePx)))
             {
                 parts.Add(math!);
             }
@@ -902,12 +911,18 @@ public sealed partial class ComputedStyle
     private static OverflowValue AdjustOverflow(OverflowValue self, OverflowValue other) =>
         self == OverflowValue.Visible && other is OverflowValue.Hidden or OverflowValue.Scroll or OverflowValue.Auto ? OverflowValue.Auto : self;
 
-    private string OffsetText(LengthPercentageOrAuto v)
+    private string OffsetText(LengthPercentageOrAuto v, int id)
     {
         // An offset that uses anchor() or anchor-size() cannot be resolved without layout: its computed text is the specified text.
-        if (v.IsAuto || v.NeedsAnchorResolution || v.Value.IsPercentage)
+        if (v.IsAuto || v.NeedsAnchorResolution)
         {
             return v.ToCss();
+        }
+
+        if (v.Value.IsPercentage)
+        {
+            // Beside a percentage a calculation stays one, with its lengths absolute.
+            return v.Value.Calc is null ? v.ToCss() : ComputedMath(Get(id));
         }
 
         double px = v.Value.Resolve(LengthContextFor(FontSizePx));
@@ -928,12 +943,11 @@ public sealed partial class ComputedStyle
             return keyword;
         }
 
-        LengthContext ctx = LengthContextFor(FontSizePx);
         if (q.IsPercentage)
         {
-            return q.ToCss();
+            return q.Calc is null ? q.ToCss() : ComputedMath(v);
         }
 
-        return CssUnits.FormatNumber(Math.Max(0, q.Resolve(ctx))) + "px";
+        return CssUnits.FormatNumber(Math.Max(0, q.Resolve(LengthContextFor(FontSizePx)))) + "px";
     }
 }

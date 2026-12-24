@@ -985,7 +985,10 @@ CSS Anchor Positioning 1 sections 3.2 and 4.1. The library has no layout, so it 
 - **Ranges.** A calculation is clamped to the range of its property in the computed value (CSS Values 4 section 10.12): `width: calc(-5px)`,
   `padding-left`, `min-width`, `border-*-radius`, `animation-duration` and `animation-iteration-count` compute to `0px`, `0s` or `0`; `margin-left: calc(-5px)` stays.
   The range comes from the value definition (`<length-percentage [0,∞]>`, `<time [0s,∞]>`) and, for the box-size and radius types the table spells by name,
-  from the property. A percentage that cannot be resolved stays a `calc()` or a percentage, since it needs layout. A calculation that folds to one number is
+  from the property. Relative lengths (font, line-height, viewport and container units) are made absolute before a function is simplified, so
+  `calc(.75rem + .25rem)` is `16px` and `calc(50% + 1em)` under a 20px font is `calc(50% + 20px)` (CSS Values 4 section 10.10); this holds inside other values
+  too. A specified value (`SpecifiedValueText`) keeps its units. `rem` and the other root units are the root element's own computed font size
+  there too, except in its `font-size`, which reads the initial values. A percentage that cannot be resolved stays a `calc()` or a percentage, since it needs layout. A calculation that folds to one number is
   that number with its canonical unit, without the `calc()` wrapper (`animation-delay: calc(1s + 500ms)` is `1.5s`).
 - **Times and lists.** `animation-*` and `transition-*` lists are written with `, ` between items, and a duration or delay is in seconds (`-3140ms` is `-3.14s`).
   `animation-delay` is a list of times (the generated table files it as a shorthand of `-start` and `-end`); unset, or a `var()` that fails at computed-value time,
@@ -1105,7 +1108,7 @@ Only the cascade side of grid lanes layout is here; placing and sizing items is 
 - **`fit-tolerance`** (`normal | <length-percentage [0,infinity]> | infinite`, initial `normal`, not inherited). The editor's draft of
   21 October 2026 renamed `flow-tolerance` to `fit-tolerance`. The property table keeps `flow-tolerance` as an alias of it, which
   the pinned web-platform-tests still use. The computed value is a keyword, a percentage kept as written, or a length in px; a
-  negative `calc()` clamps to `0px`. A `calc()` that mixes a percentage with lengths stays as written.
+  negative `calc()` clamps to `0px`. A `calc()` that mixes a percentage with lengths stays a `calc()`, with those lengths in px.
 - **`grid-lanes-direction`** (`normal | [ row | column ] [ fill-reverse || track-reverse ]?`, initial `normal`) and **`grid-lanes-pack`**
   (`normal | dense`, initial `normal`) are not in the draft (its section 2.3 leaves the orientation property as "TBD", and dense packing
   is `grid-auto-flow: dense` there). They are the properties the pinned web-platform-tests tentative tests define, so they are in the table

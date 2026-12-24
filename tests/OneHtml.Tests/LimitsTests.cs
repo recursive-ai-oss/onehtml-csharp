@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Text;
 using RecursiveAI.OneHtml.Encodings;
 using Xunit;
@@ -153,6 +154,30 @@ public class LimitsTests
 
         var e = Assert.Throws<HtmlLimitExceededException>(() => Parse(sb.ToString()));
         Assert.Equal(nameof(ParseLimits.MaxAttributesPerTag), e.LimitName);
+    }
+
+    [Theory]
+    [InlineData("html")]
+    [InlineData("body")]
+    public void An_element_merged_from_many_tags_is_held_to_the_limit_of_one_tag(string tag)
+    {
+        string Tags(int count) => string.Concat(Enumerable.Range(0, count).Select(i => "<" + tag + " a" + i + "=" + i + ">"));
+        Document doc = Parse(Tags(1024));
+        Assert.Equal(1024, doc.Root.QuerySelector(tag).Attributes.Count);
+        var e = Assert.Throws<HtmlLimitExceededException>(() => Parse(Tags(1025)));
+        Assert.Equal(nameof(ParseLimits.MaxAttributesPerTag), e.LimitName);
+    }
+
+    [Fact]
+    public void Merged_attributes_count_once_against_the_total()
+    {
+        // Alone, then with other elements' attributes in between, which makes the merge move the element's rows.
+        foreach (string between in new[] { string.Empty, "<i x=1></i>" })
+        {
+            string html = string.Concat(Enumerable.Range(0, 100).Select(i => "<body a" + i + "=1>" + between));
+            Document doc = Parse(html, new ParseLimits { MaxTotalAttributes = between.Length == 0 ? 100 : 200 });
+            Assert.Equal(100, doc.Root.QuerySelector("body").Attributes.Count);
+        }
     }
 
     [Fact]

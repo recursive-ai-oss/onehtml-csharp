@@ -34,6 +34,9 @@ internal sealed class Arena
 
     // Per-attribute columns.
     public int AttrTotal;
+
+    // Rows left behind when the parser moved an element's attributes to the end of the table; they do not count against the limit.
+    public int MovedAttributeRows;
     public int[] AName;
     public byte[] AFlags;
     public int[] ANameStart;
@@ -225,9 +228,9 @@ internal sealed class Arena
     public int AddAttribute(int name, byte flags, int nameStart, int nameEnd)
     {
         int a = AttrTotal;
-        if (a >= _maxAttributes)
+        if (a - MovedAttributeRows >= _maxAttributes)
         {
-            throw new HtmlLimitExceededException(nameof(ParseLimits.MaxTotalAttributes), _maxAttributes, (long)a + 1);
+            throw new HtmlLimitExceededException(nameof(ParseLimits.MaxTotalAttributes), _maxAttributes, (long)(a - MovedAttributeRows) + 1);
         }
 
         if (a == AName.Length)

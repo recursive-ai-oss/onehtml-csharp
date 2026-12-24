@@ -396,9 +396,17 @@ internal sealed partial class TreeBuilder
                 continue;
             }
 
-            if (added == 0)
+            // An element made of several tags is held to the limit one tag is held to.
+            if (oldCount + added >= _limits.MaxAttributesPerTag)
+            {
+                throw new HtmlLimitExceededException(nameof(ParseLimits.MaxAttributesPerTag), _limits.MaxAttributesPerTag, (long)oldCount + added + 1);
+            }
+
+            // Rows already last in the table grow where they are, so tag after tag does not copy them each time.
+            if (added == 0 && oldStart + oldCount != _a.AttrTotal)
             {
                 int newStart = _a.AttrTotal;
+                _a.MovedAttributeRows += oldCount;
                 for (int j = 0; j < oldCount; j++)
                 {
                     int from = oldStart + j;

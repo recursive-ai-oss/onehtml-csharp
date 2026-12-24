@@ -125,7 +125,11 @@ internal static class BuiltInActivation
             }
         }
 
-        st.GetActivation(n)?.Activate(n, e);
+        // The hooks and events above run host code, which may have released the element.
+        if (!n.IsStale)
+        {
+            st.GetActivation(n)?.Activate(n, e);
+        }
     }
 
     private static void ActivateInput(MutableNode n, DomEvent e, EventHostHooks hooks)
@@ -138,7 +142,10 @@ internal static class BuiltInActivation
             if (n.IsConnected)
             {
                 EventDispatcher.Dispatch(n, new DomEvent("input", bubbles: true, composed: true) { IsTrusted = e.IsTrusted }, hooks);
-                EventDispatcher.Dispatch(n, new DomEvent("change", bubbles: true) { IsTrusted = e.IsTrusted }, hooks);
+                if (!n.IsStale)
+                {
+                    EventDispatcher.Dispatch(n, new DomEvent("change", bubbles: true) { IsTrusted = e.IsTrusted }, hooks);
+                }
             }
 
             return;
@@ -182,20 +189,22 @@ internal static class BuiltInActivation
     private static void SubmitFormOf(MutableNode control, MutableNode submitter, bool trusted, EventHostHooks hooks)
     {
         MutableNode form = FormOwner(control);
-        if (form.IsNull)
+        // HTML 4.10.21.3 "submit": a form that "cannot navigate" (here: is not connected) is not submitted and gets no events.
+        if (form.IsNull || !form.IsConnected)
         {
             return;
         }
 
         // HTML 4.10.21.3 "submit": the host first gets to stop the submission (interactive constraint validation); then the submit event, which is
         // cancelable; then the host builds the entry list and navigates.
-        if (!hooks.BeforeSubmit(form, submitter))
+        if (!hooks.BeforeSubmit(form, submitter) || form.IsStale || submitter.IsStale)
         {
             return;
         }
 
         var ev = new SubmitEvent("submit", bubbles: true, cancelable: true) { Submitter = submitter, IsTrusted = trusted };
-        if (EventDispatcher.Dispatch(form, ev, hooks))
+        // "Cannot navigate" is checked again: a submit listener may have taken the form out.
+        if (EventDispatcher.Dispatch(form, ev, hooks) && !form.IsStale && form.IsConnected && !submitter.IsStale)
         {
             hooks.SubmitForm(form, submitter);
         }
@@ -209,10 +218,13 @@ internal static class BuiltInActivation
             return;
         }
 
-        if (EventDispatcher.Dispatch(form, new DomEvent("reset", bubbles: true, cancelable: true) { IsTrusted = trusted }, hooks))
+        if (EventDispatcher.Dispatch(form, new DomEvent("reset", bubbles: true, cancelable: true) { IsTrusted = trusted }, hooks) && !form.IsStale)
         {
             form.ResetFormState();
-            hooks.ResetForm(form);
+            if (!form.IsStale)
+            {
+                hooks.ResetForm(form);
+            }
         }
     }
 
@@ -256,7 +268,8 @@ internal static class BuiltInActivation
             return;
         }
 
-        for (MutableNode t = originalTarget; !t.IsNull && t != label; t = t.Parent)
+        // A released target has no ancestors left to look at, like one that was only removed from the label.
+        for (MutableNode t = originalTarget; !t.IsNull && !t.IsStale && t != label; t = t.Parent)
         {
             if (t == control || IsInteractiveContent(t))
             {
@@ -266,6 +279,11 @@ internal static class BuiltInActivation
 
         // The host focuses the control first, as a click on the control itself would.
         hooks.FocusLabeledControl(label, control);
+        if (control.IsStale)
+        {
+            return;
+        }
+
         PointerEvent click = PointerEvent.CreateSyntheticClick();
         if (e is MouseEvent me)
         {
@@ -449,7 +467,7 @@ internal static class BuiltInActivation
         if (f is not null)
         {
             MutableNode c = FindById(RootOf(label), f);
-            return IsLabelable(c) ? c : default;
+            return !c.IsNull && IsLabelable(c) ? c : default;
         }
 
         for (MutableNode n = NextPreorder(label, label); !n.IsNull; n = NextPreorder(n, label))

@@ -36,6 +36,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `MutableDocument.SetStyleAttributeIgnored` and `IsStyleAttributeIgnored`, `Node.IsStyleAttributeIgnored` on snapshots and
   `DocumentChanges.StyleAttributeIgnoredChanged`. The cascade, the accessibility tree and the checker leave the attribute out;
   the attribute itself reads, matches and serializes as before.
+- `StyleSourceOptions.MaxMatchSteps` limits the work of applying style rules, counted in steps that are the same on every machine and
+  number of threads; off by default. Past it, `MatchLimitBehavior.Throw` throws `CssLimitExceededException` (`CssLimit.MatchSteps`),
+  and `StopRules` stops applying author and user sheets without throwing. `MatchLimitExceeded` and a `LimitExceeded` diagnostic say
+  so; a restyle of styles that passed it recomputes everything (`FullRecomputeReason.MatchLimit`).
+- `StyleSourceOptions.MaxImportedLength` bounds what imported sheets add up to (by default a quarter of the CSS input limit, as
+  before).
 
 ### Changed
 

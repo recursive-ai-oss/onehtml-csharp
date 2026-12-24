@@ -66,6 +66,40 @@ public delegate StylesheetResource? StylesheetResolver(string absoluteUrl);
 /// <summary>Where the style sheets of a document come from, and bounds on them.</summary>
 public sealed class StyleSourceOptions
 {
+    private readonly long? _maxImportedLength;
+    private readonly long? _maxMatchSteps;
+
+    /// <summary>
+    /// The most characters all imported sheets may add up to, a sheet counted each time it is imported; past it further imports are
+    /// left out with a <see cref="StyleDiagnosticKind.LimitExceeded"/> diagnostic. <see langword="null"/>, the default, means a quarter of
+    /// <see cref="CssParseOptions.MaxInputLength"/>.
+    /// </summary>
+    public long? MaxImportedLength
+    {
+        get => _maxImportedLength;
+        init => _maxImportedLength = NotNegative(value);
+    }
+
+    /// <summary>
+    /// The most work applying style rules may take, in match steps, a count that is the same on every machine, at every run and on any
+    /// number of threads. <see langword="null"/>, the default, sets no limit; 500,000,000 is over twenty times what the largest real pages
+    /// measured take. One step is counted for each rule tried on an element or pseudo-element and for each further element or node a
+    /// selector looks at, one for 64 characters of text, 16 for each element a container query looks at, and for each rule that matches
+    /// 32 and 4 for each longhand it declares. Building the styles and every read from them share the limit; each view made by
+    /// <see cref="DocumentStyles.WithContext"/> or <see cref="DocumentStyles.Restyle"/>, and each change to a
+    /// <see cref="LiveDocumentStyles"/>, starts a count of its own. <see cref="MatchLimitBehavior"/> says what happens when it is passed.
+    /// </summary>
+    public long? MaxMatchSteps
+    {
+        get => _maxMatchSteps;
+        init => _maxMatchSteps = NotNegative(value);
+    }
+
+    /// <summary>What happens when <see cref="MaxMatchSteps"/> is passed; <see cref="Css.MatchLimitBehavior.Throw"/> by default.</summary>
+    public MatchLimitBehavior MatchLimitBehavior { get; init; }
+
+    private static long? NotNegative(long? value) => value is < 0 ? throw new ArgumentOutOfRangeException(nameof(value), "A limit cannot be negative.") : value;
+
     // The most entries each cache of repeated work may hold while styles are computed; 0 turns them off, which tests compare against.
     internal int ValueCacheCapacity { get; init; } = 4096;
 
@@ -166,8 +200,28 @@ public sealed class StyleSourceOptions
         MaxRules = MaxRules,
         MaxLayers = MaxLayers,
         MaxNestedSelectorLength = MaxNestedSelectorLength,
+        MaxImportedLength = MaxImportedLength,
+        MaxMatchSteps = MaxMatchSteps,
+        MatchLimitBehavior = MatchLimitBehavior,
         DeclarationValidator = DeclarationValidator,
     };
+}
+
+/// <summary>What happens when <see cref="StyleSourceOptions.MaxMatchSteps"/> is passed. Either way the styles' <c>MatchLimitExceeded</c> is true and their diagnostics say so.</summary>
+public enum MatchLimitBehavior : byte
+{
+    /// <summary>
+    /// The call that needed the element which would pass the limit throws <see cref="CssLimitExceededException"/>
+    /// (<see cref="CssLimit.MatchSteps"/>), and so does every later call that needs one not computed before. What was computed stays
+    /// readable. A live document whose change throws is to be discarded.
+    /// </summary>
+    Throw,
+
+    /// <summary>
+    /// No call throws. From the element that would pass the limit on, author and user style sheets are no longer applied: elements and
+    /// pseudo-elements not computed before get the user-agent sheet, their attributes and inheritance.
+    /// </summary>
+    StopRules,
 }
 
 /// <summary>What the style-source gatherer could not do.</summary>

@@ -177,6 +177,22 @@ bool liveOk = liveStyles.GetValue(sl.Index, PropertyTable.IdOf("color"))!.Text =
 Console.WriteLine($"live={liveOk}");
 Console.WriteLine($"style={styleOk} sheets={styles.Sheets.Count} rules={styles.RuleCount} restyled={restyled.RestyledElements.Count}");
 
+// A limit on the work of matching: both behaviours.
+DocumentStyles stopped = DocumentStyles.Create(sdoc, null, new StyleSourceOptions { MaxMatchSteps = 100, MatchLimitBehavior = MatchLimitBehavior.StopRules, MaxImportedLength = 1000 });
+stopped.ComputeAll();
+bool threw = false;
+try
+{
+    DocumentStyles.Create(sdoc, null, new StyleSourceOptions { MaxMatchSteps = 100 }).ComputeAll();
+}
+catch (CssLimitExceededException e)
+{
+    threw = e.Limit == CssLimit.MatchSteps;
+}
+
+bool limitOk = stopped.MatchLimitExceeded && stopped.Diagnostics.Count == 1 && threw;
+Console.WriteLine($"limit={limitOk}");
+
 // An edit followed by a restyle through the one call: a class change on the document and a linked sheet edit.
 RecursiveAI.OneHtml.Editing.LinkedStylesheet linkedSheet = RecursiveAI.OneHtml.Editing.LinkedStylesheet.Create("https://t.test/a.css", Encoding.UTF8.GetBytes("p { color: red }\n.q { color: orange }\n"));
 RecursiveAI.OneHtml.Document editedPage = RecursiveAI.OneHtml.Document.Parse("<link rel=stylesheet href=a.css><div><p id=p>x</p><p id=r>y</p></div>");
@@ -964,7 +980,7 @@ var unscripted = RecursiveAI.OneHtml.Document.Parse("<!doctype html><body><noscr
 var noscriptTree = RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(unscripted, RecursiveAI.OneHtml.Css.DocumentStyles.Create(unscripted), options: new RecursiveAI.OneHtml.Accessibility.AccessibilityOptions { NoscriptFollowsStyle = true });
 bool noscriptOk = noscriptTree.Find(unscripted.GetElementById("n")) is not null;
 Console.WriteLine($"noscript={noscriptOk}");
-return scriptPositionOk && noscriptOk && scriptingOk && moveOk && faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk && fullOk ? 0 : 1;
+return scriptPositionOk && noscriptOk && scriptingOk && moveOk && faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && limitOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk && fullOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {

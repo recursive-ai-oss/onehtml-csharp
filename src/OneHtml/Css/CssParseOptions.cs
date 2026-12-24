@@ -16,6 +16,9 @@ public enum CssLimit
     /// <see cref="CssTree.NestingLimitReached"/>.
     /// </summary>
     NestingDepth,
+
+    /// <summary>Applying the style rules would take more than <see cref="StyleSourceOptions.MaxMatchSteps"/>.</summary>
+    MatchSteps,
 }
 
 /// <summary>
@@ -28,7 +31,7 @@ public sealed class CssLimitExceededException : Exception
     /// <param name="limit">The limit that was exceeded.</param>
     /// <param name="maximum">The configured maximum.</param>
     public CssLimitExceededException(CssLimit limit, long maximum)
-        : base($"CSS input exceeds the {limit} limit of {maximum}.")
+        : base(limit == CssLimit.MatchSteps ? $"Applying the style rules would take more than {maximum} match steps." : $"CSS input exceeds the {limit} limit of {maximum}.")
     {
         Limit = limit;
         Maximum = maximum;

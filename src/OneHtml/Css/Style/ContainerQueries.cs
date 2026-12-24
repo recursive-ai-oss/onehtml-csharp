@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 using RecursiveAI.OneHtml.Dom;
+using RecursiveAI.OneHtml.Selectors;
 
 namespace RecursiveAI.OneHtml.Css;
 
@@ -145,7 +146,7 @@ internal sealed class ContainerAnswers
 {
     private const int Limit = 1 << 18;
 
-    private readonly Dictionary<(ContainerQuery, int), Tri> _answers = [];
+    private readonly Dictionary<(ContainerQuery, int), (Tri Answer, int Looked)> _answers = [];
 
     // For an element, the nearest one from it upward that has a container-type or a container-name, or -1.
     private readonly Dictionary<int, int> _nearest = [];
@@ -156,9 +157,9 @@ internal sealed class ContainerAnswers
 
     public List<int> Passed { get; } = [];
 
-    public bool TryGet(ContainerQuery q, int start, out Tri answer) => _answers.TryGetValue((q, start), out answer);
+    public bool TryGet(ContainerQuery q, int start, out (Tri Answer, int Looked) answer) => _answers.TryGetValue((q, start), out answer);
 
-    public void Add(ContainerQuery q, int start, Tri answer)
+    public void Add(ContainerQuery q, int start, (Tri Answer, int Looked) answer)
     {
         if (_answers.Count >= Limit)
         {
@@ -652,7 +653,8 @@ internal static class ContainerEvaluator
     /// <param name="inclusive">True for a pseudo-element, whose originating element can be its container.</param>
     /// <param name="env">Sizes and ancestor styles.</param>
     /// <param name="memo">Answers already found for this element.</param>
-    public static bool Holds(ContainerCondition chain, int element, bool inclusive, ContainerEnv env, Dictionary<ContainerCondition, bool> memo)
+    /// <param name="meter">Counts the elements looked at, when the work is limited.</param>
+    public static bool Holds(ContainerCondition chain, int element, bool inclusive, ContainerEnv env, Dictionary<ContainerCondition, bool> memo, MatchMeter? meter = null)
     {
         for (ContainerCondition? c = chain; c is not null; c = c.Outer)
         {
@@ -662,7 +664,13 @@ internal static class ContainerEvaluator
                 ContainerAnswers answers = env.Rent();
                 foreach (ContainerQuery q in c.Queries)
                 {
-                    if (Evaluate(q, element, inclusive, env, answers) == Tri.True)
+                    Tri answer = Evaluate(q, element, inclusive, env, answers, out int looked);
+                    if (meter is { UserAgentOnly: false })
+                    {
+                        meter.Steps += 16L * Math.Max(1, looked);
+                    }
+
+                    if (answer == Tri.True)
                     {
                         ok = true;
                         break;
@@ -683,8 +691,10 @@ internal static class ContainerEvaluator
         return true;
     }
 
-    private static Tri Evaluate(ContainerQuery q, int element, bool inclusive, ContainerEnv env, ContainerAnswers answers)
+    private static Tri Evaluate(ContainerQuery q, int element, bool inclusive, ContainerEnv env, ContainerAnswers answers, out int looked)
     {
+        // The elements the search looks at, those behind a kept answer included.
+        looked = 0;
         if ((q.Need & ContainerNeed.Unsupported) != 0)
         {
             return Tri.Unknown;
@@ -703,9 +713,10 @@ internal static class ContainerEvaluator
         Tri result = Tri.Unknown;
         for (int a = start, guard = 0; a >= 0 && guard < (1 << 20); guard++)
         {
-            if (answers.TryGet(q, a, out Tri known))
+            if (answers.TryGet(q, a, out (Tri Answer, int Looked) known))
             {
-                result = known;
+                result = known.Answer;
+                looked = known.Looked;
                 break;
             }
 
@@ -725,9 +736,10 @@ internal static class ContainerEvaluator
             }
         }
 
-        foreach (int a in passed)
+        looked += passed.Count;
+        for (int i = 0; i < passed.Count; i++)
         {
-            answers.Add(q, a, result);
+            answers.Add(q, passed[i], (result, looked - i));
         }
 
         return result;

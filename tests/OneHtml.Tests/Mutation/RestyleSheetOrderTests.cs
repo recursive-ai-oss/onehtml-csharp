@@ -104,4 +104,27 @@ public class RestyleSheetOrderTests
         Assert.Empty(result.RestyledElements);
         Assert.Empty(result.Styles.ChangedElements);
     }
+
+    [Theory]
+    [InlineData("end")]
+    [InlineData("middle")]
+    public void A_later_sheet_that_restates_a_value_is_named(string where)
+    {
+        (MutableDocument d, DocumentStyles styles) = Load(
+            "<head><style id=base>body{color:red}div{--c:1}</style><style id=next>p{margin:0}</style></head><body><div><p><span>t</span></p></div></body>");
+        MutableNode late = d.CreateElement("style");
+        late.AppendChild(d.CreateTextNode("body{color:red}div{--c:1}"));
+        MutableNode next = Find(d, "next"), head = next.Parent;
+        if (where == "end")
+        {
+            head.AppendChild(late);
+        }
+        else
+        {
+            head.InsertBefore(late, next);
+        }
+
+        (_, RestyleResult result) = Step(d, styles);
+        Assert.DoesNotContain(result.RestyledElements, i => result.Styles.Document.GetNode(i).LocalName is "body" or "div" or "p" or "span");
+    }
 }

@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
   not lay out or paint again for their other properties.
+- Quirks-mode documents read unitless lengths (`top: 3`, `padding: 5`) and hashless hex colours (`color: ff0000`) in the properties the
+  standards list, and give them back with their unit and `#`.
 
 ### Changed
 
@@ -16,6 +18,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A declaration that gives a length property a number without a unit (`width: 3`) in a standards document, or a value `width`, `height`,
+  `margin-*` and the border widths do not have (`width: abc`), is dropped as browsers drop it; before, it was kept and replaced the
+  declarations before it.
 - The accessibility tree no longer shows content an SVG or MathML never renders: the text of `style` and `script` (the CSS of inline icons read as
   page text), the contents of gradients and filters, and SVG `metadata` and `desc` text in names from contents. Computed styles are unchanged.
 - `TakeFormStateChanges` gave changes in no useful order, so a host stacked elements that entered the top layer between two calls wrongly. The

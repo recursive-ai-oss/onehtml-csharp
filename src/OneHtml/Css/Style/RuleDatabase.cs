@@ -905,7 +905,7 @@ internal sealed class RuleGatherer
         _opts = opts;
         _ct = ct;
         _parse = opts.ParseOptions ?? CssParseOptions.Default;
-        _supports = new SupportsOptions { SelectorSupported = SelectorSupported };
+        _supports = new SupportsOptions { SelectorSupported = SelectorSupported, Quirks = doc.Mode == QuirksMode.Quirks };
     }
 
     // selector() in @supports (CSS Conditional 4 §2.3; CSS Nesting 1 §3): "&" is valid; a leading combinator is not.
@@ -1631,6 +1631,7 @@ internal sealed class RuleGatherer
             Order = _order++,
             Layers = _db.Layers,
             Dynamic = IsDynamic(list),
+            Quirks = _db.Quirks && sc.Origin != StyleOrigin.UserAgent,
             Container = container,
             Validator = _opts.DeclarationValidator,
             ScopeRoot = sc.Origin == StyleOrigin.Author ? _scopeRoot : StyleRule.EveryTree,

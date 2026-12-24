@@ -149,6 +149,40 @@ parse time for well-formed `var()` syntax; the fallback of a `var()` may not con
 **Provenance.** Each winning value keeps the declaration that supplied it (`DeclarationSource`). For rules from an inline
 `style` attribute or a presentational hint, `Owner` is the null node, because rules are shared by text between elements.
 
+## Quirks-mode values
+
+In a document in quirks mode (`Document.Mode`), two kinds of value are read as browsers read them (Quirks Mode Standard 3.1 and 3.2). There is
+no option: the document's mode decides, in limited-quirks and standards mode neither applies, and one parsed style sheet used by documents of
+both kinds answers each by its own mode.
+
+- **Unitless lengths** (CSS Values 4 appendix C): a number other than zero is that many pixels in `background-position`, `border-spacing`,
+  `border-top-width`, `border-right-width`, `border-bottom-width`, `border-left-width`, `border-width`, `bottom`, `clip` (inside `rect()`),
+  `font-size`, `height`, `left`, `letter-spacing`, `margin`, `margin-top`, `margin-right`, `margin-bottom`, `margin-left`, `max-height`,
+  `max-width`, `min-height`, `min-width`, `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `right`, `text-indent`,
+  `top`, `vertical-align`, `width` and `word-spacing`, and, as in Chrome 156, `mask-position` and `-webkit-mask-position`.
+- **Hashless hex colours** (CSS Color 4 appendix B): in `color`, `background-color`, `border-color` and the four `border-*-color`, an
+  identifier of 3 or 6 hex digits, or a non-negative integer (with or without a unit) whose digits and unit are at most 6 hex digits, padded
+  with zeros to 6 (`123` is `#000123`, `1ab` is `#0001ab`).
+
+**Where they apply.** Author and user style sheets, constructed sheets, nested rules and keyframes, and `style` attributes. Also, as Chrome
+156 does, `@supports` conditions in those sheets, and values that `var()`, `env()`, `attr()` and the like produce, which are read as the
+property's value once substituted.
+
+**Where they do not.** Inside functions (`calc()`, `color-mix()`, ...), in custom properties themselves, in the other shorthands (`border`,
+`border-top`, `background`, `font`, `outline`, `inset`, the logical properties), in user-agent rules and presentational attributes, in media
+and container queries, and in custom property overrides. `DeclarationSupport`, `SupportsCondition.Evaluate` and `CSS.supports`-like checks
+have no document and answer as standards mode does. A caller that implements a CSSOM setter for a quirks document writes the text and lets the
+cascade read it; `DeclarationSupport` rejects the unitless form.
+
+**Read back.** The computed, specified and declared-in-the-cascade values carry the unit and the `#` (`3px`, `#ff0000`;
+`GetComputedValue` writes the colour as `rgb()`), so a consumer needs no knowledge of the quirk. `DeclarationSource.Declaration` and edits
+keep the text as written.
+
+**A bare number elsewhere is invalid.** A declaration that gives a length property a number other than zero, where no quirk rewrote it, is
+dropped, so the declaration before it wins. `width`, `height`, the `min-`/`max-` sizes, the margins, the border widths, `text-indent`,
+`vertical-align` and `mask-position` are judged against their full grammar for the same reason; a keyframe's substituted `var()` value is
+still shown as written.
+
 ## How a value was specified (`GetSpecified`)
 
 `ComputedStyle.GetSpecified(string property)` (or by id) says how the winning declaration of a longhand specified its value, which the computed value cannot: `a { color: CanvasText }` and `a { color: inherit }` can compute to the same color, but CSS Color Adjustment 1 section 3 treats them differently under forced colors.

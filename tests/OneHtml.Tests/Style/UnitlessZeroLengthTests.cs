@@ -28,7 +28,7 @@ public class UnitlessZeroLengthTests
     [Fact]
     public void Font_size_still_rejects_a_unitless_nonzero_number_and_a_negative_length()
     {
-        DocumentStyles s = CascadeTests.Styles("<div style='font-size:20px'><span id=a style='font-size:5'>x</span><span id=b style='font-size:-0.0001px'>y</span></div>");
+        DocumentStyles s = CascadeTests.Styles("<!doctype html><div style='font-size:20px'><span id=a style='font-size:5'>x</span><span id=b style='font-size:-0.0001px'>y</span></div>");
         Assert.Equal(20, s.GetStyle(s.Document.GetElementById("a")).FontSizePx);
         Assert.Equal(20, s.GetStyle(s.Document.GetElementById("b")).FontSizePx);
     }

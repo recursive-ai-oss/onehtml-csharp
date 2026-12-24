@@ -17,6 +17,10 @@ public sealed class SupportsOptions
     /// comma, no braces, strings or semicolons outside attribute brackets, not empty).
     /// </summary>
     public Func<string, bool>? SelectorSupported { get; init; }
+
+    // Set while the style sheets of a quirks-mode document are read: CSS Values 4 appendix C and CSS Color 4 appendix B
+    // make quirky values valid in an @supports rule there, though not in CSS.supports().
+    internal bool Quirks { get; init; }
 }
 
 /// <summary>A parsed <c>@supports</c> condition (CSS Conditional 3 §6).</summary>
@@ -124,7 +128,13 @@ public sealed class SupportsCondition
 
         TokenRange v = value.Sub(value.From, end).Trim();
         string css = raw;
-        bool supported = DeclarationSupport.IsSupported(name, new ComponentValueList(v.Tree, v.From, v.To));
+        var list = new ComponentValueList(v.Tree, v.From, v.To);
+        if (options.Quirks && PropertyTable.TryGet(name, out PropertyInfo? quirky))
+        {
+            QuirkyValues.Rewrite(quirky.Name, ref list);
+        }
+
+        bool supported = DeclarationSupport.IsSupported(name, list);
         return new MqNode { Kind = MqKind.Feature, Text = css, Leaf = () => supported };
     }
 
@@ -221,6 +231,9 @@ public static class DeclarationSupport
     /// here must expand; a property whose value syntax is only keywords and simple types (<c>&lt;length&gt;</c>,
     /// <c>&lt;color&gt;</c>, ...) must match it; every other property is supported when its value is syntactically
     /// acceptable: non-empty, no bad strings or URLs, no stray closing brackets, no braces or semicolons at the top level.
+    /// No document is involved, so the answer is that of standards mode: unitless lengths and hashless colours, which a
+    /// quirks-mode document accepts in its declarations and <c>@supports</c> rules, are not supported here, as in
+    /// <c>CSS.supports()</c>.
     /// </summary>
     /// <param name="property">The property name.</param>
     /// <param name="value">The value, without <c>!important</c>.</param>
@@ -272,6 +285,11 @@ public static class DeclarationSupport
             return VarSubstitution.IsValidSyntax(value);
         }
 
+        if (QuirkyValues.HasBareNumber(PropertyTable.ResolveAlias(info).Name, r))
+        {
+            return false;
+        }
+
         if (LegacyValues.IsMask(property))
         {
             return Shorthands.Expand(property, value).Status == ShorthandStatus.Expanded;
@@ -319,6 +337,11 @@ public static class DeclarationSupport
         // Value definitions written out where the table's entry cannot be matched as it stands decide the value when they can; the older
         // checks below decide the rest. A property browsers check at parse time is decided the same way in the cascade.
         PropertyInfo definedFor = PropertyTable.ResolveAlias(info);
+        if (ValueGrammar.IsJudgedForQuirks(definedFor.Name) && IsPlainValue(definedFor.Name, r))
+        {
+            return true;
+        }
+
         if ((strict ? ValueGrammar.PropertyDefinition(definedFor.Name) : ValueGrammar.ParseTimeDefinition(definedFor.Name)) is { } definition)
         {
             switch (ValueGrammar.Validate(definition, r, 0))
@@ -396,6 +419,41 @@ public static class DeclarationSupport
     private const string ContentDistribution = "space-between | space-around | space-evenly | stretch";
     private const string Baseline = "[ first | last ]? baseline";
     private const string Overflow = "[ unsafe | safe ]";
+
+    // The usual values of the properties judged in full for the unitless length quirk (a zero, a length, a percentage, a
+    // common keyword), accepted without running the grammar, so that a cascade allocates no more for them.
+    private static bool IsPlainValue(string property, TokenRange r)
+    {
+        if (r.Next(r.From) < r.To)
+        {
+            return false;
+        }
+
+        bool margin = property.StartsWith("margin-", StringComparison.Ordinal);
+        bool border = property.StartsWith("border-", StringComparison.Ordinal);
+        bool signed = margin || property is "text-indent" or "vertical-align" or "mask-position";
+        switch (r.Kind(r.From))
+        {
+            case CssTokenKind.Number:
+                return r.Number(r.From) == 0;
+            case CssTokenKind.Percentage:
+                return !border && (signed || r.Number(r.From) >= 0);
+            case CssTokenKind.Dimension:
+                return r.TryUnit(r.From, out CssUnit unit)
+                    && (CssUnits.IsAbsoluteLength(unit) || CssUnits.IsFontRelative(unit) || CssUnits.IsViewportRelative(unit) || CssUnits.IsContainerRelative(unit))
+                    && (signed || r.Number(r.From) >= 0);
+            case CssTokenKind.Ident:
+                return property switch
+                {
+                    "width" or "height" or "min-width" or "min-height" => r.IsIdent(r.From, "auto"),
+                    "max-width" or "max-height" => r.IsIdent(r.From, "none"),
+                    "vertical-align" => r.IsIdent(r.From, "baseline") || r.IsIdent(r.From, "middle") || r.IsIdent(r.From, "top") || r.IsIdent(r.From, "bottom"),
+                    _ => (margin && r.IsIdent(r.From, "auto")) || (border && (r.IsIdent(r.From, "thin") || r.IsIdent(r.From, "medium") || r.IsIdent(r.From, "thick"))),
+                };
+            default:
+                return false;
+        }
+    }
 
     internal static string? AlignmentGrammar(string name) => name switch
     {

@@ -84,6 +84,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A change of the style sheets now costs by the rules it brings or takes away. Inserting, removing or editing one rule, adding
   or removing a sheet, and adding or removing a shadow root no longer parse, index and analyse the rules of every other sheet
   and tree again. A gather that finds nothing changed reads a `style` element's text without copying it.
+- Restyling after a form control comes, goes or moves, or after form state set through `FormStateOverrides` changes, compares only what that
+  control can reach (its form and fieldsets, radio group, select and the default button), not every control or element of the page.
+  Rules with `:host` forms, `::slotted()` and `::part()` are followed from the changed elements too.
 
 ### Fixed
 
@@ -129,6 +132,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Reading scrollbar styles of `LiveDocumentStyles`, or `::before` and other boxes that `::slotted()` or `::part()` rules style, on several
   threads at once could give wrong styles or throw `InvalidOperationException` when a selector has a `:has()` argument of more than one
   compound.
+- A restyle after a shadow host moved compares its shadow tree again, so `:host-context()` rules there follow its new ancestors.
 
 ## [1.14.1] - 2026-12-24
 

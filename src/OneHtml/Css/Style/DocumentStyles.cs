@@ -279,6 +279,7 @@ public sealed partial class DocumentStyles
         _options = options;
         _engine = engine;
         _fallback = fallback;
+        _formAttributed = ReferenceEquals(fallback?._doc, doc) ? fallback!._formAttributed : null;
         _match = new SelectorMatchOptions
         {
             Scope = doc.DocumentElement,
@@ -965,6 +966,10 @@ public sealed partial class DocumentStyles
             {
                 view.NarrowFocus = true;
             }
+            else if (TryFormStateAffected(view, affected, cancellationToken))
+            {
+                view.NarrowFormState = true;
+            }
             else
             {
                 var cand = new List<List<RuleSel>>();
@@ -978,6 +983,7 @@ public sealed partial class DocumentStyles
                         cancellationToken.ThrowIfCancellationRequested();
                     }
 
+                    view.ComparedElements++;
                     StyleEngine.MatchSet(e, _engine.Db.DynamicIndex, _match, cand, oldM);
                     StyleEngine.MatchSet(e, _engine.Db.DynamicIndex, view._match, cand, newM);
                     if (!SameMatches(oldM, newM))
@@ -1917,6 +1923,7 @@ public sealed partial class DocumentStyles
         }
 
         AddSelectorReach(view, change, newToOld, affected, cancellationToken);
+        CarryFormAttributed(view, change);
         // An element removed and put back looks as before in the tree and has lost its top layer state.
         if (StateChainsChanged(view, oldToNew) || FullscreenReachChanged(view, oldToNew) || change.EndedStates is not null)
         {
@@ -1933,6 +1940,16 @@ public sealed partial class DocumentStyles
             if (change.FlatSeeds is { Count: > 0 } flatSeeds)
             {
                 AddFlatSeeds(newDocument, flatSeeds, affected);
+            }
+
+            // A moved host takes its shadow tree to other ancestors, which :host-context() there reads.
+            foreach (int moved in change.Seed?.Moved ?? [])
+            {
+                foreach (int i in Subtree(newDocument, moved))
+                {
+                    affected.Add(i);
+                    pseudoAffected?.Add(i);
+                }
             }
 
             bool inPlace = newToOld is null || change.Seed is not null;
@@ -2653,12 +2670,12 @@ public sealed partial class DocumentStyles
         IReadOnlyList<Invalidation> custom = map.Get(FeatureKind.State, InvalidationMap.CustomStates, pseudo);
         if (state.Count > 0 || custom.Count > 0)
         {
-            AddAttributeStateReach(view, change, newToOld, plan, state, custom);
+            AddAttributeStateReach(view, change, newToOld, plan, state, custom, pseudo);
         }
 
         if (state.Count > 0)
         {
-            AddContentStateReach(view, change, newToOld, plan, state);
+            AddContentStateReach(view, change, newToOld, plan, state, pseudo);
         }
 
         CompareMatches(view, plan, newToOld, affected, pseudo, ct);
@@ -2666,11 +2683,12 @@ public sealed partial class DocumentStyles
 
     // Form-state and :dir() pseudo-classes also read what an element holds: a form is invalid for the controls in it, a textarea's value and an
     // automatic direction are their text. So inserting, removing, moving and editing text can change them on elements no attribute edit names.
-    private void AddContentStateReach(DocumentStyles view, StyleChange change, int[]? newToOld, InvalidationPlan plan, IReadOnlyList<Invalidation> state)
+    private void AddContentStateReach(DocumentStyles view, StyleChange change, int[]? newToOld, InvalidationPlan plan, IReadOnlyList<Invalidation> state, bool pseudo)
     {
         Arena na = view._doc.Arena;
         bool content = false;
         bool everywhere = false;
+        FormReach? reach = change.Seed is null || newToOld is null ? null : new FormReach(this, view, change, newToOld, state, plan, pseudo);
         var automatic = new List<int>();
         var seen = new HashSet<int>();
         foreach (ElementChange ch in change.Elements)
@@ -2687,6 +2705,13 @@ public sealed partial class DocumentStyles
             for (int a = ch.NodeIndex; a >= 0 && na.Kind[a] == (byte)NodeKind.Element && seen.Add(a); a = na.Parent[a])
             {
                 Node e = view._doc.GetNode(a);
+
+                // A value is the text of all that is inside, so every control of these kinds above the change reads it.
+                if (e.Namespace == ElementNamespace.Html && e.LocalName is "textarea" or "option" or "optgroup" or "select" or "output")
+                {
+                    reach?.Touch(OldIndex(newToOld, a), a);
+                }
+
                 if (e.Namespace == ElementNamespace.Html && (e.LocalName == "bdi" || string.Equals(e.GetAttribute("dir"), "auto", StringComparison.OrdinalIgnoreCase)))
                 {
                     automatic.Add(a);
@@ -2694,7 +2719,7 @@ public sealed partial class DocumentStyles
             }
         }
 
-        if (!content)
+        if (!content && reach is null)
         {
             return;
         }
@@ -2708,7 +2733,12 @@ public sealed partial class DocumentStyles
 
         // A control that came, went, moved or has other content reaches the controls, forms and fieldsets wherever they are (a form owner, a
         // radio group, a default button, validity), and no other element.
-        if (everywhere || HoldsChangedControls(view._doc, change, newToOld))
+        if (reach is not null)
+        {
+            AddControlReach(reach, view, change, change.Seed!, newToOld!);
+            reach.Finish();
+        }
+        else if (everywhere || HoldsChangedControls(view._doc, change, newToOld))
         {
             foreach (Node e in AllElements(view._doc))
             {
@@ -2784,7 +2814,7 @@ public sealed partial class DocumentStyles
     // Stands in the list of changed attribute names for "the custom element state changed"; no attribute selector can name it.
     internal const string CustomStateChange = "\u0001custom-state";
 
-    private void AddAttributeStateReach(DocumentStyles view, StyleChange change, int[]? newToOld, InvalidationPlan plan, IReadOnlyList<Invalidation> state, IReadOnlyList<Invalidation> custom)
+    private void AddAttributeStateReach(DocumentStyles view, StyleChange change, int[]? newToOld, InvalidationPlan plan, IReadOnlyList<Invalidation> state, IReadOnlyList<Invalidation> custom, bool pseudo)
     {
         List<int>? read = null;
         List<string>? names = null;
@@ -2843,10 +2873,26 @@ public sealed partial class DocumentStyles
         }
         else if (read is not null)
         {
+            var reach = new FormReach(this, view, change, newToOld, state, plan, pseudo);
             foreach (int e in StateReach(view, read, names!)!)
             {
-                plan.Add(state, e);
+                reach.Add(e);
             }
+
+            foreach (int e in read)
+            {
+                Node changed = view._doc.GetNode(e);
+                if (IsControl(changed))
+                {
+                    reach.Touch(OldIndex(newToOld, e), e);
+                }
+                else
+                {
+                    reach.Around(view._doc, e, isOld: false);
+                }
+            }
+
+            reach.Finish();
         }
     }
 
@@ -2915,6 +2961,7 @@ public sealed partial class DocumentStyles
                 }
             }
 
+            // Above, only a direction taken from the content changes with it; forms and fieldsets are the caller's (FormReach).
             for (int a = arena.Parent[idx]; a >= 0; a = arena.Parent[a])
             {
                 if (arena.Kind[a] == (byte)NodeKind.ShadowRoot)
@@ -2922,9 +2969,14 @@ public sealed partial class DocumentStyles
                     a = arena.Aux[a];
                 }
 
-                if (a >= 0 && arena.Kind[a] == (byte)NodeKind.Element && seen.Add(a))
+                if (a >= 0 && arena.Kind[a] == (byte)NodeKind.Element)
                 {
-                    result.Add(a);
+                    Node above = view._doc.GetNode(a);
+                    if (above.Namespace == ElementNamespace.Html
+                        && (above.LocalName == "bdi" || string.Equals(above.GetAttribute("dir"), "auto", StringComparison.OrdinalIgnoreCase)) && seen.Add(a))
+                    {
+                        result.Add(a);
+                    }
                 }
             }
         }
@@ -3046,6 +3098,7 @@ public sealed partial class DocumentStyles
         {
             foreach (Node e in elements)
             {
+                view.ComparedElements++;
                 if ((++count & 255) == 0)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -3516,6 +3569,9 @@ public sealed partial class DocumentStyles
     // The view WithContext last built for a context with container sizes.
     private DocumentStyles? _lastSized;
 
+    // True when the affected elements were followed from the changed form state (read by tests).
+    internal bool NarrowFormState;
+
     // True when the overlay found its affected elements by the focus anchors and not by matching every element (read by tests).
     internal bool NarrowFocus;
 
@@ -3524,6 +3580,9 @@ public sealed partial class DocumentStyles
     // How many elements the last restyle that made this view looked at to find what a changed rule matches, to compare the matches of
     // the scoped rules, and to find new parents in the flat tree (read by tests).
     internal int LookedForRules;
+
+    // The elements compared for a change of attributes, content or state (read by tests).
+    internal int ComparedElements;
     internal int LookedForScopedRules;
     internal int LookedForFlatParents;
 

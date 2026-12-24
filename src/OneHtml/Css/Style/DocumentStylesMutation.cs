@@ -169,8 +169,15 @@ public static class DocumentStylesMutation
             Parent(n.Parent);
         }
 
+        var removed = new List<int>();
         foreach (RemovedNode n in changes.Removed)
         {
+            int i = from.IndexOf(n.Node.Key);
+            if (i >= 0)
+            {
+                removed.Add(i);
+            }
+
             Parent(n.OldParent);
         }
 
@@ -206,7 +213,7 @@ public static class DocumentStylesMutation
             OldToNew = oldToNew,
             SheetsChanged = sheets || changes.AdoptedStyleSheetsChanged.Count > 0,
             FlatSeeds = flat.Count > 0 ? flat : null,
-            Seed = new ShapeSeed { Inserted = [.. inserted], Moved = [.. moved], Parents = [.. parents], Gaps = BuildGaps(changes, from, to) },
+            Seed = new ShapeSeed { Inserted = [.. inserted], Moved = [.. moved], Removed = [.. removed], Parents = [.. parents], Gaps = BuildGaps(changes, from, to) },
         };
     }
 

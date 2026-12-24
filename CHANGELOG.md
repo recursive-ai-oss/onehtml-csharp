@@ -94,7 +94,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Security
 
 Pages and style sheets of up to 1 MB, some of only a few kilobytes, could keep the library busy for minutes, use gigabytes or make it
-throw. What honest pages get is unchanged; the bounds named here are far above any page we know.
+throw. The bounds named here are far above any page we know.
 
 - **Selectors:** chains of descendant, child, `+` and `~` combinators that fail late, `~` over long lists of siblings, `:has()` with several
   compounds, and long `:is()` lists take time in proportion to the page instead of exponential or quadratic time.
@@ -124,8 +124,10 @@ throw. What honest pages get is unchanged; the bounds named here are far above a
   A script that moved an `option` or another node around a `selectedcontent` element could break its list of children, and removing them
   later never ended.
 - **Stack overflows:** extremely deep selectors on a thread with little stack (256 KB) now throw `InsufficientExecutionStackException`
-  instead of ending the process. The same holds under raised limits for nested selectors and `repeat()`, for edit targets built in code with a
-  long chain of parents, and for custom elements that nest their own creation on a small stack.
+  instead of ending the process. The same exception comes when selectors nested under raised limits are matched or
+  written as text, and for edit targets built in code with a long chain of parents. When the stack runs short, parsing selectors nested
+  under raised limits throws `SelectorLimitExceededException`, and custom elements that nest their own creation throw a `DomException`
+  (`LimitExceeded`). `repeat()` nested under raised limits is checked without recursion.
 
 ### Fixed
 

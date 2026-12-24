@@ -25,6 +25,40 @@ public class LocatorTests
     }
 
     [Theory]
+    [InlineData("id")]
+    [InlineData("data-testid")]
+    [InlineData("name")]
+    [InlineData("aria-label")]
+    [InlineData("role")]
+    public void A_value_over_1024_characters_is_not_an_anchor(string attribute)
+    {
+        foreach ((int length, bool anchors) in new[] { (1024, true), (1025, false) })
+        {
+            string value = new('v', length);
+            Document d = Document.Parse("<!DOCTYPE html><body><div " + attribute + "=" + value + "><img></div><div><img></div>");
+            string locator = new LocatorGenerator(d).Generate(d.Root.QuerySelector("img"));
+            Assert.Equal(anchors, locator.Contains(value, StringComparison.Ordinal));
+            Assert.True(new LocatorGenerator(d).Verify(d.Root.QuerySelector("img"), locator));
+            if (!anchors)
+            {
+                Assert.Equal("body > div:nth-of-type(1) > img", locator);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_tag_name_over_128_characters_is_not_written_into_locators()
+    {
+        string tag = "x-" + new string('a', 127);
+        Document d = Document.Parse("<!DOCTYPE html><body><" + tag + "><img></" + tag + "><img>");
+        Node img = d.Root.QuerySelector("img");
+        var generator = new LocatorGenerator(d);
+        Assert.Equal("body > *:nth-child(1) > img", generator.Generate(img));
+        Assert.True(generator.Verify(img, generator.Generate(img)));
+        Assert.True(generator.Verify(img.Parent, generator.Generate(img.Parent)));
+    }
+
+    [Theory]
     [InlineData("nav-link", false)]
     [InlineData("navLink", false)]
     [InlineData("Button", false)]

@@ -39,11 +39,21 @@ Per element, the **candidates**, best first:
 A candidate is **unique** when exactly one element of the document offers the same candidate (counted across every
 element's full candidate list, not only its best one). Classes are never used.
 
+An anchor's text is written again in the locator of every element below it, so long values are not used:
+
+- an id, a test hook value, a `name`, a `role` or an `aria-label` of more than **1,024** UTF-16 code units offers no
+  candidate (for `[role="r"][aria-label="l"]`, neither value may be longer); the next candidate or the structural path
+  is used;
+- an element whose local name is longer than **128** code units offers no `tag[name="v"]` and no bare-tag candidate,
+  and its step is written `*:nth-child(k)`.
+
+This limits what is generated only. A locator that spells such a value out resolves in replay like any other.
+
 Algorithm: walk from the element up through its element ancestors; at each element (starting with the element itself)
 take the first unique candidate as the **anchor** and stop. Each element passed over contributes a step. A step is
 `tag:nth-of-type(k)` (k is the 1-based position among siblings with the same type), or just `tag` when the element is the
 only one of its type among its siblings. When the element or its parent is not in the HTML namespace the step is
-`tag:nth-child(k)` instead. The locator is the anchor followed by the steps from the outermost down, each joined by
+`tag:nth-child(k)` instead (and `*:nth-child(k)` for a long local name, as above). The locator is the anchor followed by the steps from the outermost down, each joined by
 ` > `. The tag in a step is the local name serialized as a CSS identifier.
 
 Limits: at most 120 steps; an element further than that below any anchor has no locator (`TryGenerate` returns false).

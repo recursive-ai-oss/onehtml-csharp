@@ -53,6 +53,25 @@ public class EditJsonTests
     }
 
     [Fact]
+    public void A_locator_saved_with_a_very_long_id_still_replays()
+    {
+        string id = new('v', 5000);
+        string page = "<!DOCTYPE html><body><div id=" + id + "><img></div><img>";
+        Document doc = Document.Parse(Encoding.UTF8.GetBytes(page));
+        EditEnvelope env = EditJson.Create(doc, [Edit.SetAttribute(EditTestHelpers.Find(doc, "img"), "alt", "Map")]);
+
+        // As saved before long values stopped being anchors. The page has moved, so the byte anchor does not resolve.
+        string json = env.ToJson();
+        string now = new RecursiveAI.OneHtml.Locators.LocatorGenerator(doc).Generate(EditTestHelpers.Find(doc, "img"));
+        Assert.DoesNotContain(id, now, StringComparison.Ordinal);
+        string old = json.Replace("\"locator\":\"" + now, "\"locator\":\"#" + id + " > img", StringComparison.Ordinal);
+        Assert.NotEqual(json, old);
+        ReplayResult r = EditJson.Parse(old).Replay(Document.Parse(Encoding.UTF8.GetBytes("<!--moved-->" + page)));
+        Assert.True(r.Succeeded, r.Failure);
+        Assert.Contains("<img alt=\"Map\">", r.Batch!.Document!.Source.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Indented_output_parses_to_the_same_edits()
     {
         (_, EditEnvelope env) = Saved();

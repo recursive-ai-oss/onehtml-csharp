@@ -32,6 +32,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   pseudo-class, such as `div:hover:is(.a, ::nope)::before`.
 - A selector with a long `:is()` or `:where()` list, such as the one a nested rule stands for, is looked up by the element's id,
   classes and name instead of being tried item by item: 4,000 items against 25,000 elements took minutes.
+- Generated locators no longer anchor on an id, test hook, `name`, `role` or `aria-label` value of more than 1,024 characters, and write
+  elements with a tag name of more than 128 characters as `*:nth-child(n)`. Locators change only on pages with such values; saved ones
+  still replay. Every element below such a value repeated it, so a 100 KB page could make hundreds of megabytes of results.
 
 ## [1.14.0] - 2026-12-24
 

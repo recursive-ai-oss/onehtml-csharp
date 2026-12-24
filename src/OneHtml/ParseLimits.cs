@@ -17,11 +17,11 @@ public sealed record ParseLimits
     public int MaxInputLength { get; init; } = 64 * 1024 * 1024;
 
     /// <summary>
-    /// Most attributes kept on a single tag, duplicates included. Default 1024. Checked as each attribute starts,
-    /// so a tag with a million attributes is rejected after the 1025th rather than after it is read. An <c>html</c> or <c>body</c>
+    /// Most attributes kept on a single tag, duplicates included. Default 4096. Checked as each attribute starts,
+    /// so a tag with a million attributes is rejected after the 4097th rather than after it is read. An <c>html</c> or <c>body</c>
     /// element that takes attributes from later tags of its name is held to the same number.
     /// </summary>
-    public int MaxAttributesPerTag { get; init; } = 1024;
+    public int MaxAttributesPerTag { get; init; } = 4096;
 
     /// <summary>
     /// Most runs the byte-offset map may hold. Default 16,777,216 (256 MiB of map). Ordinary pages need a few

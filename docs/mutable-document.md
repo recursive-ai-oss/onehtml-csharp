@@ -142,7 +142,7 @@ public enum InsertPosition { BeforeBegin, AfterBegin, BeforeEnd, AfterEnd }
 public sealed class MutableDocumentOptions
 {
     public int MaxNodes { get; init; } = 4 * 1024 * 1024;              // live slots, attached or not
-    public int MaxAttributesPerElement { get; init; } = 1024;
+    public int MaxAttributesPerElement { get; init; } = 4096;
     public int MaxTotalAttributes { get; init; } = 4 * 1024 * 1024;
     public int MaxDepth { get; init; } = 4096;                         // tree depth after any insertion
     public int MaxValueLength { get; init; } = 1024 * 1024;            // one attribute value or one text node, in chars

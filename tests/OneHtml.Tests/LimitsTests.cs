@@ -162,9 +162,9 @@ public class LimitsTests
     public void An_element_merged_from_many_tags_is_held_to_the_limit_of_one_tag(string tag)
     {
         string Tags(int count) => string.Concat(Enumerable.Range(0, count).Select(i => "<" + tag + " a" + i + "=" + i + ">"));
-        Document doc = Parse(Tags(1024));
-        Assert.Equal(1024, doc.Root.QuerySelector(tag).Attributes.Count);
-        var e = Assert.Throws<HtmlLimitExceededException>(() => Parse(Tags(1025)));
+        Document doc = Parse(Tags(4096));
+        Assert.Equal(4096, doc.Root.QuerySelector(tag).Attributes.Count);
+        var e = Assert.Throws<HtmlLimitExceededException>(() => Parse(Tags(4097)));
         Assert.Equal(nameof(ParseLimits.MaxAttributesPerTag), e.LimitName);
     }
 
@@ -178,6 +178,19 @@ public class LimitsTests
             Document doc = Parse(html, new ParseLimits { MaxTotalAttributes = between.Length == 0 ? 100 : 200 });
             Assert.Equal(100, doc.Root.QuerySelector("body").Attributes.Count);
         }
+    }
+
+    [Fact]
+    public void A_tag_the_parser_accepts_can_be_held_by_a_mutable_document()
+    {
+        // Duplicates count towards the limit of a tag, though only the first of each name is kept.
+        string Tag(int count, int names) => "<p " + string.Join(' ', Enumerable.Range(0, count).Select(i => "a" + i % names)) + ">";
+        var parser = new RecursiveAI.OneHtml.Parsing.IncrementalParser();
+        parser.Feed(Tag(4096, 4096).AsSpan());
+        parser.End();
+        Assert.Equal(4096, Parse(Tag(4096, 4096)).Root.QuerySelector("p").Attributes.Count);
+        var e = Assert.Throws<HtmlLimitExceededException>(() => Parse(Tag(4097, 2)));
+        Assert.Equal(nameof(ParseLimits.MaxAttributesPerTag), e.LimitName);
     }
 
     [Fact]

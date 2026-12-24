@@ -1,9 +1,9 @@
 using System;
-using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Selectors;
 using Xunit;
 
 namespace RecursiveAI.OneHtml.Tests.Style;
@@ -23,11 +23,14 @@ public sealed class CallerStopTests
 
         Document doc = Document.Parse(css.Append("</style>").Append(string.Concat(Enumerable.Repeat("<a class=c></a>", 600))).ToString());
         DocumentStyles styles = DocumentStyles.Create(doc);
-        using (var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(30)))
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => styles.ComputeAll(cancelled.Token));
+
+        // What ComputeAll does for one element, with the token already set: no race between a timer and the work.
+        using (CallerStop.Use(cancelled.Token))
         {
-            var clock = Stopwatch.StartNew();
-            Assert.ThrowsAny<OperationCanceledException>(() => styles.ComputeAll(cancelled.Token));
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), clock.Elapsed.ToString());
+            Assert.ThrowsAny<OperationCanceledException>(() => styles.GetStyle(doc.Root.DescendantElements.Last()));
         }
 
         styles.ComputeAll();

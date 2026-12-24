@@ -9,6 +9,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A computed math function whose terms all share a relative unit gave the number as pixels: `padding-top: calc(.75rem + .25rem)` read
   `1px` and now reads `16px`. This affected `calc()`, `min()`, `max()`, `clamp()`, `round()` and others with font, line-height,
   viewport and container units, in `padding`, `margin`, `width`, `gap`, `border-radius`, `letter-spacing`, `text-indent` and more.
+- The accessibility tree and `PageOutline` no longer take minutes on deeply nested elements that are named from their contents, such as
+  headings inside headings. Names are unchanged; equal long names now share one string.
 
 ## [1.14.0] - 2026-12-24
 

@@ -818,7 +818,8 @@ internal static class SelectorMatcher
     {
         foreach (ComplexSelector s in list.Items)
         {
-            if (HasRequiredParts(ref c, s.Compounds[^1], el))
+            // An item kept only as text has no compounds and matches nothing.
+            if (!s.Invalid && HasRequiredParts(ref c, s.Compounds[^1], el))
             {
                 return true;
             }

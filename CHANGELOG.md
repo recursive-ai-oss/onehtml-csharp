@@ -59,6 +59,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Listeners for `mousewheel` now run: a `wheel` event is tried under that name on a target that has no `wheel` listener, as
+  browsers do, and `EventDispatcher.HasListeners` and `HasNonPassiveListeners` count the legacy names.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

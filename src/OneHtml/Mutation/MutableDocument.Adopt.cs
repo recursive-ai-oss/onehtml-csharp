@@ -199,13 +199,21 @@ public sealed partial class MutableDocument
     // The subtree was built top-down, so the heights its parents got while it grew are too small; the depth check relies on them being upper bounds.
     private void RecomputeHeights(int root)
     {
-        var order = new List<int>();
-        var stack = new Stack<int>();
+        if (_first[root] < 0 && _aux[root] < 0)
+        {
+            _height[root] = 0;
+            return;
+        }
+
+        // Nothing is called out to here, so the lists of the subtree walks serve.
+        int start = _walk.Count;
+        Stack<int> stack = _subtreeStack;
+        stack.Clear();
         stack.Push(root);
         while (stack.Count > 0)
         {
             int n = stack.Pop();
-            order.Add(n);
+            _walk.Add(n);
             _height[n] = 0;
             for (int c = _first[n]; c >= 0; c = _next[c])
             {
@@ -219,15 +227,17 @@ public sealed partial class MutableDocument
             }
         }
 
-        for (int i = order.Count - 1; i > 0; i--)
+        for (int i = _walk.Count - 1; i > start; i--)
         {
-            int n = order[i];
+            int n = _walk[i];
             int p = _parent[n];
             if (p >= 0 && _height[p] < _height[n] + 1)
             {
                 _height[p] = _height[n] + 1;
             }
         }
+
+        CutBack(_walk, start);
     }
 
     // ---- adopt (DOM 4.5) ----

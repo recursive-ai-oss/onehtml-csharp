@@ -3122,9 +3122,9 @@ internal sealed partial class StyleEngine
             return inherited;
         }
 
-        var specified = new Dictionary<string, ComponentValueList>(names.Length, StringComparer.Ordinal);
         var removed = new List<string>();
         var winners = new Dictionary<string, StyleValue>(StringComparer.Ordinal);
+        bool needsAttrs = false;
         for (int i = 0; i < names.Length; i++)
         {
             StyleValue v = values[i];
@@ -3134,8 +3134,8 @@ internal sealed partial class StyleEngine
                     removed.Add(names[i]);
                     break;
                 case CssWideKeyword.None:
-                    specified[names[i]] = v.Tokens;
                     winners[names[i]] = v;
+                    needsAttrs |= v.NeedsAttrs;
                     break;
                 default:
                     // inherit, unset and unresolved rollbacks: the inherited value stays.
@@ -3143,27 +3143,31 @@ internal sealed partial class StyleEngine
             }
         }
 
-        if (specified.Count == 0 && removed.Count == 0)
+        if (winners.Count == 0 && removed.Count == 0)
         {
             return inherited;
         }
 
         HashSet<string>? tainted = NeedsTaintSet(inherited, winners);
-        Dictionary<string, string> resolved = specified.Count == 0 ? [] : VarSubstitution.ResolveCustomProperties(specified, inherited.Values, null, null, name => winners.TryGetValue(name, out StyleValue? w) ? w.NewAttrScope() : null, tainted);
-        var edits = new Dictionary<string, string?>(removed.Count + specified.Count, StringComparer.Ordinal);
+        Dictionary<string, string> resolved = winners.Count == 0 ? [] : VarSubstitution.ResolveCustomProperties(new WinnerTokens(winners), inherited.Values, null, null, needsAttrs ? AttrScopes(winners) : null, tainted);
+        var edits = new Dictionary<string, string?>(removed.Count + winners.Count, StringComparer.Ordinal);
         foreach (string r in removed)
         {
             edits[r] = null;
         }
 
         // One that did not resolve is guaranteed-invalid: it does not fall back to the inherited value.
-        foreach (string name in specified.Keys)
+        foreach (string name in winners.Keys)
         {
             edits[name] = resolved.GetValueOrDefault(name);
         }
 
         return new CustomProps(inherited.Values.With(edits), winners.Count == 0 ? null : winners, tainted is { Count: > 0 } ? tainted : null);
     }
+
+    // Where attr() in a winning value reads, by the property's name. Made apart, so that a set without attr() makes no closure.
+    private static Func<string, AttrScope?> AttrScopes(Dictionary<string, StyleValue> winners) =>
+        name => winners.TryGetValue(name, out StyleValue? w) ? w.NewAttrScope() : null;
 
     // Custom properties when some are registered (CSS Properties and Values API 1 sections 2 to 5): a registered property that does not inherit
     // starts from its initial value in every element, one that is set takes the typed computed form of its value, and a value that does not match the
@@ -3209,8 +3213,8 @@ internal sealed partial class StyleEngine
             return edited ? new CustomProps(cur, inherited.Winners, inherited.Tainted) : inherited;
         }
 
-        var specified = new Dictionary<string, ComponentValueList>(names.Length, StringComparer.Ordinal);
         var winners = new Dictionary<string, StyleValue>(StringComparer.Ordinal);
+        bool needsAttrs = false;
         List<string>? initialNames = null, inheritNames = null;
         for (int i = 0; i < names.Length; i++)
         {
@@ -3224,8 +3228,8 @@ internal sealed partial class StyleEngine
                     (inheritNames ??= []).Add(names[i]);
                     break;
                 case CssWideKeyword.None:
-                    specified[names[i]] = v.Tokens;
                     winners[names[i]] = v;
+                    needsAttrs |= v.NeedsAttrs;
                     break;
             }
         }
@@ -3247,10 +3251,10 @@ internal sealed partial class StyleEngine
         // var() in the values below reads the initial and inherited values set above.
         Commit();
         HashSet<string>? tainted = NeedsTaintSet(inherited, winners);
-        if (specified.Count > 0)
+        if (winners.Count > 0)
         {
             LengthContext? ctx = null;
-            Dictionary<string, string> resolved = VarSubstitution.ResolveCustomProperties(specified, cur, null, (name, text) =>
+            Dictionary<string, string> resolved = VarSubstitution.ResolveCustomProperties(new WinnerTokens(winners), cur, null, (name, text) =>
             {
                 if (!registry.TryGet(name, out RegisteredProperty? r) || r!.IsUniversal)
                 {
@@ -3259,9 +3263,9 @@ internal sealed partial class StyleEngine
 
                 LengthContext lc = ctx ??= RegisteredContext(parent, ids, vals);
                 return registry.Compute(r, text, in lc);
-            }, name => winners.TryGetValue(name, out StyleValue? w) ? w.NewAttrScope() : null, tainted);
+            }, needsAttrs ? AttrScopes(winners) : null, tainted);
             usedContext = ctx;
-            foreach (string name in specified.Keys)
+            foreach (string name in winners.Keys)
             {
                 if (resolved.TryGetValue(name, out string? typed))
                 {

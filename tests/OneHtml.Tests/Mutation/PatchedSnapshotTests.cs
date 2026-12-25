@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Mutation;
@@ -452,6 +453,85 @@ public class PatchedSnapshotTests
         }
     }
 
+    [Fact]
+    public void A_build_that_keeps_the_numbering_takes_the_equal_columns_from_the_snapshot_before()
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul id=l><li id=a>one</li><li id=b>two</li></ul>");
+        doc.GetElementById("l").SetAttribute("data-start", "0");
+        Arena before = doc.Commit().Snapshot.Document.Arena;
+        for (int step = 0; step < 4; step++)
+        {
+            // One text node out and one in: the numbering is as it was, the text is not.
+            doc.GetElementById(step % 2 == 0 ? "a" : "b").SetTextContent("text " + step);
+            int built = doc.SnapshotsBuilt;
+            WorkingSnapshot got = doc.Commit().Snapshot;
+            Assert.Equal(built + 1, doc.SnapshotsBuilt);
+            AssertEqual(doc.BuildWholeSnapshot(), got);
+            Arena after = got.Document.Arena;
+            Assert.Same(before.Parent, after.Parent);
+            Assert.Same(before.Name, after.Name);
+            Assert.Same(before.AValOff, after.AValOff);
+            Assert.NotSame(before.DataOff, after.DataOff);
+            before = after;
+        }
+    }
+
+    [Fact]
+    public void Added_attributes_are_written_after_the_rows_of_the_snapshot_before_which_stays_as_it_was()
+    {
+        var html = new StringBuilder("<!DOCTYPE html><body><ul id=l>");
+        for (int i = 0; i < 100; i++)
+        {
+            html.Append("<li id=i").Append(i).Append(" class=c>").Append(i);
+        }
+
+        MutableDocument doc = MutableDocument.Parse(html.ToString());
+        doc.GetElementById("l").SetAttribute("data-start", "0");
+        WorkingSnapshot first = doc.Commit().Snapshot;
+        string before = Attributes(first.Document);
+        var kept = new List<(Document Document, string Attributes)>();
+        var arrays = new HashSet<int[]>();
+        for (int step = 0; step < 200; step++)
+        {
+            MutableNode li = doc.GetElementById("i" + (step * 7 % 100));
+            if (step % 5 == 4)
+            {
+                li.RemoveAttribute("class");
+            }
+            else
+            {
+                li.SetAttribute("data-s" + (step % 3), "v" + step);
+            }
+
+            WorkingSnapshot got = doc.Commit().Snapshot;
+            AssertEqual(doc.BuildWholeSnapshot(), got);
+            arrays.Add(got.Document.Arena.AName);
+            kept.Add((got.Document, Attributes(got.Document)));
+        }
+
+        Assert.True(arrays.Count < 40, arrays.Count + " sets of attribute columns for 200 snapshots");
+        Assert.Equal(before, Attributes(first.Document));
+        foreach ((Document document, string attributes) in kept)
+        {
+            Assert.Equal(attributes, Attributes(document));
+        }
+
+        static string Attributes(Document d)
+        {
+            var all = new StringBuilder();
+            foreach (Node e in d.Root.QuerySelectorAll("*"))
+            {
+                all.Append(e.LocalName);
+                foreach (var a in e.Attributes)
+                {
+                    all.Append('|').Append(a.LocalName).Append('=').Append(a.Value);
+                }
+            }
+
+            return all.ToString();
+        }
+    }
+
     // Template contents are part of a snapshot, though no change set lists what happens in them: they are not in the document tree.
     [Theory]
     [InlineData("attribute")]
@@ -502,6 +582,42 @@ public class PatchedSnapshotTests
         }
     }
 
+    [Fact]
+    public void Working_documents_of_one_source_never_write_into_each_others_snapshots()
+    {
+        // The first change after Create is built whole, where the names of the attributes come out equal to the source's.
+        var source = Document.Parse("<!DOCTYPE html><body><p id=a class=b title=c>one</p><p data-x=1 data-y=2 data-z=3 data-n0=0 data-n1=1 data-n2=2 data-n3=3 data-n4=4 data-n5=5 data-n6=6 data-n7=7 data-n8=8 data-n9=9 data-n10=10 data-n11=11 data-n12=12 data-n13=13 data-n14=14 data-n15=15>two</p>");
+        MutableDocument first = MutableDocument.Create(source), second = MutableDocument.Create(source);
+        MutableDocument third = MutableDocument.Create(ChangeText(first).Document);
+        WorkingSnapshot one = AddName(first, "data-first");
+        ChangeText(second);
+        ChangeText(third);
+        AddName(second, "lang");
+        AddName(third, "dir");
+
+        Assert.Equal("1", one.Document.GetElementById("a").GetAttribute("data-first"));
+        var names = new List<string>();
+        foreach (var x in one.Document.GetElementById("a").Attributes)
+        {
+            names.Add(x.LocalName);
+        }
+
+        Assert.Equal(["id", "class", "title", "data-first"], names);
+        Assert.Equal("<!DOCTYPE html><html><head></head><body><p id=\"a\" class=\"b\" title=\"c\">one</p><p data-x=\"1\" data-y=\"2\" data-z=\"3\" data-n0=\"0\" data-n1=\"1\" data-n2=\"2\" data-n3=\"3\" data-n4=\"4\" data-n5=\"5\" data-n6=\"6\" data-n7=\"7\" data-n8=\"8\" data-n9=\"9\" data-n10=\"10\" data-n11=\"11\" data-n12=\"12\" data-n13=\"13\" data-n14=\"14\" data-n15=\"15\">two</p></body></html>", source.SerializeChildren(source.Root));
+
+        static WorkingSnapshot ChangeText(MutableDocument doc)
+        {
+            doc.GetElementById("a").FirstChild.SetData("uno");
+            return doc.Commit().Snapshot;
+        }
+
+        static WorkingSnapshot AddName(MutableDocument doc, string name)
+        {
+            doc.GetElementById("a").SetAttribute(name, "1");
+            return doc.Commit().Snapshot;
+        }
+    }
+
     private static MutableNode NewRow(MutableDocument doc, int step)
     {
         MutableNode n = doc.CreateElement("li");
@@ -518,22 +634,23 @@ public class PatchedSnapshotTests
     {
         Arena w = want.Document.Arena, g = got.Document.Arena;
         Assert.Equal(w.Count, g.Count);
-        Assert.Equal(w.AttrTotal, g.AttrTotal);
+        // A patched snapshot may hold its attribute rows in another order, with rows no element has any more between them.
+        Assert.Equal(w.AttrTotal - w.MovedAttributeRows, g.AttrTotal - g.MovedAttributeRows);
         for (int i = 0; i < w.Count; i++)
         {
             Assert.True(w.Kind[i] == g.Kind[i] && w.Ns[i] == g.Ns[i] && w.Flags[i] == g.Flags[i] && w.Name[i] == g.Name[i] && w.Parent[i] == g.Parent[i]
                 && w.First[i] == g.First[i] && w.Last[i] == g.Last[i] && w.Next[i] == g.Next[i] && w.Prev[i] == g.Prev[i] && w.Aux[i] == g.Aux[i]
-                && w.AttrStart[i] == g.AttrStart[i] && w.AttrCount[i] == g.AttrCount[i], "node " + i);
+                && w.AttrCount[i] == g.AttrCount[i], "node " + i);
+            for (int k = 0; w.Kind[i] == (byte)NodeKind.Element && k < w.AttrCount[i]; k++)
+            {
+                int a = w.AttrStart[i] + k, b = g.AttrStart[i] + k;
+                Assert.True(b < g.AttrTotal && w.AName[a] == g.AName[b] && w.AFlags[a] == g.AFlags[b], "attribute " + k + " of node " + i);
+                Assert.True(w.Side.AsSpan(w.AValOff[a], w.AValLen[a]).SequenceEqual(g.Side.AsSpan(g.AValOff[b], g.AValLen[b])), "value " + k + " of node " + i);
+            }
             if ((w.Flags[i] & F.DataSide) != 0)
             {
                 Assert.True(w.Side.AsSpan(w.DataOff[i], w.DataLen[i]).SequenceEqual(g.Side.AsSpan(g.DataOff[i], g.DataLen[i])), "data of node " + i);
             }
-        }
-
-        for (int a = 0; a < w.AttrTotal; a++)
-        {
-            Assert.True(w.AName[a] == g.AName[a] && w.AFlags[a] == g.AFlags[a], "attribute " + a);
-            Assert.True(w.Side.AsSpan(w.AValOff[a], w.AValLen[a]).SequenceEqual(g.Side.AsSpan(g.AValOff[a], g.AValLen[a])), "value of attribute " + a);
         }
 
         Assert.Equal(want.Keys, got.Keys);

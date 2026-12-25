@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Frozen;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 
@@ -574,17 +575,22 @@ internal static partial class SimpleSyntax
     [GeneratedRegex(@"^<([a-z-]+)(?:\s*\[(-?[0-9.]+|-∞),\s*(-?[0-9.]+|∞)\])?>$", RegexOptions.CultureInvariant)]
     private static partial Regex TypeRefRegex();
 
-    public static Result Validate(string syntax, TokenRange r)
+    // The alternatives of a syntax that this check can answer, or null. The syntaxes are those of the property table, so each is
+    // taken apart once for the process: a cascade asks for every declaration it parses.
+    private static readonly ConcurrentDictionary<string, Parsed?> s_parsed = new(StringComparer.Ordinal);
+
+    private sealed record Parsed((string Name, bool NonNegative)[] Types, string[] Keywords);
+
+    private static Parsed? Parse(string syntax)
     {
         if (syntax.Length > 400)
         {
-            return Result.Unhandled;
+            return null;
         }
 
-        string[] alternatives = syntax.Split('|', StringSplitOptions.TrimEntries);
         var types = new List<(string Name, bool NonNegative)>();
         var keywords = new List<string>();
-        foreach (string alt in alternatives)
+        foreach (string alt in syntax.Split('|', StringSplitOptions.TrimEntries))
         {
             if (KeywordRegex().IsMatch(alt))
             {
@@ -595,17 +601,29 @@ internal static partial class SimpleSyntax
             Match m = TypeRefRegex().Match(alt);
             if (!m.Success)
             {
-                return Result.Unhandled;
+                return null;
             }
 
             string name = m.Groups[1].Value;
             if (!Supported(name))
             {
-                return Result.Unhandled;
+                return null;
             }
 
             types.Add((name, m.Groups[2].Success && m.Groups[2].Value == "0"));
         }
+
+        return new Parsed([.. types], [.. keywords]);
+    }
+
+    public static Result Validate(string syntax, TokenRange r)
+    {
+        if (s_parsed.GetOrAdd(syntax, Parse) is not { } parsed)
+        {
+            return Result.Unhandled;
+        }
+
+        ((string Name, bool NonNegative)[] types, string[] keywords) = parsed;
 
         if (r.Next(r.From) != r.To)
         {
@@ -624,7 +642,7 @@ internal static partial class SimpleSyntax
                 }
             }
 
-            if (types.Exists(t => t.Name is "custom-ident" or "dashed-ident" or "ident"))
+            if (Array.Exists(types, t => t.Name is "custom-ident" or "dashed-ident" or "ident"))
             {
                 return CssWideKeywords.FromName(w) == CssWideKeyword.None ? Result.Valid : Result.Invalid;
             }

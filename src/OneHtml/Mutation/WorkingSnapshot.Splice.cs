@@ -7,8 +7,6 @@ namespace RecursiveAI.OneHtml.Mutation;
 
 public sealed partial class MutableDocument
 {
-    private const int MaxSpliceScan = 4096;
-
     /// <summary>
     /// The snapshot of the latest version made from the one before it when the commit did one thing: inserted or removed a single subtree under an
     /// element. The columns of the earlier snapshot are copied around the gap, node indices after it shifted by the size of the subtree, and the
@@ -40,7 +38,7 @@ public sealed partial class MutableDocument
         }
 
         int oldCount = old.Count;
-        int p, kr = 0, ki = 0, q, ar = 0, ai = 0;
+        int p, kr = 0, ki = 0, ar = 0, ai = 0;
         int rootSlot, parentSlot, prevSlot, nextSlot;
         List<int>? order = null;
         if (ch.Inserted.Count == 1)
@@ -139,20 +137,6 @@ public sealed partial class MutableDocument
             }
 
             ki = order.Count;
-            q = 0;
-            for (int i = p - 1, scanned = 0; i >= 0; i--, scanned++)
-            {
-                if (old.Kind[i] == (byte)NodeKind.Element)
-                {
-                    q = old.AttrStart[i] + old.AttrCount[i];
-                    break;
-                }
-
-                if (scanned > MaxSpliceScan)
-                {
-                    return null;
-                }
-            }
         }
         else
         {
@@ -214,8 +198,6 @@ public sealed partial class MutableDocument
                 return null;
             }
 
-            q = 0;
-            bool firstElement = true;
             for (int i = p; i < end; i++)
             {
                 if (old.Aux[i] >= 0 || old.Kind[i] is not ((byte)NodeKind.Element or (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction))
@@ -225,12 +207,6 @@ public sealed partial class MutableDocument
 
                 if (old.Kind[i] == (byte)NodeKind.Element)
                 {
-                    if (firstElement)
-                    {
-                        q = old.AttrStart[i];
-                        firstElement = false;
-                    }
-
                     ar += old.AttrCount[i];
                 }
             }
@@ -243,7 +219,6 @@ public sealed partial class MutableDocument
 
         int shift = ki - kr;
         int newCount = oldCount + shift;
-        int newAttr = old.AttrTotal + ai - ar;
         int tail = p + kr;
         int OldToNew(int x) => x < 0 ? -1 : x < p ? x : x >= tail ? x + shift : -1;
 
@@ -277,12 +252,10 @@ public sealed partial class MutableDocument
 
         // Columns that hold the same value for every node of a snapshot of a working document (no source map) are shared between snapshots.
         int[] minusOnes = MinusOnes(newCount);
-        int[] zeros = Zeros(newAttr);
         bool noAux = !old.Aux.AsSpan(0, oldCount).ContainsAnyExcept(-1);
         var a2 = new Arena
         {
             Count = newCount,
-            AttrTotal = newAttr,
             Kind = Gap(old.Kind, p, kr, ki, oldCount, newCount),
             Ns = Gap(old.Ns, p, kr, ki, oldCount, newCount),
             Flags = Gap(old.Flags, p, kr, ki, oldCount, newCount),
@@ -301,18 +274,9 @@ public sealed partial class MutableDocument
             Next = Gap(old.Next, p, kr, ki, oldCount, newCount),
             Prev = Gap(old.Prev, p, kr, ki, oldCount, newCount),
             Aux = noAux ? minusOnes : Gap(old.Aux, p, kr, ki, oldCount, newCount),
-            AName = Gap(old.AName, q, ar, ai, old.AttrTotal, newAttr),
-            AFlags = Gap(old.AFlags, q, ar, ai, old.AttrTotal, newAttr),
-            ANameStart = zeros,
-            ANameEnd = zeros,
-            AValStart = zeros,
-            AValEnd = zeros,
-            AValOff = Gap(old.AValOff, q, ar, ai, old.AttrTotal, newAttr),
-            AValLen = Gap(old.AValLen, q, ar, ai, old.AttrTotal, newAttr),
         };
 
-        // Links and attribute starts that point at old indices are moved to the new numbering; the rows of the subtree are written after.
-        int attrShift = ai - ar;
+        // Links that point at old indices are moved to the new numbering. The elements that stay keep their attribute rows where they are.
         for (int i = 0; i < newCount; i++)
         {
             if (i >= p && i < p + ki)
@@ -328,11 +292,6 @@ public sealed partial class MutableDocument
             if (!noAux)
             {
                 a2.Aux[i] = OldToNew(a2.Aux[i]);
-            }
-
-            if (i >= p + ki && a2.Kind[i] == (byte)NodeKind.Element)
-            {
-                a2.AttrStart[i] += attrShift;
             }
         }
 
@@ -356,9 +315,14 @@ public sealed partial class MutableDocument
             a2.Prev[i] = Ix(idx, _prev[s]);
         }
 
+        for (int j = 0; j < ki; j++)
+        {
+            a2.Kind[p + j] = _kind[order![j]];
+        }
+
+        int attrAt = AppendRows(a2, old, ai, ar);
         if (order is not null)
         {
-            int attrAt = q;
             for (int j = 0; j < ki; j++)
             {
                 int s = order[j];
@@ -379,8 +343,6 @@ public sealed partial class MutableDocument
 
                 a2.DataOff[i] = 0;
                 a2.DataLen[i] = 0;
-                a2.AttrStart[i] = 0;
-                a2.AttrCount[i] = 0;
                 var flags = (ushort)(F.Synthesized | (_flags[s] & F.StyleAttributeIgnored));
                 if ((_flags[s] & FIntegration) != 0)
                 {

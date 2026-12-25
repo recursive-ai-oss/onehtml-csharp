@@ -5,7 +5,8 @@ namespace RecursiveAI.OneHtml.Dom;
 
 /// <summary>
 /// The flat columns of a document: one slot per node in each node column, one per attribute in each attribute column.
-/// Index 0 is the root. Indices are never reused, and a finished arena is never written again.
+/// Index 0 is the root. Indices are never reused, and what a finished arena holds is never written again. A later snapshot of a mutable
+/// document may share its attribute columns and write past <see cref="AttrTotal"/>.
 /// </summary>
 internal sealed class Arena
 {
@@ -36,7 +37,7 @@ internal sealed class Arena
     public int AttrTotal;
 
     // Rows the parser left behind when it moved an element's attributes to the end of the table, and rows it keeps free after them.
-    // Neither counts against the limit.
+    // Neither counts against the limit. A snapshot of a mutable document also leaves behind the rows of elements that changed or left.
     public int MovedAttributeRows;
     public int[] AName;
     public byte[] AFlags;
@@ -98,8 +99,8 @@ internal sealed class Arena
         (AdoptedSpecs ??= [])[root] = value;
     }
 
-    private readonly int _maxNodes;
-    private readonly int _maxAttributes;
+    private int _maxNodes;
+    private int _maxAttributes;
 
     /// <summary>
     /// An arena with no storage of its own. The mutable layer points its columns at the arrays of its working tree so the selector
@@ -145,7 +146,7 @@ internal sealed class Arena
     {
         var a = new Arena
         {
-            Count = Count, Kind = Kind, Ns = Ns, Flags = Flags, Name = Name, Parent = Parent, First = First, Last = Last, Next = Next, Prev = Prev,
+            Count = Count, MovedAttributeRows = MovedAttributeRows, Kind = Kind, Ns = Ns, Flags = Flags, Name = Name, Parent = Parent, First = First, Last = Last, Next = Next, Prev = Prev,
             AttrStart = AttrStart, AttrCount = AttrCount, SrcStart = SrcStart, SrcEnd = SrcEnd, EndStart = EndStart, EndEnd = EndEnd,
             DataOff = DataOff, DataLen = DataLen, Aux = Aux, AttrTotal = AttrTotal, AName = AName, AFlags = AFlags, ANameStart = ANameStart,
             ANameEnd = ANameEnd, AValStart = AValStart, AValEnd = AValEnd, AValOff = AValOff, AValLen = AValLen, Uris = Uris, NodeUri = NodeUri,
@@ -187,6 +188,20 @@ internal sealed class Arena
         AValEnd = new int[attributeCapacity];
         AValOff = new int[attributeCapacity];
         AValLen = new int[attributeCapacity];
+    }
+
+    // Makes a tree builder's arena empty again for another parse. The columns keep their size: AddNode and AddAttribute write every column of
+    // the rows they hand out. The namespace columns are never written by a parser.
+    internal void Reset(int maxNodes, int maxAttributes)
+    {
+        _maxNodes = maxNodes;
+        _maxAttributes = maxAttributes;
+        Count = 0;
+        AttrTotal = 0;
+        MovedAttributeRows = 0;
+        SideLen = 0;
+        RefTargets = null;
+        AdoptedSpecs = null;
     }
 
     /// <summary>Adds a detached node and returns its index.</summary>

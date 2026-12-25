@@ -614,7 +614,7 @@ internal sealed partial class TreeBuilder
             else if (node < _liveKeys.Length && _liveKeys[node] != 0)
             {
                 // HTML 4.10.10 "option HTML element children parsed steps": the working document's selectedcontent update.
-                _doc.ParserOptionPopped(RealOf(node));
+                DocOf(node).ParserOptionPopped(RealOf(node));
             }
         }
 
@@ -938,7 +938,7 @@ internal sealed partial class TreeBuilder
 
     private void InsertNode(int parent, int before, int node, bool fostered)
     {
-        if (_doc is not null && _a.Kind[node] == (byte)NodeKind.Element && _a.Kind[parent] == (byte)NodeKind.Document && _doc.ParserHasElementChild(RealOf(parent)))
+        if (_doc is not null && _a.Kind[node] == (byte)NodeKind.Element && _a.Kind[parent] == (byte)NodeKind.Document && DocOf(parent).ParserHasElementChild(RealOf(parent)))
         {
             // HTML 13.2.6.1: an element cannot go into a document that already has one; it is made and pushed but not inserted.
             return;
@@ -974,28 +974,19 @@ internal sealed partial class TreeBuilder
         }
 
         Place(-1, out int parent, out int before, out bool fostered);
-        if (_doc is not null && _doc.ParserCeActive)
+        if (_doc is not null && DocOf(parent >= 0 ? parent : 0) is { ParserCeActive: true } ceDoc)
         {
             // HTML 13.2.6.1 "insert an element at the adjusted insertion location": the element is made first (a custom element is
             // constructed there), then the insertion runs inside its own custom element reactions queue.
-            _registryParent = parent >= 0 ? RealOf(parent) : -1;
-            try
-            {
-                _ = RealOf(e);
-            }
-            finally
-            {
-                _registryParent = -1;
-            }
-
-            _doc.ParserPushQueue();
+            RealizeFor(parent, e);
+            ceDoc.ParserPushQueue();
             try
             {
                 InsertNode(parent, before, e, fostered);
             }
             finally
             {
-                _doc.ParserPopQueue();
+                ceDoc.ParserPopQueue();
             }
         }
         else

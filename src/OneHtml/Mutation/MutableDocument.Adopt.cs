@@ -284,6 +284,7 @@ public sealed partial class MutableDocument
             src.KillAttrEntry(attrPairs[i].Old);
         }
 
+        TellParsersOfAdoption(src, pairs);
         src.Release(src.Make(srcRoot));
         for (int i = 0; i < pairs.Count; i++)
         {
@@ -526,6 +527,7 @@ public sealed partial class MutableDocument
             src.KillAttrEntry(attrPairs[i].Old);
         }
 
+        TellParsersOfAdoption(src, pairs);
         foreach ((int old, _) in roots)
         {
             if (src._parent[old] < 0)

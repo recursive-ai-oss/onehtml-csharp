@@ -440,7 +440,8 @@ internal sealed partial class TreeBuilder
 
             if (_doc is not null)
             {
-                _doc.ParserAddAttributeIfMissing(RealOf(element), atom, av.Value);
+                var doc = DocOf(element);
+                doc.ParserAddAttributeIfMissing(RealOf(element), AtomIn(doc, atom), av.Value);
             }
 
             added++;

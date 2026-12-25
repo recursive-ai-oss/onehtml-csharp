@@ -175,6 +175,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A change of the form state now reaches rules that read `:playing`, `:paused`, `:muted` and the other media states in
   `DocumentStyles.WithContext`.
 
+### Performance
+
+- `HasGeneratedContent` matches no selector for an element that no `::before` or `::after` rule declaring `content` can reach, so rules such as
+  `*, ::before, ::after { box-sizing: border-box }` no longer cost it anything per element.
+
 ## [1.14.1] - 2026-12-24
 
 ### Security

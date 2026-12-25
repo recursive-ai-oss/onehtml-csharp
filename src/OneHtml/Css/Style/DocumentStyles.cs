@@ -710,7 +710,7 @@ public sealed partial class DocumentStyles
             return PseudoNames.MakesBox(style);
         }
 
-        if (_pseudo.IsBoxless(key) || (own is not null && own.IsBoxless(key)))
+        if (_pseudo.IsBoxless(key) || (own is not null && own.IsBoxless(key)) || !_engine.MayHaveBox(element, kind, _match))
         {
             return false;
         }

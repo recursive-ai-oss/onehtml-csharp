@@ -88,7 +88,7 @@ internal sealed class IndexEdit(HashSet<StyleRule> leaving, RuleDatabase databas
 internal sealed record ContainerReaders(RuleIndex? Elements, RuleIndex? Boxes, bool ScopedElements, bool ScopedBoxes);
 
 /// <summary>Rules bucketed by the id, class or type of their rightmost compound (the usual right-to-left cascade index).</summary>
-internal sealed class RuleIndex
+internal sealed partial class RuleIndex
 {
     private readonly Dictionary<string, List<RuleSel>> _byId;
     private readonly Dictionary<string, List<RuleSel>> _byClass;

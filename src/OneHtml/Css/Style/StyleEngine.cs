@@ -1484,6 +1484,7 @@ internal sealed partial class StyleEngine
         s.MixedRanks = false;
         s.ElCtx = ContextOf(el);
 
+        RestyleWork.PseudoMatched++;
         using (var lease = new MatchLease(options))
         {
             SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, lease.Options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo), s.Meter);

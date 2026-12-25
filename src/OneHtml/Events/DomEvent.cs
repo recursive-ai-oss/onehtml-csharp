@@ -51,6 +51,10 @@ public class DomEvent
     // By path index, the lists that host objects own, and those objects, so that they live while the event is on its way. Beside the
     // path and not in it, so that a dispatch without such lists pays nothing for them.
     private (EventListenerList? List, IEventListenerOwner? Owner)[]? _owned;
+
+    // Like the path's spare: a thread's next dispatch takes it over, so a dispatch allocates nothing.
+    [ThreadStatic]
+    private static (EventListenerList? List, IEventListenerOwner? Owner)[]? t_spareOwned;
     private EventTargetRef[] _touchPaths = [];
 
     /// <summary>An event that has no type yet; <see cref="Reset"/> or <see cref="InitEvent"/> must set one before it is dispatched.</summary>
@@ -176,14 +180,21 @@ public class DomEvent
 
     internal int PathCount => _pathCount;
 
-    internal void ResetPath()
-    {
-        _pathCount = 0;
-        _owned = null;
-    }
+    internal void ResetPath() => _pathCount = 0;
 
-    internal void SetOwned(int index, EventListenerList list, IEventListenerOwner owner) =>
-        (_owned ??= new (EventListenerList?, IEventListenerOwner?)[_pathCount])[index] = (list, owner);
+    internal void SetOwned(int index, EventListenerList list, IEventListenerOwner owner)
+    {
+        if (_owned is null || _owned.Length < _pathCount)
+        {
+            (EventListenerList?, IEventListenerOwner?)[]? spare = t_spareOwned;
+            t_spareOwned = null;
+            var owned = spare is not null && spare.Length >= _pathCount ? spare : new (EventListenerList?, IEventListenerOwner?)[Math.Max(8, _pathCount)];
+            _owned?.CopyTo(owned, 0);
+            _owned = owned;
+        }
+
+        _owned[index] = (list, owner);
+    }
 
     internal EventListenerList? OwnedList(int index) => _owned is { } owned && index < owned.Length ? owned[index].List : null;
 
@@ -194,7 +205,16 @@ public class DomEvent
     // is kept for the next dispatch on this thread.
     internal void ReleasePath()
     {
-        _owned = null;
+        if (_owned is { } owned)
+        {
+            _owned = null;
+            Array.Clear(owned);
+            if (owned.Length <= 64 && (t_spareOwned is null || t_spareOwned.Length < owned.Length))
+            {
+                t_spareOwned = owned;
+            }
+        }
+
         PathItem[] path = _path;
         if (path.Length == 0)
         {

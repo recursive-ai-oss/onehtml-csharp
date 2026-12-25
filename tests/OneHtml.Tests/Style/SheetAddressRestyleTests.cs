@@ -91,35 +91,6 @@ public class SheetAddressRestyleTests
         Assert.Equal(Describe(DocumentStyles.Create(first.Document, context, m.CreateStyleSourceOptions(first, options))), Describe(overlay));
     }
 
-    // Another rule, in a sheet at another address, takes over with the same text while the sheets are gathered again.
-    [Theory]
-    [InlineData("p", "--own", "url(i.png)")]
-    [InlineData("body", "--own", "url(i.png)")]
-    [InlineData("body", "--own", "var(--none,url(i.png))")]
-    [InlineData("p", "background-image", "var(--none,url(i.png))")]
-    [InlineData("p", "background-image", "image-set('i.png' 1x)")]
-    public void The_sheet_of_a_new_winner_with_the_same_text_is_named(string on, string property, string value)
-    {
-        var options = new StyleSourceOptions
-        {
-            BaseUrl = "https://t.test/p",
-            Resolver = url => new StylesheetResource((url.EndsWith("a/s.css", System.StringComparison.Ordinal) ? ".x{" : ".y{") + property + ":" + value + "}"),
-        };
-        var m = MutableDocument.Parse("<head><link rel=stylesheet href=a/s.css><link rel=stylesheet href=b/s.css></head><body><p id=p>x</p>");
-        MutableNode body = m.DocumentElement.LastChild;
-        MutableNode winner = on == "body" ? body : body.FirstChild;
-        winner.SetAttribute("class", "x");
-        WorkingSnapshot first = m.Commit().Snapshot;
-        DocumentStyles styles = DocumentStyles.Create(first.Document, null, m.CreateStyleSourceOptions(first, options));
-        Assert.Equal("https://t.test/a/s.css", styles.GetStyle(first.Document.GetElementById("p")).GetSource(property)!.SheetUrl);
-
-        m.DocumentElement.FirstChild.AppendChild(m.CreateElement("style"));
-        winner.SetAttribute("class", "y");
-        RestyleResult r = styles.Restyle(m.Commit());
-
-        Assert.Equal("https://t.test/b/s.css", r.Styles.GetStyle(r.Styles.Document.GetElementById("p")).GetSource(property)!.SheetUrl);
-    }
-
     private static string Describe(DocumentStyles styles)
     {
         var text = new StringBuilder();

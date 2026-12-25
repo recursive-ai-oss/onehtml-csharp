@@ -420,7 +420,9 @@ public sealed partial class MutableDocument
     private void ReplaceAllObservedCore(int parent, ReadOnlySpan<int> nodes)
     {
         bool observed = MoOn;
-        var added = new List<int>();
+        // The two lists are used again by the next replace all (records copy what they keep). A hook may replace children in the middle of
+        // this one, which then finds them taken and makes its own.
+        List<int> added = RentList(ref _addedList);
         bool single = nodes.Length == 1;
         if (single)
         {
@@ -470,7 +472,7 @@ public sealed partial class MutableDocument
             }
         }
 
-        var removed = new List<int>();
+        List<int> removed = RentList(ref _removedList);
         for (int c = _first[parent]; c >= 0; c = _next[c])
         {
             removed.Add(c);
@@ -539,6 +541,28 @@ public sealed partial class MutableDocument
             {
                 CutBack(_post, postStart);
             }
+        }
+
+        ReturnList(ref _addedList, added);
+        ReturnList(ref _removedList, removed);
+    }
+
+    private List<int>? _addedList;
+    private List<int>? _removedList;
+
+    private static List<int> RentList(ref List<int>? kept)
+    {
+        List<int> list = kept ?? [];
+        kept = null;
+        return list;
+    }
+
+    private static void ReturnList(ref List<int>? kept, List<int> list)
+    {
+        if (list.Capacity <= 4096)
+        {
+            list.Clear();
+            kept = list;
         }
     }
 

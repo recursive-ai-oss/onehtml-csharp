@@ -99,8 +99,8 @@ internal sealed class Arena
         (AdoptedSpecs ??= [])[root] = value;
     }
 
-    private readonly int _maxNodes;
-    private readonly int _maxAttributes;
+    private int _maxNodes;
+    private int _maxAttributes;
 
     /// <summary>
     /// An arena with no storage of its own. The mutable layer points its columns at the arrays of its working tree so the selector
@@ -191,6 +191,20 @@ internal sealed class Arena
     }
 
     /// <summary>Adds a detached node and returns its index.</summary>
+    // Makes a tree builder's arena empty again for another parse. The columns keep their size: AddNode and AddAttribute write every column of
+    // the rows they hand out. The namespace columns are never written by a parser.
+    internal void Reset(int maxNodes, int maxAttributes)
+    {
+        _maxNodes = maxNodes;
+        _maxAttributes = maxAttributes;
+        Count = 0;
+        AttrTotal = 0;
+        MovedAttributeRows = 0;
+        SideLen = 0;
+        RefTargets = null;
+        AdoptedSpecs = null;
+    }
+
     public int AddNode(NodeKind kind, byte ns, int name)
     {
         int n = Count;

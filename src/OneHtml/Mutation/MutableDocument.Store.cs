@@ -1402,15 +1402,7 @@ public sealed partial class MutableDocument
             cached = new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = declarativeShadowRoots, CustomElementDisablesShadow = CustomElementDisablesShadow };
         }
 
-        Document parsed = Document.ParseFragment(html, fc, cached);
-        MutableNode frag = CreateDocumentFragment();
-        for (Node n = parsed.Root.FirstChild; !n.IsNull; n = n.NextSibling)
-        {
-            MutableNode imported = ImportCore(n, true, allRoots: true, registry, tplCtx);
-            AppendRaw(frag.Slot, imported.Slot);
-        }
-
-        return frag;
+        return TakeFragment(html, fc, cached, registry, tplCtx);
     }
 
     // A node named as a child or reference child. One from another document is simply not a child of anything here, so it is a

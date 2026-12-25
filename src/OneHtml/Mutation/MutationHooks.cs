@@ -188,11 +188,19 @@ public sealed partial class MutableDocument
         public MutationHooks Hooks { get; } = hooks;
         public MutationSteps Steps { get; } = hooks.Steps;
         public string? LocalName { get; } = localName;
+
+        // LocalName in the document's name table, so that matching a node is one number to compare. -1 with no name.
+        public int Atom { get; init; } = -1;
         public ElementNamespace Ns { get; } = ns;
     }
 
     // Copy-on-write, so a step may register or remove hooks while steps run.
     private HookReg[]? _hooks;
+
+    // The registrations for every element, in order, and a bit for each name the others ask for (by its atom, so bits are shared): a node whose
+    // name has no bit can only be heard by the first list, and the others need not be looked at.
+    private HookReg[] _hooksForAll = [];
+    private ulong _hookNames;
     // Set by the first registration and never cleared: a step may dispose the last one in the middle of an insertion, whose later nodes
     // must still be checked against what the step did.
     private bool _hooksEver;
@@ -228,7 +236,7 @@ public sealed partial class MutableDocument
     {
         ArgumentNullException.ThrowIfNull(hooks);
         ArgumentNullException.ThrowIfNull(localName);
-        return AddHookReg(new HookReg(hooks, localName, ns));
+        return AddHookReg(new HookReg(hooks, localName, ns) { Atom = _names.Intern(localName) });
     }
 
     private HookToken AddHookReg(HookReg reg)
@@ -240,6 +248,7 @@ public sealed partial class MutableDocument
         _hooks = next;
         _hookSteps |= reg.Steps;
         _hooksEver = true;
+        IndexHooks();
         return new HookToken(this, reg);
     }
 
@@ -257,6 +266,7 @@ public sealed partial class MutableDocument
             {
                 d._hooks = null;
                 d._hookSteps = MutationSteps.None;
+                d.IndexHooks();
                 return;
             }
 
@@ -276,8 +286,27 @@ public sealed partial class MutableDocument
             {
                 d._hookSteps |= r.Steps;
             }
+
+            d.IndexHooks();
         }
     }
+
+    private void IndexHooks()
+    {
+        HookReg[] all = _hooks ?? [];
+        _hooksForAll = Array.FindAll(all, r => r.LocalName is null);
+        _hookNames = 0;
+        foreach (HookReg r in all)
+        {
+            if (r.LocalName is not null)
+            {
+                _hookNames |= 1UL << (r.Atom & 63);
+            }
+        }
+    }
+
+    // The registrations that may hear of a node: all of them, or those for every element; null with none at all. HookMatches still decides.
+    private HookReg[]? HooksFor(int slot) => _hooks is null ? null : (_hookNames & (1UL << (_name[slot] & 63))) != 0 ? _hooks : _hooksForAll;
 
     // ---- tree version ----
 
@@ -320,7 +349,7 @@ public sealed partial class MutableDocument
     private bool HookMatches(HookReg reg, int slot, MutationSteps step) =>
         (reg.Steps & step) != 0
         && (reg.LocalName is null
-        || (_kind[slot] == (byte)NodeKind.Element && _ns[slot] == (byte)reg.Ns && string.Equals(_names.NameOf(_name[slot]), reg.LocalName, StringComparison.Ordinal)));
+        || (_name[slot] == reg.Atom && _kind[slot] == (byte)NodeKind.Element && _ns[slot] == (byte)reg.Ns));
 
     // Shadow-including inclusive descendants in tree order (template content is a separate tree and not included).
     private List<int> Subtree(int root)
@@ -336,6 +365,7 @@ public sealed partial class MutableDocument
     // changes the tree, and so walks again in the middle of a walk, leaves the outer one's nodes alone. No list is made per change.
     private readonly List<int> _walk = [];
     private readonly List<int> _post = [];
+    private readonly List<(string Name, AttributeNamespace Ns, string Value, string? Uri)> _appended = [];
 
     private void AppendSubtree(List<int> list, int root)
     {
@@ -452,7 +482,7 @@ public sealed partial class MutableDocument
                     continue;
                 }
 
-                HookReg[]? regs = _hooks;
+                HookReg[]? regs = HooksFor(d);
                 if (regs is not null)
                 {
                     foreach (HookReg r in regs)
@@ -489,7 +519,7 @@ public sealed partial class MutableDocument
                 continue;
             }
 
-            HookReg[]? regs = _hooks;
+            HookReg[]? regs = HooksFor(d);
             if (regs is null)
             {
                 return;
@@ -529,7 +559,7 @@ public sealed partial class MutableDocument
             for (int i = start; i < end; i++)
             {
                 int d = _walk[i];
-                HookReg[]? regs = _hooks;
+                HookReg[]? regs = HooksFor(d);
                 if (regs is null)
                 {
                     return;
@@ -558,7 +588,7 @@ public sealed partial class MutableDocument
 
     private void FireChildrenChanged(int parent)
     {
-        HookReg[]? regs = _hooks;
+        HookReg[]? regs = HooksFor(parent);
         if (regs is null || (_flags[parent] & FLive) == 0)
         {
             return;
@@ -576,7 +606,7 @@ public sealed partial class MutableDocument
     private void FireSlotChange(int slot)
     {
         FireSlotChangeEvent(Make(slot));
-        HookReg[]? regs = _hooks;
+        HookReg[]? regs = HooksFor(slot);
         if (regs is null)
         {
             return;
@@ -625,7 +655,7 @@ public sealed partial class MutableDocument
 
     private void FireCustomElementState(int element, CustomElementState state)
     {
-        HookReg[]? regs = _hooks;
+        HookReg[]? regs = HooksFor(element);
         if (regs is null || (_flags[element] & FLive) == 0)
         {
             return;
@@ -668,31 +698,40 @@ public sealed partial class MutableDocument
             return;
         }
 
-        // Read first: a step may change the element's attributes.
-        var attributes = new (string Name, AttributeNamespace Ns, string Value, string? Uri)[_attrCount[element]];
-        for (int k = 0; k < attributes.Length; k++)
+        // Read first: a step may change the element's attributes. The list is shared as _walk is: each caller takes off what it put on.
+        int start = _appended.Count;
+        int count = _attrCount[element];
+        for (int k = 0; k < count; k++)
         {
             AttrRec a = AttrRecAt(_attrStart[element] + k);
             string? uri = a.Ns == AttributeNamespace.None ? null : AttrUriOfRow(a, 0);
-            attributes[k] = (_names.NameOf(a.Name), a.Ns, new string(_pool, a.Off, a.Len), uri);
+            _appended.Add((_names.NameOf(a.Name), a.Ns, new string(_pool, a.Off, a.Len), uri));
         }
 
-        foreach ((string name, AttributeNamespace ns, string value, string? uri) in attributes)
+        try
         {
-            HookReg[]? regs = _hooks;
-            if (regs is null || (_flags[element] & FLive) == 0)
+            for (int k = start; k < start + count; k++)
             {
-                return;
-            }
-
-            foreach (HookReg r in regs)
-            {
-                if (r.Hooks is not CeHooks && HookMatches(r, element, MutationSteps.AttributeChange))
+                (string name, AttributeNamespace ns, string value, string? uri) = _appended[k];
+                HookReg[]? regs = HooksFor(element);
+                if (regs is null || (_flags[element] & FLive) == 0)
                 {
-                    r.Hooks.AttributeChangeSteps(Make(element), name, ns, null, value);
-                    r.Hooks.AttributeChangeStepsNs(Make(element), name, uri ?? StandardAttributeUri(ns), null, value);
+                    return;
+                }
+
+                foreach (HookReg r in regs)
+                {
+                    if (r.Hooks is not CeHooks && HookMatches(r, element, MutationSteps.AttributeChange))
+                    {
+                        r.Hooks.AttributeChangeSteps(Make(element), name, ns, null, value);
+                        r.Hooks.AttributeChangeStepsNs(Make(element), name, uri ?? StandardAttributeUri(ns), null, value);
+                    }
                 }
             }
+        }
+        finally
+        {
+            _appended.RemoveRange(start, _appended.Count - start);
         }
     }
 
@@ -741,7 +780,7 @@ public sealed partial class MutableDocument
 
     private void FireAttribute(int element, string localName, AttributeNamespace ns, string? oldValue, string? value, string? namespaceUri = null)
     {
-        HookReg[]? regs = _hooks;
+        HookReg[]? regs = HooksFor(element);
         if (regs is null)
         {
             return;
@@ -773,7 +812,7 @@ public sealed partial class MutableDocument
 
             // The copy's attributes are appended before its cloning steps run (DOM 4.5 "clone a single node").
             FireAppendedAttributes(d);
-            HookReg[]? regs = _hooks;
+            HookReg[]? regs = HooksFor(d);
             if (regs is null)
             {
                 return;

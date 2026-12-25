@@ -223,17 +223,18 @@ internal sealed partial class TreeBuilder
         _pendInfo = _scratch.PendInfo;
     }
 
-    public TreeBuilder(SourceText source, ParseOptions options, FragmentContext? context)
+    public TreeBuilder(SourceText source, ParseOptions options, FragmentContext? context, Arena? arena = null, NameTable? names = null)
     {
         TakeScratch();
-        _names = new NameTable();
+        _names = names ?? new NameTable();
         _source = source;
         _text = source.Text;
         _options = options;
         _limits = options.Limits ?? source.Limits;
         _scripting = options.ScriptingEnabled;
         int estimate = Math.Clamp(Txt.Length / 16, 16, 1 << 20);
-        _a = new Arena(estimate, estimate / 2, _limits.MaxNodes, _limits.MaxTotalAttributes);
+        arena?.Reset(_limits.MaxNodes, _limits.MaxTotalAttributes);
+        _a = arena ?? new Arena(estimate, estimate / 2, _limits.MaxNodes, _limits.MaxTotalAttributes);
         _tz = new HtmlTokenizer(source, new HtmlTokenizerOptions { RecordErrors = options.RecordErrors, Limits = _limits });
         if (context is not null)
         {
@@ -270,6 +271,36 @@ internal sealed partial class TreeBuilder
 
         return Finish();
     }
+
+    /// <summary>
+    /// Runs a fragment parse and leaves the nodes in the builder's arena, for a caller that takes them from there: <see cref="Arena"/> and
+    /// <see cref="Names"/> then hold them, the fragment at node 0, until the arena is used again. No document is made, unless a shadow root
+    /// was attached or <paramref name="asDocument"/> is set: then the returned document holds the arena and the arena is not to be used again.
+    /// </summary>
+    public Document? RunFragment(bool asDocument, CancellationToken cancellationToken)
+    {
+        System.Diagnostics.Debug.Assert(_fragment, "only a fragment can be taken from the arena");
+        _ct = cancellationToken;
+        Init();
+        while (!_stop)
+        {
+            _tz.InForeignContent = AdjustedIsForeign();
+            ProcessCurrentToken(_tz.Next(cancellationToken));
+        }
+
+        if (_sawShadowRoot || asDocument)
+        {
+            return Finish();
+        }
+
+        Close();
+        _scratch.Keep(_stack, _ttPrev, _afe, _afeHash, _templateModes, _pendChars, _pendInfo);
+        return null;
+    }
+
+    public Arena Arena => _a;
+
+    public NameTable Names => _names;
 
     private void ProcessCurrentToken(HtmlTokenKind kind)
     {
@@ -358,9 +389,9 @@ internal sealed partial class TreeBuilder
         }
     }
 
-    private Document Finish()
+    // HTML 13.2.6.6 "stop parsing": every open element is popped.
+    private void Close()
     {
-        System.Diagnostics.Debug.Assert(_doc is null, "the incremental parser does not build a snapshot");
         while (_sp > 0)
         {
             Pop();
@@ -373,6 +404,12 @@ internal sealed partial class TreeBuilder
                 _a.Flags[_afe[i]] &= unchecked((ushort)~F.InAfe);
             }
         }
+    }
+
+    private Document Finish()
+    {
+        System.Diagnostics.Debug.Assert(_doc is null, "the incremental parser does not build a snapshot");
+        Close();
 
         LastStackSteps = _walked;
         LastHostNameChars = _hostNameChars;

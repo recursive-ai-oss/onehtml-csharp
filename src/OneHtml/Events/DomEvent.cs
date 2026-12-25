@@ -26,7 +26,6 @@ internal struct PathItem
     public bool InvocationInShadowTree;
     public bool RootOfClosedTree;
     public bool SlotInClosedTree;
-    public EventListenerList? Listeners;
 }
 
 /// <summary>
@@ -48,6 +47,10 @@ public class DomEvent
     private bool _dispatching;
     private PathItem[] _path = [];
     private int _pathCount;
+
+    // By path index, the lists that host objects own, and those objects, so that they live while the event is on its way. Beside the
+    // path and not in it, so that a dispatch without such lists pays nothing for them.
+    private (EventListenerList? List, IEventListenerOwner? Owner)[]? _owned;
     private EventTargetRef[] _touchPaths = [];
 
     /// <summary>An event that has no type yet; <see cref="Reset"/> or <see cref="InitEvent"/> must set one before it is dispatched.</summary>
@@ -173,7 +176,16 @@ public class DomEvent
 
     internal int PathCount => _pathCount;
 
-    internal void ResetPath() => _pathCount = 0;
+    internal void ResetPath()
+    {
+        _pathCount = 0;
+        _owned = null;
+    }
+
+    internal void SetOwned(int index, EventListenerList list, IEventListenerOwner owner) =>
+        (_owned ??= new (EventListenerList?, IEventListenerOwner?)[_pathCount])[index] = (list, owner);
+
+    internal EventListenerList? OwnedList(int index) => _owned is { } owned && index < owned.Length ? owned[index].List : null;
 
     [ThreadStatic]
     private static PathItem[]? t_sparePath;
@@ -182,6 +194,7 @@ public class DomEvent
     // is kept for the next dispatch on this thread.
     internal void ReleasePath()
     {
+        _owned = null;
         PathItem[] path = _path;
         if (path.Length == 0)
         {

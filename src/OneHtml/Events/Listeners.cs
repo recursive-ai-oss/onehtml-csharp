@@ -196,27 +196,27 @@ public sealed class EventListenerList
     private int _walkers;
     private bool _dirty;
     // A node's list is counted by the document that keeps it, or through a tally when a host object owns it; a host target's by neither.
-    private EventState? _state;
+    private object? _counter;
 
     internal EventListenerList(EventState? state, ulong key = 0)
     {
-        _state = state;
+        _counter = state;
         Key = key;
     }
 
     // The node key the document's own table has the list under.
     internal ulong Key { get; private set; }
 
-    internal EventState? State => _state;
+    internal EventState? State => _counter as EventState;
 
-    internal ListenerTally? Tally { get; private set; }
+    internal ListenerTally? Tally => _counter as ListenerTally;
 
     internal bool IsReleased => Tally is { Released: true };
 
     // From the document's table to a host object: the counts stay, the tally now remembers them.
     internal ListenerTally HandOver()
     {
-        var tally = new ListenerTally(_state!, Key);
+        var tally = new ListenerTally((EventState)_counter!, Key);
         for (int i = 0; i < _count; i++)
         {
             if (!_items[i].Removed)
@@ -225,8 +225,7 @@ public sealed class EventListenerList
             }
         }
 
-        Tally = tally;
-        _state = null;
+        _counter = tally;
         return tally;
     }
 
@@ -237,12 +236,12 @@ public sealed class EventListenerList
         {
             if (!_items[i].Removed)
             {
-                _state?.Counted(_items[i].Type, -1);
+                State?.Counted(_items[i].Type, -1);
                 to.Counted(_items[i].Type, +1);
             }
         }
 
-        _state = to;
+        _counter = to;
         Key = key;
     }
 
@@ -250,13 +249,13 @@ public sealed class EventListenerList
 
     private void Counted(string type, int delta)
     {
-        if (Tally is { } tally)
+        if (_counter is EventState state)
         {
-            tally.Counted(type, delta);
+            state.Counted(type, delta);
         }
         else
         {
-            _state?.Counted(type, delta);
+            (_counter as ListenerTally)?.Counted(type, delta);
         }
     }
 

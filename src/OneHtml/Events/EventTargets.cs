@@ -261,25 +261,38 @@ internal sealed class EventState
         }
 
         object? item = _items[s];
-        return item is ListenerTally tally ? Owned(node, tally) : (EventListenerList?)item;
-    }
-
-    // The list of a node's host object, when a host object owns it.
-    public EventListenerList? GetOwned(MutableNode node)
-    {
-        int s = node.Slot;
-        return s >= 0 && s < _items.Length && _keys[s] == node.Key && _items[s] is ListenerTally tally ? Owned(node, tally) : null;
-    }
-
-    private EventListenerList? Owned(MutableNode node, ListenerTally tally)
-    {
-        if (node.IsStale || Hooks?.GetListenerOwner(node, create: false) is not { } owner || owner.Listeners is not { } list || list.Tally != tally)
+        if (item is not ListenerTally tally)
         {
-            return null;
+            return (EventListenerList?)item;
         }
 
-        Hold(owner);
+        EventListenerList? list = Owned(node, tally, out IEventListenerOwner? owner);
+        if (owner is not null)
+        {
+            Hold(owner);
+        }
+
         return list;
+    }
+
+    // The list of a node's host object, when a host object owns it, and that object for the caller to keep while it uses the list.
+    public EventListenerList? GetOwned(MutableNode node, out IEventListenerOwner? owner)
+    {
+        owner = null;
+        int s = node.Slot;
+        return s >= 0 && s < _items.Length && _keys[s] == node.Key && _items[s] is ListenerTally tally ? Owned(node, tally, out owner) : null;
+    }
+
+    private EventListenerList? Owned(MutableNode node, ListenerTally tally, out IEventListenerOwner? owner)
+    {
+        owner = node.IsStale ? null : Hooks?.GetListenerOwner(node, create: false);
+        if (owner?.Listeners is { } list && list.Tally == tally)
+        {
+            return list;
+        }
+
+        owner = null;
+        return null;
     }
 
     private void Hold(IEventListenerOwner owner)
@@ -332,8 +345,9 @@ internal sealed class EventState
 
             if (item is ListenerTally owned)
             {
-                if (Owned(node, owned) is { } theirs)
+                if (Owned(node, owned, out IEventListenerOwner? holder) is { } theirs)
                 {
+                    Hold(holder!);
                     return theirs;
                 }
 

@@ -241,7 +241,10 @@ public static class EventDispatcher
             PathItem[] path = e.PathArray;
             for (int i = 0; i < n; i++)
             {
-                path[i].Listeners = st.GetOwned(path[i].Invocation.Node);
+                if (st.GetOwned(path[i].Invocation.Node, out IEventListenerOwner? owner) is { } owned)
+                {
+                    e.SetOwned(i, owned, owner!);
+                }
             }
         }
 
@@ -428,7 +431,7 @@ public static class EventDispatcher
 
         EventTargetRef current = path[index].Invocation;
         e.CurrentTarget = current;
-        EventListenerList? list = path[index].Listeners
+        EventListenerList? list = e.OwnedList(index)
             ?? (current.IsNode ? current.Node.Document!.EventsOrNull?.Get(current.Node) : current.Host!.ListenersOrNull);
         if (list is null || list.IsEmpty)
         {
@@ -607,7 +610,7 @@ public static class EventDispatcher
             for (int i = 0; i < e.PathCount; i++)
             {
                 EventTargetRef inv = path[i].Invocation;
-                EventListenerList? l = path[i].Listeners ?? (inv.IsNode ? inv.Node.Document!.EventsOrNull?.Get(inv.Node) : inv.Host!.ListenersOrNull);
+                EventListenerList? l = e.OwnedList(i) ?? (inv.IsNode ? inv.Node.Document!.EventsOrNull?.Get(inv.Node) : inv.Host!.ListenersOrNull);
                 if (l is not null && (l.HasType(e.Type, true)
                     || (LegacyType(e.Type, e.IsTrusted) is { } legacy && !l.HasType(e.Type, false) && l.HasType(legacy, true))))
                 {

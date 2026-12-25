@@ -262,8 +262,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   with itself ran nothing and with another node removed the two in the wrong order; and the copies for `selectedcontent` were cloned
   whole and then cut down without a step. `GetElementById` also finds an `id` that a second `html` or `body` tag adds during an
   incremental parse.
-- A restyle that found the same `url()` text in a style sheet at another address kept the older style, or found no rule changed,
-  so a relative URL was read against the wrong sheet.
+- A restyle that found the same declaration in a style sheet at another address, with a `url()` in it or brought in by `var()`,
+  kept the older style or found no rule changed, so a relative URL was read against the wrong sheet. Affects 1.0.0 to 1.14.1.
 
 ## [1.14.1] - 2026-12-24
 

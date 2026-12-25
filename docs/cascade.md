@@ -688,8 +688,8 @@ values as before keeps its style object, so nothing below it is visited. Everyth
 so does every style above it, only the declarations that won are different ones: a sheet that declares on `body` what `body` had
 already. The element is listed and has its new style; nothing is done below it, and what is below keeps its style objects. It
 still happens when a value differs in a property that nothing inherits, when `color`, `font-size` or `font-weight` changes between
-declared and not, when the origin of an inherited value changes, when a value that may hold a URL comes from a sheet with another
-address (a relative URL is read against it), and for styles that read container units, `env()` or `attr()`.
+declared and not, when the origin of an inherited value changes, when a value that may hold a URL (written out, or through `var()`, `env()` or a custom function) comes from a sheet
+with another address (a relative URL is read against it), and for styles that read container units, `env()` or `attr()`.
 
 The `Parent` of a kept style is therefore the style the parent element had when the kept one was computed. Its values are those
 of the parent's current style, all the way up; which declarations won may be older, also for values inherited from there

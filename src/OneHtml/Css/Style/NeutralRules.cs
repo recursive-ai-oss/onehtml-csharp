@@ -444,7 +444,9 @@ internal sealed class NeutralRules
     }
 
     // A relative URL is read against the sheet that declared it. A backslash could spell the function's name another way.
+    // var(), env() and custom functions can bring a URL in from elsewhere, and it is read against the sheet of the declaration
+    // that uses them; the first and last are written with a custom name, which starts "--".
     internal static bool ReadsNoSheetAddress(ReadOnlySpan<char> text) =>
-        !text.Contains('\\') && !text.Contains("url", StringComparison.OrdinalIgnoreCase) && !text.Contains("src(", StringComparison.OrdinalIgnoreCase)
+        !text.Contains('\\') && !text.Contains("--", StringComparison.Ordinal) && !text.Contains("env(", StringComparison.OrdinalIgnoreCase) && !text.Contains("url", StringComparison.OrdinalIgnoreCase) && !text.Contains("src(", StringComparison.OrdinalIgnoreCase)
             && !text.Contains("image", StringComparison.OrdinalIgnoreCase) && !text.Contains("cross-fade", StringComparison.OrdinalIgnoreCase);
 }

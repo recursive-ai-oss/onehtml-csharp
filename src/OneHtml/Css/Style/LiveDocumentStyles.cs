@@ -1544,39 +1544,41 @@ public sealed class LiveDocumentStyles
 
             BeginEpoch();
             _affectedCount = 0;
+            for (int i = 0; i < _formTouchedIndex.Count; i++)
+            {
+                var x = new Node(_doc, _formTouchedIndex[i]);
+                _formRoots.Add(x.Index);
+                FormDependents.Add(x, _formTouchedKind[i], _formRoots);
+            }
+
+            // A box entering or leaving the top layer moves the end of the :hover and :active chains, so the hovered and the active
+            // element are re-read when one did.
+            bool topLayer = false;
+            for (int i = 0; i < _formTouchedKind.Count; i++)
+            {
+                if (_formTouchedKind[i] is FormStateKind.PopoverOpen or FormStateKind.Modal or FormStateKind.Fullscreen)
+                {
+                    topLayer = true;
+                    if (!_hover.IsNull)
+                    {
+                        _formRoots.Add(_hover.Index);
+                    }
+
+                    if (!_active.IsNull)
+                    {
+                        _formRoots.Add(_active.Index);
+                    }
+
+                    break;
+                }
+            }
+
             if (db.FocusAnchors is null)
             {
                 ScanAll(db.DynamicIndex);
             }
             else
             {
-                for (int i = 0; i < _formTouchedIndex.Count; i++)
-                {
-                    var x = new Node(_doc, _formTouchedIndex[i]);
-                    _formRoots.Add(x.Index);
-                    FormDependents.Add(x, _formTouchedKind[i], _formRoots);
-                }
-
-                // A box entering or leaving the top layer moves the end of the :hover and :active chains, so the hovered and the active
-                // element are re-read when one did.
-                for (int i = 0; i < _formTouchedKind.Count; i++)
-                {
-                    if (_formTouchedKind[i] is FormStateKind.PopoverOpen or FormStateKind.Modal or FormStateKind.Fullscreen)
-                    {
-                        if (!_hover.IsNull)
-                        {
-                            _formRoots.Add(_hover.Index);
-                        }
-
-                        if (!_active.IsNull)
-                        {
-                            _formRoots.Add(_active.Index);
-                        }
-
-                        break;
-                    }
-                }
-
                 for (int i = 0; i < _formRoots.Count; i++)
                 {
                     Root(new Node(_doc, _formRoots[i]));
@@ -1586,6 +1588,15 @@ public sealed class LiveDocumentStyles
                 {
                     ScanAll(db.NestedReachIndex);
                 }
+            }
+
+            if (topLayer)
+            {
+                AddScopedAffected();
+            }
+            else
+            {
+                AddScopedFormAffected();
             }
 
             Restyle();
@@ -1628,6 +1639,9 @@ public sealed class LiveDocumentStyles
             _withinStamp.Clear();
             _affectedStamp.Clear();
             _queuedStamp.Clear();
+            _markStamp?.Clear();
+            _besideStamp?.Clear();
+            _cleanStamp?.Clear();
             if (_queriesStamp is not null)
             {
                 _queriesStamp.Clear();
@@ -2018,6 +2032,8 @@ public sealed class LiveDocumentStyles
     private int[]? _scopedCandidates;
     private readonly List<RuleSel> _scopedOld = [];
     private readonly List<RuleSel> _scopedNew = [];
+    private readonly HashSet<int> _reachSeen = [];
+    private readonly Stack<int> _reachPending = new();
 
     private void AddScopedAffected()
     {
@@ -2026,6 +2042,14 @@ public sealed class LiveDocumentStyles
             return;
         }
 
+        foreach (int i in ScopedCandidates())
+        {
+            CompareScoped(i);
+        }
+    }
+
+    private int[] ScopedCandidates()
+    {
         if (_scopedCandidates is null)
         {
             var list = new List<int>();
@@ -2040,23 +2064,296 @@ public sealed class LiveDocumentStyles
             _scopedCandidates = [.. list];
         }
 
-        foreach (int i in _scopedCandidates)
+        return _scopedCandidates;
+    }
+
+    private void CompareScoped(int i)
+    {
+        if (_affectedStamp[i] == _epoch)
         {
-            if (_affectedStamp[i] == _epoch)
+            return;
+        }
+
+        RestyleWork.Compared++;
+        var e = new Node(_doc, i);
+        _engine.ScopedMatches(e, _prev, _scopedOld, true);
+        _engine.ScopedMatches(e, _cur, _scopedNew, true);
+        if (!SameMatches(_scopedOld, _scopedNew))
+        {
+            AddAffected(i);
+        }
+    }
+
+    // Where the :host, ::slotted() and ::part() rules read form state, seen from the element they style.
+    [Flags]
+    private enum ScopedReads
+    {
+        None = 0,
+
+        // Some rule reads it, at least from the element itself.
+        Self = 1,
+
+        // From an ancestor, in the node trees or the flat tree (the slot, the host, what is above them).
+        Above = 2,
+
+        // From a sibling of the element or of an ancestor.
+        Beside = 4,
+
+        // From inside the element, an ancestor or (with Beside) their siblings, through :has().
+        Within = 8,
+
+        // A rule of the document, or :host-context(): ancestors outside every shadow tree are read too.
+        Outside = 16,
+
+        // Which elements the rules that read state can style.
+        Hosts = 32,
+        Slotted = 64,
+        Parts = 128,
+    }
+
+    private const SelectorDependencies ChangeableFormState = SelectorDependencies.ScriptFormState | SelectorDependencies.HostState;
+
+    private int _scopedReads = -1;
+    private NodeSlots<int>? _markStamp;
+    private NodeSlots<int>? _besideStamp;
+
+    // Elements a walk of this change passed without finding anything, so that the next one stops there.
+    private NodeSlots<int>? _cleanStamp;
+
+    private ScopedReads ReadsOfScopedRules()
+    {
+        if (_scopedReads < 0)
+        {
+            ScopedReads reads = ScopedReads.None;
+            RuleDatabase db = _engine.Db;
+            foreach ((Dictionary<int, List<RuleSel>> map, ScopedReads styled) in (ReadOnlySpan<(Dictionary<int, List<RuleSel>>, ScopedReads)>)
+                [(db.HostRules, ScopedReads.Hosts), (db.SlottedRules, ScopedReads.Slotted), (db.PartRules, ScopedReads.Parts)])
+            {
+                foreach (List<RuleSel> list in map.Values)
+                {
+                    foreach (RuleSel m in list)
+                    {
+                        ComplexSelector selector = m.Rule.Selectors!.Items[m.Sel];
+                        if ((selector.Deps & ChangeableFormState) != 0)
+                        {
+                            reads |= styled | ReadsOf(selector, m.Rule.ScopeRoot < 0);
+                        }
+                    }
+                }
+            }
+
+            _scopedReads = (int)reads;
+        }
+
+        return (ScopedReads)_scopedReads;
+    }
+
+    // Errs on the wide side: a reach too large only costs comparisons.
+    private static ScopedReads ReadsOf(ComplexSelector selector, bool outerRule)
+    {
+        ScopedReads reads = ScopedReads.Self | (outerRule ? ScopedReads.Outside : ScopedReads.None);
+        if (Array.Exists(selector.Combs, c => c is Combinator.NextSibling or Combinator.SubsequentSibling))
+        {
+            reads |= ScopedReads.Beside;
+        }
+
+        for (int j = 0; j < selector.Compounds.Length; j++)
+        {
+            Compound compound = selector.Compounds[j];
+            bool subject = j == selector.Compounds.Length - 1;
+            bool afterPart = false;
+            foreach (Simple part in compound.Parts)
+            {
+                afterPart |= part.Scope == ScopeKind.Part;
+                if ((part.Deps & ChangeableFormState) == 0)
+                {
+                    continue;
+                }
+
+                // The state is the element's own only in the argument of ::slotted(), after ::part() and on the :host subject.
+                bool own = subject && (part.Scope == ScopeKind.Slotted || afterPart || (compound.Slotted is null && compound.Part is null));
+                reads |= (own ? ScopedReads.None : ScopedReads.Above) | ReadsInside(part);
+            }
+        }
+
+        return reads;
+    }
+
+    // What the arguments of a simple selector add: combinators, :has(), "of S" and :host-context() read other elements.
+    private static ScopedReads ReadsInside(Simple simple)
+    {
+        ScopedReads reads = ScopedReads.None;
+        var pending = new Stack<Simple>();
+        pending.Push(simple);
+        while (pending.TryPop(out Simple? s))
+        {
+            if (s.Scope == ScopeKind.HostContext)
+            {
+                reads |= ScopedReads.Above | ScopedReads.Outside;
+            }
+
+            if (s.Kind == SimpleKind.Logical && s.Logical == LogicalKind.Has)
+            {
+                reads |= ScopedReads.Above | ScopedReads.Within;
+            }
+
+            if (s.Sub is null)
             {
                 continue;
             }
 
-            var e = new Node(_doc, i);
-            _engine.ScopedMatches(e, _prev, _scopedOld, true);
-            _engine.ScopedMatches(e, _cur, _scopedNew, true);
-            if (!SameMatches(_scopedOld, _scopedNew))
+            if (s.Kind == SimpleKind.Nth)
             {
-                AddAffected(i);
+                reads |= ScopedReads.Above | ScopedReads.Beside;
+            }
+
+            foreach (ComplexSelector inner in s.Sub.Items)
+            {
+                foreach (Combinator c in inner.Combs)
+                {
+                    reads |= ScopedReads.Above | (c is Combinator.NextSibling or Combinator.SubsequentSibling ? ScopedReads.Beside : ScopedReads.None);
+                }
+
+                if (inner.IsRelative && inner.Leading is Combinator.NextSibling or Combinator.SubsequentSibling)
+                {
+                    reads |= ScopedReads.Beside;
+                }
+
+                foreach (Compound compound in inner.Compounds)
+                {
+                    foreach (Simple part in compound.Parts)
+                    {
+                        pending.Push(part);
+                    }
+                }
+            }
+        }
+
+        return reads;
+    }
+
+    // Compares the scoped rules of the elements whose matches a change of the state of _formRoots can move, and of no others: typing in one field
+    // of a page of components looks at that field.
+    private void AddScopedFormAffected()
+    {
+        if (!_flat || !_engine.Db.HasDynamicScoped)
+        {
+            return;
+        }
+
+        ScopedReads reads = ReadsOfScopedRules();
+        if (reads == ScopedReads.None)
+        {
+            return;
+        }
+
+        int[] candidates = ScopedCandidates();
+        if ((reads & (ScopedReads.Above | ScopedReads.Beside | ScopedReads.Within)) == 0)
+        {
+            foreach (int x in _formRoots)
+            {
+                if (Array.BinarySearch(candidates, x) >= 0 && CanBeStyled(x, reads))
+                {
+                    CompareScoped(x);
+                }
+            }
+
+            return;
+        }
+
+        // Marks the changed elements (with :has(), their ancestors too) and, for sibling combinators, the parents of the marked.
+        NodeSlots<int> mark = _markStamp ??= new NodeSlots<int>(_queuedStamp.Length);
+        NodeSlots<int> beside = _besideStamp ??= new NodeSlots<int>(_queuedStamp.Length);
+        foreach (int x in _formRoots)
+        {
+            for (int i = x; i >= 0; i = _a.Parent[i])
+            {
+                if (_a.Kind[i] == (byte)NodeKind.ShadowRoot)
+                {
+                    i = _a.Aux[i];
+                }
+
+                mark[i] = _epoch;
+                if (_a.Parent[i] is >= 0 and int parent)
+                {
+                    beside[parent] = _epoch;
+                }
+
+                if ((reads & ScopedReads.Within) == 0)
+                {
+                    break;
+                }
+            }
+        }
+
+        NodeSlots<int> clean = _cleanStamp ??= new NodeSlots<int>(_queuedStamp.Length);
+        foreach (int c in candidates)
+        {
+            if (CanBeStyled(c, reads) && Reads(c, reads, mark, beside, clean))
+            {
+                CompareScoped(c);
             }
         }
     }
 
+    // Whether one of the rules that read state can style the element at all: a :host rule styles hosts only, and so on.
+    private bool CanBeStyled(int i, ScopedReads reads) =>
+        ((reads & ScopedReads.Hosts) != 0 && _a.Aux[i] >= 0)
+        || ((reads & ScopedReads.Slotted) != 0 && _doc.Shadow.AssignedSlot(i) >= 0)
+        || ((reads & ScopedReads.Parts) != 0 && new Node(_doc, i).HasAttribute("part"));
+
+    // Whether a rule styling the candidate can read one of the marked elements: walks the slots it goes through and the ancestors.
+    private bool Reads(int candidate, ScopedReads reads, NodeSlots<int> mark, NodeSlots<int> beside, NodeSlots<int> clean)
+    {
+        _reachPending.Clear();
+        _reachPending.Push(candidate);
+        _reachSeen.Clear();
+        while (_reachPending.TryPop(out int i))
+        {
+            if ((i != candidate && clean[i] == _epoch) || !_reachSeen.Add(i))
+            {
+                continue;
+            }
+
+            if (_a.Kind[i] == (byte)NodeKind.Element)
+            {
+                bool hit = mark[i] == _epoch || ((reads & ScopedReads.Beside) != 0 && _a.Parent[i] is >= 0 and int p && beside[p] == _epoch);
+                // A rule of a shadow tree reads its own tree, the hosts and the element it styles, not the page around the outermost host.
+                if (hit && (i == candidate || (reads & ScopedReads.Outside) != 0 || _a.Aux[i] >= 0 || _a.Kind[Node.RootIndex(_a, i)] == (byte)NodeKind.ShadowRoot))
+                {
+                    return true;
+                }
+            }
+
+            if ((reads & ScopedReads.Above) == 0)
+            {
+                continue;
+            }
+
+            int parent = _a.Parent[i];
+            if (parent >= 0 && _a.Kind[parent] == (byte)NodeKind.ShadowRoot)
+            {
+                parent = _a.Aux[parent];
+            }
+
+            if (parent >= 0 && _a.Kind[parent] == (byte)NodeKind.Element)
+            {
+                _reachPending.Push(parent);
+            }
+
+            if (_doc.Shadow.AssignedSlot(i) is >= 0 and int slot)
+            {
+                _reachPending.Push(slot);
+            }
+        }
+
+        foreach (int i in _reachSeen)
+        {
+            clean[i] = _epoch;
+        }
+
+        return false;
+    }
 
     // ---- recomputing the affected elements, parents first, and what inheritance carries below ----
 

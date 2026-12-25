@@ -166,6 +166,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   component again: with 5,000 of them a restyle takes 7 ms where it took 40 to 80.
 - A `:has()` rule that the document and a shadow tree both have, from sheets with the same text, could miss a shadow host when the
   shadow tree was styled first: `p:has(~ .b)` then did not match a `p` before a host of class `b`.
+- `LiveDocumentStyles.ApplyFormState` now restyles elements that `:host()`, `::slotted()` and `::part()` rules match otherwise, so
+  that ticking a box applies `::slotted(input:checked)`. It compares only the elements those rules can reach from the changed one.
+- A change of the form state now reaches rules that read `:playing`, `:paused`, `:muted` and the other media states in
+  `DocumentStyles.WithContext`.
 
 ## [1.14.1] - 2026-12-24
 

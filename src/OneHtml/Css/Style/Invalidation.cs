@@ -126,7 +126,7 @@ internal sealed class Invalidation(Reach reach, bool quirks)
 internal sealed class InvalidationMap
 {
     private const SelectorDependencies TreeDeps =
-        SelectorDependencies.Has | SelectorDependencies.Empty | SelectorDependencies.FormState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState | PositionDeps;
+        SelectorDependencies.Has | SelectorDependencies.Empty | SelectorDependencies.FormState | SelectorDependencies.HostState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState | PositionDeps;
 
     private const SelectorDependencies PositionDeps = SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator | SelectorDependencies.Empty;
 
@@ -546,9 +546,9 @@ internal sealed class InvalidationMap
                 _found.Add((FeatureKind.Empty, string.Empty, reach));
                 break;
             case SimpleKind.PseudoClass or SimpleKind.Lang or SimpleKind.Dir
-                when (s.Deps & (SelectorDependencies.FormState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState)) != 0:
+                when (s.Deps & (SelectorDependencies.FormState | SelectorDependencies.HostState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState)) != 0:
                 // Custom states are listed apart: a change of one is a change of its element alone.
-                if ((s.Deps & (SelectorDependencies.FormState | SelectorDependencies.LangOrDir)) != 0)
+                if ((s.Deps & (SelectorDependencies.FormState | SelectorDependencies.HostState | SelectorDependencies.LangOrDir)) != 0)
                 {
                     _found.Add((FeatureKind.State, string.Empty, reach));
                     if (s.Kind == SimpleKind.PseudoClass && s.Pseudo is PseudoKind.Valid or PseudoKind.Invalid or PseudoKind.UserValid or PseudoKind.UserInvalid)

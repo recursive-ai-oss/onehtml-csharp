@@ -100,11 +100,24 @@ public class SvgPresentationAttributeTests
     [InlineData("g", "color", "bogus")]
     [InlineData("path", "d", "bogus")]
     [InlineData("path", "d", "L 1 1")]
+    [InlineData("path", "d", "M 1e999 0")]
+    [InlineData("path", "d", "M . 0")]
+    [InlineData("path", "d", "M + 0")]
+    [InlineData("path", "d", "M 1e+ 0")]
+    [InlineData("path", "d", "M 0 0 a 1 1 0 2 0 1 1")]
     [InlineData("circle", "r", "abc")]
     public void Invalid_values_are_ignored(string tag, string attribute, string value)
     {
         string property = attribute == "d" ? "d" : attribute;
         Assert.Equal(Default(tag, property), Prop($"<svg><{tag} id=x {attribute}=\"{value}\"></{tag}></svg>", "x", property));
+    }
+
+    // Numbers are checked without being converted, except where they could be too large to hold.
+    [Fact]
+    public void Path_numbers_too_large_to_hold_are_rejected_however_they_are_written()
+    {
+        Assert.Equal("none", Prop($"<svg><path id=x d='M {new string('9', 400)} 0'></path></svg>", "x", "d"));
+        Assert.NotEqual("none", Prop($"<svg><path id=x d='M {new string('9', 301)} 1. -.5 +2e-3 1E2 0'></path></svg>", "x", "d"));
     }
 
     [Fact]

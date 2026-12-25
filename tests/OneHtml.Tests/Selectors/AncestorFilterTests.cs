@@ -15,6 +15,27 @@ namespace RecursiveAI.OneHtml.Tests.Selectors;
 /// </summary>
 public class AncestorFilterTests
 {
+    // A cascade asks about the elements in tree order: each then has its parent done, and only the blocks of bits are allocated.
+    [Fact]
+    public void Asking_in_tree_order_allocates_the_blocks_and_no_list_per_element()
+    {
+        const int elements = 6400;
+        Document doc = Document.Parse("<body>" + string.Concat(Enumerable.Repeat("<div class=a></div>", elements)));
+        uint[] required = AncestorFilter.RequiredOf(SelectorList.Parse(".z div").Items[0]);
+        long bytes = AllocationProbe.Smallest(() =>
+        {
+            var filter = new AncestorFilter(doc);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (Node e = doc.DocumentElement.LastChild.FirstChild; !e.IsNull; e = e.NextSibling)
+            {
+                filter.MayMatch(e.Index, required);
+            }
+
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        });
+        Assert.InRange(bytes, 1, elements * 48);
+    }
+
     private static readonly string[] Tags = ["div", "span", "p", "section", "ul", "li"];
     private static readonly string[] Classes = ["a", "b", "C", "dd", "e-e", "f"];
     private static readonly string[] Ids = ["x", "Y", "z"];

@@ -21,6 +21,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `MutationHooks.Steps` (`MutationSteps`): a hooks object can name the steps it wants; the others are neither run nor prepared for.
+
 - `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
   rules add up to.
 - `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
@@ -58,6 +60,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `MutationHooks.Steps` (`MutationSteps`): a hooks object can name the steps it wants; the others are neither run nor prepared for.
 
 ### Changed
+
+- Styling an SVG element with path data costs less: the numbers of its `d` attribute are checked without being converted.
+- A first cascade makes less garbage: rejecting descendant selectors by the names above an element lists nothing when the parent is done.
+
+- Editing a `MutableDocument` costs less, above all on nodes that are not in the document: no record of their old state is kept for
+  the change set, mutation hooks allocate no list per change, and compaction and `Release` no longer pay for tables and slots they
+  do not need. A node made and released within one transaction no longer counts against `JournalBytes`.
 
 - Setting `OwnSheet` or `AdoptedStyleSheets` on a `MutableDocument` no longer copies what every other element and shadow root
   holds, so many sheets are no longer quadratic.
@@ -160,6 +169,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `ReplaceChildren` with a shadow root alone, on a `MutableDocument` with a mutation observer or hooks, made the shadow root a child
+  node, after which later edits could loop for ever. Its children move, as with any fragment.
+- A mutation hook that released a node still to be inserted, or moved the parent of the insertion inside it, could leave the tree with a
+  cycle, after which edits looped for ever. Such a node is now not linked.
+- After an edit refused for being over a limit, a new node taking the slot of the released one could be missing from the change set.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

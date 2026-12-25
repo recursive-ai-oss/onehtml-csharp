@@ -188,7 +188,7 @@ internal static class SvgPresentationAttributes
     // bang or comment, no escape, and balanced brackets and quotes. Anything else the property's own grammar decides.
     private static bool IsSafe(string v)
     {
-        char[] stack = new char[16];
+        Span<char> stack = stackalloc char[16];
         int depth = 0;
         char quote = '\0';
         foreach (char c in v)
@@ -509,7 +509,7 @@ internal static class SvgPresentationAttributes
         return sb.Append('"').ToString();
     }
 
-    private static int PathArity(char command) => char.ToLowerInvariant(command) switch
+    private static int PathArity(char command) => (command is >= 'A' and <= 'Z' ? (char)(command | 0x20) : command) switch
     {
         'm' or 'l' or 't' => 2,
         'h' or 'v' => 1,
@@ -573,7 +573,7 @@ internal static class SvgPresentationAttributes
                         }
                     }
 
-                    if (char.ToLowerInvariant(cmd) == 'a' && k is 3 or 4)
+                    if ((cmd | 0x20) == 'a' && k is 3 or 4)
                     {
                         // The arc flags are single 0 or 1 characters and need no separator after them.
                         if (i >= d.Length || d[i] is not ('0' or '1'))
@@ -585,7 +585,7 @@ internal static class SvgPresentationAttributes
                         continue;
                     }
 
-                    if (!TryNumber(d, ref i, out _))
+                    if (!SkipNumber(d, ref i))
                     {
                         return false;
                     }
@@ -594,6 +594,47 @@ internal static class SvgPresentationAttributes
                 groups++;
             }
         }
+    }
+
+    // What TryNumber accepts, without working the value out: path data is mostly numbers, and converting each cost several times the rest of
+    // the check. Only an exponent or a very long mantissa can overflow, and those are converted.
+    private static bool SkipNumber(string s, ref int i)
+    {
+        int start = i;
+        if (i < s.Length && s[i] is '+' or '-')
+        {
+            i++;
+        }
+
+        int digits = 0;
+        while (i < s.Length && char.IsAsciiDigit(s[i]))
+        {
+            i++;
+            digits++;
+        }
+
+        if (i < s.Length && s[i] == '.')
+        {
+            i++;
+            while (i < s.Length && char.IsAsciiDigit(s[i]))
+            {
+                i++;
+                digits++;
+            }
+        }
+
+        if (digits == 0)
+        {
+            return false;
+        }
+
+        if (i - start < 300 && !(i + 1 < s.Length && (s[i] | 0x20) == 'e' && (char.IsAsciiDigit(s[i + 1]) || s[i + 1] is '+' or '-')))
+        {
+            return true;
+        }
+
+        i = start;
+        return TryNumber(s, ref i, out _);
     }
 
     private static void SkipPathSpace(string s, ref int i)

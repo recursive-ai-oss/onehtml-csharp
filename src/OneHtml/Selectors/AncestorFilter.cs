@@ -142,33 +142,45 @@ internal sealed class AncestorFilter
             return block;
         }
 
-        // Up to the nearest element already computed, then down again: a loop, so depth never reaches the call stack.
+        // A cascade walks the tree from the top, so the element above has its bits already and nothing need be listed.
         Arena a = _doc.Arena;
+        int above = Above(a, element);
+        if (above < 0 || IsDone(above, out _))
+        {
+            return Fill(a, element, above);
+        }
+
+        // Up to the nearest element already computed, then down again: a loop, so depth never reaches the call stack.
         var pending = new List<int> { element };
-        for (int p = Above(a, element); p >= 0 && !IsDone(p, out _); p = Above(a, p))
+        for (int p = above; p >= 0 && !IsDone(p, out _); p = Above(a, p))
         {
             pending.Add(p);
         }
 
-        Span<ulong> bits = stackalloc ulong[Words];
         for (int i = pending.Count - 1; i >= 0; i--)
         {
-            int node = pending[i];
-            bits.Clear();
-            int parent = Above(a, node);
-            if (parent >= 0)
-            {
-                Block from = BlockOf(parent);
-                from.Bits.AsSpan((parent & (BlockSize - 1)) * Words, Words).CopyTo(bits);
-                var into = new IntoBits(bits);
-                Visit(new Node(_doc, parent), ref into);
-            }
-
-            block = BlockOf(node);
-            bits.CopyTo(block.Bits.AsSpan((node & (BlockSize - 1)) * Words, Words));
-            Interlocked.Or(ref block.Done, 1L << (node & (BlockSize - 1)));
+            block = Fill(a, pending[i], Above(a, pending[i]));
         }
 
+        return block;
+    }
+
+    // Sets one element's bits from those of the element above, which has its own already.
+    private Block Fill(Arena a, int node, int parent)
+    {
+        Span<ulong> bits = stackalloc ulong[Words];
+        bits.Clear();
+        if (parent >= 0)
+        {
+            Block from = BlockOf(parent);
+            from.Bits.AsSpan((parent & (BlockSize - 1)) * Words, Words).CopyTo(bits);
+            var into = new IntoBits(bits);
+            Visit(new Node(_doc, parent), ref into);
+        }
+
+        Block block = BlockOf(node);
+        bits.CopyTo(block.Bits.AsSpan((node & (BlockSize - 1)) * Words, Words));
+        Interlocked.Or(ref block.Done, 1L << (node & (BlockSize - 1)));
         return block;
     }
 

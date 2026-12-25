@@ -27,6 +27,44 @@ public sealed partial class MutableDocument
     /// <summary>The document's compatibility mode (what <c>document.compatMode</c> reports): set by the parser from the doctype (or its absence), and by <c>DocumentInput.Open</c> to no-quirks. A document made from a parsed <see cref="Document"/> starts with that document's mode.</summary>
     public QuirksMode Mode => _mode;
 
+    // The parsers that hold handles to nodes of this document, told when one is adopted away. Weak: a dropped parser is not kept alive.
+    private List<WeakReference<TreeBuilder>>? _parsers;
+
+    internal void ParserAttach(TreeBuilder parser)
+    {
+        _parsers ??= [];
+        for (int i = _parsers.Count - 1; i >= 0; i--)
+        {
+            if (!_parsers[i].TryGetTarget(out TreeBuilder? held))
+            {
+                _parsers.RemoveAt(i);
+            }
+            else if (ReferenceEquals(held, parser))
+            {
+                return;
+            }
+        }
+
+        _parsers.Add(new WeakReference<TreeBuilder>(parser));
+    }
+
+    // Called while src still has the originals.
+    private void TellParsersOfAdoption(MutableDocument src, List<(int Old, int New)> pairs)
+    {
+        if (src._parsers is not { } parsers)
+        {
+            return;
+        }
+
+        foreach (WeakReference<TreeBuilder> held in parsers)
+        {
+            if (held.TryGetTarget(out TreeBuilder? parser) && parser.NodesAdopted(src, this, pairs))
+            {
+                ParserAttach(parser);
+            }
+        }
+    }
+
     internal NameTable ParserNames => _names;
 
     internal NodeKind ParserKind(int s) => (NodeKind)_kind[s];
@@ -184,6 +222,13 @@ public sealed partial class MutableDocument
     // DOM 4.2.3 "insert" for one node, as the parser does it (HTML 13.2.6.1 "insert an element at the adjusted insertion location").
     internal void ParserInsert(int parent, int node, int reference)
     {
+        // A script may have put the insertion location inside the node the parser is about to move there. Then it is not possible to insert
+        // it (HTML 13.2.6.1), and linking it would make it its own ancestor. Only a node that holds something can hold the location.
+        if (node == parent || ((_first[node] >= 0 || _aux[node] >= 0) && ContainsHostIncluding(node, parent)))
+        {
+            return;
+        }
+
         if (MoOn)
         {
             MoPrecheck();

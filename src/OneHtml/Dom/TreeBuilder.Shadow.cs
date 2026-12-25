@@ -61,7 +61,7 @@ internal sealed partial class TreeBuilder
         }
 
         // The live host may have a shadow root the parser's own arena doesn't know of (a script attached one earlier in this parse).
-        if (_doc is not null && _doc.ParserShadowBlocked(RealOf(host)))
+        if (_doc is not null && DocOf(host).ParserShadowBlocked(RealOf(host)))
         {
             return false;
         }

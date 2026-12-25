@@ -48,7 +48,11 @@ public readonly struct ParserResult
     /// <summary>Why the parser stopped.</summary>
     public ParserStatus Status { get; }
 
-    /// <summary>The script element, for <see cref="ParserStatus.ScriptReady"/>; the null node otherwise.</summary>
+    /// <summary>
+    /// The script element, for <see cref="ParserStatus.ScriptReady"/>; the null node otherwise. When a script moved it into another document
+    /// while the parser was still reading it, this is its handle there, and the HTML Standard does not run it: compare its
+    /// <see cref="MutableNode.Document"/> with <see cref="IncrementalParser.Document"/>.
+    /// </summary>
     public MutableNode Script { get; }
 
     /// <summary>The declared encoding, for <see cref="ParserStatus.EncodingChange"/>; <see langword="null"/> otherwise.</summary>

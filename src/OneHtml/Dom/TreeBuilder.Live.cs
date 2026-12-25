@@ -20,11 +20,20 @@ internal enum LiveStatus
 // attributes and the flags the algorithm needs), numbered as in a batch parse. The tree itself is the working
 // document's: a mirror element gets its working node when it is first linked into the tree, and every question about
 // parents and siblings is asked of the working tree, so what a script did to the tree is what the parser sees.
+//
+// A script may move a node the parser is still filling into another document. Adoption copies it there and frees the
+// original, and tells the parsers that know the node (NodesAdopted). The parser goes on into the copy (HTML 13.2.6
+// holds elements, not places), and makes what goes into it in that node's document (13.2.6.1, "create an element for a
+// token"). So every operation on a node is asked of DocOf(its mirror), which is the parser's own document nearly always.
 internal sealed partial class TreeBuilder
 {
     private readonly MutableDocument? _doc;
     private ulong[] _liveKeys = [];
     private readonly Dictionary<ulong, int>? _idOfKey;
+
+    // The mirrors whose node was adopted into another document: that document by mirror id, and the mirror by document and key.
+    private Dictionary<int, MutableDocument>? _awayDocs;
+    private Dictionary<(MutableDocument, ulong), int>? _awayIds;
     private int _scriptReady = -1;
 
     // The script element about to be made in the working document, and where its text starts in the page source.
@@ -81,28 +90,64 @@ internal sealed partial class TreeBuilder
         _names = doc.ParserNames;
         _a = new Arena(256, 128, limits.MaxNodes, limits.MaxTotalAttributes);
         _a.AddNode(NodeKind.Document, Html, -1);
-        SetKey(0, 0);
+        SetKey(0, doc, 0);
+        doc.ParserAttach(this);
         _mode = Mode.Initial;
     }
 
-    // The working node a mirror element is being linked into while it is made, or -1: it decides the element's custom element registry.
-    private int _registryParent = -1;
+    // The mirror of the node the node being made goes into, or -1: it decides the node's document and custom element registry.
+    private int _intendedParent = -1;
 
     private ReadOnlySpan<char> Txt => _text is not null ? _text : _tz.TextView;
 
-    private void SetKey(int id, int slot)
+    private MutableDocument DocOf(int id) => _awayDocs is { } away && away.TryGetValue(id, out MutableDocument? d) ? d : _doc!;
+
+    private void SetKey(int id, MutableDocument doc, int slot)
     {
         if (id >= _liveKeys.Length)
         {
             Array.Resize(ref _liveKeys, Math.Max(id + 1, _liveKeys.Length * 2));
         }
 
-        ulong key = _doc!.KeyOf(slot);
+        ulong key = doc.KeyOf(slot);
         _liveKeys[id] = key;
-        _idOfKey![key] = id;
+        if (ReferenceEquals(doc, _doc))
+        {
+            _idOfKey![key] = id;
+            _awayDocs?.Remove(id);
+        }
+        else
+        {
+            (_awayDocs ??= [])[id] = doc;
+            (_awayIds ??= [])[(doc, key)] = id;
+        }
     }
 
-    /// <summary>The working node of a mirror element, making it first if it was never linked.</summary>
+    /// <summary>
+    /// <paramref name="from"/> is about to free the nodes it gave to <paramref name="to"/>: the parser's handles follow them. True when the
+    /// parser knew one of them.
+    /// </summary>
+    internal bool NodesAdopted(MutableDocument from, MutableDocument to, List<(int Old, int New)> pairs)
+    {
+        bool known = false;
+        foreach ((int old, int made) in pairs)
+        {
+            ulong key = from.KeyOf(old);
+            int id = 0;
+            if (ReferenceEquals(from, _doc) ? _idOfKey!.Remove(key, out id) : _awayIds is not null && _awayIds.Remove((from, key), out id))
+            {
+                SetKey(id, to, made);
+                known = true;
+            }
+        }
+
+        return known;
+    }
+
+    // The parser's atom for a name, as an atom of another document of its.
+    private int AtomIn(MutableDocument doc, int atom) => ReferenceEquals(doc, _doc) || atom < 0 ? atom : doc.ParserNames.Intern(_names.NameOf(atom));
+
+    /// <summary>The slot, in <see cref="DocOf"/>, of the working node of a mirror element, making it first if it was never linked.</summary>
     private int RealOf(int id)
     {
         ulong k = id < _liveKeys.Length ? _liveKeys[id] : 0;
@@ -111,7 +156,7 @@ internal sealed partial class TreeBuilder
             return Realize(id);
         }
 
-        if (!_doc!.ParserAlive(k))
+        if (!DocOf(id).ParserAlive(k))
         {
             throw new DomException(DomExceptionKind.StaleNode, "A node the parser is still building into was released.");
         }
@@ -121,7 +166,8 @@ internal sealed partial class TreeBuilder
 
     private int Realize(int id)
     {
-        MutableDocument doc = _doc!;
+        int parent = _intendedParent;
+        MutableDocument doc = parent >= 0 ? DocOf(parent) : _doc!;
         int slot;
         switch ((NodeKind)_a.Kind[id])
         {
@@ -140,18 +186,18 @@ internal sealed partial class TreeBuilder
                         attrs.Add(new MutableAttr((AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), _names.NameOf(_a.AName[row]), new string(AttrValue(row))));
                     }
 
-                    slot = doc.ParserCreateForToken(_names.NameOf(_a.Name[id]), (ElementNamespace)_a.Ns[id], attrs, (_a.Flags[id] & F.IntegrationPoint) != 0, _registryParent);
-                    SetKey(id, slot);
+                    slot = doc.ParserCreateForToken(_names.NameOf(_a.Name[id]), (ElementNamespace)_a.Ns[id], attrs, (_a.Flags[id] & F.IntegrationPoint) != 0, parent >= 0 ? RealOf(parent) : -1);
+                    SetKey(id, doc, slot);
                 }
                 else
                 {
-                    slot = doc.ParserCreateElement((ElementNamespace)_a.Ns[id], _a.Name[id], (_a.Flags[id] & F.IntegrationPoint) != 0);
-                    SetKey(id, slot);
+                    slot = doc.ParserCreateElement((ElementNamespace)_a.Ns[id], AtomIn(doc, _a.Name[id]), (_a.Flags[id] & F.IntegrationPoint) != 0);
+                    SetKey(id, doc, slot);
                     int start = _a.AttrStart[id];
                     for (int i = 0; i < _a.AttrCount[id]; i++)
                     {
                         int row = start + i;
-                        doc.ParserAddAttribute(slot, (AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), _a.AName[row], AttrValue(row));
+                        doc.ParserAddAttribute(slot, (AttributeNamespace)((_a.AFlags[row] & AF.NsMask) >> AF.NsShift), AtomIn(doc, _a.AName[row]), AttrValue(row));
                     }
                 }
 
@@ -164,13 +210,13 @@ internal sealed partial class TreeBuilder
                 int content = _a.Aux[id];
                 if (content >= 0 && _a.Kind[content] == (byte)NodeKind.DocumentFragment)
                 {
-                    SetKey(content, doc.ParserAux(slot));
+                    SetKey(content, doc, doc.ParserAux(slot));
                 }
 
                 return slot;
             case NodeKind.DocumentType:
-                slot = doc.ParserCreateDoctype(_a.Name[id]);
-                SetKey(id, slot);
+                slot = doc.ParserCreateDoctype(AtomIn(doc, _a.Name[id]));
+                SetKey(id, doc, slot);
                 return slot;
             default:
                 throw new InvalidOperationException("The parser has no working node for a mirror node of kind " + (NodeKind)_a.Kind[id] + ".");
@@ -178,26 +224,32 @@ internal sealed partial class TreeBuilder
     }
 
     /// <summary>The mirror id of a working node, making a mirror for one the parser did not build (a script made it).</summary>
-    private int IdOfSlot(int slot)
+    private int IdOfSlot(MutableDocument doc, int slot)
     {
-        MutableDocument doc = _doc!;
         ulong key = doc.KeyOf(slot);
-        if (_idOfKey!.TryGetValue(key, out int known))
+        int known = 0;
+        if (ReferenceEquals(doc, _doc) ? _idOfKey!.TryGetValue(key, out known) : _awayIds is not null && _awayIds.TryGetValue((doc, key), out known))
         {
             return known;
         }
 
-        int id = _a.AddNode(doc.ParserKind(slot), doc.ParserNs(slot), doc.ParserKind(slot) is NodeKind.Element or NodeKind.ProcessingInstruction or NodeKind.DocumentType ? doc.ParserName(slot) : -1);
+        int id = _a.AddNode(doc.ParserKind(slot), doc.ParserNs(slot), doc.ParserKind(slot) is not (NodeKind.Element or NodeKind.ProcessingInstruction or NodeKind.DocumentType) ? -1
+            : ReferenceEquals(doc, _doc) ? doc.ParserName(slot) : _names.Intern(doc.ParserNames.NameOf(doc.ParserName(slot))));
         if (doc.ParserIsIntegration(slot))
         {
             _a.Flags[id] |= F.IntegrationPoint;
         }
 
-        SetKey(id, slot);
+        SetKey(id, doc, slot);
+        if (!ReferenceEquals(doc, _doc))
+        {
+            doc.ParserAttach(this);
+        }
+
         int aux = doc.ParserAux(slot);
         if (aux >= 0 && doc.ParserKind(slot) == NodeKind.Element)
         {
-            _a.Aux[id] = IdOfSlot(aux);
+            _a.Aux[id] = IdOfSlot(doc, aux);
         }
 
         return id;
@@ -215,8 +267,9 @@ internal sealed partial class TreeBuilder
             return -1;
         }
 
-        int p = _doc.ParserParent(RealOf(id));
-        return p < 0 ? -1 : IdOfSlot(p);
+        MutableDocument doc = DocOf(id);
+        int p = doc.ParserParent(RealOf(id));
+        return p < 0 ? -1 : IdOfSlot(doc, p);
     }
 
     private void LinkInsert(int parent, int before, int node)
@@ -233,19 +286,35 @@ internal sealed partial class TreeBuilder
         }
 
         FlushText();
-        int ps = RealOf(parent);
-        _registryParent = ps;
-        int ns;
+        MutableDocument doc = DocOf(parent);
+        RealizeFor(parent, node);
+        int ns = Adopted(doc, node);
+        doc.ParserInsert(RealOf(parent), ns, before < 0 || !ReferenceEquals(DocOf(before), doc) ? -1 : RealOf(before));
+    }
+
+    private void RealizeFor(int parent, int node)
+    {
+        _intendedParent = parent;
         try
         {
-            ns = RealOf(node);
+            _ = RealOf(node);
         }
         finally
         {
-            _registryParent = -1;
+            _intendedParent = -1;
+        }
+    }
+
+    // The node's slot in the document it is about to be inserted into; a node of another one is adopted first (DOM 4.2.3 "insert").
+    private int Adopted(MutableDocument doc, int node)
+    {
+        MutableDocument from = DocOf(node);
+        if (!ReferenceEquals(from, doc))
+        {
+            doc.AdoptNode(from.Make(RealOf(node)));
         }
 
-        _doc.ParserInsert(ps, ns, before < 0 ? -1 : RealOf(before));
+        return RealOf(node);
     }
 
     private void LinkDetach(int node)
@@ -258,7 +327,7 @@ internal sealed partial class TreeBuilder
 
         if (node < _liveKeys.Length && _liveKeys[node] != 0)
         {
-            _doc.ParserRemove(RealOf(node));
+            DocOf(node).ParserRemove(RealOf(node));
         }
     }
 
@@ -276,12 +345,12 @@ internal sealed partial class TreeBuilder
             FlushText();
         }
 
-        MutableDocument doc = _doc!;
+        MutableDocument doc = DocOf(parent);
         if (_textRunLength == 0)
         {
             _textRunParent = parent;
             _textRunBefore = before;
-            int prev = TextBefore(RealOf(parent), before);
+            int prev = TextBefore(doc, RealOf(parent), before);
             _textRunBase = prev >= 0 ? doc.ParserDataLength(prev) : 0;
         }
 
@@ -298,10 +367,9 @@ internal sealed partial class TreeBuilder
     }
 
     // The text node just before an insertion location, or -1.
-    private int TextBefore(int parentSlot, int before)
+    private int TextBefore(MutableDocument doc, int parentSlot, int before)
     {
-        MutableDocument doc = _doc!;
-        int prev = before < 0 ? doc.ParserLast(parentSlot) : doc.ParserPrev(RealOf(before));
+        int prev = before < 0 || !ReferenceEquals(DocOf(before), doc) ? doc.ParserLast(parentSlot) : doc.ParserPrev(RealOf(before));
         return prev >= 0 && doc.ParserKind(prev) == NodeKind.Text ? prev : -1;
     }
 
@@ -317,17 +385,17 @@ internal sealed partial class TreeBuilder
         }
 
         _textRunLength = 0;
-        MutableDocument doc = _doc!;
+        MutableDocument doc = DocOf(_textRunParent);
         int ps = RealOf(_textRunParent);
         ReadOnlySpan<char> data = _textRun.AsSpan(0, length);
-        int prev = TextBefore(ps, _textRunBefore);
+        int prev = TextBefore(doc, ps, _textRunBefore);
         if (prev >= 0)
         {
             doc.ParserAppendText(prev, data);
         }
         else
         {
-            doc.ParserInsert(ps, doc.ParserCreateData(NodeKind.Text, 0, data), _textRunBefore < 0 ? -1 : RealOf(_textRunBefore));
+            doc.ParserInsert(ps, doc.ParserCreateData(NodeKind.Text, 0, data), _textRunBefore < 0 || !ReferenceEquals(DocOf(_textRunBefore), doc) ? -1 : RealOf(_textRunBefore));
         }
 
         if (_textRun.Length > KeptTextCapacity)
@@ -338,28 +406,35 @@ internal sealed partial class TreeBuilder
 
     private void InsertDataLive(int parent, int before, NodeKind kind, int nameAtom, ReadOnlySpan<char> data)
     {
-        MutableDocument doc = _doc!;
+        MutableDocument doc = DocOf(parent);
         int ps = RealOf(parent);
-        int bs = before < 0 ? -1 : RealOf(before);
-        doc.ParserInsert(ps, doc.ParserCreateData(kind, nameAtom, data), bs);
+        int bs = before < 0 || !ReferenceEquals(DocOf(before), doc) ? -1 : RealOf(before);
+        doc.ParserInsert(ps, doc.ParserCreateData(kind, AtomIn(doc, nameAtom), data), bs);
     }
 
     // The adoption agency algorithm's "take all of the child nodes of furthest block and append them to the new element".
     private void MoveChildrenLive(int from, int to)
     {
-        MutableDocument doc = _doc!;
-        int fs = RealOf(from);
-        int ts = RealOf(to);
-        for (int c = doc.ParserFirst(fs); c >= 0; c = doc.ParserFirst(fs))
+        // The new element is made for the furthest block, so it belongs to that node's document.
+        RealizeFor(from, to);
+        MutableDocument source = DocOf(from);
+        MutableDocument target = DocOf(to);
+        for (int c = source.ParserFirst(RealOf(from)); c >= 0; c = source.ParserFirst(RealOf(from)))
         {
-            doc.ParserInsert(ts, c, -1);
+            int moved = ReferenceEquals(source, target) ? c : target.AdoptNode(source.Make(c)).Slot;
+            target.ParserInsert(RealOf(to), moved, -1);
+            if (target.ParserParent(moved) != RealOf(to))
+            {
+                break; // a script put the new element inside what would move into it
+            }
         }
     }
 
     private void AttachShadowLive(int host, int root, int bits, string? referenceTarget, string? adoptedSpecs)
     {
-        int slot = _doc!.ParserAttachShadow(RealOf(host), bits, referenceTarget, adoptedSpecs);
-        SetKey(root, slot);
+        MutableDocument doc = DocOf(host);
+        int slot = doc.ParserAttachShadow(RealOf(host), bits, referenceTarget, adoptedSpecs);
+        SetKey(root, doc, slot);
     }
 
     /// <summary>
@@ -415,7 +490,7 @@ internal sealed partial class TreeBuilder
             {
                 int id = _scriptReady;
                 _scriptReady = -1;
-                script = _doc!.Make(RealOf(id));
+                script = DocOf(id).Make(RealOf(id));
                 return LiveStatus.ScriptReady;
             }
         }

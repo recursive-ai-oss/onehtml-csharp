@@ -475,21 +475,27 @@ public static class VarSubstitution
         var names = new List<string>(specified.Keys);
         names.Sort(StringComparer.Ordinal);
         int n = names.Count;
-        var index = new Dictionary<string, int>(n, StringComparer.Ordinal);
-        for (int i = 0; i < n; i++)
+        // Made at the first reference: an element with tokens alone has none.
+        Dictionary<string, int>? index = null;
+        Dictionary<string, int> Index()
         {
-            index[names[i]] = i;
+            var made = new Dictionary<string, int>(n, StringComparer.Ordinal);
+            for (int i = 0; i < n; i++)
+            {
+                made[names[i]] = i;
+            }
+
+            return made;
         }
 
         // Edges: custom properties referenced by var() anywhere in the value, fallbacks included.
         // A var() inside an attr() fallback is read only when the fallback is used, so it orders the work but does not make a cycle on its own: a
         // fallback that is taken and leads back is found when it is substituted (CSS Values 5 section 8.7.1: unused fallbacks are not substituted).
-        var edges = new List<int>[n];
-        var hard = new List<int>[n];
+        var edges = new List<int>?[n];
+        var hard = new List<int>?[n];
+        bool anyHard = false;
         for (int i = 0; i < n; i++)
         {
-            edges[i] = [];
-            hard[i] = [];
             TokenRange r = TokenRange.Of(specified[names[i]]);
             // +1 where an attr() fallback starts and -1 where it ends; the sum up to a token says how many hold it.
             int[]? soft = null;
@@ -507,23 +513,26 @@ public static class VarSubstitution
                         soft[ft - r.From]--;
                     }
                 }
-                else if (r.IsFunction(k, "var") && TryReferenceName(r, k, out string? target, out _, out _) && index.TryGetValue(target!, out int t))
+                else if (r.IsFunction(k, "var") && TryReferenceName(r, k, out string? target, out _, out _) && (index ??= Index()).TryGetValue(target!, out int t))
                 {
-                    edges[i].Add(t);
+                    (edges[i] ??= []).Add(t);
                     if (inFallbacks == 0)
                     {
-                        hard[i].Add(t);
+                        (hard[i] ??= []).Add(t);
+                        anyHard = true;
                     }
                 }
             }
 
             if (attrsOf?.Invoke(names[i]) is { } scope && AttrFunction.ContainsAttr(specified[names[i]]))
             {
-                AddAttributeDependencies(specified[names[i]], scope, index, edges[i], hard[i], limits);
+                List<int> all = edges[i] ??= [], strong = hard[i] ??= [];
+                AddAttributeDependencies(specified[names[i]], scope, index ??= Index(), all, strong, limits);
+                anyHard |= strong.Count > 0;
             }
         }
 
-        bool[] inCycle = FindCycles(hard);
+        bool[]? inCycle = anyHard ? FindCycles(hard) : null;
 
         // Resolve in dependency order (post-order of an iterative DFS), skipping cyclic properties.
         var resolved = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -543,10 +552,10 @@ public static class VarSubstitution
             while (stack.Count > 0)
             {
                 (int node, int next) = stack.Pop();
-                if (next < edges[node].Count)
+                if (edges[node] is { } referred && next < referred.Count)
                 {
                     stack.Push((node, next + 1));
-                    int t = edges[node][next];
+                    int t = referred[next];
                     if (state[t] == 0)
                     {
                         state[t] = 1;
@@ -557,7 +566,7 @@ public static class VarSubstitution
                 }
 
                 state[node] = 2;
-                if (inCycle[node] || total > limits.MaxTotalLength)
+                if ((inCycle is not null && inCycle[node]) || total > limits.MaxTotalLength)
                 {
                     continue;
                 }
@@ -616,8 +625,11 @@ public static class VarSubstitution
             return new SubstitutionResult(SubstitutionStatus.Ok, raw, null);
         }
 
-        var sb = new Emitter(limits);
-        var frames = new Stack<Frame>();
+        // Taken from the thread while it is used, so that an attr() substituted inside this one has its own.
+        Emitter sb = t_emitter ?? new Emitter();
+        t_emitter = null;
+        sb.Start(limits);
+        Stack<Frame> frames = sb.Frames;
         frames.Push(new Frame(top, top.From, top.To, top.IsEmpty ? 0 : top.Tree.Tokens[top.From].Start));
         List<string>? used = attrs?.Used;
         HashSet<int>? legacyUrlAttrs = null;
@@ -722,6 +734,7 @@ public static class VarSubstitution
                 frames.Push(new Frame(r, after, f.End, afterText));
                 int fbText = fbFrom < fbTo ? r.Tree.Tokens[fbFrom].Start : afterText;
                 frames.Push(new Frame(r, fbFrom, fbTo, fbText));
+                sb.Deepen();
                 pushed = true;
                 break;
             }
@@ -759,7 +772,13 @@ public static class VarSubstitution
         }
 
         string trimmedResult = result.Trim(' ', '\t', '\n', '\r', '\f');
-        return new SubstitutionResult(SubstitutionStatus.Ok, trimmedResult, tree, null, sb.HasTaint ? sb.TaintedRanges(LeadingWhitespace(result), trimmedResult.Length) : null, used is { Count: > 0 } ? used : null);
+        (int Start, int End)[]? ranges = sb.HasTaint ? sb.TaintedRanges(LeadingWhitespace(result), trimmedResult.Length) : null;
+        if (sb.Small)
+        {
+            t_emitter = sb;
+        }
+
+        return new SubstitutionResult(SubstitutionStatus.Ok, trimmedResult, tree, null, ranges, used is { Count: > 0 } ? used : null);
 
         static SubstitutionResult Fail(SubstitutionStatus s) => new(s, string.Empty, null);
     }
@@ -922,10 +941,34 @@ public static class VarSubstitution
 
     private readonly record struct Frame(TokenRange Range, int Pos, int End, int CopyFrom);
 
+    [ThreadStatic]
+    private static Emitter? t_emitter;
+
     // Collects the output, enforcing the length limit before each append.
-    private sealed class Emitter(VarLimits limits)
+    private sealed class Emitter
     {
         private readonly StringBuilder _sb = new();
+        private VarLimits limits = VarLimits.Default;
+
+        /// <summary>The parts of the value still to be read.</summary>
+        public readonly Stack<Frame> Frames = new();
+
+        /// <summary>Whether it is worth keeping: one that has held a very long value is let go.</summary>
+        public bool Small => _sb.Capacity <= 8192 && _deepest <= 64;
+
+        private int _deepest;
+
+        public void Start(VarLimits now)
+        {
+            limits = now;
+            _sb.Clear();
+            _tainted = null;
+            _afterSubstitution = false;
+            _deepest = 0;
+            Frames.Clear();
+        }
+
+        public void Deepen() => _deepest = Math.Max(_deepest, Frames.Count);
         private List<(int Start, int End)>? _tainted;
 
         public bool HasTaint => _tainted is not null;
@@ -1084,7 +1127,7 @@ public static class VarSubstitution
     }
 
     // Iterative Tarjan strongly connected components; a node is cyclic when its component has more than one node or it refers to itself.
-    private static bool[] FindCycles(List<int>[] edges)
+    private static bool[] FindCycles(List<int>?[] edges)
     {
         int n = edges.Length;
         bool[] cyclic = new bool[n];
@@ -1112,10 +1155,10 @@ public static class VarSubstitution
                     onStack[v] = true;
                 }
 
-                if (e < edges[v].Count)
+                if (edges[v] is { } referred && e < referred.Count)
                 {
                     work.Push((v, e + 1));
-                    int w = edges[v][e];
+                    int w = referred[e];
                     if (w == v)
                     {
                         cyclic[v] = true;
@@ -1135,23 +1178,19 @@ public static class VarSubstitution
 
                 if (low[v] == num[v])
                 {
-                    int size = 0;
-                    var members = new List<int>();
-                    int w;
-                    do
+                    // A component of one is no cycle (a property that names itself is marked above).
+                    int w = tarjan.Pop();
+                    onStack[w] = false;
+                    if (w != v)
                     {
-                        w = tarjan.Pop();
-                        onStack[w] = false;
-                        members.Add(w);
-                        size++;
-                    }
-                    while (w != v);
-                    if (size > 1)
-                    {
-                        foreach (int m in members)
+                        cyclic[v] = true;
+                        do
                         {
-                            cyclic[m] = true;
+                            cyclic[w] = true;
+                            w = tarjan.Pop();
+                            onStack[w] = false;
                         }
+                        while (w != v);
                     }
                 }
 

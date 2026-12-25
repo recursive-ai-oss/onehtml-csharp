@@ -16,4 +16,8 @@ internal static class RestyleWork
     // Of those, the ones cascaded rather than given their old declared values below the new parent.
     [ThreadStatic]
     public static int FromNothing;
+
+    // Pseudo-element questions that had to match selectors, on the thread that asks.
+    [ThreadStatic]
+    public static int PseudoMatched;
 }

@@ -88,7 +88,7 @@ internal sealed class IndexEdit(HashSet<StyleRule> leaving, RuleDatabase databas
 internal sealed record ContainerReaders(RuleIndex? Elements, RuleIndex? Boxes, bool ScopedElements, bool ScopedBoxes);
 
 /// <summary>Rules bucketed by the id, class or type of their rightmost compound (the usual right-to-left cascade index).</summary>
-internal sealed class RuleIndex
+internal sealed partial class RuleIndex
 {
     private readonly Dictionary<string, List<RuleSel>> _byId;
     private readonly Dictionary<string, List<RuleSel>> _byClass;
@@ -1265,7 +1265,7 @@ internal sealed class RuleGatherer
         public int Layer;
 
         /// <summary>The enclosing style rule's selector (canonical text) while inside a style rule, else null.</summary>
-        public string? ParentText;
+        public string? ParentText => ParentList?.ToString();
         public SelectorList? ParentList;
         public CssNode ParentRule;
         public List<CssNode>? Run;
@@ -1284,7 +1284,6 @@ internal sealed class RuleGatherer
             Children = default;
             Sheet = null!;
             Layer = 0;
-            ParentText = null;
             ParentList = null;
             ParentRule = default;
             Run = null;
@@ -2320,7 +2319,7 @@ internal sealed class RuleGatherer
             switch (n.Kind)
             {
                 case CssNodeKind.Declaration:
-                    if (f.ParentText is not null)
+                    if (f.ParentList is not null)
                     {
                         (f.Run ??= _spareRuns.Count > 0 ? _spareRuns.Pop() : []).Add(n);
                     }
@@ -2353,7 +2352,7 @@ internal sealed class RuleGatherer
             List<CssNode>? earlier = EarlierFor(f.Sheet.Sheet)?.SameDeclarations(f.ParentRule, run);
             if (counted)
             {
-                AddRule(f.Sheet, f.ParentRule, f.ParentList, f.ParentText!, f.Layer, earlier ?? run, f.Container);
+                AddRule(f.Sheet, f.ParentRule, f.ParentList, f.Layer, earlier ?? run, f.Container);
             }
 
             if (earlier is not null || !counted)
@@ -2366,7 +2365,7 @@ internal sealed class RuleGatherer
         f.Run = null;
     }
 
-    private void AddRule(SheetCtx sc, CssNode ruleNode, SelectorList list, string text, int layer, List<CssNode> decls, ContainerCondition? container)
+    private void AddRule(SheetCtx sc, CssNode ruleNode, SelectorList list, int layer, List<CssNode> decls, ContainerCondition? container)
     {
         if (_db.Rules.Count >= _opts.MaxRules)
         {
@@ -2391,7 +2390,6 @@ internal sealed class RuleGatherer
             RuleNode = ruleNode,
             DeclNodes = decls,
             Selectors = list,
-            SelectorText = text,
             Layer = layer,
             Slot = _segment?.Slot ?? -1,
             Order = _segment is null ? _order++ : _order++ - _segmentOrder,
@@ -2410,7 +2408,7 @@ internal sealed class RuleGatherer
 
     private bool StyleRuleNode(Stack<Frame> frames, Frame f, CssNode n)
     {
-        if (f.ParentText is { } parent && !ChargeNested(f.Sheet, n, parent))
+        if (f.ParentList is not null && f.ParentText is { } parent && !ChargeNested(f.Sheet, n, parent))
         {
             return false;
         }
@@ -2433,7 +2431,6 @@ internal sealed class RuleGatherer
             return false;
         }
 
-        string text = parsed.Text!;
         if (!HasDeclaration(n))
         {
             _segment?.Unlisted.Add((n, parsed));
@@ -2445,7 +2442,6 @@ internal sealed class RuleGatherer
         body.Children = n.Children.GetEnumerator();
         body.Sheet = f.Sheet;
         body.Layer = f.Layer;
-        body.ParentText = text;
         body.ParentList = list;
         body.ParentRule = n;
         body.Container = f.Container;
@@ -2512,7 +2508,7 @@ internal sealed class RuleGatherer
         ComponentValueList prelude = n.Prelude.Trimmed();
         try
         {
-            if (f.ParentText is null && prelude.Raw.IndexOf('&') < 0)
+            if (f.ParentList is null && prelude.Raw.IndexOf('&') < 0)
             {
                 return Parsed(SelectorList.Parse(prelude, f.Sheet.Selectors));
             }
@@ -2523,24 +2519,24 @@ internal sealed class RuleGatherer
             {
                 if (item.AsSpan().Trim().IsEmpty)
                 {
-                    return new ParsedPrelude(null, null, "A nested rule has an empty selector, so the rule is dropped.");
+                    return new ParsedPrelude(null, "A nested rule has an empty selector, so the rule is dropped.");
                 }
             }
 
             string? text = NestSelectors(prelude, f.ParentText);
             if (text is null)
             {
-                return new ParsedPrelude(null, null, "A nested selector is too long.");
+                return new ParsedPrelude(null, "A nested selector is too long.");
             }
 
             return Parsed(SelectorList.Parse(text, f.Sheet.Selectors));
         }
         catch (SelectorSyntaxException)
         {
-            return new ParsedPrelude(null, null, "The rule's selector \"" + Truncate(prelude.Raw.ToString()) + "\" is invalid, so the rule is dropped.");
+            return new ParsedPrelude(null, "The rule's selector \"" + Truncate(prelude.Raw.ToString()) + "\" is invalid, so the rule is dropped.");
         }
 
-        static ParsedPrelude Parsed(SelectorList list) => new(list, list.ToString(), null);
+        static ParsedPrelude Parsed(SelectorList list) => new(list, null);
     }
 
     private static string Truncate(string s) => s.Length <= 80 ? s : s[..80] + "...";
@@ -2735,7 +2731,7 @@ internal sealed class RuleGatherer
                 break;
             case AtRuleKind.Keyframes:
                 f.SawNonImport |= n.HasBlock;
-                if (f.ParentText is null && n.HasBlock)
+                if (f.ParentList is null && n.HasBlock)
                 {
                     AddKeyframes(f, n);
                 }
@@ -2770,7 +2766,7 @@ internal sealed class RuleGatherer
     // the syntax is `*`). Of several rules for one name the last wins. A rule inside another rule is not a top-level rule and is ignored.
     private void AddPropertyRule(Frame f, CssNode n)
     {
-        if (f.ParentText is not null || !n.HasBlock)
+        if (f.ParentList is not null || !n.HasBlock)
         {
             return;
         }
@@ -2825,7 +2821,7 @@ internal sealed class RuleGatherer
     // rule; one with an invalid name is ignored; one whose descriptors do not give a counter style is valid but does not take part.
     private void AddCounterStyle(Frame f, CssNode n)
     {
-        if (f.ParentText is not null || !n.HasBlock || _db.CounterStyleEntries.Count >= _opts.MaxRules)
+        if (f.ParentList is not null || !n.HasBlock || _db.CounterStyleEntries.Count >= _opts.MaxRules)
         {
             NotReusable(_db.CounterStyleEntries.Count >= _opts.MaxRules);
             return;
@@ -2903,7 +2899,6 @@ internal sealed class RuleGatherer
         group.Children = n.Children.GetEnumerator();
         group.Sheet = f.Sheet;
         group.Layer = layer;
-        group.ParentText = f.ParentText;
         group.ParentList = f.ParentList;
         group.ParentRule = f.ParentRule;
         group.Container = container ?? f.Container;
@@ -2957,7 +2952,7 @@ internal sealed class RuleGatherer
         if (lr.IsStatement)
         {
             // A layer statement is not a valid nested rule (CSS Nesting 1 §3.2: only rules that contain style rules nest).
-            if (names.Count == 0 || f.ParentText is not null)
+            if (names.Count == 0 || f.ParentList is not null)
             {
                 return;
             }

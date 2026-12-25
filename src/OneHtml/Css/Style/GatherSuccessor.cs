@@ -55,7 +55,11 @@ internal sealed class EarlierPreludes
                     }
 
                     preludes.TryAdd(node.Prelude.Trimmed().Raw.ToString(), parsed);
-                    inner = parsed.Text ?? parent;
+                    // Only a rule with rules inside needs its text: what they are filed under.
+                    if (parsed.List is { } list && HasRules(node))
+                    {
+                        inner = list.ToString();
+                    }
                 }
 
                 work.Push((node.Children.GetEnumerator(), inner));
@@ -67,6 +71,19 @@ internal sealed class EarlierPreludes
         {
             _byParent.Clear();
         }
+    }
+
+    private static bool HasRules(CssNode rule)
+    {
+        foreach (CssNode child in rule.Children)
+        {
+            if (child.Kind != CssNodeKind.Declaration)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public bool TryGet(Stylesheet sheet, string? parent, CssNode rule, out ParsedPrelude parsed)

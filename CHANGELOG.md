@@ -120,6 +120,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   lost before).
 - `MutableDocument.Release` drops at once what the document kept for the released nodes: event listeners and handlers, activation
   behaviors, adopted style sheets and own sheets (of earlier versions too). `HasListeners` no longer counts listeners of released nodes.
+- Computing custom properties and substituting `var()` make less garbage.
+- Parsing a large style sheet makes much less garbage: tokens and nodes are built in rented arrays and copied out once, and well-formed
+  UTF-8 is decoded without a copy of its bytes.
+- A style sheet's selectors are no longer written out as text while its rules are filed: the text is made when something asks for it, which
+  takes time and garbage off the first cascade of a page with much CSS.
+- `HasGeneratedContent` matches no selector for an element that no `::before` or `::after` rule declaring `content` can reach, so rules such as
+  `*, ::before, ::after { box-sizing: border-box }` no longer cost it anything per element.
 
 ### Fixed
 

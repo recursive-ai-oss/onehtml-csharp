@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Threading;
 
@@ -25,6 +26,12 @@ internal sealed class CssTreeBuilder
     private int _overflowAt = -1; // the first opener past the limit; its block is kept as opaque tokens
     private readonly CancellationToken _cancel;
     private Token[] _t = [];
+
+    // A large text's tokens and items are built in rented arrays and copied out at their exact size, so that a page's sheets
+    // leave no half-used or outgrown arrays behind.
+    private const int PooledLength = 8 * 1024;
+    private const int MostPooled = 1 << 20;
+    private bool _pooled;
     private int _n; // tokens produced from the text itself (excludes re-tokenized unicode-range values)
     private int _total; // _n plus re-tokenized tokens
     private int[] _match = [];
@@ -67,7 +74,13 @@ internal sealed class CssTreeBuilder
 
     private CssTree Run(CssEntry entry)
     {
-        var tk = new CssTokenizer(_text, 0, _text.Length, _options.MaxTokens, false, true, null, 0, _cancel);
+        // About one token per three characters.
+        int estimate = Math.Min(_options.MaxTokens, (_text.Length / 3) + 16);
+        _pooled = _text.Length >= PooledLength && estimate <= MostPooled;
+        var tk = new CssTokenizer(_text, 0, _text.Length, _options.MaxTokens, false, true, _pooled ? ArrayPool<Token>.Shared.Rent(estimate) : null, 0, _cancel)
+        {
+            Pooled = _pooled,
+        };
         tk.Run();
         _t = tk.Tokens;
         _n = _total = tk.Count;
@@ -75,7 +88,7 @@ internal sealed class CssTreeBuilder
         _commentInts = tk.CommentCount;
         _match = new int[_n];
         ComputeMatch(0, _n);
-        _items = new Item[(_n / 6) + 16];
+        _items = _pooled ? ArrayPool<Item>.Shared.Rent((_n / 6) + 16) : new Item[(_n / 6) + 16];
 
         _items[0] = new Item { Kind = CssNodeKind.Root, Parent = -1, FirstChild = -1, NextSibling = -1, Start = 0, End = _text.Length, Name = -1, Colon = -1, Open = -1, Close = -1, Semi = -1 };
         _itemCount = 1;
@@ -112,15 +125,27 @@ internal sealed class CssTreeBuilder
                 break;
         }
 
-        // The arrays grew from an estimate or by doubling, and the tree lives as long as its style sheet: give back the unused part.
-        if (_t.Length - _total > Math.Max(16, _total >> 3))
+        // The tree lives as long as its style sheet: give back the unused part, and what was rented.
+        if (_pooled)
         {
-            _t = _t.AsSpan(0, _total).ToArray();
+            Token[] tokens = _t.AsSpan(0, _total).ToArray();
+            ArrayPool<Token>.Shared.Return(_t);
+            _t = tokens;
+            Item[] items = _items.AsSpan(0, _itemCount).ToArray();
+            ArrayPool<Item>.Shared.Return(_items);
+            _items = items;
         }
-
-        if (_items.Length - _itemCount > Math.Max(4, _itemCount >> 3))
+        else
         {
-            _items = _items.AsSpan(0, _itemCount).ToArray();
+            if (_t.Length - _total > Math.Max(16, _total >> 3))
+            {
+                _t = _t.AsSpan(0, _total).ToArray();
+            }
+
+            if (_items.Length - _itemCount > Math.Max(4, _itemCount >> 3))
+            {
+                _items = _items.AsSpan(0, _itemCount).ToArray();
+            }
         }
 
         return new CssTree(_text, _t, _n, _match, _comments, _commentInts, _items, _itemCount, error, valuesFrom, valuesTo, groups)
@@ -235,7 +260,17 @@ internal sealed class CssTreeBuilder
     {
         if (_itemCount == _items.Length)
         {
-            Array.Resize(ref _items, _items.Length * 2);
+            if (_pooled)
+            {
+                Item[] larger = ArrayPool<Item>.Shared.Rent(_items.Length * 2);
+                _items.AsSpan(0, _itemCount).CopyTo(larger);
+                ArrayPool<Item>.Shared.Return(_items);
+                _items = larger;
+            }
+            else
+            {
+                Array.Resize(ref _items, _items.Length * 2);
+            }
         }
 
         int idx = _itemCount++;
@@ -722,7 +757,7 @@ internal sealed class CssTreeBuilder
     {
         int from = _t[item.V0].Start;
         int to = _t[item.V1 - 1].End;
-        var tk = new CssTokenizer(_text, from, to, _options.MaxTokens, true, false, _t, _total, _cancel);
+        var tk = new CssTokenizer(_text, from, to, _options.MaxTokens, true, false, _t, _total, _cancel) { Pooled = _pooled };
         tk.Run();
         _t = tk.Tokens;
         int first = _total;

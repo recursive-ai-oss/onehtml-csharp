@@ -1041,7 +1041,7 @@ public sealed class LiveDocumentStyles
             return false;
         }
 
-        if (_boxlessUnderState.TryGetValue(key, out int version) && version == _stateVersion)
+        if ((_boxlessUnderState.TryGetValue(key, out int version) && version == _stateVersion) || !_engine.MayHaveBox(element, kind, _cur))
         {
             return false;
         }

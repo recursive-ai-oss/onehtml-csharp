@@ -624,7 +624,8 @@ internal static class SelectorParser
                         return null;
                     }
 
-                    s = new Simple { Kind = SimpleKind.Id, Name = t.Value, LowerName = AsciiLower(t.Value), Specificity = new Specificity(1, 0, 0) };
+                    string id = t.Value;
+                    s = new Simple { Kind = SimpleKind.Id, Name = id, LowerName = AsciiLower(id), Specificity = new Specificity(1, 0, 0) };
                     pos++;
                 }
                 else if (IsDelim(c, '.'))
@@ -634,7 +635,8 @@ internal static class SelectorParser
                         return null;
                     }
 
-                    s = new Simple { Kind = SimpleKind.Class, Name = v[pos + 1].Token.Value, LowerName = AsciiLower(v[pos + 1].Token.Value), Specificity = new Specificity(0, 1, 0) };
+                    string name = v[pos + 1].Token.Value;
+                    s = new Simple { Kind = SimpleKind.Class, Name = name, LowerName = AsciiLower(name), Specificity = new Specificity(0, 1, 0) };
                     pos += 2;
                 }
                 else if (t.Kind == CssTokenKind.Colon)
@@ -2059,13 +2061,21 @@ internal static class SelectorParser
 
     private static ComponentValue[] ToArray(ComponentValueList list)
     {
-        var l = new List<ComponentValue>();
-        foreach (ComponentValue cv in list)
+        // Counted first: every rule's prelude comes through here.
+        int n = 0;
+        foreach (ComponentValue _ in list)
         {
-            l.Add(cv);
+            n++;
         }
 
-        return [.. l];
+        var values = new ComponentValue[n];
+        n = 0;
+        foreach (ComponentValue cv in list)
+        {
+            values[n++] = cv;
+        }
+
+        return values;
     }
 
     private static bool IsComma(ComponentValue c) => c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.Comma;

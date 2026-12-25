@@ -1484,6 +1484,7 @@ internal sealed partial class StyleEngine
         s.MixedRanks = false;
         s.ElCtx = ContextOf(el);
 
+        RestyleWork.PseudoMatched++;
         using (var lease = new MatchLease(options))
         {
             SelectorMatcher.FilterMatchingPseudo(el, s.Buckets, lease.Options, s.Matched, PseudoNames.ScrollButtonKindOf(pseudo), s.Meter);
@@ -3031,19 +3032,22 @@ internal sealed partial class StyleEngine
         usedContext = null;
         CustomProps inherited = parent?.Custom ?? CustomProps.Empty;
         CustomValues cur = inherited.Values;
-        var edits = new Dictionary<string, string?>(StringComparer.Ordinal);
+        Dictionary<string, string?>? edits = null;
         bool edited = false;
 
         void Set(string name, string? value)
         {
-            edits[name] = value;
+            (edits ??= new(StringComparer.Ordinal))[name] = value;
             edited = true;
         }
 
         void Commit()
         {
-            cur = cur.With(edits);
-            edits.Clear();
+            if (edits is { Count: > 0 })
+            {
+                cur = cur.With(edits);
+                edits.Clear();
+            }
         }
 
         foreach (RegisteredProperty rp in parent is null ? registry.All : registry.NonInheriting)
@@ -3064,18 +3068,17 @@ internal sealed partial class StyleEngine
 
         var specified = new Dictionary<string, ComponentValueList>(names.Length, StringComparer.Ordinal);
         var winners = new Dictionary<string, StyleValue>(StringComparer.Ordinal);
-        var initialNames = new List<string>();
-        var inheritNames = new List<string>();
+        List<string>? initialNames = null, inheritNames = null;
         for (int i = 0; i < names.Length; i++)
         {
             StyleValue v = values[i];
             switch (v.Keyword)
             {
                 case CssWideKeyword.Initial:
-                    initialNames.Add(names[i]);
+                    (initialNames ??= []).Add(names[i]);
                     break;
                 case CssWideKeyword.Inherit:
-                    inheritNames.Add(names[i]);
+                    (inheritNames ??= []).Add(names[i]);
                     break;
                 case CssWideKeyword.None:
                     specified[names[i]] = v.Tokens;
@@ -3084,12 +3087,12 @@ internal sealed partial class StyleEngine
             }
         }
 
-        foreach (string name in initialNames)
+        foreach (string name in initialNames ?? [])
         {
             Set(name, registry.TryGet(name, out RegisteredProperty? rp) ? registry.InitialOf(rp!) : null);
         }
 
-        foreach (string name in inheritNames)
+        foreach (string name in inheritNames ?? [])
         {
             // Only a property that does not inherit differs: the others already hold the parent's value.
             if (registry.TryGet(name, out RegisteredProperty? rp) && !rp!.Inherits)

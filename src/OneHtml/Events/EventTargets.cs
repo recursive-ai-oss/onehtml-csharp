@@ -385,6 +385,18 @@ internal sealed class EventState
         {
             (to._activation ??= [])[newKey] = behavior;
         }
+
+        // A running dispatch keeps the old entry until the release that follows an adoption is carried out.
+        if (_dispatching == 0)
+        {
+            if (item is not null)
+            {
+                _items[s] = null;
+                _keys[s] = 0;
+            }
+
+            _activation?.Remove(key);
+        }
     }
 
     public void SetActivation(MutableNode node, ActivationBehavior? behavior)

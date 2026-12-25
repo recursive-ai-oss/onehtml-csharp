@@ -54,6 +54,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- After the style sheets changed, a later change that computes an element again no longer reports it, and everything below
+  it, as restyled when no value differs: a change of an attribute of `html` could list the whole page.
 - Gathering style sheets no longer reads through the text of every linked sheet the host supplies, which was about half the
   time of a gather that changed nothing on a page with megabytes of CSS.
 - A sheet that comes between two runs of the same linked sheets, as when a page swaps its `head`, no longer makes the whole

@@ -361,6 +361,9 @@ internal sealed partial class StyleEngine
     private readonly DeclarationValidator? _validator;
     // Shared with the engines this one follows or is followed by, so ids stay unique among styles kept across a change of rules.
     private readonly StrongBox<int> _styleCounter;
+
+    // The styles numbered up to here were made by engines before this one, from their rules.
+    private readonly int _stylesBefore;
     private readonly RollbackCache _rollbacks;
 
     // The presentational-hint rule and the style-attribute rule of each element. A document never changes, so each is found once
@@ -383,6 +386,7 @@ internal sealed partial class StyleEngine
     public StyleEngine(Document doc, StyleContext context, RuleDatabase db, StyleSourceOptions options, StyleEngine? earlier = null)
     {
         _styleCounter = earlier?._styleCounter ?? new StrongBox<int>();
+        _stylesBefore = _styleCounter.Value;
         _rollbacks = earlier?._rollbacks ?? new RollbackCache();
         Doc = doc;
         Context = context;
@@ -615,6 +619,9 @@ internal sealed partial class StyleEngine
     public int StyleCount => _styles.Published;
 
     public int NextStyleId() => Interlocked.Increment(ref _styleCounter.Value);
+
+    /// <summary>False for a style kept from before the sheets last changed.</summary>
+    public bool Made(ComputedStyle style) => style.Id > _stylesBefore;
 
     private CascadeScratch GetScratch()
     {

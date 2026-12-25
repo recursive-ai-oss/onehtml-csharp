@@ -271,6 +271,24 @@ public class GatherWorkTests
         page.Step();
     }
 
+    // A style kept from before a change of the sheets was made from the earlier rules' declarations. Making it again from the
+    // present ones, with the same values, is no change.
+    [Theory]
+    [InlineData(":root { --gap: 1px; color: black }")]
+    [InlineData("html { margin-top: 1px }")]
+    public void An_element_computed_again_after_its_sheet_was_read_again_keeps_its_style(string rule)
+    {
+        var page = new Page($"<style id=s>{rule}</style>{Body}");
+        page.Style("s").OwnSheet = ElementSheet.FromText(rule + " .nothing { color: red }");
+        page.Step();
+
+        page.Document.DocumentElement.SetAttribute("aria-busy", "true");
+        DocumentCommit commit = page.Document.Commit();
+        RestyleResult result = page.Styles.Restyle(commit);
+
+        Assert.Empty(result.RestyledElements);
+    }
+
     [Fact]
     public void Rules_that_change_again_and_again_keep_costing_one_rule_and_nothing_piles_up()
     {

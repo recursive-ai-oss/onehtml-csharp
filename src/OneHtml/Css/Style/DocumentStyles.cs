@@ -3600,8 +3600,9 @@ public sealed partial class DocumentStyles
             // Typed values (em, %, currentcolor, bolder) resolve through the parent chain, so equal value text is only
             // enough when the old style still hangs below the same parent object.
             // An engine built by an earlier gather has not published the styles kept from before it, so it builds again what is already there: with
-            // the same inputs and values that is no change either.
-            bool same = ReferenceEquals(fresh, old) || (ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && (compareByValue || fresh.IsBuiltAs(old)) && fresh.FastValueEquals(old));
+            // the same inputs and values that is no change either. Its inputs are other objects where their sheet was read again, so values are
+            // compared then, as during the gather.
+            bool same = ReferenceEquals(fresh, old) || (ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && (compareByValue || !_engine.Made(old) || fresh.IsBuiltAs(old)) && fresh.FastValueEquals(old));
             if (same)
             {
                 continue;

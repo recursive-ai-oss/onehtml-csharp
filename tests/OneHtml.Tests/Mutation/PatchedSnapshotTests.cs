@@ -8,7 +8,7 @@ using Xunit;
 namespace RecursiveAI.OneHtml.Tests.Mutation;
 
 /// <summary>
-/// A commit that changed only character data and attribute values makes its snapshot from the earlier one. The result must equal a snapshot
+/// A commit that changed only character data and attributes makes its snapshot from the earlier one. The result must equal a snapshot
 /// built whole from the working tree, column by column, after any mix of edits.
 /// </summary>
 public class PatchedSnapshotTests
@@ -143,6 +143,162 @@ public class PatchedSnapshotTests
         Assert.True(patched > 200, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
         Assert.True(spliced > 30, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
         Assert.True(whole > 20, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
+    }
+
+    [Fact]
+    public void A_commit_that_only_adds_or_removes_attributes_builds_no_new_document()
+    {
+        var def = new CustomElementTests.Def("x-a");
+        foreach (bool custom in new[] { false, true })
+        {
+            MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul id=l><li class=a>one<li>two</ul><x-a></x-a>");
+            if (custom)
+            {
+                doc.CustomElements.Define(def);
+            }
+
+            // The parsed document is version 0, which nothing is patched from: the first commit builds the snapshot to start with.
+            doc.GetElementById("l").SetAttribute("data-start", "0");
+            _ = doc.Commit().Snapshot;
+            MutableNode li = doc.GetElementById("l").LastChild;
+            int built = doc.SnapshotsBuilt, patched = doc.SnapshotsPatched;
+            Check(doc, () => li.SetAttribute("data-x", "1"));
+            Check(doc, () => li.ToggleClass("sel"));
+            Check(doc, () => doc.GetElementById("l").RemoveAttribute("data-absent"), empty: true);
+            Check(doc, () => li.RemoveAttribute("data-x"));
+            Check(doc, () => li.SetAttribute("style", "color: red"));
+            Assert.Equal(built, doc.SnapshotsBuilt);
+            Assert.Equal(patched + 4, doc.SnapshotsPatched);
+        }
+
+        static void Check(MutableDocument doc, Action edit, bool empty = false)
+        {
+            edit();
+            DocumentCommit commit = doc.Commit();
+            Assert.Equal(empty, commit.IsEmpty);
+            if (!empty)
+            {
+                WorkingSnapshot got = commit.Snapshot;
+                AssertEqual(doc.BuildWholeSnapshot(), got);
+            }
+        }
+    }
+
+    [Fact]
+    public void Random_attribute_and_custom_element_edits_give_snapshots_equal_to_whole_builds()
+    {
+        int patched = 0, whole = 0;
+        string[] names = ["id", "class", "style", "title", "data-a", "data-b", "is", "slot"];
+        for (int seed = 0; seed < 40; seed++)
+        {
+            var r = new Random(seed);
+            MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul id=l><li class=a>one<x-a id=a1>x</x-a><li><x-b></x-b></ul>"
+                + "<template><p class=t>in</p></template><svg><a xlink:href=#x xml:lang=en><g></g></a></svg><p></p><button is=x-btn>b</button>");
+            var internals = new List<ElementInternals>();
+            var def = new CustomElementTests.Def("x-a");
+            def.OnConstruct = e => internals.Add(doc.CustomElements.AttachInternals(e));
+            if (seed % 2 == 0)
+            {
+                doc.CustomElements.Define(def);
+                doc.Commit();
+            }
+
+            WorkingSnapshot prev = doc.Snapshot();
+            int p0 = doc.SnapshotsPatched, b0 = doc.SnapshotsBuilt;
+            for (int step = 0; step < 60; step++)
+            {
+                var elements = new List<MutableNode>();
+                Collect(doc.Root, elements);
+                for (int e = 1 + r.Next(3); e > 0; e--)
+                {
+                    MutableNode at = elements[r.Next(elements.Count)];
+                    string name = names[r.Next(names.Length)];
+                    switch (r.Next(12))
+                    {
+                        case < 5:
+                            at.SetAttribute(name, name == "id" && at.GetAttribute("id") == "l" ? "l" : "v" + r.Next(3));
+                            break;
+                        case < 8:
+                            if (at.GetAttribute("id") != "l")
+                            {
+                                at.RemoveAttribute(name);
+                            }
+
+                            break;
+                        case 8:
+                            if (internals.Count > 0)
+                            {
+                                internals[r.Next(internals.Count)].States.Add("s" + r.Next(2));
+                            }
+
+                            break;
+                        case 9:
+                            if (internals.Count > 0)
+                            {
+                                internals[r.Next(internals.Count)].States.Clear();
+                            }
+
+                            break;
+                        case 10:
+                            if (step == 30 && seed % 2 == 1)
+                            {
+                                doc.CustomElements.Define(def);
+                            }
+                            else
+                            {
+                                at.RemoveAttribute("xlink:href");
+                            }
+
+                            break;
+                        default:
+                            at.SetAttribute("data-c" + r.Next(4), "z");
+                            break;
+                    }
+                }
+
+                DocumentCommit commit = doc.Commit();
+                if (commit.IsEmpty)
+                {
+                    continue;
+                }
+
+                WorkingSnapshot got = commit.Snapshot;
+                WorkingSnapshot want = doc.BuildWholeSnapshot();
+                AssertEqual(want, got);
+                for (int i = 0; i < want.Document.NodeCount; i++)
+                {
+                    CustomElementFacts? w = want.Document.CustomFacts, g = got.Document.CustomFacts;
+                    Assert.Equal(w?.IsUndefined(i), g?.IsUndefined(i));
+                    Assert.Equal(w?.IsFormAssociated(i), g?.IsFormAssociated(i));
+                    Assert.Equal(w?.IsValueOf(i), g?.IsValueOf(i));
+                    Assert.Equal(w?.HasState(i, "s0"), g?.HasState(i, "s0"));
+                    Assert.Equal(w?.HasState(i, "s1"), g?.HasState(i, "s1"));
+                }
+
+                prev = got;
+            }
+
+            patched += doc.SnapshotsPatched - p0;
+            whole += doc.SnapshotsBuilt - b0;
+        }
+
+        Assert.True(patched > 1500, "patched " + patched + ", whole " + whole);
+
+        static void Collect(MutableNode node, List<MutableNode> into)
+        {
+            for (MutableNode c = node.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                if (c.Kind == NodeKind.Element)
+                {
+                    into.Add(c);
+                    Collect(c, into);
+                    if (c.LocalName == "template")
+                    {
+                        Collect(c.TemplateContent, into);
+                    }
+                }
+            }
+        }
     }
 
     // Template contents are part of a snapshot, though no change set lists what happens in them: they are not in the document tree.

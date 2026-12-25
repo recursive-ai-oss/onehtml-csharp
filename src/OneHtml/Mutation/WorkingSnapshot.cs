@@ -486,9 +486,10 @@ public sealed partial class MutableDocument
     }
 
     /// <summary>
-    /// The snapshot of the latest version made from the one before it when the commit changed only character data and the values of attributes
-    /// that were already there: the node numbering, the links and the names are the earlier snapshot's, and only the value columns are copied.
-    /// Null when the commit changed anything else, so the caller builds the snapshot whole.
+    /// The snapshot of the latest version made from the one before it when the commit changed only character data, attributes and custom element
+    /// state, and no node came, went or moved: the node numbering, the links and the names are the earlier snapshot's. Changed text and values
+    /// copy the value columns; attributes added or removed lay the attribute columns out again. Null when the commit changed anything else, so
+    /// the caller builds the snapshot whole.
     /// </summary>
     internal WorkingSnapshot? PatchSnapshot(WorkingSnapshot previous, DocumentChanges ch)
     {
@@ -499,9 +500,9 @@ public sealed partial class MutableDocument
         }
 
         if (ch.IsApproximate || ch.Inserted.Count != 0 || ch.Removed.Count != 0 || ch.Moved.Count != 0 || ch.ChildListChanged.Count != 0 || ch.FlatChildrenChanged.Count != 0
-            || ch.SlotsChanged.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.CustomElementsChanged.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
+            || ch.SlotsChanged.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
             || ch.StyleAttributeIgnoredChanged.Count != 0
-            || _rootCount != 0 || !LiveSerializable() || (_manualLists is not null && _manualLists.Count != 0))
+            || _rootCount != 0 || (_manualLists is not null && _manualLists.Count != 0))
         {
             return null;
         }
@@ -509,7 +510,7 @@ public sealed partial class MutableDocument
         Document before = previous.Document;
         Arena old = before.Arena;
         int count = old.Count;
-        int[]? dataOff = null, dataLen = null, valOff = null, valLen = null;
+        int[]? dataOff = null, dataLen = null;
         foreach (TextChange t in ch.Text)
         {
             int s = t.Node.Slot;
@@ -525,17 +526,23 @@ public sealed partial class MutableDocument
             dataLen[i] = _dataLen[s];
         }
 
-        foreach (AttributeChange c in ch.Attributes)
+        // The elements whose attribute rows are to be written again, by index.
+        var changed = new List<int>(ch.Attributes.Count + ch.Classes.Count + ch.InlineStyles.Count);
+        bool Note(MutableNode element)
         {
-            foreach (AttributeDelta d in c.Deltas)
+            int i = IndexIn(map, keys, element.Key, count);
+            if (i < 0 || element.Slot < 0 || old.Kind[i] != (byte)NodeKind.Element || _kind[element.Slot] != (byte)NodeKind.Element)
             {
-                if (d.Old is null || d.New is null)
-                {
-                    return null;
-                }
+                return false;
             }
 
-            if (!PatchValues(c.Element, map, keys, old, ref valOff, ref valLen))
+            changed.Add(i);
+            return true;
+        }
+
+        foreach (AttributeChange c in ch.Attributes)
+        {
+            if (!Note(c.Element))
             {
                 return null;
             }
@@ -543,7 +550,7 @@ public sealed partial class MutableDocument
 
         foreach (ClassChange c in ch.Classes)
         {
-            if (!PatchValues(c.Element, map, keys, old, ref valOff, ref valLen))
+            if (!Note(c.Element))
             {
                 return null;
             }
@@ -551,7 +558,7 @@ public sealed partial class MutableDocument
 
         foreach (InlineStyleChange c in ch.InlineStyles)
         {
-            if (!PatchValues(c.Element, map, keys, old, ref valOff, ref valLen))
+            if (!Note(c.Element))
             {
                 return null;
             }
@@ -564,11 +571,13 @@ public sealed partial class MutableDocument
             a.DataLen = dataLen!;
         }
 
-        if (valOff is not null)
+        if (changed.Count != 0 && !PatchAttributes(a, old, keys, changed))
         {
-            a.AValOff = valOff;
-            a.AValLen = valLen!;
+            return null;
         }
+
+        // What the snapshot knows of custom elements is read from the working tree again: it can differ with no node or attribute changed.
+        CustomElementFacts? facts = LiveSerializable() ? null : CustomFactsOf(keys, count);
 
         a.Side = _pool;
         a.SideLen = _poolLen;
@@ -577,6 +586,7 @@ public sealed partial class MutableDocument
             ScriptingEnabled = _scripting,
             IsXmlContent = _xml,
             IsXmlTree = _xml,
+            CustomFacts = facts,
         };
         doc.InheritStructure(before);
         if (DocumentCommit.KeepsIds(ch))
@@ -606,33 +616,136 @@ public sealed partial class MutableDocument
         return i >= 0 && i < count && keys[i] == key ? i : -1;
     }
 
-    // Copies the value columns the first time an element's attributes are read, then writes the element's rows into the copies.
-    private bool PatchValues(MutableNode element, int[] map, ulong[] keys, Arena old, ref int[]? valOff, ref int[]? valLen)
+    // Writes the attribute rows of the changed elements into <paramref name="a"/>. While each keeps its names, only the value columns are
+    // copied. Otherwise the attribute columns are laid out again, the rows between the changed elements copied in runs.
+    private bool PatchAttributes(Arena a, Arena old, ulong[] keys, List<int> changed)
     {
-        int s = element.Slot;
-        int i = IndexIn(map, keys, element.Key, old.Count);
-        if (i < 0 || s < 0 || old.Kind[i] != (byte)NodeKind.Element || _kind[s] != (byte)NodeKind.Element || old.AttrCount[i] != _attrCount[s])
+        changed.Sort();
+        int unique = 1;
+        for (int k = 1; k < changed.Count; k++)
+        {
+            if (changed[k] != changed[unique - 1])
+            {
+                changed[unique++] = changed[k];
+            }
+        }
+
+        changed.RemoveRange(unique, changed.Count - unique);
+        int total = old.AttrTotal;
+        bool sameRows = true;
+        foreach (int i in changed)
+        {
+            int s = (int)(uint)keys[i];
+            total += _attrCount[s] - old.AttrCount[i];
+            sameRows &= _attrCount[s] == old.AttrCount[i];
+            for (int k = 0; sameRows && k < _attrCount[s]; k++)
+            {
+                AttrRec r = AttrRecAt(_attrStart[s] + k);
+                int ai = old.AttrStart[i] + k;
+                sameRows = old.AName[ai] == r.Name && old.AFlags[ai] == SnapshotAttrFlags(r.Ns);
+            }
+        }
+
+        if (sameRows)
+        {
+            a.AValOff = (int[])old.AValOff.Clone();
+            a.AValLen = (int[])old.AValLen.Clone();
+            foreach (int i in changed)
+            {
+                int s = (int)(uint)keys[i];
+                for (int k = 0; k < _attrCount[s]; k++)
+                {
+                    AttrRec r = AttrRecAt(_attrStart[s] + k);
+                    a.AValOff[old.AttrStart[i] + k] = r.Off;
+                    a.AValLen[old.AttrStart[i] + k] = r.Len;
+                }
+            }
+
+            return true;
+        }
+
+        // Attributes of other namespaces have columns of their own, which only the whole build lays out.
+        if (old.Uris is not null || old.AttrUri is not null || old.AttrPrefix is not null)
         {
             return false;
         }
 
-        valOff ??= (int[])old.AValOff.Clone();
-        valLen ??= (int[])old.AValLen.Clone();
-        for (int k = 0; k < _attrCount[s]; k++)
+        int rows = Math.Max(total, 1);
+        a.AttrTotal = total;
+        a.AttrStart = (int[])old.AttrStart.Clone();
+        a.AttrCount = (int[])old.AttrCount.Clone();
+        a.AName = new int[rows];
+        a.AFlags = new byte[rows];
+        a.AValOff = new int[rows];
+        a.AValLen = new int[rows];
+        a.ANameStart = a.ANameEnd = a.AValStart = a.AValEnd = Zeros(rows);
+
+        // copied: the first old row not yet copied. shift: how far the rows from there on have moved.
+        int copied = 0, shift = 0, next = 0;
+        for (int i = changed[0]; i < old.Count; i++)
         {
-            int row = _attrStart[s] + k;
-            int ai = old.AttrStart[i] + k;
-            AttrRec r = AttrRecAt(row);
-            if (old.AName[ai] != r.Name)
+            if (old.Kind[i] != (byte)NodeKind.Element)
             {
-                return false;
+                continue;
             }
 
-            valOff[ai] = r.Off;
-            valLen[ai] = r.Len;
+            a.AttrStart[i] += shift;
+            if (next == changed.Count || changed[next] != i)
+            {
+                continue;
+            }
+
+            next++;
+            CopyRows(old, a, copied, old.AttrStart[i] - copied, shift);
+            int s = (int)(uint)keys[i];
+            for (int k = 0; k < _attrCount[s]; k++)
+            {
+                AttrRec r = AttrRecAt(_attrStart[s] + k);
+                if (r.Ns == AttributeNamespace.Other)
+                {
+                    return false;
+                }
+
+                int ai = a.AttrStart[i] + k;
+                a.AName[ai] = r.Name;
+                a.AFlags[ai] = SnapshotAttrFlags(r.Ns);
+                a.AValOff[ai] = r.Off;
+                a.AValLen[ai] = r.Len;
+            }
+
+            a.AttrCount[i] = _attrCount[s];
+            copied = old.AttrStart[i] + old.AttrCount[i];
+            shift += _attrCount[s] - old.AttrCount[i];
         }
 
+        CopyRows(old, a, copied, old.AttrTotal - copied, shift);
         return true;
+    }
+
+    private static void CopyRows(Arena from, Arena to, int start, int length, int shift)
+    {
+        Array.Copy(from.AName, start, to.AName, start + shift, length);
+        Array.Copy(from.AFlags, start, to.AFlags, start + shift, length);
+        Array.Copy(from.AValOff, start, to.AValOff, start + shift, length);
+        Array.Copy(from.AValLen, start, to.AValLen, start + shift, length);
+    }
+
+    private static byte SnapshotAttrFlags(AttributeNamespace ns) =>
+        (byte)(AF.ValueSide | (ns == AttributeNamespace.Other ? AF.Ext : (byte)ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted);
+
+    private CustomElementFacts? CustomFactsOf(ulong[] keys, int count)
+    {
+        List<int> order = Interlocked.Exchange(ref _buildOrder, null) ?? new List<int>(count);
+        order.Clear();
+        for (int i = 0; i < count; i++)
+        {
+            order.Add((int)(uint)keys[i]);
+        }
+
+        CustomElementFacts? facts = CeBuildFacts(order);
+        order.Clear();
+        Volatile.Write(ref _buildOrder, order);
+        return facts;
     }
 
     /// <summary>A snapshot of the working tree built whole, not cached: what <see cref="PatchSnapshot"/> must equal.</summary>
@@ -813,7 +926,7 @@ public sealed partial class MutableDocument
                     bool other = r.Ns == AttributeNamespace.Other;
                     int ai = a.AttrTotal++;
                     a.AName[ai] = r.Name;
-                    a.AFlags[ai] = (byte)(AF.ValueSide | (other ? AF.Ext : (byte)r.Ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted);
+                    a.AFlags[ai] = SnapshotAttrFlags(r.Ns);
                     a.AValOff[ai] = r.Off;
                     a.AValLen[ai] = r.Len;
                     if (other)

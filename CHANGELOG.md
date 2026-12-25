@@ -58,6 +58,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A commit that only adds or removes attributes, or changes custom element state, also makes its snapshot from the one before it,
+  keeping the node numbering: no walk of the document, no new node columns and no restyle remapping. Before, it built the whole
+  document again.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document

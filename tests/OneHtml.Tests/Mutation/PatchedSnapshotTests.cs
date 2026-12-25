@@ -145,6 +145,56 @@ public class PatchedSnapshotTests
         Assert.True(whole > 20, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
     }
 
+    // Template contents are part of a snapshot, though no change set lists what happens in them: they are not in the document tree.
+    [Theory]
+    [InlineData("attribute")]
+    [InlineData("value")]
+    [InlineData("text")]
+    [InlineData("insert")]
+    [InlineData("remove")]
+    [InlineData("nested")]
+    public void A_change_inside_template_contents_reaches_the_next_snapshot(string change)
+    {
+        foreach (bool more in new[] { false, true })
+        {
+            MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul id=l><li>one</ul><template><p class=a>in<b></b></p><template><i>deep</i></template></template>");
+            MutableNode ul = doc.GetElementById("l");
+            ul.SetAttribute("data-start", "0");
+            doc.Commit();
+            _ = doc.Snapshot();
+            MutableNode p = ul.NextSibling.TemplateContent.FirstChild;
+            switch (change)
+            {
+                case "attribute":
+                    p.SetAttribute("data-x", "1");
+                    break;
+                case "value":
+                    p.SetAttribute("class", "b");
+                    break;
+                case "text":
+                    p.FirstChild.SetData("changed");
+                    break;
+                case "insert":
+                    p.AppendChild(doc.CreateElement("em"));
+                    break;
+                case "remove":
+                    p.LastChild.Remove();
+                    break;
+                default:
+                    p.NextSibling.TemplateContent.FirstChild.FirstChild.SetData("deeper");
+                    break;
+            }
+
+            if (more)
+            {
+                ul.FirstChild.FirstChild.SetData("two");
+            }
+
+            WorkingSnapshot got = doc.Commit().Snapshot;
+            AssertEqual(doc.BuildWholeSnapshot(), got);
+        }
+    }
+
     private static MutableNode NewRow(MutableDocument doc, int step)
     {
         MutableNode n = doc.CreateElement("li");

@@ -428,10 +428,11 @@ public sealed partial class MutableDocument
         }
 
         // A commit that changed only character data and attribute values makes its snapshot from the one before it, at the cost of what changed.
-        if (_patchBasis is { } basis && _patchChanges is { } changes && (PatchSnapshot(basis, changes) ?? SpliceSnapshot(basis, changes)) is { } patched)
+        if (_patchBasis is { } basis && _patchChanges is { } changes && !TouchedTemplateContent(basis) && (PatchSnapshot(basis, changes) ?? SpliceSnapshot(basis, changes)) is { } patched)
         {
             _patchBasis = null;
             _patchChanges = null;
+            _patchTouched = null;
             return patched;
         }
 
@@ -441,6 +442,7 @@ public sealed partial class MutableDocument
         _latest = new WorkingSnapshot(this, _version, d, indexOfSlot, keys, _poolEpoch);
         _patchBasis = null;
         _patchChanges = null;
+        _patchTouched = null;
         return _latest;
     }
 
@@ -450,6 +452,38 @@ public sealed partial class MutableDocument
     // The snapshot before the latest commit (when it had been built) and what the commit changed: what PatchSnapshot starts from.
     private WorkingSnapshot? _patchBasis;
     private DocumentChanges? _patchChanges;
+    private ulong[]? _patchTouched;
+
+    // Template contents are part of a snapshot but not of the document tree, so no change set lists what happens in them: a commit that touched
+    // a node in the contents the earlier snapshot holds is built whole.
+    private bool TouchedTemplateContent(WorkingSnapshot previous)
+    {
+        if (previous.SlotMap is not { } map || previous.Keys is not { } keys || _patchTouched is not { } touched)
+        {
+            return false;
+        }
+
+        foreach (ulong key in touched)
+        {
+            if (!Alive(key))
+            {
+                continue;
+            }
+
+            int root = (int)(uint)key;
+            while (_parent[root] >= 0)
+            {
+                root = _parent[root];
+            }
+
+            if (root != 0 && _kind[root] == (byte)NodeKind.DocumentFragment && IdxOf(map, keys, root, previous.Document.NodeCount) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The snapshot of the latest version made from the one before it when the commit changed only character data and the values of attributes
@@ -912,6 +946,7 @@ public sealed partial class MutableDocument
         WorkingSnapshot? previous = _latest;
         _patchBasis = previous;
         _patchChanges = changes;
+        _patchTouched = keys;
         _version++;
         IReadOnlyList<MutableNode> adopted = TakeAdoptedTxn(_version);
         if (adopted.Count > 0)

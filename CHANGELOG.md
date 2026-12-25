@@ -123,6 +123,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A snapshot of a `MutableDocument` could keep the old contents of a `template`: a change inside template contents, which no change
+  set lists, was lost when the snapshot was made from the one before it.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

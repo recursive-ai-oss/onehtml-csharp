@@ -1,21 +1,24 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using RecursiveAI.OneHtml.Css;
 
 namespace RecursiveAI.OneHtml.Mutation;
 
 public sealed partial class MutableDocument
 {
-    // The constructed sheets adopted now, by the key of the document node or shadow root that holds them. The dictionary is replaced, never edited,
-    // so a version keeps the state it was committed with. All of this state is created by the first adopt or element-sheet call, and the commit and
+    // The constructed sheets adopted now, by the key of the document node or shadow root that holds them. The dictionary is immutable, so a version
+    // keeps the state it was committed with by keeping the reference, and a change shares all but a path of it, however many holders there are. All of this state is created by the first adopt or element-sheet call, and the commit and
     // style-option paths reach it only through the two delegates that call installs: a document that never adopts a sheet, and a program that never
     // calls the public API for it, keeps none of this code.
-    private Dictionary<ulong, ConstructedStyleSheet[]>? _adoptedNow;
+    private ImmutableDictionary<ulong, ConstructedStyleSheet[]>? _adoptedNow;
     private SortedDictionary<long, IReadOnlyDictionary<ulong, ConstructedStyleSheet[]>>? _adoptedAt;
+    // The holders set in the running transaction, in the order first set.
     private List<ulong>? _txnAdopted;
+    private HashSet<ulong>? _txnAdoptedSeen;
 
-    // The sheets the host set directly on style and link elements (CSSOM), by element key; replaced, never edited, like the adopted state.
-    private Dictionary<ulong, ElementSheet>? _ownNow;
+    // The sheets the host set directly on style and link elements (CSSOM), by element key; immutable like the adopted state.
+    private ImmutableDictionary<ulong, ElementSheet>? _ownNow;
     private SortedDictionary<long, IReadOnlyDictionary<ulong, ElementSheet>>? _ownAt;
 
     // Every node key some kept state may name, so that releasing any other node costs one look-up.
@@ -36,10 +39,11 @@ public sealed partial class MutableDocument
             return;
         }
 
-        _adoptedNow = new Dictionary<ulong, ConstructedStyleSheet[]>();
+        _adoptedNow = ImmutableDictionary<ulong, ConstructedStyleSheet[]>.Empty;
         _adoptedAt = new SortedDictionary<long, IReadOnlyDictionary<ulong, ConstructedStyleSheet[]>>();
         _txnAdopted = new List<ulong>();
-        _ownNow = new Dictionary<ulong, ElementSheet>();
+        _txnAdoptedSeen = new HashSet<ulong>();
+        _ownNow = ImmutableDictionary<ulong, ElementSheet>.Empty;
         _ownAt = new SortedDictionary<long, IReadOnlyDictionary<ulong, ElementSheet>>();
         _sheetsFrom = _version;
         _sheetKeys = [];
@@ -54,26 +58,16 @@ public sealed partial class MutableDocument
     {
         EnsureSheetState();
         ulong key = KeyOf(slot);
-        var next = new Dictionary<ulong, ElementSheet>(_ownNow!);
-        if (sheet is null)
+        ImmutableDictionary<ulong, ElementSheet> next = sheet is null ? _ownNow!.Remove(key) : _ownNow!.SetItem(key, sheet);
+        if (sheet is null && next == _ownNow)
         {
-            if (!next.Remove(key))
-            {
-                return;
-            }
-        }
-        else
-        {
-            next[key] = sheet;
+            return;
         }
 
         _ownNow = next;
         _ownEver = true;
         _sheetKeys!.Add(key);
-        if (!_txnAdopted!.Contains(key))
-        {
-            _txnAdopted.Add(key);
-        }
+        NoteAdopted(key);
 
         _dirty = true;
     }
@@ -94,10 +88,11 @@ public sealed partial class MutableDocument
 
         EnsureSheetState();
         ulong key = KeyOf(slot);
-        var next = new Dictionary<ulong, ConstructedStyleSheet[]>(_adoptedNow!);
+        ImmutableDictionary<ulong, ConstructedStyleSheet[]> next;
         if (sheets.Count == 0)
         {
-            if (!next.Remove(key))
+            next = _adoptedNow!.Remove(key);
+            if (next == _adoptedNow)
             {
                 return;
             }
@@ -110,25 +105,30 @@ public sealed partial class MutableDocument
                 copy[j] = sheets[j];
             }
 
-            next[key] = copy;
+            next = _adoptedNow!.SetItem(key, copy);
         }
 
         _adoptedNow = next;
         _adoptedEver = true;
         _sheetKeys!.Add(key);
-        if (!_txnAdopted!.Contains(key))
-        {
-            _txnAdopted.Add(key);
-        }
+        NoteAdopted(key);
 
         _dirty = true;
+    }
+
+    private void NoteAdopted(ulong key)
+    {
+        if (_txnAdoptedSeen!.Add(key))
+        {
+            _txnAdopted!.Add(key);
+        }
     }
 
     // Takes released nodes out of the current state and of every version kept, so that no sheet of theirs stays referenced.
     private void ForgetSheets(List<ulong> keys)
     {
-        _adoptedNow = (Dictionary<ulong, ConstructedStyleSheet[]>)Without(_adoptedNow!, keys, null);
-        _ownNow = (Dictionary<ulong, ElementSheet>)Without(_ownNow!, keys, null);
+        _adoptedNow = _adoptedNow!.RemoveRange(keys);
+        _ownNow = _ownNow!.RemoveRange(keys);
         ForgetSheets(_adoptedAt!, keys);
         ForgetSheets(_ownAt!, keys);
     }
@@ -145,25 +145,14 @@ public sealed partial class MutableDocument
         }
     }
 
-    // The table without these keys: the table itself when it has none of them, otherwise a copy, as tables are replaced and never edited.
-    private static IReadOnlyDictionary<ulong, T> Without<T>(IReadOnlyDictionary<ulong, T> table, List<ulong> keys, Dictionary<IReadOnlyDictionary<ulong, T>, IReadOnlyDictionary<ulong, T>>? copies)
+    // The table without these keys (the table itself when it has none of them).
+    private static IReadOnlyDictionary<ulong, T> Without<T>(IReadOnlyDictionary<ulong, T> table, List<ulong> keys, Dictionary<IReadOnlyDictionary<ulong, T>, IReadOnlyDictionary<ulong, T>> copies)
     {
-        if (copies is not null && copies.TryGetValue(table, out IReadOnlyDictionary<ulong, T>? known))
+        if (!copies.TryGetValue(table, out IReadOnlyDictionary<ulong, T>? result))
         {
-            return known;
+            copies[table] = result = ((ImmutableDictionary<ulong, T>)table).RemoveRange(keys);
         }
 
-        Dictionary<ulong, T>? next = null;
-        foreach (ulong key in keys)
-        {
-            if (table.ContainsKey(key))
-            {
-                (next ??= new Dictionary<ulong, T>(table)).Remove(key);
-            }
-        }
-
-        IReadOnlyDictionary<ulong, T> result = next ?? table;
-        copies?.Add(table, result);
         return result;
     }
 
@@ -182,6 +171,7 @@ public sealed partial class MutableDocument
         }
 
         _txnAdopted.Clear();
+        _txnAdoptedSeen!.Clear();
         _adoptedAt![newVersion] = _adoptedNow!;
         _ownAt![newVersion] = _ownNow!;
         while (_adoptedAt.Count > Math.Max(_opt.JournalCommits, 1) + 8)

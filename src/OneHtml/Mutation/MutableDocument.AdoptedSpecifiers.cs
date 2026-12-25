@@ -119,6 +119,8 @@ public sealed partial class MutableDocument
             return 0;
         }
 
+        // The holders are reported in the order set here, which is that of their slots.
+        changes.Sort(static (x, y) => ((uint)x.Key).CompareTo((uint)y.Key));
         foreach ((ulong k, ConstructedStyleSheet[] next) in changes)
         {
             SetAdopted((int)(uint)k, next);

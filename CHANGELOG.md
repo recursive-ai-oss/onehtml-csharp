@@ -59,6 +59,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Setting `OwnSheet` or `AdoptedStyleSheets` on a `MutableDocument` no longer copies what every other element and shadow root
+  holds, so many sheets are no longer quadratic.
 - `DocumentChanges.Impact` has `StyleImpact.StyleSheets` for an attribute change on a `style`, `link` or `base` element only when the
   attribute can change the sheet or whether it applies. A `data-*` or `class` change there no longer gathers the rules again.
 - Editing a `MutableDocument` costs less, above all on nodes that are not in the document: no record of their old state is kept for

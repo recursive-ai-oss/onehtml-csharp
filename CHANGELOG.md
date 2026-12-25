@@ -169,6 +169,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `RestyledElements` names only that element: on a recorded load of a search results page about 1,000 elements instead of 12,000.
   `ComputedStyle.Parent` of a kept style is the style the parent element had when it was computed: the same values as the
   parent's current style, though which declarations won may be older; read `GetStyle` of the parent element for those.
+- A first cascade of a page with many `:has()` rules costs less: their arguments are tried on the elements that have the id, class or
+  type name they ask for, and not on every element.
+- Threads that ask one `DocumentStyles` for the styles of different parts of a document no longer each cascade the root and the
+  other elements above their parts: one does, and the rest wait for it.
 
 ### Fixed
 

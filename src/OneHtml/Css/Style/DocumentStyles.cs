@@ -536,6 +536,8 @@ public sealed partial class DocumentStyles
 
     private DocumentStyles? _visitedPass;
 
+    private Lock[]? _gates;
+
     /// <summary>
     /// The style the element paints its colors with, where <see cref="StyleContext.VisitedLinks"/> says which links are visited: links the host accepts
     /// match <c>:visited</c> and not <c>:link</c>, and a descendant of one inherits its colors. Read only the properties in <see cref="VisitedColorProperties"/>
@@ -888,18 +890,34 @@ public sealed partial class DocumentStyles
 
         for (int i = pending.Count - 1; i >= 0; i--)
         {
-            int idx = pending[i];
-            ComputedStyle built = _engine.Compute(new Node(_doc, idx), parent, _match);
-            ComputedStyle? prior = Interlocked.CompareExchange(ref _styles.Slot(idx), built, null);
-            parent = prior ?? built;
+            parent = ComputeAndShare(pending[i], parent);
         }
 
         return parent!;
     }
 
     // Computes an element's style from its parent's and stores it, keeping the one that won if another thread stored first.
+    //
+    // Threads that style different parts of a document all need the elements above their parts, and the first of those (the root with its
+    // custom properties) costs far more than a leaf. So an element with children is computed by one thread while the others that need it
+    // wait. A gate is held for one element's cascade, which asks only for styles that are there already: gates never nest.
     private ComputedStyle ComputeAndShare(int index, ComputedStyle? parent)
     {
+        if (_doc.Arena.First[index] < 0)
+        {
+            return ComputeAndStore(index, parent);
+        }
+
+        Lock[] gates = LazyInitializer.EnsureInitialized(ref _gates, static () => [new(), new(), new(), new(), new(), new(), new(), new()])!;
+        lock (gates[index & (gates.Length - 1)])
+        {
+            return Volatile.Read(ref _styles!.Slot(index)) ?? ComputeAndStore(index, parent);
+        }
+    }
+
+    private ComputedStyle ComputeAndStore(int index, ComputedStyle? parent)
+    {
+        RestyleWork.Computed++;
         ComputedStyle built = _engine.Compute(new Node(_doc, index), parent, _match);
         return Interlocked.CompareExchange(ref _styles!.Slot(index), built, null) ?? built;
     }

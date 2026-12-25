@@ -481,6 +481,33 @@ internal sealed class SelectorBulkCache
 {
     public Dictionary<ComplexSelector, ulong[]> HasMarks { get; } = [];
 
+    // A page with a few :has() arguments is marked by walking; with more, the elements are listed by name once and each argument
+    // tries only those it names. The lists live as long as the marks: what would make one stale makes the other.
+    private const int WalksBeforeNames = 2;
+    private int _keyedWalks;
+    private Dictionary<int, TreeNames>? _names;
+
+    public TreeNames? NamesOf(Document doc, Compound k, int tree)
+    {
+        if (doc.IsLive || !TreeNames.Keyed(k))
+        {
+            return null;
+        }
+
+        if (_names is not null && _names.TryGetValue(tree, out TreeNames? names))
+        {
+            return names;
+        }
+
+        if (_keyedWalks < WalksBeforeNames)
+        {
+            _keyedWalks++;
+            return null;
+        }
+
+        return (_names ??= [])[tree] = new TreeNames(doc, tree);
+    }
+
     /// <summary>
     /// When set, a <c>:has()</c> argument is answered by walking from the anchor until the walks have visited as many nodes as the
     /// document has; only then is the whole document marked for it. Null marks at once, which suits a cascade over every element.

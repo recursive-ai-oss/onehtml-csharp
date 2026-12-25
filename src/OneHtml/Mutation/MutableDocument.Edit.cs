@@ -13,7 +13,6 @@ public sealed partial class MutableDocument
 
     private sealed class BaseRec
     {
-        public ulong Key;
         public bool Attached;
         public bool HasStruct;
         public bool HasLinks;
@@ -24,12 +23,19 @@ public sealed partial class MutableDocument
         public string? Text;
     }
 
-    // Records are indexed by slot (-1: none) and reused from one transaction to the next, so touching a node allocates nothing once the
-    // pool has warmed up. _baseOrder lists the touched slots in the order they were first touched; _baseRecs[i] belongs to _baseOrder[i].
+    // _baseOrder and _baseKeys list the touched nodes in the order they were first touched: a commit classifies those. Only a node that was in
+    // the document when the transaction began needs to remember what it looked like (and a link element, whose old rel tells whether it was a
+    // style sheet); any other is merely marked Outside, so building and changing a tree that is not in the document records next to nothing.
+    // _baseAt is indexed by slot: an index into _baseRecs, or NotTouched or Outside. The records are reused from one transaction to the next.
+    private const int NotTouched = -1;
+    private const int Outside = -2;
     private int[] _baseAt = [];
     private readonly List<BaseRec> _baseRecs = [];
     private readonly List<int> _baseOrder = [];
+    private readonly List<ulong> _baseKeys = [];
     private int _baseUsed;
+    // The number of the running transaction. A node whose slot carries it in _born did not exist when the transaction began.
+    private int _txn = 1;
     // The child order of a parent as it was when its first child was removed in the transaction: (start, count) into _orderBuf, which is reused.
     private readonly Dictionary<int, (int Start, int Count)> _orderSnap = [];
     private ulong[] _orderBuf = [];
@@ -50,14 +56,25 @@ public sealed partial class MutableDocument
     {
         while (true)
         {
-            if (BaseOf(x) is { } r)
+            int at = (uint)x < (uint)_baseAt.Length ? _baseAt[x] : NotTouched;
+            if (at >= 0)
             {
-                return r.Attached;
+                return _baseRecs[at].Attached;
+            }
+
+            if (at == Outside)
+            {
+                return false;
             }
 
             if (x == 0)
             {
                 return true;
+            }
+
+            if (_born[x] == _txn)
+            {
+                return false;
             }
 
             int p = _parent[x];
@@ -77,14 +94,40 @@ public sealed partial class MutableDocument
         }
     }
 
-    private BaseRec Rec(int slot)
+    // Lists the node as touched and returns what is kept about it: null when nothing needs to be, the node having been outside the document.
+    private BaseRec? Rec(int slot)
     {
-        if (BaseOf(slot) is { } existing)
+        if ((uint)slot < (uint)_baseAt.Length)
         {
-            return existing;
+            int at = _baseAt[slot];
+            if (at >= 0)
+            {
+                return _baseRecs[at];
+            }
+
+            if (at == Outside)
+            {
+                return null;
+            }
         }
 
         bool attached = BaseAttachedWalk(slot);
+        if (slot >= _baseAt.Length)
+        {
+            int old = _baseAt.Length;
+            Array.Resize(ref _baseAt, Math.Max(_kind.Length, slot + 1));
+            Array.Fill(_baseAt, NotTouched, old, _baseAt.Length - old);
+        }
+
+        ulong key = KeyOf(slot);
+        _baseOrder.Add(slot);
+        _baseKeys.Add(key);
+        if (!attached && !IsHtmlLink(slot))
+        {
+            _baseAt[slot] = Outside;
+            return null;
+        }
+
         BaseRec r;
         if (_baseUsed < _baseRecs.Count)
         {
@@ -96,28 +139,25 @@ public sealed partial class MutableDocument
             _baseRecs.Add(r);
         }
 
-        r.Key = KeyOf(slot);
         r.Attached = attached;
-        if (slot >= _baseAt.Length)
-        {
-            int old = _baseAt.Length;
-            Array.Resize(ref _baseAt, Math.Max(_kind.Length, slot + 1));
-            Array.Fill(_baseAt, -1, old, _baseAt.Length - old);
-        }
-
         _baseAt[slot] = _baseUsed++;
-        _baseOrder.Add(slot);
         return r;
     }
 
     private BaseRec? BaseOf(int slot) => (uint)slot < (uint)_baseAt.Length && _baseAt[slot] >= 0 ? _baseRecs[_baseAt[slot]] : null;
 
+    private bool WasOutside(int slot) => (uint)slot < (uint)_baseAt.Length && _baseAt[slot] == Outside;
+
     // Ends the transaction's records: the slots go back to "untouched" and the record objects are wiped for the next one.
     private void ClearBase()
     {
+        foreach (int slot in _baseOrder)
+        {
+            _baseAt[slot] = NotTouched;
+        }
+
         for (int i = 0; i < _baseUsed; i++)
         {
-            _baseAt[_baseOrder[i]] = -1;
             BaseRec r = _baseRecs[i];
             r.HasStruct = false;
             r.HasLinks = false;
@@ -127,11 +167,18 @@ public sealed partial class MutableDocument
 
         _baseUsed = 0;
         _baseOrder.Clear();
+        _baseKeys.Clear();
+        _txn++;
     }
 
-    private BaseRec TouchStruct(int n)
+    private BaseRec? TouchStruct(int n)
     {
-        BaseRec r = Rec(n);
+        BaseRec? r = Rec(n);
+        if (r is null)
+        {
+            return null;
+        }
+
         if (!r.HasStruct)
         {
             r.HasStruct = true;
@@ -150,8 +197,7 @@ public sealed partial class MutableDocument
             return;
         }
 
-        BaseRec r = Rec(x);
-        if (!r.HasLinks)
+        if (Rec(x) is { HasLinks: false } r)
         {
             r.HasLinks = true;
             r.Prev = KeyOf(_prev[x]);
@@ -161,8 +207,7 @@ public sealed partial class MutableDocument
 
     private void TouchAttrs(int e)
     {
-        BaseRec r = Rec(e);
-        if (r.Attrs is null)
+        if (Rec(e) is { Attrs: null } r)
         {
             var list = new BaseAttr[_attrCount[e]];
             for (int k = 0; k < list.Length; k++)
@@ -177,8 +222,10 @@ public sealed partial class MutableDocument
 
     private void TouchText(int t)
     {
-        BaseRec r = Rec(t);
-        r.Text ??= new string(_pool, _dataOff[t], _dataLen[t]);
+        if (Rec(t) is { } r)
+        {
+            r.Text ??= new string(_pool, _dataOff[t], _dataLen[t]);
+        }
     }
 
     /// <summary>True when edits were made since the last commit.</summary>
@@ -453,10 +500,11 @@ public sealed partial class MutableDocument
         // A node taken out of template content is still a node of the template contents owner document until it is inserted elsewhere.
         bool fromTemplate = (_ceData is not null || _ceRegistry is not null) && CeInTemplateContent(n);
 
-        BaseRec r = TouchStruct(n);
+        BaseRec? r = TouchStruct(n);
         RecordLinks(_prev[n]);
         RecordLinks(_next[n]);
-        if (r.Parent == KeyOf(p) && !_orderSnap.ContainsKey(p))
+        // The order matters only under a parent that was in the document, which is where its children were recorded.
+        if (r is { Attached: true } && r.Parent == KeyOf(p) && !_orderSnap.ContainsKey(p))
         {
             int count = 0;
             for (int c = _first[p]; c >= 0; c = _next[c])
@@ -609,10 +657,11 @@ public sealed partial class MutableDocument
             reference = _next[node];
         }
 
-        List<int>? post = _hooks is not null ? [] : null;
+        int postStart = _post.Count;
         // A select's selectedcontent update rewrites children, so it waits until the whole mutation is done: run at the removal half of a
         // move, it could drop the reference child and leave the node linked beside a child that is gone.
         ScBeginDefer();
+        bool deferred = true;
         try
         {
             bool observed = MoOn;
@@ -645,7 +694,7 @@ public sealed partial class MutableDocument
 
                 foreach (int c in kids)
                 {
-                    LinkInserted(parent, c, ref reference, post);
+                    LinkInserted(parent, c, ref reference);
                 }
 
                 _height[node] = 0;
@@ -663,22 +712,32 @@ public sealed partial class MutableDocument
                     LrInsert(parent, reference, 1);
                 }
 
-                LinkInserted(parent, node, ref reference, post);
+                LinkInserted(parent, node, ref reference);
                 if (observed && !suppress)
                 {
                     MoQueueChildList(parent, [node], null, previous, reference);
                 }
             }
+
+            deferred = false;
+            ScEndDefer();
+            if (_hooks is not null)
+            {
+                FireChildrenChanged(parent);
+                FirePostConnection(postStart);
+            }
         }
         finally
         {
-            ScEndDefer();
-        }
+            if (deferred)
+            {
+                ScEndDefer();
+            }
 
-        if (post is not null)
-        {
-            FireChildrenChanged(parent);
-            FirePostConnection(post);
+            if (_post.Count > postStart)
+            {
+                CutBack(_post, postStart);
+            }
         }
     }
 
@@ -1138,15 +1197,21 @@ public sealed partial class MutableDocument
         }
 
         bool fold = _ns[e] == (byte)ElementNamespace.Html && !_xml;
-        string want = fold ? AsciiLower(name) : name;
         int st = _attrStart[e];
-        for (int k = 0; k < _attrCount[e]; k++)
+        int count = _attrCount[e];
+        if (count == 0)
         {
-            AttrRec r = AttrRecAt(st + k);
-            string actual = r.Ns == AttributeNamespace.None ? _names.NameOf(r.Name) : QualifiedAttrName(r);
-            if (string.Equals(actual, want, StringComparison.Ordinal))
+            return -1;
+        }
+
+        string want = fold ? AsciiLower(name) : name;
+        // Names are interned, so an attribute in no namespace, whose qualified name is its local name, is found by its atom.
+        int atom = _names.Find(want);
+        for (int row = st; row < st + count; row++)
+        {
+            if ((_aFlags[row] & (AF.Ext | AF.NsMask)) == 0 ? _aName[row] == atom && atom >= 0 : string.Equals(QualifiedAttrName(AttrRecAt(row)), want, StringComparison.Ordinal))
             {
-                return st + k;
+                return row;
             }
         }
 
@@ -1169,7 +1234,7 @@ public sealed partial class MutableDocument
         int off = PoolAdd(value);
         if (_attrCount[e] == _attrCap[e])
         {
-            if (_attrDead > (long)_attrLive + 1024)
+            if (_attrDead > _attrLive + AttrSlack)
             {
                 CompactAttrs();
             }
@@ -1256,8 +1321,8 @@ public sealed partial class MutableDocument
         string? previous = _rootCount > 0 && ns == AttributeNamespace.None && (atom == _atomSlotAttr || atom == _atomNameAttr) && i >= 0
             ? new string(_pool, _aOff[i], _aLen[i])
             : null;
-        bool hooked = _hooks is not null;
-        // Hooks always get the old value; a mutation record makes it from the pool only for an observer that asked.
+        bool hooked = Wanted(MutationSteps.AttributeChange);
+        // Hooks that ask for the attribute change steps always get the old value; a mutation record makes it from the pool only for an observer that asked.
         string? oldValue = null;
         if (i >= 0 && hooked)
         {
@@ -1393,7 +1458,7 @@ public sealed partial class MutableDocument
         int idx = i - _attrStart[e];
         int removedAtom = row.Name;
         AttributeNamespace removedNs = row.Ns;
-        string? removedValue = _hooks is not null || _rootCount > 0 || row.Ext != 0 ? new string(_pool, row.Off, row.Len) : null;
+        string? removedValue = Wanted(MutationSteps.AttributeChange) || _rootCount > 0 || row.Ext != 0 ? new string(_pool, row.Off, row.Len) : null;
         if (_idIndexes is not null && removedAtom == N.Id && removedNs == AttributeNamespace.None)
         {
             IdChanging(e, IdOf(e), null);
@@ -1594,15 +1659,50 @@ public sealed partial class MutableDocument
     // What is kept per slot or per node key and not dropped by the removal steps: it goes now, not when the slot is used again.
     private void ForgetKeptState(int s, ulong key)
     {
-        _idIndexes?.Remove(s);
-        _scriptPositions?.Remove(s);
-        _doctypeIds?.Remove(s);
-        _refTargets?.Remove(s);
-        _adoptedSpecs?.Remove(s);
-        _tokenOf?.Remove(s);
-        _scCache?.Remove(key);
-        _scPending?.Remove(s);
-        _scListed?.Remove(s);
+        if (_idIndexes is { Count: > 0 })
+        {
+            _idIndexes.Remove(s);
+        }
+
+        if (_scriptPositions is { Count: > 0 })
+        {
+            _scriptPositions.Remove(s);
+        }
+
+        if (_kind[s] == (byte)NodeKind.DocumentType)
+        {
+            _doctypeIds?.Remove(s);
+        }
+
+        if (_refTargets is { Count: > 0 })
+        {
+            _refTargets.Remove(s);
+        }
+
+        if (_adoptedSpecs is { Count: > 0 })
+        {
+            _adoptedSpecs.Remove(s);
+        }
+
+        if (_tokenOf is { Count: > 0 })
+        {
+            _tokenOf.Remove(s);
+        }
+
+        if (_scCache is { Count: > 0 })
+        {
+            _scCache.Remove(key);
+        }
+
+        if (_scPending is { Count: > 0 })
+        {
+            _scPending.Remove(s);
+        }
+
+        if (_scListed is { Count: > 0 })
+        {
+            _scListed.Remove(s);
+        }
     }
 
     /// <summary>

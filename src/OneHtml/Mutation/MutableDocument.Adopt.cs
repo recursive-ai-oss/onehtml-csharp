@@ -301,7 +301,7 @@ public sealed partial class MutableDocument
 
             foreach (HookReg r in regs)
             {
-                if (HookMatches(r, n))
+                if (HookMatches(r, n, MutationSteps.Adopting))
                 {
                     r.Hooks.NodeAdopted(oldHandles[i], Make(n));
                     r.Hooks.AdoptingSteps(Make(n), src);
@@ -544,7 +544,7 @@ public sealed partial class MutableDocument
 
             foreach (HookReg r in regs)
             {
-                if (HookMatches(r, n))
+                if (HookMatches(r, n, MutationSteps.Adopting))
                 {
                     r.Hooks.NodeAdopted(oldHandles[i], Make(n));
                     r.Hooks.AdoptingSteps(Make(n), src);
@@ -788,7 +788,7 @@ public sealed partial class MutableDocument
                 {
                     foreach (HookReg r in regs)
                     {
-                        if (HookMatches(r, nw))
+                        if (HookMatches(r, nw, MutationSteps.Cloning))
                         {
                             r.Hooks.CloningSteps(Make(nw), src.Make(old), deep);
                         }

@@ -778,7 +778,7 @@ public sealed partial class MutableDocument
 
         foreach (HookReg r in regs)
         {
-            if (r.LocalName is null)
+            if (r.LocalName is null && (r.Steps & MutationSteps.Adopting) != 0)
             {
                 r.Hooks.AttributeAdopted(oldNode, newNode, oldDocument);
             }

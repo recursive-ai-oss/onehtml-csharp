@@ -341,7 +341,7 @@ public sealed partial class MutableDocument
         int next = _next[node];
         MutableNode[]? removedHandles = observed && !suppress ? [Make(node)] : null;
         UnlinkFromParent(node);
-        if (hooked)
+        if (Wanted(MutationSteps.Removing))
         {
             FireRemoving(node, parent);
         }
@@ -424,7 +424,7 @@ public sealed partial class MutableDocument
         bool single = nodes.Length == 1;
         if (single)
         {
-            if (_kind[nodes[0]] == (byte)NodeKind.DocumentFragment)
+            if (IsFragmentLike(nodes[0]))
             {
                 for (int c = _first[nodes[0]]; c >= 0; c = _next[c])
                 {
@@ -512,23 +512,33 @@ public sealed partial class MutableDocument
             }
         }
 
-        List<int>? post = _hooks is not null ? [] : null;
-        int reference = -1;
-        foreach (int n in added)
+        int postStart = _post.Count;
+        try
         {
-            LinkInserted(parent, n, ref reference, post);
-        }
+            int reference = -1;
+            foreach (int n in added)
+            {
+                LinkInserted(parent, n, ref reference);
+            }
 
-        _dirty = true;
-        if (observed && (added.Count > 0 || removed.Count > 0))
-        {
-            MoQueueChildList(parent, added, removed, -1, -1, removedH);
-        }
+            _dirty = true;
+            if (observed && (added.Count > 0 || removed.Count > 0))
+            {
+                MoQueueChildList(parent, added, removed, -1, -1, removedH);
+            }
 
-        if (post is not null)
+            if (_hooks is not null)
+            {
+                FireChildrenChanged(parent);
+                FirePostConnection(postStart);
+            }
+        }
+        finally
         {
-            FireChildrenChanged(parent);
-            FirePostConnection(post);
+            if (_post.Count > postStart)
+            {
+                CutBack(_post, postStart);
+            }
         }
     }
 

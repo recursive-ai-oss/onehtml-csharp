@@ -1058,15 +1058,19 @@ public sealed partial class MutableDocument
     {
         if (!_dirty)
         {
+            // An edit refused part way (a value over the limit) changes nothing but may have listed its node as touched. The list goes now:
+            // kept, it would stand for whatever node uses the slot next, and the next commit would not report that one.
+            if (_baseOrder.Count > 0)
+            {
+                ClearBase();
+                ClearOrderSnap();
+            }
+
             FlushPendingFree();
             return _emptyCommit ??= new DocumentCommit(this, _version, true, DocumentChanges.Empty(_version));
         }
 
-        var keys = new ulong[_baseOrder.Count];
-        for (int i = 0; i < keys.Length; i++)
-        {
-            keys[i] = _baseRecs[i].Key;
-        }
+        ulong[] keys = TouchedKeys();
 
         // The classified result is complete before anyone sees it, so the lists the other parts of the commit report are set on it directly.
         DocumentChanges changes = Classify(_txnBaseline ??= new TxnBaseline(this), keys, _version, _version + 1);
@@ -1121,6 +1125,25 @@ public sealed partial class MutableDocument
         commit.SetPrevious(previous);
         Deliver(commit);
         return commit;
+    }
+
+    // The touched nodes in the order they were first touched, without those made and released within the transaction: no snapshot, earlier
+    // or later, ever holds one of them.
+    private ulong[] TouchedKeys()
+    {
+        int count = 0;
+        for (int i = 0; i < _baseKeys.Count; i++)
+        {
+            ulong key = _baseKeys[i];
+            if (_born[(int)(uint)key] != _txn || Alive(key))
+            {
+                _baseKeys[count++] = key;
+            }
+        }
+
+        ulong[] keys = new ulong[count];
+        _baseKeys.CopyTo(0, keys, 0, count);
+        return keys;
     }
 
     private void FlushPendingFree()

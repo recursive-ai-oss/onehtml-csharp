@@ -203,30 +203,40 @@ public sealed partial class MutableDocument
             MoPrecheck();
         }
 
-        List<int>? post = _hooks is not null ? [] : null;
-        ScBeginDefer();
-        _scParserNode = node;
+        int postStart = _post.Count;
         try
         {
-            bool observed = MoOn;
-            int previous = observed ? (reference >= 0 ? _prev[reference] : _last[parent]) : -1;
-            MoRemoveNode(node, false);
-            LinkInserted(parent, node, ref reference, post);
-            if (observed)
+            ScBeginDefer();
+            _scParserNode = node;
+            try
             {
-                MoQueueChildList(parent, [node], null, previous, reference);
+                bool observed = MoOn;
+                int previous = observed ? (reference >= 0 ? _prev[reference] : _last[parent]) : -1;
+                MoRemoveNode(node, false);
+                LinkInserted(parent, node, ref reference);
+                if (observed)
+                {
+                    MoQueueChildList(parent, [node], null, previous, reference);
+                }
+            }
+            finally
+            {
+                _scParserNode = -1;
+                ScEndDefer();
+            }
+
+            if (_hooks is not null)
+            {
+                FireChildrenChanged(parent);
+                FirePostConnection(postStart);
             }
         }
         finally
         {
-            _scParserNode = -1;
-            ScEndDefer();
-        }
-
-        if (post is not null)
-        {
-            FireChildrenChanged(parent);
-            FirePostConnection(post);
+            if (_post.Count > postStart)
+            {
+                CutBack(_post, postStart);
+            }
         }
     }
 

@@ -148,6 +148,13 @@ public sealed partial class MutableDocument
     // A released element takes all its state with it, so that nothing of it stays in memory or passes to the next user of its slot.
     private void ForgetFormSlot(int slot)
     {
+        // Only an element has form state, most have none, and most documents have none at all: a table that is empty is not asked.
+        if (_kind[slot] != (byte)NodeKind.Element || (_formStates is not { Count: > 0 } && _formValues is not { Count: > 0 } && _formDirty is not { Count: > 0 } && _formPending is not { Count: > 0 }
+            && _formWaiting is not { Count: > 0 } && _topLayerChanges is null && _endsOnRemoval is null && _endedAt is null))
+        {
+            return;
+        }
+
         ulong key = Pack(slot, _gen[slot]);
         if (_formStates is not null && _formStates.Remove(key))
         {

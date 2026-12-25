@@ -55,6 +55,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   alive: `IEventListenerOwner`, `EventListenerList` and `EventHostHooks.GetListenerOwner`.
 - `MutableDocumentOptions.JournalBytes` (default 8 MiB) limits what the history behind `ChangesSince` keeps by size as well as by
   number of commits. A snapshot older than the history gets the approximate answer, as before.
+- `MutationHooks.Steps` (`MutationSteps`): a hooks object can name the steps it wants; the others are neither run nor prepared for.
 
 ### Changed
 
@@ -141,6 +142,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A change of the style sheets that brings no rule allocates a fraction of what it did: the list of rules is kept, and media
   queries are not parsed again.
 - A restyle after `Stylesheet.InsertRule`, `DeleteRule` or `ReplaceRule` on a large sheet takes less time and memory.
+- Editing a `MutableDocument` costs less, above all on nodes that are not in the document: no record of their old state is kept for
+  the change set, mutation hooks allocate no list per change, and compaction and `Release` no longer pay for tables and slots they
+  do not need. A node made and released within one transaction no longer counts against `JournalBytes`.
 
 ### Fixed
 
@@ -211,6 +215,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `LiveDocumentStyles` kept the old styles of rules such as `:host-context(div:has(:checked)) p` after a form state or interaction
   change (custom properties, inherited properties and all others), and `DocumentStyles.WithContext` did after a change of focus. Both
   did so in 1.14.1 too.
+- `ReplaceChildren` with a shadow root alone, on a `MutableDocument` with a mutation observer or hooks, made the shadow root a child
+  node, after which later edits could loop for ever. Its children move, as with any fragment.
+- A mutation hook that released a node still to be inserted, or moved the parent of the insertion inside it, could leave the tree with a
+  cycle, after which edits looped for ever. Such a node is now not linked.
+- After an edit refused for being over a limit, a new node taking the slot of the released one could be missing from the change set.
 
 ## [1.14.1] - 2026-12-24
 

@@ -204,7 +204,7 @@ public sealed partial class MutableDocument
 
             foreach (HookReg r in regs)
             {
-                if (HookMatches(r, d))
+                if (HookMatches(r, d, MutationSteps.Moving))
                 {
                     r.Hooks.MovingSteps(Make(d), old);
                 }

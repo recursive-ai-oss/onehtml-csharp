@@ -4,6 +4,44 @@ using RecursiveAI.OneHtml.Dom;
 
 namespace RecursiveAI.OneHtml.Mutation;
 
+/// <summary>The steps a <see cref="MutationHooks"/> object asks for, in <see cref="MutationHooks.Steps"/>.</summary>
+[Flags]
+public enum MutationSteps
+{
+    /// <summary>No step.</summary>
+    None = 0,
+
+    /// <summary><see cref="MutationHooks.InsertionSteps"/>.</summary>
+    Insertion = 1,
+
+    /// <summary><see cref="MutationHooks.PostConnectionSteps"/>.</summary>
+    PostConnection = 2,
+
+    /// <summary><see cref="MutationHooks.RemovingSteps"/>.</summary>
+    Removing = 4,
+
+    /// <summary><see cref="MutationHooks.ChildrenChangedSteps"/>.</summary>
+    ChildrenChanged = 8,
+
+    /// <summary><see cref="MutationHooks.MovingSteps"/>.</summary>
+    Moving = 16,
+
+    /// <summary><see cref="MutationHooks.AdoptingSteps"/>, <see cref="MutationHooks.NodeAdopted"/> and <see cref="MutationHooks.AttributeAdopted"/>.</summary>
+    Adopting = 32,
+
+    /// <summary><see cref="MutationHooks.CloningSteps"/>.</summary>
+    Cloning = 64,
+
+    /// <summary><see cref="MutationHooks.AttributeChangeSteps"/> and <see cref="MutationHooks.AttributeChangeStepsNs"/>.</summary>
+    AttributeChange = 128,
+
+    /// <summary><see cref="MutationHooks.SlotChangeSteps"/>.</summary>
+    SlotChange = 256,
+
+    /// <summary>Every step.</summary>
+    All = Insertion | PostConnection | Removing | ChildrenChanged | Moving | Adopting | Cloning | AttributeChange | SlotChange,
+}
+
 /// <summary>
 /// Synchronous steps the DOM Standard runs while the tree changes, for other specifications to build on (DOM 4.2.3 insert and remove, 4.4
 /// cloning, 4.9 attribute changes). Derive from it, override the steps you need and register the object with
@@ -14,6 +52,13 @@ namespace RecursiveAI.OneHtml.Mutation;
 /// </summary>
 public class MutationHooks
 {
+    /// <summary>
+    /// The steps this object wants; <see cref="MutationSteps.All"/> unless overridden. A step left out is not run, and a document whose hooks
+    /// all leave one out does none of the work of preparing it (walking an inserted subtree, copying an old attribute value). The value is
+    /// read once, when the object is registered.
+    /// </summary>
+    public virtual MutationSteps Steps => MutationSteps.All;
+
     /// <summary>The insertion steps (DOM 4.2.3 "insert" step "run the insertion steps"): <paramref name="inserted"/> and each of its descendants, in tree order, once the node is in place and before the next inserted node is.</summary>
     /// <param name="inserted">An inserted node, or a descendant of one.</param>
     public virtual void InsertionSteps(MutableNode inserted)
@@ -124,12 +169,20 @@ public sealed partial class MutableDocument
     private sealed class HookReg(MutationHooks hooks, string? localName, ElementNamespace ns)
     {
         public MutationHooks Hooks { get; } = hooks;
+        public MutationSteps Steps { get; } = hooks.Steps;
         public string? LocalName { get; } = localName;
         public ElementNamespace Ns { get; } = ns;
     }
 
     // Copy-on-write, so a step may register or remove hooks while steps run.
     private HookReg[]? _hooks;
+    // Set by the first registration and never cleared: a step may dispose the last one in the middle of an insertion, whose later nodes
+    // must still be checked against what the step did.
+    private bool _hooksEver;
+    // The steps any registration asks for.
+    private MutationSteps _hookSteps;
+
+    private bool Wanted(MutationSteps step) => (_hookSteps & step) != 0;
     private long _treeVersion;
     private long[] _attributeVersions = [];
 
@@ -168,6 +221,8 @@ public sealed partial class MutableDocument
         old?.CopyTo(next, 0);
         next[^1] = reg;
         _hooks = next;
+        _hookSteps |= reg.Steps;
+        _hooksEver = true;
         return new HookToken(this, reg);
     }
 
@@ -184,6 +239,7 @@ public sealed partial class MutableDocument
             if (old.Length == 1)
             {
                 d._hooks = null;
+                d._hookSteps = MutationSteps.None;
                 return;
             }
 
@@ -198,6 +254,11 @@ public sealed partial class MutableDocument
             }
 
             d._hooks = next;
+            d._hookSteps = MutationSteps.None;
+            foreach (HookReg r in next)
+            {
+                d._hookSteps |= r.Steps;
+            }
         }
     }
 
@@ -239,15 +300,37 @@ public sealed partial class MutableDocument
 
     // ---- firing ----
 
-    private bool HookMatches(HookReg reg, int slot) =>
-        reg.LocalName is null
-        || (_kind[slot] == (byte)NodeKind.Element && _ns[slot] == (byte)reg.Ns && string.Equals(_names.NameOf(_name[slot]), reg.LocalName, StringComparison.Ordinal));
+    private bool HookMatches(HookReg reg, int slot, MutationSteps step) =>
+        (reg.Steps & step) != 0
+        && (reg.LocalName is null
+        || (_kind[slot] == (byte)NodeKind.Element && _ns[slot] == (byte)reg.Ns && string.Equals(_names.NameOf(_name[slot]), reg.LocalName, StringComparison.Ordinal)));
 
     // Shadow-including inclusive descendants in tree order (template content is a separate tree and not included).
     private List<int> Subtree(int root)
     {
         var list = new List<int>();
-        var stack = new Stack<int>();
+        AppendSubtree(list, root);
+        return list;
+    }
+
+    private readonly Stack<int> _subtreeStack = new();
+
+    // The lists the hook calls walk are shared: each user appends its nodes at the end and takes them off again when done, so a hook that
+    // changes the tree, and so walks again in the middle of a walk, leaves the outer one's nodes alone. No list is made per change.
+    private readonly List<int> _walk = [];
+    private readonly List<int> _post = [];
+
+    private void AppendSubtree(List<int> list, int root)
+    {
+        if (_first[root] < 0 && RootOfHost(root) < 0)
+        {
+            list.Add(root);
+            return;
+        }
+
+        // Nothing is called out to while this runs, so one stack serves every walk.
+        Stack<int> stack = _subtreeStack;
+        stack.Clear();
         stack.Push(root);
         while (stack.Count > 0)
         {
@@ -265,14 +348,34 @@ public sealed partial class MutableDocument
                 stack.Push(hostRoot);
             }
         }
+    }
 
-        return list;
+    private static void CutBack(List<int> list, int start)
+    {
+        list.RemoveRange(start, list.Count - start);
+        if (start == 0 && list.Capacity > 4096)
+        {
+            list.Capacity = 0;
+        }
+    }
+
+    private bool ContainsHostIncluding(int node, int descendant)
+    {
+        for (int p = descendant; p >= 0; p = HostIncludingParent(p))
+        {
+            if (p == node)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // DOM 4.2.3 insert, per node: link it (after a hook moved it elsewhere, taking it out of the way as an adoption does) and run the insertion steps.
-    private void LinkInserted(int parent, int node, ref int reference, List<int>? post)
+    private void LinkInserted(int parent, int node, ref int reference)
     {
-        if (_hooks is not null)
+        if (_hooksEver)
         {
             if (_parent[node] >= 0)
             {
@@ -283,6 +386,13 @@ public sealed partial class MutableDocument
             {
                 reference = -1;
             }
+
+            // The insertion was checked before any step ran. A step may since have released the node or the parent, or put the parent
+            // inside the node; linked then, a released slot or a node that is its own ancestor would make every walk of the tree go round.
+            if ((_flags[node] & _flags[parent] & FLive) == 0 || ((_first[node] >= 0 || _aux[node] >= 0) && ContainsHostIncluding(node, parent)))
+            {
+                return;
+            }
         }
 
         LinkBefore(parent, node, reference);
@@ -291,17 +401,21 @@ public sealed partial class MutableDocument
             ScAfterInsert(node);
         }
 
-        if (post is null)
+        if (!Wanted(MutationSteps.Insertion | MutationSteps.PostConnection))
         {
             return;
         }
 
         bool connected = IsConnectedSlot(node);
         bool savedConnected = CeEnterInsert(connected);
+        int start = _walk.Count;
         try
         {
-            foreach (int d in Subtree(node))
+            AppendSubtree(_walk, node);
+            int end = _walk.Count;
+            for (int i = start; i < end; i++)
             {
+                int d = _walk[i];
                 if ((_flags[d] & FLive) == 0)
                 {
                     continue;
@@ -312,7 +426,7 @@ public sealed partial class MutableDocument
                 {
                     foreach (HookReg r in regs)
                     {
-                        if (HookMatches(r, d))
+                        if (HookMatches(r, d, MutationSteps.Insertion))
                         {
                             r.Hooks.InsertionSteps(Make(d));
                         }
@@ -321,20 +435,24 @@ public sealed partial class MutableDocument
 
                 if (connected)
                 {
-                    post.Add(d);
+                    _post.Add(d);
                 }
             }
         }
         finally
         {
             _ceInsertConnected = savedConnected;
+            CutBack(_walk, start);
         }
     }
 
-    private void FirePostConnection(List<int> nodes)
+    // Runs the post-connection steps for the nodes put on _post from start on.
+    private void FirePostConnection(int start)
     {
-        foreach (int d in nodes)
+        int end = _post.Count;
+        for (int i = start; i < end; i++)
         {
+            int d = _post[i];
             if ((_flags[d] & FLive) == 0 || !IsConnectedSlot(d))
             {
                 continue;
@@ -348,7 +466,7 @@ public sealed partial class MutableDocument
 
             foreach (HookReg r in regs)
             {
-                if (HookMatches(r, d))
+                if (HookMatches(r, d, MutationSteps.PostConnection))
                 {
                     r.Hooks.PostConnectionSteps(Make(d));
                 }
@@ -372,27 +490,38 @@ public sealed partial class MutableDocument
 
     private void FireRemovingCore(int node, int oldParent, ref bool first)
     {
-        foreach (int d in Subtree(node))
+        int start = _walk.Count;
+        try
         {
-            HookReg[]? regs = _hooks;
-            if (regs is null)
+            AppendSubtree(_walk, node);
+            int end = _walk.Count;
+            for (int i = start; i < end; i++)
             {
-                return;
-            }
-
-            if ((_flags[d] & FLive) != 0)
-            {
-                MutableNode parentHandle = first ? Make(oldParent) : default;
-                foreach (HookReg r in regs)
+                int d = _walk[i];
+                HookReg[]? regs = _hooks;
+                if (regs is null)
                 {
-                    if (HookMatches(r, d))
+                    return;
+                }
+
+                if ((_flags[d] & FLive) != 0)
+                {
+                    MutableNode parentHandle = first ? Make(oldParent) : default;
+                    foreach (HookReg r in regs)
                     {
-                        r.Hooks.RemovingSteps(Make(d), parentHandle);
+                        if (HookMatches(r, d, MutationSteps.Removing))
+                        {
+                            r.Hooks.RemovingSteps(Make(d), parentHandle);
+                        }
                     }
                 }
-            }
 
-            first = false;
+                first = false;
+            }
+        }
+        finally
+        {
+            CutBack(_walk, start);
         }
     }
 
@@ -406,7 +535,7 @@ public sealed partial class MutableDocument
 
         foreach (HookReg r in regs)
         {
-            if (HookMatches(r, parent))
+            if (HookMatches(r, parent, MutationSteps.ChildrenChanged))
             {
                 r.Hooks.ChildrenChangedSteps(Make(parent));
             }
@@ -424,7 +553,7 @@ public sealed partial class MutableDocument
 
         foreach (HookReg r in regs)
         {
-            if (HookMatches(r, slot))
+            if (HookMatches(r, slot, MutationSteps.SlotChange))
             {
                 r.Hooks.SlotChangeSteps(Make(slot));
             }
@@ -449,7 +578,7 @@ public sealed partial class MutableDocument
 
         foreach (HookReg r in regs)
         {
-            if (HookMatches(r, element))
+            if (HookMatches(r, element, MutationSteps.AttributeChange))
             {
                 r.Hooks.AttributeChangeSteps(Make(element), localName, ns, oldValue, value);
                 r.Hooks.AttributeChangeStepsNs(Make(element), localName, namespaceUri ?? StandardAttributeUri(ns), oldValue, value);
@@ -473,7 +602,7 @@ public sealed partial class MutableDocument
 
             foreach (HookReg r in regs)
             {
-                if (HookMatches(r, d))
+                if (HookMatches(r, d, MutationSteps.Cloning))
                 {
                     r.Hooks.CloningSteps(Make(d), Make(s), deep);
                 }

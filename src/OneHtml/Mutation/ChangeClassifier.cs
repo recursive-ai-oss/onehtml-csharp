@@ -87,6 +87,11 @@ public sealed partial class MutableDocument
 
         public bool IsBaselineChild(ulong child, ulong parent)
         {
+            if (d.WasOutside((int)(uint)child))
+            {
+                return false;
+            }
+
             BaseRec? r = R(child);
             return r is null || !r.HasStruct || (r.Attached && r.Parent == parent);
         }

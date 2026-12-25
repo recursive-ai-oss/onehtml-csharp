@@ -122,6 +122,8 @@ public sealed partial class MutableDocument
     private int[] _owner;
     private int[] _gen;
     private int[] _height;
+    // The transaction that made the node in the slot (0: it came with the document).
+    private int[] _born;
     private int _count;
     private int _live;
     private readonly Stack<int> _free = new();
@@ -178,6 +180,7 @@ public sealed partial class MutableDocument
         _owner = new int[capacity];
         _gen = new int[capacity];
         _height = new int[capacity];
+        _born = new int[capacity];
         _atomStyle = names.Intern("style");
         _atomLink = names.Intern("link");
         _atomBase = names.Intern("base");
@@ -392,6 +395,7 @@ public sealed partial class MutableDocument
             _gen[s] = 1;
         }
 
+        _born[s] = _txn;
         _kind[s] = (byte)kind;
         _ns[s] = (byte)ns;
         _flags[s] = (ushort)(FLive | (kind is NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction ? F.DataSide : 0));
@@ -421,9 +425,22 @@ public sealed partial class MutableDocument
             _pfxOf![s] = 0;
         }
 
-        _doctypeIds?.Remove(s);
-        _refTargets?.Remove(s);
-        _adoptedSpecs?.Remove(s);
+        // Only a doctype has identifiers, and a slot is used again as whatever comes next.
+        if (kind == NodeKind.DocumentType)
+        {
+            _doctypeIds?.Remove(s);
+        }
+
+        if (_refTargets is { Count: > 0 })
+        {
+            _refTargets.Remove(s);
+        }
+
+        if (_adoptedSpecs is { Count: > 0 })
+        {
+            _adoptedSpecs.Remove(s);
+        }
+
         _live++;
         if (kind == NodeKind.Element && ns == ElementNamespace.Html && name == N.Selectedcontent)
         {
@@ -459,6 +476,7 @@ public sealed partial class MutableDocument
         Array.Resize(ref _owner, cap);
         Array.Resize(ref _gen, cap);
         Array.Resize(ref _height, cap);
+        Array.Resize(ref _born, cap);
         if (_uriOf is not null)
         {
             Array.Resize(ref _uriOf, cap);
@@ -512,7 +530,7 @@ public sealed partial class MutableDocument
 
     private int PoolAdd(ReadOnlySpan<char> text)
     {
-        if (_deadChars > _liveChars + 4096)
+        if (_deadChars > _liveChars + PoolSlack)
         {
             CompactPool();
         }
@@ -582,7 +600,7 @@ public sealed partial class MutableDocument
         }
 
         ReleaseSpare();
-        if (_deadChars > _liveChars + 4096)
+        if (_deadChars > _liveChars + PoolSlack)
         {
             CompactPool();
         }
@@ -639,6 +657,15 @@ public sealed partial class MutableDocument
         _pool = bigger;
     }
 
+    // How many dead entries a store may hold on top of as many as are live before it is compacted. A compaction walks every slot, so the
+    // allowance grows with their number: the walk then costs a constant amount per character or row that died, however small the live part is.
+    private long PoolSlack => Math.Max(4096L, _count);
+
+    private long AttrSlack => Math.Max(1024L, _count);
+
+    // How often the character store was compacted; for tests that count the work.
+    internal int PoolCompactions => _poolEpoch;
+
     private void PoolKill(int length)
     {
         _liveChars -= length;
@@ -650,7 +677,7 @@ public sealed partial class MutableDocument
     // by doubling after every compaction.
     private void CompactPool()
     {
-        var fresh = new char[Math.Max(256, (int)Math.Min(2L * _liveChars + 4096 + 512, Array.MaxLength))];
+        var fresh = new char[Math.Max(256, (int)Math.Min(2L * _liveChars + PoolSlack + 512, Array.MaxLength))];
         int len = 0;
         for (int s = 0; s < _count; s++)
         {
@@ -706,7 +733,7 @@ public sealed partial class MutableDocument
 
     private void CompactAttrs()
     {
-        int freshCap = Math.Max(16, _attrLive + _attrLive / 2 + 16);
+        int freshCap = (int)Math.Min(2L * _attrLive + AttrSlack + 16, Array.MaxLength);
         var freshName = new int[freshCap];
         var freshFlags = new byte[freshCap];
         var freshOff = new int[freshCap];

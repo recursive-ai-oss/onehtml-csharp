@@ -93,7 +93,13 @@ public readonly partial struct MutableNode
         }
 
         Node n = D.LiveNode(this);
-        Node found = SelectorMatcher.QueryFirst(n, selectors, D.LiveOptions(n));
+        SelectorMatchOptions options = D.LiveOptions(n);
+        if (D.FindByKey(n, selectors, options, first: true) is { } keyed)
+        {
+            return keyed.Count == 0 ? default : D.Make(keyed[0]);
+        }
+
+        Node found = SelectorMatcher.QueryFirst(n, selectors, options);
         return found.IsNull ? default : D.Make(found.Index);
     }
 
@@ -123,10 +129,21 @@ public readonly partial struct MutableNode
         }
 
         Node n = D.LiveNode(this);
+        SelectorMatchOptions options = D.LiveOptions(n);
+        if (D.FindByKey(n, selectors, options, first: false) is { } keyed)
+        {
+            foreach (int found in keyed)
+            {
+                results.Add(D.Make(found));
+            }
+
+            return;
+        }
+
         List<Node> scratch = D.TakeNodeScratch();
         try
         {
-            SelectorMatcher.QueryAll(n, selectors, scratch, D.LiveOptions(n));
+            SelectorMatcher.QueryAll(n, selectors, scratch, options);
             foreach (Node r in scratch)
             {
                 results.Add(D.Make(r.Index));

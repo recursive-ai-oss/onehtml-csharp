@@ -7,6 +7,9 @@ namespace RecursiveAI.OneHtml;
 public sealed partial class Document
 {
     private ShadowData? _shadow;
+    private LiveSiblings? _liveSiblings;
+
+    internal LiveSiblings LiveSiblings => _liveSiblings ??= new LiveSiblings();
 
     /// <summary>
     /// Slot assignments for the mutable layer's manual slot assignment: slot index to the indices of the nodes
@@ -18,6 +21,7 @@ public sealed partial class Document
     internal void ResetLiveTables()
     {
         System.Threading.Volatile.Write(ref _shadow, null);
+        _liveSiblings?.Forget();
         ResetIndex();
     }
 

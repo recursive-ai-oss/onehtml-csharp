@@ -2029,8 +2029,8 @@ internal static class SelectorMatcher
 
     /// <summary>
     /// The 1-based position of an element among its element siblings (or those of its type) and how many there are; 0 for a non-element.
-    /// A snapshot reads a table built once. A live tree changes between calls, so a single match (<c>Matches</c>, <c>Closest</c>) walks the
-    /// siblings instead and a query over many elements builds the table once, after which the tree is not edited until the query returns.
+    /// A snapshot reads a table built once. A live tree changes between calls, so there each parent is numbered when first asked about and
+    /// kept until the next change.
     /// An element with no parent is its own only sibling (Selectors 4 §14.1).
     /// </summary>
     private static void SiblingPosition(ref MatchCtx c, int el, bool byType, out int pos, out int total)
@@ -2059,29 +2059,7 @@ internal static class SelectorMatcher
             return;
         }
 
-        if (c.Bulk)
-        {
-            DocumentIndex.SiblingTable t = byType ? c.Doc.Index.Types : c.Doc.Index.Siblings;
-            pos = t.Position[el];
-            total = t.Total[el];
-            return;
-        }
-
-        pos = 0;
-        total = 0;
-        for (int x = a.First[parent]; x >= 0; x = a.Next[x])
-        {
-            if (a.Kind[x] != (byte)NodeKind.Element || (byType && (a.Ns[x] != a.Ns[el] || a.Name[x] != a.Name[el])))
-            {
-                continue;
-            }
-
-            total++;
-            if (x == el)
-            {
-                pos = total;
-            }
-        }
+        c.Doc.LiveSiblings.Of(a, parent, el, byType, out pos, out total);
     }
 
     private static bool MatchNth(ref MatchCtx c, Simple s, int el)

@@ -1311,6 +1311,10 @@ public sealed partial class MutableDocument
         SetAttrRow(_attrStart[e] + _attrCount[e], atom, ns, off, value.Length, uriIdx, prefixPlus1);
         _attrCount[e]++;
         _attrLive++;
+        if (_search is not null)
+        {
+            SearchAttributeWritten(e, atom, ns, value);
+        }
     }
 
     // checkName is false for the attributes of a parser's token: "create an element for a token" appends them without setAttribute's name check.
@@ -1418,6 +1422,11 @@ public sealed partial class MutableDocument
             PoolKill(_aLen[i]);
             _aOff[i] = off;
             _aLen[i] = value.Length;
+            if (_search is not null)
+            {
+                SearchAttributeWritten(e, atom, ns, value);
+            }
+
             if (attachExt != 0)
             {
                 // The new attribute node takes the row; the node it replaces keeps its old value outside the element.

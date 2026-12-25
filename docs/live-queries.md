@@ -32,9 +32,10 @@ so nothing is copied and no commit is needed:
 - A node's index in the view is its slot, so document order is **not** index order here; every walk follows the tree links.
 - Side tables that snapshots build once (sibling positions, the generic id table, slot assignments, form groups) are dropped whenever
   `TreeVersion`, the slot count or a release changed, and rebuilt lazily by the selectors that need them.
-  - `:first-child`, `:last-child`, `:only-child`, `:nth-*` and the `-of-type` forms: a single `Matches`/`Closest` walks the element's
-    siblings (O(siblings), no table). A query over many elements (`QuerySelector[All]`) builds the table once for that version, so
-    `li:nth-child(odd)` over a 20,000-item list is linear.
+  - `:first-child`, `:last-child`, `:only-child`, `:nth-*` and the `-of-type` forms: the live view numbers the element children of one
+    parent when a match first asks about one of them, and keeps the numbers until the tree changes. A match costs by the parents it looks
+    at, `li:nth-child(odd)` over a 20,000-item list is linear, and nodes a script has removed cost nothing. (12 bytes per slot, in pages
+    made as they are used.)
   - An element with no parent is its own only sibling (Selectors 4 §14.1), in both paths.
 - **Ids.** `GetElementById` on a document, fragment or shadow root, and a selector whose only key is an id, use an id table per tree scope
   that the layer keeps current: built on first use for a scope, then updated on every link, unlink, `id` change and release (cost
@@ -95,6 +96,22 @@ Per match step nothing is allocated; `Matches`, `Closest`, `QuerySelector` and `
 cached selector (test `Matching_a_cached_selector_allocates_nothing`). A query after an edit resets the view's tables in O(1) and pays for
 a table only if the selector reads one.
 
+### Lookups by key on a large tree
+
+`QuerySelector`, `QuerySelectorAll`, `GetElementsByClassName`, `GetElementsByTagName[NS]` and `GetElementsByName` below a node with more
+than 256 nodes are answered from tables, so they cost by the elements that have the key and not by the size of the document.
+
+- **Key.** Every selector of the list must require something of its subject that is filed: an id, a class, an attribute without a namespace
+  prefix (not `style`), or a type. A list with `:has()`, `+`, `~` or `:nth-*(… of S)` anywhere is walked.
+- **Tables.** One per kind: classes, element names, and one per attribute name (by value, and all). The second search that could use a table
+  builds it, with one pass over the document's nodes; no other table is built. Small trees never build one.
+- **Edits.** A built table is appended to when an element is created and when an attribute is added or changed. Inserting, removing and moving
+  nodes and removing attributes do nothing. A query checks each candidate against the selector and the tree, drops entries that lost the key,
+  and sorts matches into tree order. A table that has taken more appends than the document has nodes (and at least 1,024) is discarded.
+- **Choice.** With more candidates than a 32nd of the document's nodes (and more than 64) the tree is walked instead.
+- **Memory.** Nothing per element until a table exists; then about 4 bytes per entry in an element-name table and more for class and value
+  tables, which hold a bucket per distinct name or value.
+
 ## 7. Tests
 
 - `dom/nodes/selectors.js` (the same 2,140 passing cases as the snapshot run, in the four contexts: document, element, detached
@@ -105,5 +122,7 @@ a table only if the selector reads one.
   `Element-getElementsByClassName`, `Document-getElementsByClassName` (liveness).
 - Live and snapshot results equal over random edit sequences, uncommitted and after commit, for 20 selectors, ids, tag and class
   collections and detached subtrees.
+- Lookups answered from tables equal a plain walk of the tree across random edits, in both modes, with shadow trees, template contents,
+  detached subtrees, adoption and released nodes.
 - Not translated: the XML/XHTML pages, `createElementNS`/namespaced-element pages and tests that need script semantics (argument
   stringification, `HTMLCollection` prototypes, iframes); the library's namespaced `Attr` creation is outside this unit.

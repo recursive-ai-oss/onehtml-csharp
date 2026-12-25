@@ -159,6 +159,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   2 MB; with an equal sheet parsed again 7 MB, now 0.2 MB. The sheet's tree is no longer built for this. The rules that
   stayed report the earlier version of the sheet in `DeclarationSource.Sheet` (`docs/cascade.md`, "Gathering again").
 - A restyle no longer makes a `DeclarationSource` for the declarations it compares.
+- The same restyle makes less garbage on the way from the change to the elements a `:has()` rule may answer otherwise for.
 
 ### Fixed
 

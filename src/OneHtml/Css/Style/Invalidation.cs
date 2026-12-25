@@ -838,6 +838,8 @@ internal sealed class InvalidationPlan
     {
         // Many groups start from the same elements and differ only in their anchor, so the walk up is made once for them.
         var climbed = new Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)>();
+        // The walks mark what they took here, so that none of them makes a set of its own for every group.
+        var marks = (First: new NodeMarks(doc.NodeCount), Second: new NodeMarks(doc.NodeCount));
         foreach ((Reach reach, (List<int> origins, List<Invalidation> sets)) in _groups)
         {
             ct.ThrowIfCancellationRequested();
@@ -852,18 +854,18 @@ internal sealed class InvalidationPlan
             }
             else
             {
-                yield return (Walk(doc, reach, origins, climbed), sets);
+                yield return (Nodes(doc, Walk(doc, reach, origins, climbed, marks)), sets);
             }
         }
     }
 
-    private static List<Node> Walk(Document doc, Reach reach, List<int> origins, Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)> climbed)
+    private static List<int> Walk(Document doc, Reach reach, List<int> origins, Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)> climbed, (NodeMarks First, NodeMarks Second) marks)
     {
         Arena a = doc.Arena;
         List<int> from;
         if (reach.Up == 0)
         {
-            from = Elements(doc, origins);
+            from = Elements(doc, origins, marks.First);
         }
         else
         {
@@ -875,7 +877,7 @@ internal sealed class InvalidationPlan
             }
             else
             {
-                anchors = Anchors(a, Elements(doc, origins), reach.Up == 2, reach.Depth);
+                anchors = Anchors(a, Elements(doc, origins, marks.First), reach.Up == 2, reach.Depth, marks);
                 climbed[up] = (origins, anchors);
             }
 
@@ -899,7 +901,7 @@ internal sealed class InvalidationPlan
 
         if (reach.Side != 0)
         {
-            from = Siblings(a, from, reach.Side);
+            from = Siblings(a, from, reach.Side, marks);
         }
 
         if (reach.Cross)
@@ -908,23 +910,25 @@ internal sealed class InvalidationPlan
         }
         else if (reach.Down != 0)
         {
-            from = Below(a, from, reach.Down == 2);
+            from = Below(a, from, reach.Down == 2, marks.First);
         }
 
-        var nodes = new List<Node>(from.Count);
-        foreach (int i in from)
+        return from;
+    }
+
+    private static IEnumerable<Node> Nodes(Document doc, List<int> indices)
+    {
+        foreach (int i in indices)
         {
-            nodes.Add(new Node(doc, i));
+            yield return new Node(doc, i);
         }
-
-        return nodes;
     }
 
     // The elements among the origins, each once.
-    private static List<int> Elements(Document doc, List<int> origins)
+    private static List<int> Elements(Document doc, List<int> origins, NodeMarks seen)
     {
         var from = new List<int>(origins.Count);
-        var seen = new HashSet<int>(origins.Count);
+        seen.Clear();
         foreach (int o in origins)
         {
             if (o >= 0 && o < doc.NodeCount && doc.Arena.Kind[o] == (byte)NodeKind.Element && seen.Add(o))
@@ -1018,11 +1022,12 @@ internal sealed class InvalidationPlan
     }
 
     // Each element and its ancestors, with their earlier siblings when asked; with a depth, the one ancestor that many levels up.
-    private static List<int> Anchors(Arena a, List<int> from, bool sideways, int depth)
+    private static List<int> Anchors(Arena a, List<int> from, bool sideways, int depth, (NodeMarks Found, NodeMarks Walked) marks)
     {
         var result = new List<int>();
-        var found = new HashSet<int>();
-        var walked = new HashSet<int>();
+        (NodeMarks found, NodeMarks walked) = marks;
+        found.Clear();
+        walked.Clear();
         void Take(int i)
         {
             if (a.Kind[i] == (byte)NodeKind.Element && found.Add(i))
@@ -1083,11 +1088,12 @@ internal sealed class InvalidationPlan
         return result;
     }
 
-    private static List<int> Siblings(Arena a, List<int> from, byte side)
+    private static List<int> Siblings(Arena a, List<int> from, byte side, (NodeMarks Found, NodeMarks Parents) marks)
     {
         var result = new List<int>();
-        var found = new HashSet<int>();
-        var parents = new HashSet<int>();
+        (NodeMarks found, NodeMarks parents) = marks;
+        found.Clear();
+        parents.Clear();
         foreach (int o in from)
         {
             if (side == 3)
@@ -1131,10 +1137,10 @@ internal sealed class InvalidationPlan
         return result;
     }
 
-    private static List<int> Below(Arena a, List<int> from, bool subtree)
+    private static List<int> Below(Arena a, List<int> from, bool subtree, NodeMarks found)
     {
         var result = new List<int>();
-        var found = new HashSet<int>();
+        found.Clear();
         var stack = new Stack<int>();
         foreach (int o in from)
         {
@@ -1157,4 +1163,26 @@ internal sealed class InvalidationPlan
 
         return result;
     }
+}
+
+// A set of node indices of one document, a bit for each node: far smaller than a hash set where a walk takes much of the page, and
+// used again by the next walk.
+internal readonly struct NodeMarks(int nodes)
+{
+    private readonly ulong[] _bits = new ulong[(nodes + 63) >> 6];
+
+    public bool Add(int node)
+    {
+        ref ulong word = ref _bits[node >> 6];
+        ulong bit = 1UL << node;
+        if ((word & bit) != 0)
+        {
+            return false;
+        }
+
+        word |= bit;
+        return true;
+    }
+
+    public void Clear() => Array.Clear(_bits);
 }

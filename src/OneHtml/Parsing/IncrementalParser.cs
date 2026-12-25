@@ -79,7 +79,10 @@ public sealed class IncrementalParserOptions
     /// <summary>An encoding the host insists on; a byte order mark still wins. It makes the encoding certain.</summary>
     public WhatwgEncoding? OverrideEncoding { get; init; }
 
-    /// <summary>How many bytes the parser waits for, and the <c>&lt;meta&gt;</c> prescan reads, before it chooses an encoding. Default 1024.</summary>
+    /// <summary>
+    /// How many bytes the <c>&lt;meta&gt;</c> prescan reads, and the parser waits for, before it chooses an encoding. Default 1024.
+    /// It does not wait when a byte order mark, <see cref="OverrideEncoding"/> or the charset of <see cref="ContentType"/> decides.
+    /// </summary>
     public int PrescanLimit { get; init; } = EncodingSniffer.DefaultPrescanLimit;
 
     /// <summary>The most tokens one call processes before it returns <see cref="ParserStatus.Yielded"/>. Zero (the default) means no limit.</summary>
@@ -173,7 +176,11 @@ public sealed class IncrementalParser
     /// </summary>
     public bool PendingParsingBlockingScript { get; set; }
 
-    /// <summary>Gives the parser bytes. The encoding is chosen after <see cref="IncrementalParserOptions.PrescanLimit"/> bytes or at <see cref="End"/>.</summary>
+    /// <summary>
+    /// Gives the parser bytes. The encoding is chosen at once when it is certain, else after
+    /// <see cref="IncrementalParserOptions.PrescanLimit"/> bytes or at <see cref="End"/>. Every token whose last byte is here is in the
+    /// tree when the call returns, except text in a table, which waits for the token after it (HTML 13.2.6.4.10).
+    /// </summary>
     /// <param name="bytes">The next bytes of the document.</param>
     /// <param name="cancellationToken">Checked once per token.</param>
     /// <exception cref="InvalidOperationException">The parser failed earlier, the input was ended, or characters were already fed.</exception>

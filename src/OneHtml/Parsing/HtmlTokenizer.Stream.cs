@@ -88,7 +88,7 @@ public sealed partial class HtmlTokenizer
             if (_final != value)
             {
                 _final = value;
-                _backoffUntil = 0;
+                ResetBackoff();
             }
         }
     }
@@ -105,7 +105,7 @@ public sealed partial class HtmlTokenizer
         _pos = _slen = _sphys = 0;
         _writtenEnd = _countedTo = 0;
         _insertionCount = 0;
-        _backoffUntil = 0;
+        ResetBackoff();
         _final = true;
         _state = State.Eof;
     }
@@ -190,14 +190,14 @@ public sealed partial class HtmlTokenizer
 
         _insertion[_insertionCount++] = _slen;
         _slen = _pos;
-        _backoffUntil = 0;
+        ResetBackoff();
     }
 
     /// <summary>Restores the insertion point that was in force before the matching <see cref="PushInsertionPoint"/>.</summary>
     internal void PopInsertionPoint()
     {
         _slen = _insertion[--_insertionCount];
-        _backoffUntil = 0;
+        ResetBackoff();
     }
 
     /// <summary>
@@ -224,7 +224,7 @@ public sealed partial class HtmlTokenizer
             text.CopyTo(buf.AsSpan(_slen - k));
             _writtenEnd = Math.Max(_writtenEnd, _slen);
             _pos -= k;
-            _backoffUntil = 0;
+            LookAgainIfUnclassified();
             return;
         }
 
@@ -255,7 +255,7 @@ public sealed partial class HtmlTokenizer
         _slen = f + pending + k;
         _sphys = _slen + rest;
         _sbuf = target;
-        _backoffUntil = 0;
+        LookAgainIfUnclassified();
     }
 
     /// <summary>
@@ -271,7 +271,7 @@ public sealed partial class HtmlTokenizer
         }
 
         int pending = _slen - _pos;
-        if (pending < _backoffUntil)
+        if (pending < _backoffUntil && !TerminatorArrived())
         {
             return false;
         }
@@ -286,12 +286,11 @@ public sealed partial class HtmlTokenizer
             _state = state0;
             _kind = HtmlTokenKind.None;
             _needMore = false;
-            // A very long unfinished token is not looked at again for every few characters that arrive.
-            _backoffUntil = pending > 4096 ? pending + (pending >> 3) : 0;
+            BackOff(pending);
             return false;
         }
 
-        _backoffUntil = 0;
+        ResetBackoff();
         return true;
     }
 

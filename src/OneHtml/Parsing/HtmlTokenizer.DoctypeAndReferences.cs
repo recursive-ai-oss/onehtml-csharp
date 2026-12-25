@@ -599,7 +599,7 @@ public sealed partial class HtmlTokenizer
         {
             int after = p + 1 + matched;
             bool semicolon = t[after - 1] == ';';
-            if (!_final && !inAttribute && !semicolon && len - p - 1 < NamedCharacterReferences.MaxNameLength)
+            if (!_final && !inAttribute && !semicolon && NamedCharacterReferences.IsStartOfLongerName(t[(p + 1)..]))
             {
                 // Streaming: a longer name may match once more of the text has arrived.
                 _needMore = true;
@@ -629,7 +629,8 @@ public sealed partial class HtmlTokenizer
             q++;
         }
 
-        if (q >= len && !_final && !inAttribute)
+        // Without error recording the text need not wait for a ';' that would only be an error.
+        if (q >= len && !_final && !inAttribute && (_errors is not null || NamedCharacterReferences.IsStartOfLongerName(t[(p + 1)..])))
         {
             _needMore = true;
             return 0;

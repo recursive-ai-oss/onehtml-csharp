@@ -9,7 +9,23 @@ namespace RecursiveAI.OneHtml.Encodings;
 /// </summary>
 internal static class Decoders
 {
+    /// <summary>The ISO-2022-JP decoder's state at the first byte it has not reported, for input that arrives in pieces.</summary>
+    internal struct Iso2022JpState
+    {
+        public int State;
+        public int OutputState;
+        public int Lead;
+        public bool Output;
+    }
+
     public static void Decode(WhatwgEncoding encoding, ReadOnlySpan<byte> source, DecodeSink sink)
+    {
+        Iso2022JpState state = default;
+        Decode(encoding, source, sink, ref state);
+    }
+
+    /// <summary>As the other overload; <paramref name="iso2022"/> is read and, when the sink is partial, written.</summary>
+    public static void Decode(WhatwgEncoding encoding, ReadOnlySpan<byte> source, DecodeSink sink, ref Iso2022JpState iso2022)
     {
         switch (encoding.Kind)
         {
@@ -31,7 +47,7 @@ internal static class Decoders
                 EucJp(source, sink);
                 break;
             case EncodingKind.Iso2022Jp:
-                Iso2022Jp(source, sink);
+                Iso2022Jp(source, sink, ref iso2022);
                 break;
             case EncodingKind.ShiftJis:
                 ShiftJis(source, sink);
@@ -132,7 +148,15 @@ internal static class Decoders
             {
                 // A truncated or invalid sequence is one error covering the bytes seen so far; the byte that broke
                 // it is decoded again from scratch.
-                if (j >= n || s[j] < lower || s[j] > upper)
+                if (j >= n)
+                {
+                    k.Truncated(j - i);
+                    i = j;
+                    ok = false;
+                    break;
+                }
+
+                if (s[j] < lower || s[j] > upper)
                 {
                     k.Error(j - i);
                     i = j;
@@ -243,7 +267,7 @@ internal static class Decoders
             // A lead byte 0x81 to 0xFE. The input ending anywhere in a sequence is one error for the pending bytes.
             if (i + 1 >= n)
             {
-                k.Error(n - i);
+                k.Truncated(n - i);
                 i = n;
                 continue;
             }
@@ -253,7 +277,7 @@ internal static class Decoders
             {
                 if (i + 2 >= n)
                 {
-                    k.Error(n - i);
+                    k.Truncated(n - i);
                     i = n;
                     continue;
                 }
@@ -268,7 +292,7 @@ internal static class Decoders
 
                 if (i + 3 >= n)
                 {
-                    k.Error(n - i);
+                    k.Truncated(n - i);
                     i = n;
                     continue;
                 }
@@ -384,7 +408,7 @@ internal static class Decoders
 
             if (i + 1 >= n)
             {
-                k.Error(1);
+                k.Truncated(1);
                 i++;
                 continue;
             }
@@ -468,7 +492,7 @@ internal static class Decoders
 
             if (i + 1 >= n)
             {
-                k.Error(1);
+                k.Truncated(1);
                 i++;
                 continue;
             }
@@ -486,7 +510,7 @@ internal static class Decoders
                 // A three-byte JIS X 0212 sequence; the input ending after two bytes is one error.
                 if (i + 2 >= n)
                 {
-                    k.Error(n - i);
+                    k.Truncated(n - i);
                     i = n;
                     continue;
                 }
@@ -579,7 +603,7 @@ internal static class Decoders
 
             if (i + 1 >= n)
             {
-                k.Error(1);
+                k.Truncated(1);
                 i++;
                 continue;
             }
@@ -641,9 +665,16 @@ internal static class Decoders
                 continue;
             }
 
-            if (b is < 0x81 or > 0xFE || i + 1 >= n)
+            if (b is < 0x81 or > 0xFE)
             {
                 k.Error(1);
+                i++;
+                continue;
+            }
+
+            if (i + 1 >= n)
+            {
+                k.Truncated(1);
                 i++;
                 continue;
             }
@@ -682,20 +713,31 @@ internal static class Decoders
     private const int StateEscape = 6;
 
     // Encoding Standard 12.2.1 ISO-2022-JP decoder. "unit" is the first input byte not yet reported to the sink.
-    private static void Iso2022Jp(ReadOnlySpan<byte> s, DecodeSink k)
+    private static void Iso2022Jp(ReadOnlySpan<byte> s, DecodeSink k, ref Iso2022JpState saved)
     {
         int n = s.Length;
         int i = 0;
         int unit = 0;
-        int state = StateAscii;
-        int outputState = StateAscii;
-        int lead = 0;
-        bool output = false;
+        int state = saved.State;
+        int outputState = saved.OutputState;
+        int lead = saved.Lead;
+        bool output = saved.Output;
         ReadOnlySpan<ushort> jis0208 = EncodingTables.Jis0208;
         while (true)
         {
+            // StateAscii is zero, so a default state is the decoder's initial one.
+            if (i == unit)
+            {
+                saved = new Iso2022JpState { State = state, OutputState = outputState, Lead = lead, Output = output };
+            }
+
             if (i >= n)
             {
+                if (k.Partial)
+                {
+                    return;
+                }
+
                 // The end of the input: only the states holding unfinished bytes still have something to report.
                 if (state == StateTrail)
                 {
@@ -907,7 +949,7 @@ internal static class Decoders
         {
             if (i + 1 >= n)
             {
-                k.Error(1);
+                k.Truncated(1);
                 break;
             }
 
@@ -917,7 +959,7 @@ internal static class Decoders
                 if (i + 3 >= n)
                 {
                     // The input ends after the lead surrogate (and perhaps half of the next unit): one error.
-                    k.Error(n - i);
+                    k.Truncated(n - i);
                     break;
                 }
 

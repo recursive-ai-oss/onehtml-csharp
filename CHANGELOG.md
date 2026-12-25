@@ -235,6 +235,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   cycle, after which edits looped for ever. Such a node is now not linked.
 - After an edit refused for being over a limit, a new node taking the slot of the released one could be missing from the change set.
 - A restyle took time quadratic in the length of a list when many of its items changed place and a rule had `:has(+ …)` or `:has(~ …)`.
+- `IncrementalParser` shows what a complete token brings as soon as the piece that completes it is fed: an element, comment or text at
+  the end of a piece of bytes no longer waits for four more bytes or `End()` (a `<link>` could be seen too late to fetch its sheet);
+  a very long tag or comment is no longer seen late; `&amp<br>` and the like no longer hold back what follows; ISO-2022-JP input is
+  decoded as it arrives; and with a certain encoding the parser no longer waits for `PrescanLimit` bytes.
+- `IncrementalParser` with byte input no longer drops a line feed that follows a CR LF in the next piece, and no longer misses a byte
+  order mark split between pieces when `PrescanLimit` is smaller than it.
 
 ## [1.14.1] - 2026-12-24
 

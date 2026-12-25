@@ -99,6 +99,56 @@ internal static partial class NamedCharacterReferences
         return true;
     }
 
+    /// <summary>
+    /// Whether some table name is longer than <paramref name="input"/> and begins with it, so that more input could
+    /// make a longer match.
+    /// </summary>
+    /// <param name="input">All the text after the ampersand that has arrived.</param>
+    public static bool IsStartOfLongerName(ReadOnlySpan<char> input)
+    {
+        if (input.Length >= MaxNameLength)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> names = NameData;
+        int lo = 0;
+        int hi = Count;
+        for (int k = 0; k < input.Length && lo < hi; k++)
+        {
+            // The name that is exactly the prefix so far sorts first and has no k-th character.
+            if (NameLength(lo) == k)
+            {
+                lo++;
+            }
+
+            int end = hi;
+            lo = LowerBound(names, lo, end, k, input[k]);
+            hi = LowerBound(names, lo, end, k, input[k] + 1);
+        }
+
+        return lo < hi && (hi - lo > 1 || NameLength(lo) > input.Length);
+    }
+
+    // The first name in [lo, hi) whose k-th character is not below c.
+    private static int LowerBound(ReadOnlySpan<char> names, int lo, int hi, int k, int c)
+    {
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (names[s_nameStarts[mid] + k] < c)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        return lo;
+    }
+
     private static int NameLength(int index) => s_nameStarts[index + 1] - s_nameStarts[index] - 1;
 
     private static int[] BuildNameStarts()

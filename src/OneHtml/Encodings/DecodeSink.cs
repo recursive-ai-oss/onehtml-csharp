@@ -16,7 +16,6 @@ internal sealed class DecodeSink
 
     private readonly CancellationToken _cancellation;
     private int _ticks;
-    private bool _afterCarriageReturn;
 
     public DecodeSink(char[] buffer, OffsetMap map, CancellationToken cancellation)
     {
@@ -33,6 +32,15 @@ internal sealed class DecodeSink
 
     public int ErrorCount { get; private set; }
 
+    /// <summary>More input may follow, so a character that the input ends inside is left undecoded instead of being an error.</summary>
+    public bool Partial { get; init; }
+
+    /// <summary>
+    /// The last code point was a carriage return, so a line feed that comes next belongs to it. Set it to what the piece of
+    /// input before ended with.
+    /// </summary>
+    public bool AfterCarriageReturn { get; set; }
+
     /// <summary>Emits one code point decoded from <paramref name="bytes"/> input bytes.</summary>
     public void Emit(int codePoint, int bytes)
     {
@@ -44,18 +52,26 @@ internal sealed class DecodeSink
         {
             Chars[Length++] = '\n';
             Map.Add(bytes, 1, 1);
-            _afterCarriageReturn = true;
+            AfterCarriageReturn = true;
             return;
         }
 
-        if (codePoint == '\n' && _afterCarriageReturn)
+        if (codePoint == '\n' && AfterCarriageReturn)
         {
-            _afterCarriageReturn = false;
-            Map.ExtendLast(bytes);
+            AfterCarriageReturn = false;
+            if (Length == 0)
+            {
+                // The carriage return was in the piece before.
+                Map.Add(bytes, 0, 1);
+            }
+            else
+            {
+                Map.ExtendLast(bytes);
+            }
             return;
         }
 
-        _afterCarriageReturn = false;
+        AfterCarriageReturn = false;
         if (codePoint < 0x10000)
         {
             Chars[Length++] = (char)codePoint;
@@ -73,7 +89,7 @@ internal sealed class DecodeSink
     public void EmitPair(int first, int second, int bytes)
     {
         Tick();
-        _afterCarriageReturn = false;
+        AfterCarriageReturn = false;
         Chars[Length++] = (char)first;
         Chars[Length++] = (char)second;
         Map.Add(bytes, 2, 1);
@@ -84,9 +100,18 @@ internal sealed class DecodeSink
     {
         Tick();
         ErrorCount++;
-        _afterCarriageReturn = false;
+        AfterCarriageReturn = false;
         Chars[Length++] = '\uFFFD';
         Map.Add(bytes, 1, 1);
+    }
+
+    /// <summary>The input ended inside a character: an error at the end of the input, nothing while more may follow.</summary>
+    public void Truncated(int bytes)
+    {
+        if (!Partial)
+        {
+            Error(bytes);
+        }
     }
 
     /// <summary>Records input bytes that produce no text (an ISO-2022-JP escape sequence).</summary>
@@ -98,7 +123,7 @@ internal sealed class DecodeSink
     /// </summary>
     public int AppendAscii(ReadOnlySpan<byte> source)
     {
-        if (_afterCarriageReturn || source.IsEmpty)
+        if (AfterCarriageReturn || source.IsEmpty)
         {
             return 0;
         }

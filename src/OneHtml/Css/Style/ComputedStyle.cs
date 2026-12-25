@@ -1036,7 +1036,7 @@ public sealed partial class ComputedStyle
             StyleValue a = values[i], b = otherValues[i];
             if (!ReferenceEquals(a, b)
                 && (a.PropertyId != b.PropertyId || a.Keyword != b.Keyword || a.Pending != b.Pending || a.RolledBackFrom?.Keyword != b.RolledBackFrom?.Keyword
-                    || a.Source?.Origin != b.Source?.Origin || a.Source?.IsImportant != b.Source?.IsImportant || Written(a) != Written(b)))
+                    || a.Source?.Origin != b.Source?.Origin || a.Source?.IsImportant != b.Source?.IsImportant || !SameWritten(a, b)))
             {
                 return false;
             }
@@ -1048,6 +1048,20 @@ public sealed partial class ComputedStyle
     // A shorthand that waits for var() holds its text in the declaration.
     internal static string Written(StyleValue v) =>
         v.Pending && v.Declaration is { ShorthandName: { } shorthand } d ? shorthand + ":" + d.FullValue.Raw.ToString() : v.Text;
+
+    // Whether the two would be written alike, found without making either text.
+    internal static bool SameWritten(StyleValue a, StyleValue b)
+    {
+        string? first = WaitingShorthand(a), second = WaitingShorthand(b);
+        if (first is null || second is null)
+        {
+            return string.Equals(Written(a), Written(b), StringComparison.Ordinal);
+        }
+
+        return string.Equals(first, second, StringComparison.Ordinal) && a.Declaration!.FullValue.Raw.SequenceEqual(b.Declaration!.FullValue.Raw);
+    }
+
+    private static string? WaitingShorthand(StyleValue v) => v.Pending ? v.Declaration?.ShorthandName : null;
 
     private static bool SameContainer(ContainerBox? a, ContainerBox? b) =>
         ReferenceEquals(a, b) || (a is not null && b is not null && a.HasWidth == b.HasWidth && a.HasHeight == b.HasHeight

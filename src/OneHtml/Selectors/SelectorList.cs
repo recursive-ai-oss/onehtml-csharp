@@ -552,6 +552,74 @@ public sealed class SelectorList
     // The canonical text, written the first time it is asked for: a style sheet asks for few of its selectors' texts.
     private string? _text;
 
+    internal bool HasText => _text is not null;
+
+    private int _shapeHash;
+
+    // A hash of what the list says, read from its parsed form: lists written alike give the same, so two that differ are told apart
+    // without writing either out.
+    internal int ShapeHash
+    {
+        get
+        {
+            if (_shapeHash == 0)
+            {
+                var hash = new HashCode();
+                AddShape(ref hash, this);
+                _shapeHash = hash.ToHashCode() | 1;
+            }
+
+            return _shapeHash;
+        }
+    }
+
+    // A universal selector is left out, since the written form may leave it out too. The parser bounds the nesting.
+    private static void AddShape(ref HashCode hash, SelectorList list)
+    {
+        hash.Add(list.Items.Length);
+        foreach (ComplexSelector s in list.Items)
+        {
+            hash.Add(s.Leading);
+            foreach (Combinator c in s.Combs)
+            {
+                hash.Add(c);
+            }
+
+            foreach (Compound k in s.Compounds)
+            {
+                hash.Add(0);
+                foreach (Simple part in k.Parts)
+                {
+                    if (part.IsUniversal)
+                    {
+                        continue;
+                    }
+
+                    hash.Add(part.Kind);
+                    hash.Add(part.LowerName.Length > 0 ? part.LowerName : part.Name, StringComparer.Ordinal);
+                    hash.Add(part.Value, StringComparer.Ordinal);
+                    hash.Add(part.A);
+                    hash.Add(part.B);
+                    hash.Add(part.ArgText, StringComparer.Ordinal);
+                    foreach (string range in part.Strings ?? [])
+                    {
+                        hash.Add(range, StringComparer.Ordinal);
+                    }
+
+                    foreach (int level in part.Pairs ?? [])
+                    {
+                        hash.Add(level);
+                    }
+
+                    if (part.Sub is { } sub)
+                    {
+                        AddShape(ref hash, sub);
+                    }
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// <see cref="ToString"/> as a browser reports <c>selectorText</c> in an HTML document: type selectors and attribute names are written in ASCII
     /// lower case (<c>A.B&gt;C</c> gives <c>a.B &gt; c</c>), while class names, ids and attribute values keep their case. Pseudo-class and

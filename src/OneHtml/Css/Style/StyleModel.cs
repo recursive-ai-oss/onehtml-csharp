@@ -712,7 +712,7 @@ internal sealed class StyleRule
             return true;
         }
 
-        if (a.Origin != b.Origin || a.DeclNodes.Count != b.DeclNodes.Count || (!ReferenceEquals(a.Selectors, b.Selectors) && !string.Equals(a.SelectorText, b.SelectorText, StringComparison.Ordinal))
+        if (a.Origin != b.Origin || a.DeclNodes.Count != b.DeclNodes.Count || (!ReferenceEquals(a.Selectors, b.Selectors) && (a.Selectors?.ShapeHash != b.Selectors?.ShapeHash || !string.Equals(a.SelectorText, b.SelectorText, StringComparison.Ordinal)))
             || !LayerTree.SamePath(a.Layers!, a.Layer, b.Layers!, b.Layer)
             || !ContainerCondition.SameAs(a.Container, b.Container)
             || (!ReferenceEquals(a.Sheet, b.Sheet) && !string.Equals(a.Sheet?.NamespaceKey, b.Sheet?.NamespaceKey, StringComparison.Ordinal)))

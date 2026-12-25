@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Selectors;
 
@@ -80,6 +81,18 @@ internal sealed class GatherSegment
 
     /// <summary>False when what the sheet gave depends on more than its key: a limit was reached or an import could not be fetched.</summary>
     public bool Reusable = true;
+
+    private InvalidationPart? _invalidation;
+
+    /// <summary>What the rules list in an invalidation map: made when first asked for, and kept as long as the segment is.</summary>
+    public InvalidationPart Invalidation(bool quirks) => LazyInitializer.EnsureInitialized(ref _invalidation, () => new InvalidationPart(Rules, quirks))!;
+
+    /// <summary>Starts from what the segment this one succeeds has made, where it has.</summary>
+    public void DeriveInvalidation(Successor successor, RuleDatabase asking)
+    {
+        _invalidation = successor.Earlier._invalidation?.Derive(
+            Rules, new HashSet<StyleRule>(successor.Removed), successor.Added, successor.Kept, asking);
+    }
 
     /// <summary>What indexing the rules found; set by the gather that made the segment.</summary>
     public SegmentFacts Facts = SegmentFacts.None;

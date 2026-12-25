@@ -193,6 +193,24 @@ public class GatherWorkTests
         AtMost(1, 0, page.Step());
     }
 
+    [Fact]
+    public void A_gather_that_takes_the_same_rules_keeps_their_list_and_its_parsed_media_queries()
+    {
+        var page = new Page($"<style media='(min-width: 1px)'>{Rules()}</style>{Body}");
+        RuleDatabase before = page.Styles.Database;
+        page.Head.AppendChild(page.NewStyle("/* no rules */"));
+        AtMost(0, 0, page.Step());
+        Assert.NotSame(before, page.Styles.Database);
+        Assert.Same(before.Rules, page.Styles.Database.Rules);
+        Assert.Same(before.ParsedQueries.Values.Single(), page.Styles.Database.ParsedQueries.Values.Single());
+
+        // A rule more, at the end or in front, is a list of its own.
+        page.Head.AppendChild(page.NewStyle(".x { color: red }"));
+        AtMost(1, 0, page.Step());
+        Assert.NotSame(before.Rules, page.Styles.Database.Rules);
+        Assert.Equal(before.Rules.Count + 1, page.Styles.Database.Rules.Count);
+    }
+
     [Theory]
     [InlineData(".n { color: red }", 1)]
     [InlineData("@layer a { .r1 { color: red } } :host { color: blue } ::slotted(*) { color: red }", 3)]

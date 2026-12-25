@@ -128,7 +128,7 @@ internal sealed class RuleChanges
         public int GetHashCode(StyleRule rule)
         {
             var hash = new HashCode();
-            hash.Add(rule.SelectorText, StringComparer.Ordinal);
+            hash.Add(rule.Selectors!.ShapeHash);
             hash.Add(rule.Origin);
             hash.Add(rule.Layers!.PathHash(rule.Layer));
             for (ContainerCondition? c = rule.Container; c is not null; c = c.Outer)

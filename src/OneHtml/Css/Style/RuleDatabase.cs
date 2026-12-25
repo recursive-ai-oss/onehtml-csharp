@@ -4,6 +4,7 @@ using RecursiveAI.OneHtml.Selectors;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
@@ -86,6 +87,39 @@ internal sealed class IndexEdit(HashSet<StyleRule> leaving, RuleDatabase databas
 // Elements and Boxes index the rules inside @container by element and pseudo-element selectors; the flags say that rules for elements of
 // another tree (:host, ::slotted(), ::part()) are inside one, for elements and for their pseudo-elements.
 internal sealed record ContainerReaders(RuleIndex? Elements, RuleIndex? Boxes, bool ScopedElements, bool ScopedBoxes);
+
+/// <summary>
+/// The rules that took others' places, found by number: a successor keeps its predecessor's <see cref="StyleRule.Id"/>, and the ids of
+/// one sheet's rules lie close together. Every selector of an index is looked up.
+/// </summary>
+internal sealed class Replacements
+{
+    private readonly int _first;
+    private readonly StyleRule?[] _now;
+
+    public Replacements(Dictionary<StyleRule, StyleRule> replaced)
+    {
+        int first = int.MaxValue, last = -1;
+        foreach (StyleRule r in replaced.Values)
+        {
+            (first, last) = (Math.Min(first, r.Id), Math.Max(last, r.Id));
+        }
+
+        _first = first;
+        _now = last < 0 ? [] : new StyleRule?[last - first + 1];
+        foreach (StyleRule r in replaced.Values)
+        {
+            _now[r.Id - first] = r;
+        }
+    }
+
+    /// <summary>The rule that now stands for this one, or null.</summary>
+    public StyleRule? Of(StyleRule rule)
+    {
+        int at = rule.Id - _first;
+        return (uint)at < (uint)_now.Length && _now[at] is { } now && !ReferenceEquals(now, rule) ? now : null;
+    }
+}
 
 /// <summary>Rules bucketed by the id, class or type of their rightmost compound (the usual right-to-left cascade index).</summary>
 internal sealed partial class RuleIndex
@@ -422,7 +456,7 @@ internal sealed partial class RuleIndex
     }
 
     /// <summary>Puts each replaced rule's successor where the rule is filed; for an index derived for an edit.</summary>
-    public void Substitute(Dictionary<StyleRule, StyleRule> replaced)
+    public void Substitute(Replacements replaced)
     {
         var keys = new List<string>();
         foreach (Dictionary<string, List<RuleSel>> buckets in (ReadOnlySpan<Dictionary<string, List<RuleSel>>>)[_byId, _byClass, _byTag, _byAttribute])
@@ -432,7 +466,7 @@ internal sealed partial class RuleIndex
             {
                 foreach (RuleSel rs in bucket)
                 {
-                    if (replaced.ContainsKey(rs.Rule))
+                    if (replaced.Of(rs.Rule) is not null)
                     {
                         keys.Add(key);
                         break;
@@ -453,7 +487,7 @@ internal sealed partial class RuleIndex
         {
             for (int i = 0; i < bucket.Count; i++)
             {
-                if (replaced.TryGetValue(bucket[i].Rule, out StyleRule? now))
+                if (replaced.Of(bucket[i].Rule) is { } now)
                 {
                     bucket[i] = bucket[i] with { Rule = now };
                 }
@@ -684,7 +718,8 @@ internal sealed class RuleDatabase
     /// <summary>What the gather was told that decides what a sheet flattens to.</summary>
     public GatherOptions? GatheredWith;
 
-    public readonly List<StyleRule> Rules = [];
+    /// <summary>Not written after the gather: one that took the same rules in the same order holds the earlier gather's list.</summary>
+    public List<StyleRule> Rules = [];
 
     /// <summary>
     /// A number for each shadow tree, by its root's arena index, that a restyle carries to the same tree in the next document, where the
@@ -706,6 +741,9 @@ internal sealed class RuleDatabase
     public readonly Dictionary<int, int> TreeOfRank = [];
 
     public int ScopeOf(int tree) => tree >= 0 && ScopeOfTree.TryGetValue(tree, out int scope) ? scope : tree;
+
+    /// <summary>The media queries of elements, adopted sheets and imports by their text, kept for the gather after this one.</summary>
+    public readonly Dictionary<string, MediaQueryList> ParsedQueries = new(StringComparer.Ordinal);
 
     /// <summary>The parsed text of each <c>style</c> element, so equal texts are parsed once, also by the gather after this one.</summary>
     public readonly Dictionary<string, Stylesheet> ParsedSheets = new(StringComparer.Ordinal);
@@ -1135,12 +1173,32 @@ internal sealed class RuleDatabase
     // For a database whose rules are the earlier one's: the map lists the same selectors.
     public void ShareInvalidation(RuleDatabase earlier) => _invalidation = earlier.Invalidation.For(this);
 
-    // Carries the earlier database's map over to this one, which differs from it by these rules. The restyle that follows reads the
-    // earlier map, so making it here costs nothing more, and each later change of the sheets starts from this one.
-    public void DeriveInvalidation(RuleDatabase earlier, IReadOnlySet<StyleRule> leaving, IEnumerable<StyleRule> coming, Dictionary<StyleRule, StyleRule> replaced) =>
-        _invalidation = earlier.Invalidation.Derive(this, leaving, coming, replaced);
+    private InvalidationPart? _ownInvalidation;
+
+    /// <summary>What this database's rules list in an invalidation map, for one whose rules are not in segments (the user-agent sheets').</summary>
+    public InvalidationPart OwnInvalidation => LazyInitializer.EnsureInitialized(ref _ownInvalidation, () => new InvalidationPart(Rules, Quirks))!;
 
     private Invalidation? _hasSlotted;
+
+    // Read from the parsed selector: asking for its text would write out every selector of every sheet. The parser bounds the nesting.
+    private static bool NamesHasSlotted(SelectorList list)
+    {
+        foreach (ComplexSelector s in list.Items)
+        {
+            foreach (Compound k in s.Compounds)
+            {
+                foreach (Simple part in k.Parts)
+                {
+                    if ((part.Kind == SimpleKind.PseudoClass && part.Pseudo == PseudoKind.HasSlotted) || (part.Sub is { } sub && NamesHasSlotted(sub)))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The element selectors that name <c>:has-slotted</c>, which a change of slot assignment can make match differently anywhere. Found on
@@ -1157,7 +1215,7 @@ internal sealed class RuleDatabase
                     var found = new Invalidation(Reach.Everything, Quirks);
                     foreach (StyleRule r in Rules)
                     {
-                        if (r.Selectors is null || !r.SelectorText.Contains("has-slotted", StringComparison.OrdinalIgnoreCase))
+                        if (r.Selectors is null || !NamesHasSlotted(r.Selectors))
                         {
                             continue;
                         }
@@ -1345,7 +1403,6 @@ internal sealed class RuleGatherer
         _db.GatheredMedia = _ctx.Media;
         _db.UserAgentMedia = (_ctx.Media.Scripting != "none", _ctx.Media.ForcedColors);
         _baseUrl = ResolveBase();
-        _db.Rules.EnsureCapacity(_before?.Rules.Count ?? 0);
         _db.GatheredWith = new GatherOptions(_opts.DeclarationValidator, _opts.MaxRules, _opts.MaxSheets, _opts.MaxLayers, _opts.MaxImportDepth, _opts.IncludeUserAgentSheet, _opts.MaxNestedSelectorLength, _opts.MaxImportedLength);
         var frames = new Stack<Frame>();
 
@@ -1380,6 +1437,18 @@ internal sealed class RuleGatherer
         if (!_doc.DocumentElement.IsNull)
         {
             GatherAuthor(frames);
+        }
+
+        if (_taking is not null)
+        {
+            if (_taken == _taking.Count)
+            {
+                _db.Rules = _taking;
+            }
+            else
+            {
+                CopyTaken();
+            }
         }
 
         _db.Layers.Rank();
@@ -1460,6 +1529,55 @@ internal sealed class RuleGatherer
         }
 
         return answer;
+    }
+
+    private MediaQueryList Query(string text)
+    {
+        if (!_db.ParsedQueries.TryGetValue(text, out MediaQueryList? query))
+        {
+            if (_before is null || !_before.ParsedQueries.TryGetValue(text, out query))
+            {
+                query = MediaQueryList.Parse(text);
+            }
+
+            _db.ParsedQueries[text] = query;
+        }
+
+        return query;
+    }
+
+    // While the segments taken over are the earlier gather's from its first on, their rules are that list's first ones and are not
+    // copied: a gather that finds every sheet where it was keeps the list.
+    private List<StyleRule>? _taking;
+    private int _taken;
+
+    private int RulesSoFar => _taking is null ? _db.Rules.Count : _taken;
+
+    private void Take(StyleRule[] rules)
+    {
+        if (_taking is not null)
+        {
+            // A rule is in one segment, so the first tells whether the segment is next.
+            if (rules.Length == 0 || (_taken + rules.Length <= _taking.Count && ReferenceEquals(_taking[_taken], rules[0])))
+            {
+                _taken += rules.Length;
+                return;
+            }
+
+            CopyTaken();
+        }
+
+        _db.Rules.AddRange(rules);
+    }
+
+    private void CopyTaken()
+    {
+        if (_taking is { } from)
+        {
+            _db.Rules = new List<StyleRule>(Math.Max(from.Count, _taken));
+            _db.Rules.AddRange(CollectionsMarshal.AsSpan(from)[.._taken]);
+            _taking = null;
+        }
     }
 
     private static string? ResolveUrl(string? baseUrl, string href)
@@ -1839,7 +1957,7 @@ internal sealed class RuleGatherer
                 continue;
             }
 
-            if (cs.Media is { Length: > 0 } media && !Applies(MediaQueryList.Parse(media)))
+            if (cs.Media is { Length: > 0 } media && !Applies(Query(media)))
             {
                 continue;
             }
@@ -1873,7 +1991,7 @@ internal sealed class RuleGatherer
             return false;
         }
 
-        if (e.GetAttribute("media") is { } media && !Applies(MediaQueryList.Parse(media)))
+        if (e.GetAttribute("media") is { } media && !Applies(Query(media)))
         {
             return false;
         }
@@ -2122,7 +2240,7 @@ internal sealed class RuleGatherer
         _predecessor = earlier;
         int firstId = _db.NextRuleId;
         var segment = new GatherSegment { Key = key, Owner = owner, Slot = _db.NextSlot++, LayerPath = _db.Layers.PathOf(layer) };
-        int rules = _db.Rules.Count, keyframes = _db.KeyframeEntries.Count, counters = _db.CounterStyleEntries.Count, sheets = _db.Sheets.Count;
+        int rules = RulesSoFar, keyframes = _db.KeyframeEntries.Count, counters = _db.CounterStyleEntries.Count, sheets = _db.Sheets.Count;
         _segment = segment;
         _segmentOrder = _order;
         _db.Layers.Log = segment.Layers;
@@ -2131,8 +2249,11 @@ internal sealed class RuleGatherer
         _db.Layers.Log = null;
         _segment = null;
 
-        segment.Rules = new StyleRule[_db.Rules.Count - rules];
-        _db.Rules.CopyTo(rules, segment.Rules, 0, segment.Rules.Length);
+        segment.Rules = new StyleRule[RulesSoFar - rules];
+        if (segment.Rules.Length > 0)
+        {
+            _db.Rules.CopyTo(rules, segment.Rules, 0, segment.Rules.Length);
+        }
         for (int i = keyframes; i < _db.KeyframeEntries.Count; i++)
         {
             segment.Keyframes.Add(_db.KeyframeEntries[i]);
@@ -2152,6 +2273,7 @@ internal sealed class RuleGatherer
         if (earlier >= 0 && Pair(_before!.Segments[earlier], segment, firstId) is { } successor)
         {
             _successors.Add(_db.Segments.Count, successor);
+            segment.DeriveInvalidation(successor, _db);
             _lastReused = earlier;
             _reusedFrom.Add(earlier);
         }
@@ -2162,6 +2284,98 @@ internal sealed class RuleGatherer
 
         _db.Segments.Add(segment);
         _orderBases.Add(_segmentOrder);
+    }
+
+    private int _cursor;
+    private int _cursorOf = -1;
+
+    // A few preludes that are not the next ones are the new rules, which are parsed; after more the table is made.
+    private const int ParsedBeforeTable = 16;
+    private int _missed;
+
+    // A sheet with a rule or two inserted or removed has the other preludes in the order the earlier one had them, so most are found by
+    // looking at the next rule there, without a table of every prelude by its text. Only where no rule is nested, so that a prelude
+    // means the same wherever in the sheet it stands.
+    private bool TryNextPrelude(Frame f, CssNode n, out ParsedPrelude parsed)
+    {
+        parsed = default;
+        if (_predecessor < 0 || f.ParentText is not null)
+        {
+            return false;
+        }
+
+        GatherSegment earlier = _before!.Segments[_predecessor];
+        if (earlier.NestedLength != 0)
+        {
+            return false;
+        }
+
+        if (_cursorOf != _predecessor)
+        {
+            (_cursorOf, _cursor, _missed, _oneNamespace) = (_predecessor, 0, 0, OneNamespaceKey(earlier));
+        }
+
+        ReadOnlySpan<char> prelude = n.Prelude.Trimmed().Raw;
+        StyleRule[] rules = earlier.Rules;
+
+        // Rules of sheets this one imports are the earlier segment's too, and are not flattened here again.
+        while (_cursor < rules.Length && !string.Equals(rules[_cursor].Url, f.Sheet.Url, StringComparison.Ordinal))
+        {
+            _cursor++;
+        }
+
+        // The next one, or one of the two after it when rules were taken out.
+        for (int i = _cursor; i < rules.Length && i <= _cursor + 2; i++)
+        {
+            StyleRule rule = rules[i];
+            if (rule.RuleNode.Prelude.Trimmed().Raw.SequenceEqual(prelude) && SameNamespaces(rule.Sheet!, f.Sheet.Sheet))
+            {
+                _cursor = i + 1;
+                parsed = new ParsedPrelude(rule.Selectors, null);
+                return true;
+            }
+        }
+
+        if (++_missed > ParsedBeforeTable)
+        {
+            return false;
+        }
+
+        // A rule without declarations, or one that was dropped, is not among the rules. Nothing says which of the segment's sheets
+        // it stood in, so these are used only when the sheets all declare what this one does.
+        bool alike = string.Equals(_oneNamespace, f.Sheet.Sheet.NamespaceKey, StringComparison.Ordinal);
+        foreach ((CssNode node, ParsedPrelude unlisted) in earlier.Unlisted)
+        {
+            if (alike && node.Prelude.Trimmed().Raw.SequenceEqual(prelude))
+            {
+                parsed = unlisted;
+                return true;
+            }
+        }
+
+        parsed = ParsePrelude(f, n);
+        _db.RulesParsed++;
+        return true;
+
+        static bool SameNamespaces(Stylesheet a, Stylesheet b) => string.Equals(a.NamespaceKey, b.NamespaceKey, StringComparison.Ordinal);
+    }
+
+    private string? _oneNamespace;
+
+    // The namespaces every sheet of a segment declares, or null when a sheet and what it imports differ.
+    private static string? OneNamespaceKey(GatherSegment segment)
+    {
+        string? key = null;
+        foreach ((Stylesheet sheet, _, _) in segment.Sheets)
+        {
+            key ??= sheet.NamespaceKey;
+            if (!string.Equals(key, sheet.NamespaceKey, StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        return key;
     }
 
     // Read once for each earlier segment, however many new sheets ask.
@@ -2367,7 +2581,7 @@ internal sealed class RuleGatherer
 
     private void AddRule(SheetCtx sc, CssNode ruleNode, SelectorList list, int layer, List<CssNode> decls, ContainerCondition? container)
     {
-        if (_db.Rules.Count >= _opts.MaxRules)
+        if (RulesSoFar >= _opts.MaxRules)
         {
             if (!_limitReported)
             {
@@ -2400,6 +2614,7 @@ internal sealed class RuleGatherer
             Validator = _opts.DeclarationValidator,
             ScopeRoot = sc.Origin == StyleOrigin.Author ? _scopeTree : StyleRule.EveryTree,
         };
+        CopyTaken();
         _db.Rules.Add(rule);
     }
 
@@ -2414,7 +2629,7 @@ internal sealed class RuleGatherer
         }
 
         ParsedPrelude parsed = default;
-        if (EarlierFor(f.Sheet.Sheet) is not { } before || !before.TryGetPrelude(n, out parsed))
+        if ((EarlierFor(f.Sheet.Sheet) is not { } before || !before.TryGetPrelude(n, out parsed)) && !TryNextPrelude(f, n, out parsed))
         {
             if (PreludesOfPredecessor() is not { } preludes || !preludes.TryGet(f.Sheet.Sheet, f.ParentText, n, out parsed))
             {
@@ -3011,7 +3226,7 @@ internal sealed class RuleGatherer
             }
         }
 
-        if (!ir.MediaRange.IsEmpty && !Applies(MediaQueryList.Parse(ir.MediaText)))
+        if (!ir.MediaRange.IsEmpty && !Applies(Query(ir.MediaText)))
         {
             return;
         }
@@ -3180,6 +3395,9 @@ internal sealed class RuleGatherer
             }
         }
 
+        // What is there so far is the shared user-agent rules, which the earlier list starts with too.
+        _taking = before.Rules;
+        _taken = _db.Rules.Count;
         _db.MediaAnswers.EnsureCapacity(before.MediaAnswers.Count);
         _db.NextRuleId = Math.Max(_db.NextRuleId, before.NextRuleId);
         _db.NextSlot = before.NextSlot;
@@ -3210,7 +3428,7 @@ internal sealed class RuleGatherer
             return false;
         }
 
-        if (_db.Rules.Count + s.Rules.Length > _opts.MaxRules || _sheetCount + Uncounted(s) > _opts.MaxSheets
+        if (RulesSoFar + s.Rules.Length > _opts.MaxRules || _sheetCount + Uncounted(s) > _opts.MaxSheets
             || _db.KeyframeEntries.Count + s.Keyframes.Count > _opts.MaxRules || _db.CounterStyleEntries.Count + s.CounterStyles.Count > _opts.MaxRules
             || (s.Imports.Count > 0 && (_importsExhausted || _importedLength + s.ImportedLength > ImportedLengthLimit))
             || (s.NestedLength > 0 && (_nestedLimitReported || _nestedLength + s.NestedLength > NestedBudget))
@@ -3231,7 +3449,7 @@ internal sealed class RuleGatherer
         _lastReused = place;
         _nestedLength += s.NestedLength;
         _db.Layers.Replay(s.Layers);
-        _db.Rules.AddRange(s.Rules);
+        Take(s.Rules);
         foreach ((Stylesheet sheet, string? url, bool isImport) in s.Sheets)
         {
             _db.Sheets.Add(new StyleSheetInfo(sheet, key.Origin, owner, url, isImport));
@@ -3734,10 +3952,6 @@ internal sealed class RuleGatherer
         {
             _db.ShareInvalidation(before);
         }
-        else
-        {
-            _db.DeriveInvalidation(before, gone, added.SelectMany(a => a.Rules), replaced);
-        }
 
         _edit = new IndexEdit(gone, _db);
         var facts = new RuleFacts();
@@ -3749,13 +3963,14 @@ internal sealed class RuleGatherer
         _edit.Removing = false;
         if (replaced.Count > 0)
         {
-            Touch(ref _all).Substitute(replaced);
-            Touch(ref _dynamic).Substitute(replaced);
-            Touch(ref _nested).Substitute(replaced);
-            Touch(ref _anchorIndex).Substitute(replaced);
+            var byNumber = new Replacements(replaced);
+            Touch(ref _all).Substitute(byNumber);
+            Touch(ref _dynamic).Substitute(byNumber);
+            Touch(ref _nested).Substitute(byNumber);
+            Touch(ref _anchorIndex).Substitute(byNumber);
             foreach (string name in _db.PseudoIndex.Keys.ToArray())
             {
-                PseudoIndexOf(name).Substitute(replaced);
+                PseudoIndexOf(name).Substitute(byNumber);
             }
         }
 

@@ -136,6 +136,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   document again.
 - Pages with shadow trees or custom elements make their snapshots the cheap ways too, for changed values and for one inserted or
   removed subtree. Before, every commit on such a page built the whole document.
+- A style sheet that arrives on a page costs less: what its rules mean for later changes of classes and attributes is kept with
+  the sheet and read when first needed, not copied for the whole page at every change of the sheets.
+- A change of the style sheets that brings no rule allocates a fraction of what it did: the list of rules is kept, and media
+  queries are not parsed again.
+- A restyle after `Stylesheet.InsertRule`, `DeleteRule` or `ReplaceRule` on a large sheet takes less time and memory.
 
 ### Fixed
 

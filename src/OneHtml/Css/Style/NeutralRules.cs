@@ -207,7 +207,7 @@ internal sealed class NeutralRules
         }
 
         BuildLists();
-        if (!_twins!.TryGetValue(rule.SelectorText, out List<StyleRule>? candidates))
+        if (!_twins!.TryGetValue(Written(rule).ToString(), out List<StyleRule>? candidates))
         {
             return null;
         }
@@ -306,6 +306,10 @@ internal sealed class NeutralRules
         return true;
     }
 
+    // A rule's selector as its sheet has it. Twins are looked for by it, so that no rule's selector has to be written out to be found;
+    // StyleRule.SaysTheSame then tells whether two written alike say the same.
+    private static ReadOnlySpan<char> Written(StyleRule rule) => rule.RuleNode.Prelude.Trimmed().Raw;
+
     // The kept rules that share a selector text with a removed one, and those with a specificity a removed one has, both in cascade order.
     private void BuildLists()
     {
@@ -321,13 +325,14 @@ internal sealed class NeutralRules
         var specificities = new HashSet<Specificity>();
         foreach (StyleRule r in _removed)
         {
-            texts.Add(r.SelectorText);
+            texts.Add(Written(r).ToString());
             for (int s = 0; s < r.Selectors!.Count; s++)
             {
                 specificities.Add(r.Selectors.GetSpecificity(s));
             }
         }
 
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> written = texts.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach (StyleRule r in _old.Rules)
         {
             if (gone.Contains(r))
@@ -335,9 +340,9 @@ internal sealed class NeutralRules
                 continue;
             }
 
-            if (texts.Contains(r.SelectorText))
+            if (written.TryGetValue(Written(r), out string? text))
             {
-                Append(_twins, r.SelectorText, r);
+                Append(_twins, text, r);
             }
 
             SelectorList list = r.Selectors!;
@@ -428,14 +433,18 @@ internal sealed class NeutralRules
         }
 
         // A value left for var() holds the text of its whole shorthand, which each shorthand divides its own way.
-        if (!string.Equals(ComputedStyle.Written(a), ComputedStyle.Written(b), StringComparison.Ordinal))
+        if (!ComputedStyle.SameWritten(a, b))
         {
             return false;
         }
 
-        // A relative URL is read against the sheet that declared it. A backslash could spell the function's name another way.
-        string text = ComputedStyle.Written(a);
-        return !text.Contains('\\', StringComparison.Ordinal) && !text.Contains("url", StringComparison.OrdinalIgnoreCase) && !text.Contains("src(", StringComparison.OrdinalIgnoreCase)
-            && !text.Contains("image", StringComparison.OrdinalIgnoreCase) && !text.Contains("cross-fade", StringComparison.OrdinalIgnoreCase);
+        return a.Pending && a.Declaration is { ShorthandName: { } shorthand } d
+            ? ReadsNoSheetAddress(shorthand) && ReadsNoSheetAddress(d.FullValue.Raw)
+            : ReadsNoSheetAddress(a.Text);
     }
+
+    // A relative URL is read against the sheet that declared it. A backslash could spell the function's name another way.
+    private static bool ReadsNoSheetAddress(ReadOnlySpan<char> text) =>
+        !text.Contains('\\') && !text.Contains("url", StringComparison.OrdinalIgnoreCase) && !text.Contains("src(", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("image", StringComparison.OrdinalIgnoreCase) && !text.Contains("cross-fade", StringComparison.OrdinalIgnoreCase);
 }

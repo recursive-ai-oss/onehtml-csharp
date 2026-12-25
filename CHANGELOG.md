@@ -58,6 +58,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Reading a style sheet makes less garbage: about a third less for each selector, and none for the texts a shorthand fills its other longhands with.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document

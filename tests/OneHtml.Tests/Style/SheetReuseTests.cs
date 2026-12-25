@@ -368,6 +368,6 @@ public class SheetReuseTests
         // What is left grows with the number of rules (their records and indexes), not with the text: the resolver's copy aside, under 1,600 bytes each.
         long resolver = Encoding.UTF8.GetByteCount(sheet);
         TestContext.Current.TestOutputHelper!.WriteLine($"sheet {sheet.Length} chars; fresh gather {fresh} B; following gather {following} B");
-        Assert.True(following - resolver < 1600L * 20000 && following * 5 < fresh, $"fresh {fresh}, following {following}");
+        Assert.True(following - resolver < 1600L * 20000 && following * 4 < fresh, $"fresh {fresh}, following {following}");
     }
 }

@@ -3574,12 +3574,9 @@ internal sealed class RuleGatherer
             if (r.Dynamic)
             {
                 Touch(ref _dynamic).AddSelector(rs, key);
-                foreach (ComplexSelector cs in new[] { list.Items[i] })
+                ComplexSelector cs = list.Items[i];
+                if ((cs.Deps & StateDeps) != 0)
                 {
-                    if ((cs.Deps & StateDeps) == 0)
-                    {
-                        continue;
-                    }
 
                     if (NestedStateReach(cs))
                     {

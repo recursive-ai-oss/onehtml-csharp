@@ -37,11 +37,11 @@ internal sealed class CssTreeBuilder
     private int[] _match = [];
     private int[] _comments = [];
     private int _commentInts;
-    private Item[] _items = new Item[16];
+    private Item[] _items = [];
     private int _itemCount;
-    private Frame[] _frames = new Frame[8];
+    private Frame[] _frames = [];
     private int _sp;
-    private int[] _matchStack = new int[64];
+    private int[] _matchStack = [];
 
     private struct Frame
     {
@@ -207,7 +207,7 @@ internal sealed class CssTreeBuilder
 
                 if (sp == _matchStack.Length)
                 {
-                    Array.Resize(ref _matchStack, sp * 2);
+                    Array.Resize(ref _matchStack, Math.Max(16, sp * 2));
                 }
 
                 _matchStack[sp++] = i;
@@ -296,7 +296,7 @@ internal sealed class CssTreeBuilder
     {
         if (_sp == _frames.Length)
         {
-            Array.Resize(ref _frames, _sp * 2);
+            Array.Resize(ref _frames, Math.Max(8, _sp * 2));
         }
 
         _frames[_sp++] = new Frame { Parent = parent, Pos = pos, End = end, Last = -1, Mode = mode };

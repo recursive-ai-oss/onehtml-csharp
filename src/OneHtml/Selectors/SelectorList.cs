@@ -137,8 +137,29 @@ internal sealed class Simple
     public byte Flag;
 
     public NsKind Ns;
-    public string? NsUri;
-    public string? NsPrefix;
+
+    // What few simple selectors have is kept apart: a page's sheets hold tens of thousands of class and type selectors.
+    private Rare? _rare;
+
+    private sealed class Rare
+    {
+        public string? NsUri, NsPrefix, ArgText;
+        public int A, B;
+        public string[]? Strings;
+        public int[]? Pairs;
+    }
+
+    public string? NsUri
+    {
+        get => _rare?.NsUri;
+        set { if (value is not null || _rare is not null) { (_rare ??= new()).NsUri = value; } }
+    }
+
+    public string? NsPrefix
+    {
+        get => _rare?.NsPrefix;
+        set { if (value is not null || _rare is not null) { (_rare ??= new()).NsPrefix = value; } }
+    }
 
     /// <summary>Type name, id, class name, attribute name, or the canonical lower-case pseudo name.</summary>
     public string Name = string.Empty;
@@ -147,22 +168,43 @@ internal sealed class Simple
     public string LowerName = string.Empty;
 
     public string Value = string.Empty;
-    public int A;
-    public int B;
+    public int A
+    {
+        get => _rare?.A ?? 0;
+        set { if (value != 0 || _rare is not null) { (_rare ??= new()).A = value; } }
+    }
+
+    public int B
+    {
+        get => _rare?.B ?? 0;
+        set { if (value != 0 || _rare is not null) { (_rare ??= new()).B = value; } }
+    }
 
     /// <summary>Arguments of :is/:where/:not/:has, the "of S" of nth-child, :host(), ::slotted().</summary>
     public SelectorList? Sub;
 
     /// <summary>:lang() ranges; heading level pairs in <see cref="Pairs"/>.</summary>
-    public string[]? Strings;
+    public string[]? Strings
+    {
+        get => _rare?.Strings;
+        set { if (value is not null || _rare is not null) { (_rare ??= new()).Strings = value; } }
+    }
 
-    public int[]? Pairs;
+    public int[]? Pairs
+    {
+        get => _rare?.Pairs;
+        set { if (value is not null || _rare is not null) { (_rare ??= new()).Pairs = value; } }
+    }
 
     /// <summary>True for a type selector written as <c>*</c>.</summary>
     public bool IsUniversal;
 
     /// <summary>For ::part(), the written arguments; for other functional pseudo-elements, the serialized argument.</summary>
-    public string? ArgText;
+    public string? ArgText
+    {
+        get => _rare?.ArgText;
+        set { if (value is not null || _rare is not null) { (_rare ??= new()).ArgText = value; } }
+    }
 
     public Specificity Specificity;
     public SelectorDependencies Deps;

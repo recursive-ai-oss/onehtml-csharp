@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace RecursiveAI.OneHtml.Css;
 
@@ -315,7 +317,27 @@ public static partial class Shorthands
     // --- output assembly ------------------------------------------------------------------------------------------
 
     private static ComponentValueList SynthSlot(Slot s, CssTree tree) =>
-        s.Text is not null ? CssTree.ParseComponentValueList(s.Text).Values.Trimmed() : new ComponentValueList(tree, s.From, s.To).Trimmed();
+        s.Text is not null ? SynthText(s.Text) : new ComponentValueList(tree, s.From, s.To).Trimmed();
+
+    // The short texts a shorthand fills its other longhands with ("none", "auto", "0px") are the same few for every rule that is
+    // expanded, and a parsed tree never changes, so each is parsed once.
+    private const int MostKeptTexts = 256;
+    private static readonly ConcurrentDictionary<string, CssTree> s_texts = new(StringComparer.Ordinal);
+    private static int s_keptTexts;
+
+    private static ComponentValueList SynthText(string text)
+    {
+        if (!s_texts.TryGetValue(text, out CssTree? parsed))
+        {
+            parsed = CssTree.ParseComponentValueList(text);
+            if (text.Length <= 16 && Volatile.Read(ref s_keptTexts) < MostKeptTexts && s_texts.TryAdd(text, parsed))
+            {
+                Interlocked.Increment(ref s_keptTexts);
+            }
+        }
+
+        return parsed.Values.Trimmed();
+    }
 
     // Adds a longhand; a nested shorthand is expanded down to its own leaves (border-width -> border-top-width ...).
     private static void AddLeaf(string name, Slot s, CssTree tree, List<ExpandedLonghand> output, int depth)

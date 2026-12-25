@@ -71,7 +71,50 @@ internal static class SelectorParser
         /// lists inside it skip building their own raw text, which keeps the probe linear in the item.
         /// </summary>
         public bool Probe;
+
+        public Gathered Gathered = null!;
     }
+
+    // The parts of the selectors being parsed, gathered in lists the thread keeps: a parser call takes what it added from the
+    // end again, so calls nest, and only the arrays of a parsed selector are allocated.
+    private sealed class Gathered
+    {
+        public readonly List<Simple> Parts = [];
+        public readonly List<Compound> Compounds = [];
+        public readonly List<Combinator> Combs = [];
+        public readonly List<ComplexSelector> Items = [];
+
+        public (int, int, int, int) Mark => (Parts.Count, Compounds.Count, Combs.Count, Items.Count);
+
+        public void Back((int Parts, int Compounds, int Combs, int Items) mark)
+        {
+            Cut(Parts, mark.Parts);
+            Cut(Compounds, mark.Compounds);
+            Cut(Combs, mark.Combs);
+            Cut(Items, mark.Items);
+        }
+
+        // A list that a huge selector grew is let go of.
+        private static void Cut<T>(List<T> list, int count)
+        {
+            list.RemoveRange(count, list.Count - count);
+            if (count == 0 && list.Capacity > 1024)
+            {
+                list.Capacity = 0;
+            }
+        }
+
+        public static T[] Take<T>(List<T> list, int from)
+        {
+            var taken = new T[list.Count - from];
+            list.CopyTo(from, taken, 0, taken.Length);
+            list.RemoveRange(from, taken.Length);
+            return taken;
+        }
+    }
+
+    [ThreadStatic]
+    private static Gathered? t_gathered;
 
     public static SelectorList ParseText(string text, SelectorParseOptions? options, Mode mode)
     {
@@ -124,7 +167,21 @@ internal static class SelectorParser
 
     public static SelectorList ParseValues(ComponentValueList values, SelectorParseOptions? options, Mode mode)
     {
-        var st = new State { Limits = options?.Limits ?? SelectorLimits.Default, Namespaces = options?.Namespaces, UserAgent = options?.UserAgent ?? false };
+        Gathered gathered = t_gathered ??= new();
+        var mark = gathered.Mark;
+        try
+        {
+            return ParseGathering(values, options, mode, gathered);
+        }
+        finally
+        {
+            gathered.Back(mark);
+        }
+    }
+
+    private static SelectorList ParseGathering(ComponentValueList values, SelectorParseOptions? options, Mode mode, Gathered gathered)
+    {
+        var st = new State { Limits = options?.Limits ?? SelectorLimits.Default, Namespaces = options?.Namespaces, UserAgent = options?.UserAgent ?? false, Gathered = gathered };
         values.TryGetBounds(out st.Tree, out _, out _);
         ComponentValue[] arr = ToArray(values);
         if (arr.Length > st.Limits.MaxLength)
@@ -176,7 +233,8 @@ internal static class SelectorParser
             throw new SelectorLimitExceededException(nameof(SelectorLimits.MaxNesting));
         }
 
-        var items = new List<ComplexSelector>();
+        List<ComplexSelector> items = st.Gathered.Items;
+        int first = items.Count;
         int segStart = s;
         for (int i = s; i <= e; i++)
         {
@@ -205,6 +263,7 @@ internal static class SelectorParser
                     continue;
                 }
 
+                items.RemoveRange(first, items.Count - first);
                 return null;
             }
 
@@ -217,6 +276,7 @@ internal static class SelectorParser
                     // one makes the whole selector invalid rather than forgiven. (A bad string stays forgiven: such an item is dropped.)
                     if (st.Tree is not null && HasBadToken(st.Tree, v[a].Token.Index, v[b - 1].Next))
                     {
+                        items.RemoveRange(first, items.Count - first);
                         return null;
                     }
 
@@ -232,13 +292,14 @@ internal static class SelectorParser
                     continue;
                 }
 
+                items.RemoveRange(first, items.Count - first);
                 return null;
             }
 
             items.Add(c);
         }
 
-        return new SelectorList([.. items], kind == ListKind.Relative);
+        return new SelectorList(Gathered.Take(items, first), kind == ListKind.Relative);
     }
 
     /// <summary>
@@ -295,7 +356,7 @@ internal static class SelectorParser
 
             // Writing the item can repair it (an unclosed bracket gets its close, an unterminated string its quote), and a
             // repaired item may be a valid selector, which would then match on the next parse. Keep it only if it is still invalid.
-            var probe = new State { Limits = st.Limits, Namespaces = st.Namespaces, Tree = t, Probe = true, Restrict = st.Restrict, CompoundOnly = st.CompoundOnly };
+            var probe = new State { Limits = st.Limits, Namespaces = st.Namespaces, Tree = t, Probe = true, Restrict = st.Restrict, CompoundOnly = st.CompoundOnly, Gathered = new() };
             ComponentValue[] arr = ToArray(only.Children);
             try
             {
@@ -364,6 +425,16 @@ internal static class SelectorParser
 
     private static ComplexSelector? ParseComplex(State st, ComponentValue[] v, int s, int e, bool relative, int depth, bool insideHas, bool allowPe)
     {
+        Gathered g = st.Gathered;
+        int compounds = g.Compounds.Count, combs = g.Combs.Count;
+        ComplexSelector? parsed = ParseComplexParts(st, v, s, e, relative, depth, insideHas, allowPe);
+        g.Compounds.RemoveRange(compounds, g.Compounds.Count - compounds);
+        g.Combs.RemoveRange(combs, g.Combs.Count - combs);
+        return parsed;
+    }
+
+    private static ComplexSelector? ParseComplexParts(State st, ComponentValue[] v, int s, int e, bool relative, int depth, bool insideHas, bool allowPe)
+    {
         Trim(v, ref s, ref e);
         if (s >= e)
         {
@@ -375,8 +446,7 @@ internal static class SelectorParser
             throw new SelectorLimitExceededException(nameof(SelectorLimits.MaxComplexSelectors));
         }
 
-        var compounds = new List<Compound>();
-        var combs = new List<Combinator>();
+        int firstCompound = st.Gathered.Compounds.Count, firstComb = st.Gathered.Combs.Count;
         Combinator leading = Combinator.Descendant;
         int i = s;
         if (TryCombinator(v, i, e, out Combinator lead, out int used))
@@ -396,7 +466,7 @@ internal static class SelectorParser
 
         while (true)
         {
-            if (compounds.Count >= st.Limits.MaxCompounds)
+            if (st.Gathered.Compounds.Count - firstCompound >= st.Limits.MaxCompounds)
             {
                 throw new SelectorLimitExceededException(nameof(SelectorLimits.MaxCompounds));
             }
@@ -407,7 +477,7 @@ internal static class SelectorParser
                 return null;
             }
 
-            compounds.Add(k);
+            st.Gathered.Compounds.Add(k);
             int j = i;
             while (j < e && v[j].IsWhitespace)
             {
@@ -443,13 +513,15 @@ internal static class SelectorParser
                 return null;
             }
 
-            combs.Add(comb);
+            st.Gathered.Combs.Add(comb);
             i = j;
         }
 
+        Compound[] compounds = Gathered.Take(st.Gathered.Compounds, firstCompound);
+
         // The argument of :host() and ::slotted() is one compound, and what may follow ::part() or ::slotted() is limited; a forgiving
         // list drops an item that breaks either rule, and a strict one is invalid.
-        if (st.CompoundOnly && compounds.Count != 1)
+        if (st.CompoundOnly && compounds.Length != 1)
         {
             return null;
         }
@@ -465,7 +537,7 @@ internal static class SelectorParser
         }
 
         // A pseudo-element must end the selector.
-        for (int c = 0; c < compounds.Count - 1; c++)
+        for (int c = 0; c < compounds.Length - 1; c++)
         {
             if (compounds[c].HasPseudoElement)
             {
@@ -475,12 +547,12 @@ internal static class SelectorParser
 
         var cs = new ComplexSelector
         {
-            Compounds = [.. compounds],
-            Combs = [.. combs],
+            Compounds = compounds,
+            Combs = Gathered.Take(st.Gathered.Combs, firstComb),
             Leading = leading,
             IsRelative = relative,
             HasPseudoElement = compounds[^1].HasPseudoElement,
-            HasHostForm = compounds.Exists(k => k.HasHostForm),
+            HasHostForm = Array.Exists(compounds, k => k.HasHostForm),
             Id = st.NextId++,
         };
         Finish(cs);
@@ -587,7 +659,17 @@ internal static class SelectorParser
 
     private static Compound? ParseCompound(State st, ComponentValue[] v, ref int i, int e, int depth, bool insideHas, bool allowPe)
     {
-        var parts = new List<Simple>();
+        List<Simple> gathered = st.Gathered.Parts;
+        int first = gathered.Count;
+        Compound? compound = ParseCompoundParts(st, v, ref i, e, depth, insideHas, allowPe);
+        gathered.RemoveRange(first, gathered.Count - first);
+        return compound;
+    }
+
+    private static Compound? ParseCompoundParts(State st, ComponentValue[] v, ref int i, int e, int depth, bool insideHas, bool allowPe)
+    {
+        List<Simple> parts = st.Gathered.Parts;
+        int first = parts.Count;
         string? lastPe = null;
         int pos = i;
 
@@ -680,19 +762,19 @@ internal static class SelectorParser
             parts.Add(s);
         }
 
-        if (parts.Count == 0)
+        if (parts.Count == first)
         {
             return null;
         }
 
-        st.SimpleCount += parts.Count;
+        st.SimpleCount += parts.Count - first;
         if (st.SimpleCount > st.Limits.MaxSimpleSelectors)
         {
             throw new SelectorLimitExceededException(nameof(SelectorLimits.MaxSimpleSelectors));
         }
 
         i = pos;
-        var compound = new Compound { Parts = [.. parts], HasPseudoElement = lastPe is not null };
+        var compound = new Compound { Parts = Gathered.Take(parts, first), HasPseudoElement = lastPe is not null };
         bool allHost = true;
         foreach (Simple p in compound.Parts)
         {
@@ -1201,9 +1283,9 @@ internal static class SelectorParser
     /// True when one complex selector, written as an item of :is(), :where() or :not() after ::part(), holds only what may follow ::part()
     /// (CSS Shadow Parts 1 §4): one compound of state pseudo-classes, with no type, class, id, attribute, structural pseudo-class or pseudo-element.
     /// </summary>
-    private static bool IsAllowedAfterPart(List<Compound> compounds, bool relative)
+    private static bool IsAllowedAfterPart(Compound[] compounds, bool relative)
     {
-        if (relative || compounds.Count != 1 || compounds[0].HasPseudoElement)
+        if (relative || compounds.Length != 1 || compounds[0].HasPseudoElement)
         {
             return false;
         }
@@ -1222,7 +1304,7 @@ internal static class SelectorParser
     }
 
     /// <summary>True for one compound of scrollbar pseudo-classes and of :is(), :where() and :not() over such.</summary>
-    private static bool IsAllowedAfterScrollbar(List<Compound> compounds) => compounds.Count == 1 && !compounds[0].HasPseudoElement
+    private static bool IsAllowedAfterScrollbar(Compound[] compounds) => compounds.Length == 1 && !compounds[0].HasPseudoElement
         && Array.TrueForAll(compounds[0].Parts, p => (p.Kind == SimpleKind.PseudoClass && p.Pseudo is PseudoKind.ScrollbarState or PseudoKind.ScrollbarEnabled)
             || (p.Kind == SimpleKind.Logical && p.Logical != LogicalKind.Has));
 

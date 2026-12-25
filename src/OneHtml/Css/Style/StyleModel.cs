@@ -723,9 +723,11 @@ internal sealed class StyleRule
             return false;
         }
 
+        bool moved = !string.Equals(a.Url, b.Url, StringComparison.Ordinal);
         for (int i = 0; i < a.DeclNodes.Count; i++)
         {
-            if (!a.DeclNodes[i].Raw.SequenceEqual(b.DeclNodes[i].Raw))
+            // A relative URL is read against its sheet's: the same text under another one is another value.
+            if (!a.DeclNodes[i].Raw.SequenceEqual(b.DeclNodes[i].Raw) || (moved && !NeutralRules.ReadsNoSheetAddress(a.DeclNodes[i].Raw)))
             {
                 return false;
             }

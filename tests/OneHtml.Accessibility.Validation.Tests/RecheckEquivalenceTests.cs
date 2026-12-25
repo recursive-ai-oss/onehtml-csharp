@@ -262,6 +262,41 @@ public sealed class RecheckEquivalenceTests
         Assert.Throws<ArgumentNullException>(() => checker.Recheck(null!, result, restyle, updated));
     }
 
+    // A rule that declares what the element has already changes where values come from and nothing they are: the restyle keeps what is
+    // below, and the tree and the check made from it must still be what fresh ones are.
+    [Theory]
+    [InlineData("float", "none")]
+    [InlineData("display", "block")]
+    [InlineData("letter-spacing", "normal")]
+    [InlineData("visibility", "visible")]
+    public void A_declaration_that_changes_no_value_rechecks_equal_a_fresh_check(string property, string value)
+    {
+        var checker = new Checker();
+        const string Html = "<!doctype html><html lang=en><title>t</title><style>body{color:#111}.a{color:#ddd}p{margin:0}</style><body style=background:#fff>"
+            + "<main><p id=a>text</p><p class=a>pale</p><p style='font-size:30px;font-weight:bold'>Looks like a heading</p><div hidden><button></button></div>"
+            + "<div style='letter-spacing:0.2em !important'>spaced</div><ul><li><a href=#>x</a></ul></main>";
+        Document doc = Document.Parse(Html);
+        DocumentStyles styles = DocumentStyles.Create(doc);
+        AccessibilityTree tree = AccessibilityTree.Build(doc, styles);
+        CheckReport report = checker.Check(tree);
+        InlineStylesheet inline = InlineStylesheets.Of(doc)[0];
+        CssNode rule = default;
+        foreach (CssNode r in inline.Sheet.Rules)
+        {
+            rule = r;
+            break;
+        }
+
+        BatchResult batch = new EditBatch(doc, [], [SheetEdit.SetDeclaration(inline.Sheet, rule, property, value)]).Apply();
+        Assert.True(batch.Succeeded, batch.Failure);
+        RestyleResult restyle = styles.Restyle(batch);
+        AccessibilityTree updated = tree.Update(batch, restyle);
+        Document after = updated.Styles.Document;
+        AccessibilityTree fresh = AccessibilityTree.Build(after, DocumentStyles.Create(after));
+        Assert.Equal(TreeDump.Of(fresh), TreeDump.Of(updated));
+        Assert.Equal(Describe(checker.Check(fresh)), Describe(checker.Recheck(report, batch, restyle, updated)));
+    }
+
     [Fact]
     public void A_style_sheet_batch_rechecks_equal_a_fresh_check()
     {

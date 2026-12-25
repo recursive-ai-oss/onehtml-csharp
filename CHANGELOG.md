@@ -58,6 +58,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `MutationHooks.Steps` (`MutationSteps`): a hooks object can name the steps it wants; the others are neither run nor prepared for.
 - `MutationHooks.CustomElementStateChangeSteps(element, state)` (`MutationSteps.CustomElementStateChange`): an upgrade made an element
   custom or failed.
+- `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
+  not lay out or paint again for their other properties. That includes the elements restyled only because their parent's style object is
+  new, such as everything below a `body` that gets a border. It also does so after a style sheet arrived or changed.
 
 ### Changed
 
@@ -162,6 +165,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   stayed report the earlier version of the sheet in `DeclarationSource.Sheet` (`docs/cascade.md`, "Gathering again").
 - A restyle no longer makes a `DeclarationSource` for the declarations it compares.
 - The same restyle makes less garbage on the way from the change to the elements a `:has()` rule may answer otherwise for.
+- A restyle keeps everything below an element whose new style gives the values its old one gave, so
+  `RestyledElements` names only that element: on a recorded load of a search results page about 1,000 elements instead of 12,000.
+  `ComputedStyle.Parent` of a kept style is the style the parent element had when it was computed: the same values as the
+  parent's current style, though which declarations won may be older; read `GetStyle` of the parent element for those.
 
 ### Fixed
 
@@ -254,6 +261,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   with itself ran nothing and with another node removed the two in the wrong order; and the copies for `selectedcontent` were cloned
   whole and then cut down without a step. `GetElementById` also finds an `id` that a second `html` or `body` tag adds during an
   incremental parse.
+- A restyle that found the same `url()` text in a style sheet at another address kept the older style, or found no rule changed,
+  so a relative URL was read against the wrong sheet.
 
 ## [1.14.1] - 2026-12-24
 

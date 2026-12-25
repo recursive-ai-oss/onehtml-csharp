@@ -26,10 +26,10 @@ public class ShapeReachTests
         public readonly MutableDocument Doc;
         public DocumentStyles Styles;
 
-        public Page(string body)
+        public Page(string body, string sheet = Sheet)
         {
             Doc = MutableDocument.Parse(
-                "<!DOCTYPE html><html><head><style>" + Sheet + "</style></head><body>"
+                "<!DOCTYPE html><html><head><style>" + sheet + "</style></head><body>"
                 + string.Concat(Enumerable.Repeat("<div class=filler><p>filler</p></div>", Fillers)) + body + "</body></html>");
             Styles = DocumentStyles.Create(Doc.Snapshot().Document);
             Styles.ComputeAll();
@@ -130,6 +130,35 @@ public class ShapeReachTests
             target.AppendChild(added);
         }
 
+        page.Restyle();
+    }
+
+    // :has() inside :not(), :where() or :is() has the element of the compound around it for its anchor.
+    private const string NestedHas =
+        ".slot:not(:has(> div)) p { color: red } .head:where(:has(div)) p { color: blue } "
+        + ":is(.river:not(:has(> div)) .visual) p { color: teal } :is(.tree .item):has(div) p { color: olive } "
+        + ".list:is(:has(> div)) p { color: navy }";
+
+    [Theory]
+    [InlineData("<div class=slot id=t><p>p</p></div>")]
+    [InlineData("<div class=head id=t><p>p</p></div>")]
+    [InlineData("<div class=river id=t><section class=visual><p>p</p></section></div>")]
+    [InlineData("<div class=tree><section class=item id=t><p>p</p></section></div>")]
+    [InlineData("<div class=list id=t><p>p</p></div>")]
+    public void AHasInsideAnotherPseudoClassIsFollowedFromItsAnchor(string body)
+    {
+        var page = new Page(body, NestedHas);
+        page.Body.AppendChild(page.Doc.CreateElement("div"));
+
+        RestyleWork.Compared = 0;
+        page.Restyle();
+        Assert.InRange(RestyleWork.Compared, 0, 10);
+
+        MutableNode added = page.Doc.CreateElement("div");
+        MutableNode target = page.Find("t");
+        target.AppendChild(added);
+        page.Restyle();
+        added.Remove();
         page.Restyle();
     }
 

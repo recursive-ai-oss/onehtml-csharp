@@ -11,6 +11,8 @@ namespace RecursiveAI.OneHtml.Css;
 /// </summary>
 internal readonly struct SheetResourceKey : IEquatable<SheetResourceKey>
 {
+    private const int Samples = 64;
+
     private readonly int _hash;
 
     public SheetResourceKey(StylesheetResource resource, string? url, string? charsetHint)
@@ -29,13 +31,15 @@ internal readonly struct SheetResourceKey : IEquatable<SheetResourceKey>
         hash.Add(url, StringComparer.Ordinal);
         hash.Add(label, StringComparer.Ordinal);
         hash.Add(hint, StringComparer.Ordinal);
-        if (text is not null)
+
+        // A key is made for every sheet at every gather, so the content is sampled and not read through: equality compares all of it, which
+        // costs nothing for the same string and little for other equal content.
+        int length = text?.Length ?? bytes!.Length;
+        hash.Add(length);
+        int step = Math.Max(1, length / Samples);
+        for (int i = 0; i < length; i += step)
         {
-            hash.Add(text, StringComparer.Ordinal);
-        }
-        else
-        {
-            hash.AddBytes(bytes);
+            hash.Add(text is not null ? (int)text[i] : bytes![i]);
         }
 
         _hash = hash.ToHashCode();

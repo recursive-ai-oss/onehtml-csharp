@@ -100,6 +100,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   for each; a shadow root without style sheets comes and goes without the rules being gathered again; and after a change of the rules,
   elements below a changed one inherit on pages with shadow roots too, instead of being cascaded anew.
 - A restyle after a style sheet is added to a page that links another sheet twice no longer takes thousands of rules as moved.
+- After the style sheets changed, a later change that computes an element again no longer reports it, and everything below
+  it, as restyled when no value differs: a change of an attribute of `html` could list the whole page.
+- Gathering style sheets no longer reads through the text of every linked sheet the host supplies, which was about half the
+  time of a gather that changed nothing on a page with megabytes of CSS.
+- A sheet that comes between two runs of the same linked sheets, as when a page swaps its `head`, no longer makes the whole
+  second run be flattened and filed again.
+- A tree change compares far fewer elements for a `:has()` written inside `:not()`, `:is()` or `:where()`, such as
+  `.slot:not(:has(> :not(:empty)))`: its anchor is looked for above the change instead of everywhere below.
 
 ### Fixed
 

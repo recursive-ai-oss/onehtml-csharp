@@ -860,7 +860,7 @@ public sealed partial class MutableDocument
     private void ReleaseSlotNow(int s)
     {
         ForgetFormSlot(s);
-        if (_rootCount > 0)
+        if (HasShadowSlotState)
         {
             ForgetShadowSlot(s);
         }

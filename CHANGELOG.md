@@ -126,6 +126,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A node released from a `MutableDocument` stayed in the manual assignment list of its slot (`slot.assign()`), so a new node that took
+  its place was assigned to that slot.
 - A snapshot of a `MutableDocument` could keep the old contents of a `template`: a change inside template contents, which no change
   set lists, was lost when the snapshot was made from the one before it.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many

@@ -1664,7 +1664,7 @@ public sealed partial class MutableDocument
                 PoolKill(_dataLen[s]);
             }
 
-            if (_rootCount > 0)
+            if (HasShadowSlotState)
             {
                 ForgetShadowSlot(s);
             }

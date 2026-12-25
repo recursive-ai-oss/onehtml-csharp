@@ -84,6 +84,23 @@ public class EventHostHooks
     /// <summary>Whether an element is inert (HTML 6.6.3), which stops it being focused. The default is false.</summary>
     /// <param name="element">The element.</param>
     public virtual bool IsInert(MutableNode element) => false;
+
+    /// <summary>
+    /// The host's object that owns <paramref name="node"/>'s event listeners and handlers, or null (the default) to have the document
+    /// keep them until <see cref="MutableDocument.Release"/>. A list the document keeps holds its callbacks strongly, so a listener
+    /// that refers to the node's host object keeps that object alive; a list its object owns does not.
+    /// <para>
+    /// Only the hooks set as <see cref="MutableDocument.EventHooks"/> are asked, not hooks passed to a dispatch. With
+    /// <paramref name="create"/> true a listener or handler is being added: make the object if there is none, or return null to leave
+    /// the list with the document; a list the document already keeps for the node moves to the object returned. With
+    /// <paramref name="create"/> false only return an object that exists. Return the same object for a node as long as it lives, and
+    /// one object for one node. A node adopted into another document keeps its listeners: the hooks of that document must return the
+    /// same object for the new node. While an event is dispatched the document holds the owners on the path, so their lists stay.
+    /// </para>
+    /// </summary>
+    /// <param name="node">The node, of this document.</param>
+    /// <param name="create">True when a listener is about to be added.</param>
+    public virtual IEventListenerOwner? GetListenerOwner(MutableNode node, bool create) => null;
 }
 
 /// <summary>

@@ -57,7 +57,7 @@ internal static class ListenerOps
 
     private static bool IsPassiveDefaultType(string type) => type is "touchstart" or "touchmove" or "wheel" or "mousewheel";
 
-    private static ListenerToken AddCore(ListenerList list, string type, EventCallback callback, ListenerOptions o, object? key, bool passiveDefaultTarget)
+    private static ListenerToken AddCore(EventListenerList list, string type, EventCallback callback, ListenerOptions o, object? key, bool passiveDefaultTarget)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(callback);
@@ -84,7 +84,17 @@ internal static class ListenerOps
         list.Add(e);
         if (o.Signal.CanBeCanceled)
         {
-            e.SignalRegistration = o.Signal.Register(static s => ((ListenerEntry)s!).Owner?.Remove((ListenerEntry)s), e);
+            // The signal can outlive the node by far and must not keep the callback, or through it the node, alive: the list does that.
+            e.SignalRegistration = o.Signal.Register(
+                static s =>
+                {
+                    if (((WeakReference<ListenerEntry>)s!).TryGetTarget(out ListenerEntry? entry))
+                    {
+                        entry.Owner?.Remove(entry);
+                    }
+                },
+                new WeakReference<ListenerEntry>(e));
+            list.Signalled(e);
         }
 
         return new ListenerToken(e);
@@ -98,7 +108,7 @@ internal static class ListenerOps
         return node.Document!.Events.Get(node) is { } l && RemoveCore(l, type, key, capture);
     }
 
-    private static bool RemoveCore(ListenerList list, string type, object key, bool capture)
+    private static bool RemoveCore(EventListenerList list, string type, object key, bool capture)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(key);
@@ -123,7 +133,7 @@ internal static class ListenerOps
 
     // HTML 8.1.8.1: setting a handler activates it (one listener at the end of the list), setting it again replaces the callback
     // where it stands, and setting null deactivates it (the listener is removed, so a later set goes to the end again).
-    private static void SetHandlerCore(ListenerList? list, string type, EventCallback? handler, bool passiveDefaultTarget)
+    private static void SetHandlerCore(EventListenerList? list, string type, EventCallback? handler, bool passiveDefaultTarget)
     {
         ArgumentNullException.ThrowIfNull(type);
         if (list is null)

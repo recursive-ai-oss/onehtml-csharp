@@ -51,6 +51,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `Stylesheet.InsertRule`, `DeleteRule`, `ReplaceRule` and `CountRules` (CSSOM `insertRule` and `deleteRule`, also inside `@media`,
   `@supports`, `@layer` and `@container`), the same three changes on `ConstructedStyleSheet`, and `ElementSheet.FromSheet` and
   `StylesheetResource.FromSheet` to give the cascade a parsed sheet. Only the new rule is parsed, instead of the whole sheet's text.
+- A host can own a node's event listeners, so that a listener that refers to its node does not keep the host's node object
+  alive: `IEventListenerOwner`, `EventListenerList` and `EventHostHooks.GetListenerOwner`.
+- `MutableDocumentOptions.JournalBytes` (default 8 MiB) limits what the history behind `ChangesSince` keeps by size as well as by
+  number of commits. A snapshot older than the history gets the approximate answer, as before.
 
 ### Changed
 
@@ -112,6 +116,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   every rule read.
 - Inserting many elements on a page with many `:has()` rules takes less time and far less memory: the way up from what was
   inserted is walked once for all the rules, not once for each anchor.
+- A node adopted into another document keeps its event listeners, event handlers and registered activation behavior (they were
+  lost before).
+- `MutableDocument.Release` drops at once what the document kept for the released nodes: event listeners and handlers, activation
+  behaviors, adopted style sheets and own sheets (of earlier versions too). `HasListeners` no longer counts listeners of released nodes.
 
 ### Fixed
 

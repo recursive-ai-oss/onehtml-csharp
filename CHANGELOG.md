@@ -108,6 +108,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   second run be flattened and filed again.
 - A tree change compares far fewer elements for a `:has()` written inside `:not()`, `:is()` or `:where()`, such as
   `.slot:not(:has(> :not(:empty)))`: its anchor is looked for above the change instead of everywhere below.
+- A change of the style sheets allocates less: what a change of a class or of the tree can reach is filed without an object for
+  every rule read.
+- Inserting many elements on a page with many `:has()` rules takes less time and far less memory: the way up from what was
+  inserted is walked once for all the rules, not once for each anchor.
 
 ### Fixed
 

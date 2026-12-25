@@ -162,6 +162,39 @@ public class ShapeReachTests
         page.Restyle();
     }
 
+    // Every anchor is a reach of its own. The elements a change starts from, and the way up from them, are read once for all of them,
+    // so many anchors cost little more than one.
+    [Fact]
+    public void ManyHasAnchorsDoNotEachWalkUpFromEverythingInserted()
+    {
+        static long Allocated(int anchors)
+        {
+            string sheet = string.Concat(Enumerable.Range(0, anchors).Select(i => $".a{i}:has(> div) p {{ color: red }} "));
+            var page = new Page("<div class=a0 id=t></div>", sheet);
+            long most = long.MaxValue;
+            for (int round = 0; round < 3; round++)
+            {
+                MutableNode added = page.Find("t").AppendChild(page.Doc.CreateElement("section"));
+                for (int i = 0; i < 1000; i++)
+                {
+                    added.AppendChild(page.Doc.CreateElement("div"));
+                }
+
+                DocumentCommit commit = page.Doc.Commit();
+                _ = commit.Snapshot.Document;
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                page.Styles = page.Styles.Restyle(commit).Styles;
+                most = Math.Min(most, GC.GetAllocatedBytesForCurrentThread() - before);
+                added.Remove();
+                page.Restyle();
+            }
+
+            return most;
+        }
+
+        Assert.InRange(Allocated(200) - Allocated(1), long.MinValue, 4_000_000);
+    }
+
     [Fact]
     public void ShadowRootsWithoutSheetsComeAndGoWithoutAGather()
     {

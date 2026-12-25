@@ -143,7 +143,7 @@ internal sealed class Simple
     /// <summary>Type name, id, class name, attribute name, or the canonical lower-case pseudo name.</summary>
     public string Name = string.Empty;
 
-    /// <summary>ASCII lower-case of <see cref="Name"/>, for types and attributes.</summary>
+    /// <summary>ASCII lower-case of <see cref="Name"/>, for types, ids, classes and attributes.</summary>
     public string LowerName = string.Empty;
 
     public string Value = string.Empty;

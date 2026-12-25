@@ -163,8 +163,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- A restyle after an element was inserted or removed kept old styles further along the siblings than the next one, for rules such as
-  `a + b + c`, `p:first-of-type + i` and `p:last-of-type ~ i`.
+- After an element was inserted or removed, elements matched by chains such as `i + b + em` or `u:last-of-type + b` could keep their old
+  styles. Affects 1.10.0 to 1.14.1.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Threading;
 
@@ -27,11 +26,9 @@ internal sealed class CssTreeBuilder
     private readonly CancellationToken _cancel;
     private Token[] _t = [];
 
-    // A large text's tokens and items are built in rented arrays and copied out at their exact size, so that a page's sheets
-    // leave no half-used or outgrown arrays behind.
+    // A large text's tokens are gathered in rented pieces and copied out at their exact number, so that a page's sheets leave
+    // no half-used or outgrown arrays behind.
     private const int PooledLength = 8 * 1024;
-    private const int MostPooled = 1 << 20;
-    private bool _pooled;
     private int _n; // tokens produced from the text itself (excludes re-tokenized unicode-range values)
     private int _total; // _n plus re-tokenized tokens
     private int[] _match = [];
@@ -74,9 +71,6 @@ internal sealed class CssTreeBuilder
 
     private CssTree Run(CssEntry entry)
     {
-        // About one token per three characters.
-        int estimate = Math.Min(_options.MaxTokens, (_text.Length / 3) + 16);
-        _pooled = _text.Length >= PooledLength && estimate <= MostPooled;
         bool chunked = _text.Length >= PooledLength;
         var tk = new CssTokenizer(_text, 0, _text.Length, _options.MaxTokens, false, true, null, 0, _cancel, chunked);
         tk.Run();
@@ -86,7 +80,8 @@ internal sealed class CssTreeBuilder
         _commentInts = tk.CommentCount;
         _match = new int[_n];
         ComputeMatch(0, _n);
-        _items = _pooled ? ArrayPool<Item>.Shared.Rent((_n / 6) + 16) : new Item[(_n / 6) + 16];
+        bool oneNode = entry is CssEntry.ComponentValue or CssEntry.ComponentValueList or CssEntry.CommaSeparatedList;
+        _items = new Item[oneNode ? 1 : EstimateItems()];
 
         _items[0] = new Item { Kind = CssNodeKind.Root, Parent = -1, FirstChild = -1, NextSibling = -1, Start = 0, End = _text.Length, Name = -1, Colon = -1, Open = -1, Close = -1, Semi = -1 };
         _itemCount = 1;
@@ -125,23 +120,14 @@ internal sealed class CssTreeBuilder
 
         // The tree lives as long as its style sheet: give back the unused part, and what was rented.
         // Only values tokenized a second time make the tokens' array grow past them.
-        if (_t.Length - _total > (_pooled ? 0 : Math.Max(16, _total >> 3)))
+        if (_t.Length - _total > (chunked ? 0 : Math.Max(16, _total >> 3)))
         {
             _t = _t.AsSpan(0, _total).ToArray();
         }
 
-        if (_pooled)
+        if (_items.Length - _itemCount > Math.Max(4, _itemCount >> 3))
         {
-            Item[] items = _items.AsSpan(0, _itemCount).ToArray();
-            ArrayPool<Item>.Shared.Return(_items);
-            _items = items;
-        }
-        else
-        {
-            if (_items.Length - _itemCount > Math.Max(4, _itemCount >> 3))
-            {
-                _items = _items.AsSpan(0, _itemCount).ToArray();
-            }
+            _items = _items.AsSpan(0, _itemCount).ToArray();
         }
 
         return new CssTree(_text, _t, _n, _match, _comments, _commentInts, _items, _itemCount, error, valuesFrom, valuesTo, groups)
@@ -252,21 +238,43 @@ internal sealed class CssTreeBuilder
 
     // ---- item table ----
 
+    // How many nodes the text will make, so that the table is made once at about its size. A rule's block and a declaration
+    // each end at a ";" or at the "}" of their block: one node for each ";", less those just before a "}", and two for each
+    // "{", for the rule and for its last declaration. A wrong guess only costs a copy.
+    private int EstimateItems()
+    {
+        int items = 2;
+        bool afterSemicolon = false;
+        for (int i = 0; i < _n; i++)
+        {
+            switch (_t[i].Kind)
+            {
+                case CssTokenKind.Whitespace:
+                    continue;
+                case CssTokenKind.Semicolon:
+                    items++;
+                    afterSemicolon = true;
+                    continue;
+                case CssTokenKind.LeftBrace:
+                    items += 2;
+                    break;
+                case CssTokenKind.RightBrace when afterSemicolon:
+                    items--;
+                    break;
+            }
+
+            afterSemicolon = false;
+        }
+
+        // Text made of ";" or "{" alone has no node for each.
+        return Math.Min(items, (_n / 2) + 16);
+    }
+
     private int NewItem(int fi, in Item item)
     {
         if (_itemCount == _items.Length)
         {
-            if (_pooled)
-            {
-                Item[] larger = ArrayPool<Item>.Shared.Rent(_items.Length * 2);
-                _items.AsSpan(0, _itemCount).CopyTo(larger);
-                ArrayPool<Item>.Shared.Return(_items);
-                _items = larger;
-            }
-            else
-            {
-                Array.Resize(ref _items, _items.Length * 2);
-            }
+            Array.Resize(ref _items, Math.Max(8, _items.Length * 2));
         }
 
         int idx = _itemCount++;

@@ -1019,30 +1019,55 @@ public sealed partial class MutableDocument
             return string.Empty;
         }
 
-        var sb = new System.Text.StringBuilder();
-        var stack = new Stack<int>();
-        for (int c = _last[slot]; c >= 0; c = _prev[c])
+        // Measured first and written into the string itself: a host may read the text of a large script or style often.
+        int length = 0, texts = 0, only = -1;
+        for (int n = _first[slot]; n >= 0; n = NextBelow(slot, n))
         {
-            stack.Push(c);
-        }
-
-        while (stack.Count > 0)
-        {
-            int n = stack.Pop();
             if (_kind[n] == (byte)NodeKind.Text)
             {
-                sb.Append(_pool, _dataOff[n], _dataLen[n]);
-            }
-            else if (_kind[n] == (byte)NodeKind.Element)
-            {
-                for (int c = _last[n]; c >= 0; c = _prev[c])
-                {
-                    stack.Push(c);
-                }
+                length = checked(length + _dataLen[n]);
+                texts++;
+                only = n;
             }
         }
 
-        return sb.ToString();
+        if (texts <= 1)
+        {
+            return texts == 0 ? string.Empty : DataOf(only);
+        }
+
+        return string.Create(length, (Document: this, Slot: slot), static (to, at) =>
+        {
+            MutableDocument d = at.Document;
+            for (int n = d._first[at.Slot]; n >= 0; n = d.NextBelow(at.Slot, n))
+            {
+                if (d._kind[n] == (byte)NodeKind.Text)
+                {
+                    d.DataSpanOf(n).CopyTo(to);
+                    to = to[d._dataLen[n]..];
+                }
+            }
+        });
+    }
+
+    // The node after this one in tree order among the descendants of the top node, or -1.
+    private int NextBelow(int top, int n)
+    {
+        if (_kind[n] == (byte)NodeKind.Element && _first[n] >= 0)
+        {
+            return _first[n];
+        }
+
+        while (_next[n] < 0)
+        {
+            n = _parent[n];
+            if (n == top)
+            {
+                return -1;
+            }
+        }
+
+        return _next[n];
     }
 
     internal bool IsConnectedSlot(int slot)

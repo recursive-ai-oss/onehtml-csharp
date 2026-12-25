@@ -126,7 +126,8 @@ public class ShadowFocusTests
         }
 
         Assert.True(moves > 5, "moves " + moves);
-        Assert.Equal(moves, narrow);
+        // What :host-context() reads can sit off every chain from the focused element to the host, so such a rule takes the full comparison.
+        Assert.Equal(html.Contains(":host-context(.o:focus-within)", StringComparison.Ordinal) ? 0 : moves, narrow);
     }
 
     [Fact]

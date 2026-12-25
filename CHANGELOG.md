@@ -133,6 +133,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- State read inside `:host-context()` through `:has()`, or by `:hover`, `:focus` and the like, restyles the elements of the shadow tree.
+  `LiveDocumentStyles` kept the old styles of rules such as `:host-context(div:has(:checked)) p` after a form state or interaction
+  change (custom properties, inherited properties and all others), and `DocumentStyles.WithContext` did after a change of focus. Both
+  did so in 1.14.1 too.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

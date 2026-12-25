@@ -3940,8 +3940,9 @@ internal sealed class RuleGatherer
         SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Focus | SelectorDependencies.FocusWithin | SelectorDependencies.Target | SelectorDependencies.ScriptFormState | SelectorDependencies.HostState;
 
     // True when a state pseudo-class sits inside the argument of :is(), :where(), :not() or :nth-*(of) in a selector with a combinator
-    // ("a:not(.x:hover b)"). The element that matches is then not on the chain the state moved along, so the anchors cannot find it and
-    // a state change has to test every element. Arguments of :has() are covered by the anchors (they are read from the ancestors).
+    // ("a:not(.x:hover b)"), or inside the argument of :host-context(). The element where the compound is tested (for :host-context(),
+    // the host) is then not on the chain the state moved along, so the anchors cannot find it and a state change has to test every
+    // element. Arguments of :has() elsewhere are covered by the anchors (they are read from the ancestors).
     private static bool NestedStateReach(ComplexSelector cs)
     {
         foreach (Compound c in cs.Compounds)
@@ -3961,7 +3962,7 @@ internal sealed class RuleGatherer
                         continue;
                     }
 
-                    if ((!isHas && item.Compounds.Length > 1) || NestedStateReach(item))
+                    if ((!isHas && (item.Compounds.Length > 1 || part.Scope == ScopeKind.HostContext)) || NestedStateReach(item))
                     {
                         return true;
                     }

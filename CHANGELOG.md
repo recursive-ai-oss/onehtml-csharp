@@ -202,6 +202,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   its place was assigned to that slot.
 - A snapshot of a `MutableDocument` could keep the old contents of a `template`: a change inside template contents, which no change
   set lists, was lost when the snapshot was made from the one before it.
+- State read inside `:host-context()` through `:has()`, or by `:hover`, `:focus` and the like, restyles the elements of the shadow tree.
+  `LiveDocumentStyles` kept the old styles of rules such as `:host-context(div:has(:checked)) p` after a form state or interaction
+  change (custom properties, inherited properties and all others), and `DocumentStyles.WithContext` did after a change of focus. Both
+  did so in 1.14.1 too.
 
 ## [1.14.1] - 2026-12-24
 

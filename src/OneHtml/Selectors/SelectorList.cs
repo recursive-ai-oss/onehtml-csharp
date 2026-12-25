@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using RecursiveAI.OneHtml.Css;
 
 namespace RecursiveAI.OneHtml.Selectors;
@@ -217,6 +218,13 @@ internal sealed class Simple
 
     /// <summary>For a logical pseudo-class, whether its arguments are cheap enough not to remember: 0 not yet worked out, 1 yes, 2 no. Set by the matcher.</summary>
     public byte CheapArguments;
+
+    // For an id, class or attribute selector: the bit its name has among an element's own names, plus one; 0 until first asked.
+    private byte _ownBit;
+
+    public ulong OwnBit => 1UL << ((_ownBit != 0 ? _ownBit : NameBit()) - 1);
+
+    private byte NameBit() => _ownBit = (byte)(BitOperations.TrailingZeroCount(AncestorFilter.BitOf(Name, Kind)) + 1);
 }
 
 /// <summary>The shadow-scoping selectors. The parser accepts them; matching them across shadow boundaries is the cascade's job.</summary>

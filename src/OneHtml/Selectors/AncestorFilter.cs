@@ -1,38 +1,46 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using RecursiveAI.OneHtml.Dom;
 
 namespace RecursiveAI.OneHtml.Selectors;
 
 /// <summary>
-/// For each element of one immutable snapshot, a 256-bit set of hashes of the ids, classes and type names of its ancestors
+/// For each element of one immutable snapshot, a 1,024-bit set of hashes of the ids, classes and type names of its ancestors
 /// (a shadow root's host counts as an ancestor of the tree inside it). A selector such as <c>.menu a</c> needs <c>menu</c>
 /// on some ancestor of its subject, so an element whose set lacks the bit cannot match and no ancestor is visited. The set can
 /// only claim too much (hashes collide, names are folded to lower case), so it rejects and never accepts.
 /// </summary>
 /// <remarks>
-/// Built on first use, in blocks of <see cref="BlockSize"/> nodes, so that restyling a few elements of a large document pays for
-/// those elements and their ancestors only. Safe to use from any number of threads: two that race compute the same bits.
+/// The set is the same for all the children of an element, so it is kept once per parent; an element that adds no new bit shares
+/// its parent's. Built on first use, so that restyling a few elements of a large document pays for those elements and their
+/// ancestors only. Safe to use from any number of threads: two that race compute the same bits.
 /// </remarks>
 internal sealed class AncestorFilter
 {
     private const int BlockShift = 6;
     private const int BlockSize = 1 << BlockShift;
-    private const int Words = 4;
+    private const int Words = 16;
 
     private const uint IdSalt = 0x9E3779B9;
     private const uint ClassSalt = 0x85EBCA6B;
     private const uint TagSalt = 0xC2B2AE35;
+    private const uint AttributeSalt = 0x27D4EB2F;
 
     /// <summary>The most names asked of one selector.</summary>
     private const int MaxHashes = 4;
 
+    // What the filter keeps for the nodes of one stretch of the arena: for an element with children the set above those children,
+    // and for an element a cascade has tried selectors on its own names.
     private sealed class Block
     {
-        public long Done;
-        public readonly ulong[] Bits = new ulong[BlockSize * Words];
+        public readonly ulong[]?[] Under = new ulong[]?[BlockSize];
+        public readonly ulong[] Own = new ulong[BlockSize];
     }
+
+    // The set above an element that has no element above it.
+    private static readonly ulong[] s_none = new ulong[Words];
 
     private readonly Document _doc;
     private readonly Block?[] _blocks;
@@ -83,14 +91,22 @@ internal sealed class AncestorFilter
         return count == 0 ? [] : found[..count].ToArray();
     }
 
-    /// <summary>False when some required name is on no ancestor of the element.</summary>
-    public bool MayMatch(int element, uint[] required)
+    /// <summary>The names on the element's ancestors, for <see cref="MayHold"/>: one look-up serves every selector tried on the element.</summary>
+    public ReadOnlySpan<ulong> Above(int element)
     {
-        Block block = Ensure(element);
-        int at = (element & (BlockSize - 1)) * Words;
+        int parent = ParentOf(_doc.Arena, element);
+        return parent < 0 ? s_none : Under(parent);
+    }
+
+    /// <summary>False when some required name is on no ancestor of the element.</summary>
+    public bool MayMatch(int element, uint[] required) => MayHold(Above(element), required);
+
+    /// <summary>False when some required name is not in <paramref name="above"/>.</summary>
+    public static bool MayHold(ReadOnlySpan<ulong> above, uint[] required)
+    {
         foreach (uint hash in required)
         {
-            if ((block.Bits[at + (int)((hash >> 6) & (Words - 1))] & (1UL << (int)(hash & 63))) == 0)
+            if ((above[(int)((hash >> 6) & (Words - 1))] & (1UL << (int)(hash & 63))) == 0)
             {
                 return false;
             }
@@ -111,20 +127,58 @@ internal sealed class AncestorFilter
         return h ^ (h >> 15);
     }
 
+    // The bit of an element's own names that says it was computed; the other 63 hold the names.
+    private const ulong Computed = 1UL << 63;
+
+    /// <summary>
+    /// One bit for each of the element's own id, classes and attribute names. A selector that names one of them cannot match an element
+    /// whose word lacks <see cref="Simple.OwnBit"/>, which is answered without reading the element's attributes. As with the ancestors'
+    /// names, the word can claim too much and never too little.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ulong OwnNames(int element)
+    {
+        // Read and written whole: half of a word would reject what matches.
+        if (_blocks[element >> BlockShift] is { } block)
+        {
+            ulong names = Volatile.Read(ref block.Own[element & (BlockSize - 1)]);
+            if (names != 0)
+            {
+                return names;
+            }
+        }
+
+        return ReadOwnNames(element);
+    }
+
+    private ulong ReadOwnNames(int element)
+    {
+        ulong names = Computed;
+        var node = new Node(_doc, element);
+        var own = new IntoWord(ref names);
+        VisitIdAndClasses(node, ref own);
+        Arena a = _doc.Arena;
+        for (int i = a.AttrStart[element], end = i + a.AttrCount[element]; i < end; i++)
+        {
+            own.Add(Hash(_doc.Names.NameOf(a.AName[i]), AttributeSalt));
+        }
+
+        Volatile.Write(ref BlockOf(element).Own[element & (BlockSize - 1)], names);
+        return names;
+    }
+
+    /// <summary>The bit <see cref="OwnNames"/> sets for an id, class or attribute name, each in any ASCII case.</summary>
+    public static ulong BitOf(string name, SimpleKind kind) =>
+        1UL << (int)(Hash(name, kind == SimpleKind.Id ? IdSalt : kind == SimpleKind.Class ? ClassSalt : AttributeSalt) % 63);
+
     private Block BlockOf(int node)
     {
         ref Block? slot = ref _blocks[node >> BlockShift];
         return Volatile.Read(ref slot) ?? Interlocked.CompareExchange(ref slot, new Block(), null) ?? slot!;
     }
 
-    private bool IsDone(int node, out Block block)
-    {
-        block = BlockOf(node);
-        return (Volatile.Read(ref block.Done) & (1L << (node & (BlockSize - 1)))) != 0;
-    }
-
     // The element that stands above a node for matching: its parent element, or the host of the shadow root that is its parent.
-    private static int Above(Arena a, int node)
+    private static int ParentOf(Arena a, int node)
     {
         int p = a.Parent[node];
         if (p < 0)
@@ -135,53 +189,51 @@ internal sealed class AncestorFilter
         return a.Kind[p] == (byte)NodeKind.Element ? p : a.Kind[p] == (byte)NodeKind.ShadowRoot ? a.Aux[p] : -1;
     }
 
-    private Block Ensure(int element)
+    private ulong[]? Done(int node) => Volatile.Read(ref BlockOf(node).Under[node & (BlockSize - 1)]);
+
+    // The names on an element and on its ancestors: what is above its children.
+    private ulong[] Under(int element)
     {
-        if (IsDone(element, out Block block))
+        if (Done(element) is { } done)
         {
-            return block;
+            return done;
         }
 
-        // A cascade walks the tree from the top, so the element above has its bits already and nothing need be listed.
+        // A cascade walks the tree from the top, so the element above has its set already and nothing need be listed.
         Arena a = _doc.Arena;
-        int above = Above(a, element);
-        if (above < 0 || IsDone(above, out _))
+        int parent = ParentOf(a, element);
+        ulong[]? above = parent < 0 ? s_none : Done(parent);
+        if (above is not null)
         {
-            return Fill(a, element, above);
+            return Fill(element, above);
         }
 
         // Up to the nearest element already computed, then down again: a loop, so depth never reaches the call stack.
         var pending = new List<int> { element };
-        for (int p = above; p >= 0 && !IsDone(p, out _); p = Above(a, p))
+        for (; parent >= 0 && (above = Done(parent)) is null; parent = ParentOf(a, parent))
         {
-            pending.Add(p);
+            pending.Add(parent);
         }
 
+        above ??= s_none;
         for (int i = pending.Count - 1; i >= 0; i--)
         {
-            block = Fill(a, pending[i], Above(a, pending[i]));
+            above = Fill(pending[i], above);
         }
 
-        return block;
+        return above;
     }
 
-    // Sets one element's bits from those of the element above, which has its own already.
-    private Block Fill(Arena a, int node, int parent)
+    // Adds one element's names to the set above it.
+    private ulong[] Fill(int node, ulong[] above)
     {
         Span<ulong> bits = stackalloc ulong[Words];
-        bits.Clear();
-        if (parent >= 0)
-        {
-            Block from = BlockOf(parent);
-            from.Bits.AsSpan((parent & (BlockSize - 1)) * Words, Words).CopyTo(bits);
-            var into = new IntoBits(bits);
-            Visit(new Node(_doc, parent), ref into);
-        }
-
-        Block block = BlockOf(node);
-        bits.CopyTo(block.Bits.AsSpan((node & (BlockSize - 1)) * Words, Words));
-        Interlocked.Or(ref block.Done, 1L << (node & (BlockSize - 1)));
-        return block;
+        above.CopyTo(bits);
+        var into = new IntoBits(bits);
+        Visit(new Node(_doc, node), ref into);
+        ulong[] under = bits.SequenceEqual(above) ? above : bits.ToArray();
+        Volatile.Write(ref BlockOf(node).Under[node & (BlockSize - 1)], under);
+        return under;
     }
 
     /// <summary>
@@ -221,10 +273,23 @@ internal sealed class AncestorFilter
         public readonly void Add(uint hash) => Set(_bits, hash);
     }
 
+    private ref struct IntoWord(ref ulong word) : INames
+    {
+        private readonly ref ulong _word = ref word;
+
+        public readonly void Add(uint hash) => _word |= 1UL << (int)(hash % 63);
+    }
+
     private static void Visit<T>(Node node, ref T into)
         where T : INames, allows ref struct
     {
         into.Add(Hash(node.LocalName, TagSalt));
+        VisitIdAndClasses(node, ref into);
+    }
+
+    private static void VisitIdAndClasses<T>(Node node, ref T into)
+        where T : INames, allows ref struct
+    {
         int at = node.FindAttr(N.Id);
         if (at >= 0)
         {

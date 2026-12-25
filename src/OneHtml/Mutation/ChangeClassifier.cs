@@ -415,6 +415,27 @@ public sealed partial class MutableDocument
     // Now or at the baseline: a link that has just stopped being a style sheet link still changes the sheets.
     private bool IsOrWasSheet(IBaseline p, ulong key) => IsSheetSlot((int)(uint)key) || p.WasSheetLink(key);
 
+    // Whether one of the changed attributes of a sheet element (or of a link that was one) can change the sheet, where it comes from, or
+    // whether it applies. The others are only what selectors may read, which the change of the attribute covers.
+    private bool AffectSheets(int slot, List<AttributeDelta> deltas)
+    {
+        foreach (AttributeDelta d in deltas)
+        {
+            // By local name in any namespace: the gather reads attributes by name, which a namespaced attribute can answer to.
+            bool affects = _name[slot] == _atomBase ? d.LocalName is "href"
+                // HTML 4.2.6 "the style element": media, type, blocking and the title of the style sheet set; disabled as the DOM property reflects it here.
+                : _name[slot] == _atomStyle ? d.LocalName is "media" or "type" or "disabled" or "title"
+                // HTML 4.2.4 "the link element" and 4.6.7.8 "stylesheet": what the sheet is fetched with and whether it applies.
+                : d.LocalName is "rel" or "href" or "media" or "type" or "disabled" or "title" or "charset" or "crossorigin" or "integrity" or "referrerpolicy";
+            if (affects)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool SubtreeHasSheet(IBaseline p, ulong key)
     {
         if (!Alive(key))
@@ -655,7 +676,7 @@ public sealed partial class MutableDocument
                 MutableNode h = HandleOf(key);
                 attributes.Add(new AttributeChange(h, deltas));
                 impact |= StyleImpact.Attributes;
-                if (sheets && IsOrWasSheet(p, key))
+                if (sheets && IsOrWasSheet(p, key) && AffectSheets(slot, deltas))
                 {
                     impact |= StyleImpact.StyleSheets;
                 }

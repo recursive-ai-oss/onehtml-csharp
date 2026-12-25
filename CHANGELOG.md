@@ -59,6 +59,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `DocumentChanges.Impact` has `StyleImpact.StyleSheets` for an attribute change on a `style`, `link` or `base` element only when the
+  attribute can change the sheet or whether it applies. A `data-*` or `class` change there no longer gathers the rules again.
+- Editing a `MutableDocument` costs less, above all on nodes that are not in the document: no record of their old state is kept for
+  the change set, mutation hooks allocate no list per change, and compaction and `Release` no longer pay for tables and slots they
+  do not need. A node made and released within one transaction no longer counts against `JournalBytes`.
+
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document

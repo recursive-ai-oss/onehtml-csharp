@@ -256,6 +256,13 @@ internal static class MutationOracle
     private static bool IsSheetInfo(Info n) => n.Kind == NodeKind.DocumentType
         || (n.Kind == NodeKind.Element && (n.Name is "style" or "base" || (n.Name == "link" && n.Attrs.Any(a => a.Local == "rel" && IsSheetRel(a.Value)))));
 
+    private static bool IsSheetAttribute(string element, string attribute) => element switch
+    {
+        "base" => attribute is "href",
+        "style" => attribute is "media" or "type" or "disabled" or "title",
+        _ => attribute is "rel" or "href" or "media" or "type" or "disabled" or "title" or "charset" or "crossorigin" or "integrity" or "referrerpolicy",
+    };
+
     internal static bool IsSheetRel(string? rel)
     {
         string[] tokens = rel?.Split([' ', '\t', '\n', '\f', '\r'], StringSplitOptions.RemoveEmptyEntries) ?? [];
@@ -274,7 +281,8 @@ internal static class MutationOracle
             if (IsSheetInfo(n))
             {
                 sb.Append(n.Key).Append('<').Append(n.Parent).Append(':').Append(n.Name).Append(n.Data);
-                foreach (var at in n.Attrs)
+                // Only what the sheet depends on: the other attributes of a sheet element are no sheet change.
+                foreach (var at in n.Attrs.Where(a => IsSheetAttribute(n.Name, a.Local)).OrderBy(a => a.Local, StringComparer.Ordinal))
                 {
                     sb.Append(' ').Append(at.Local).Append('=').Append(at.Value);
                 }

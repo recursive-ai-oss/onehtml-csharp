@@ -111,6 +111,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `LiveDocumentStyles.ApplyFormState` now restyles elements that `:host()`, `::slotted()` and `::part()` rules match otherwise, so
+  that ticking a box applies `::slotted(input:checked)`. It compares only the elements those rules can reach from the changed one.
+- A change of the form state now reaches rules that read `:playing`, `:paused`, `:muted` and the other media states in
+  `DocumentStyles.WithContext`.
 - Writing out a check report generates one locator for each element instead of one for each result, which lowers memory use on pages with many
   results.
 - Computed math functions inside other values (`transform`, `translate`, `grid-template-columns`, gradients, `filter`, `clip-path`), beside

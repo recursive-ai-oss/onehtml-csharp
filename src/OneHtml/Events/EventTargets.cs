@@ -147,6 +147,11 @@ internal sealed class EventState
     private readonly Dictionary<string, int> _typeCounts = new(StringComparer.Ordinal);
     private Dictionary<ulong, ActivationBehavior>? _activation;
 
+    // Dispatches running on this document, and the nodes released meanwhile: a dispatch still calls the listeners of the path it built,
+    // so what a released node had is dropped when the outermost dispatch has ended.
+    private int _dispatching;
+    private List<ulong>? _releasedInDispatch;
+
     public EventState(MutableDocument doc) => Document = doc;
 
     public MutableDocument Document { get; }
@@ -183,6 +188,49 @@ internal sealed class EventState
     }
 
     public bool AnyListener(string type) => _typeCounts.TryGetValue(type, out int n) && n > 0;
+
+    public void BeginDispatch() => _dispatching++;
+
+    public void EndDispatch()
+    {
+        if (--_dispatching == 0 && _releasedInDispatch is { Count: > 0 } released)
+        {
+            foreach (ulong key in released)
+            {
+                Drop(key);
+            }
+
+            released.Clear();
+        }
+    }
+
+    // The node with this key was released: nothing kept for it stays.
+    public void Release(ulong key)
+    {
+        if (_dispatching > 0)
+        {
+            (_releasedInDispatch ??= []).Add(key);
+        }
+        else
+        {
+            Drop(key);
+        }
+    }
+
+    private void Drop(ulong key)
+    {
+        int s = (int)(uint)key;
+
+        // Another key here means the slot was used again and GetOrCreate has cleared the old list already.
+        if (s < _keys.Length && _keys[s] == key)
+        {
+            _lists[s]?.Clear();
+            _lists[s] = null;
+            _keys[s] = 0;
+        }
+
+        _activation?.Remove(key);
+    }
 
     public ListenerList? Get(MutableNode node)
     {

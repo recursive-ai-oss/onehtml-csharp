@@ -19,6 +19,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   so it no longer runs into `MaxNodes` on pages `Document.Parse` accepts; a long element name is read once for any number of
   declarative shadow root templates; and tags under thousands of open elements no longer walk all of them each time.
 
+### Changed
+
+- `MutableDocument.Release` drops at once what the document kept for the released nodes: event listeners and handlers, activation
+  behaviors, adopted style sheets and own sheets (of earlier versions too). `HasListeners` no longer counts listeners of released nodes.
+
 ### Added
 
 - `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style

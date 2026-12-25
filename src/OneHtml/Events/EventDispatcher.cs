@@ -79,7 +79,20 @@ public static class EventDispatcher
         }
 
         hooks ??= s_defaultHooks;
-        return DispatchCore(target, e, hooks, st, targetOverride);
+        if (st is null)
+        {
+            return DispatchCore(target, e, hooks, st, targetOverride);
+        }
+
+        st.BeginDispatch();
+        try
+        {
+            return DispatchCore(target, e, hooks, st, targetOverride);
+        }
+        finally
+        {
+            st.EndDispatch();
+        }
     }
 
     private static bool DispatchCore(EventTargetRef target, DomEvent e, EventHostHooks hooks, EventState? st, EventTargetRef targetOverride)

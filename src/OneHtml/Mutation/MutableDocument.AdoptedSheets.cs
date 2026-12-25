@@ -18,6 +18,10 @@ public sealed partial class MutableDocument
     private Dictionary<ulong, ElementSheet>? _ownNow;
     private SortedDictionary<long, IReadOnlyDictionary<ulong, ElementSheet>>? _ownAt;
 
+    // Every node key some kept state may name, so that releasing any other node costs one look-up.
+    private HashSet<ulong>? _sheetKeys;
+    private Action<List<ulong>>? _forgetSheets;
+
     // Versions up to this one were committed before any sheet state existed: they held none.
     private long _sheetsFrom;
     private bool _adoptedEver;
@@ -38,6 +42,8 @@ public sealed partial class MutableDocument
         _ownNow = new Dictionary<ulong, ElementSheet>();
         _ownAt = new SortedDictionary<long, IReadOnlyDictionary<ulong, ElementSheet>>();
         _sheetsFrom = _version;
+        _sheetKeys = [];
+        _forgetSheets = ForgetSheets;
         _takeAdoptedTxn = TakeAdoptedTxnCore;
         _adoptedOptions = BuildStyleSourceOptions;
     }
@@ -63,6 +69,7 @@ public sealed partial class MutableDocument
 
         _ownNow = next;
         _ownEver = true;
+        _sheetKeys!.Add(key);
         if (!_txnAdopted!.Contains(key))
         {
             _txnAdopted.Add(key);
@@ -108,12 +115,56 @@ public sealed partial class MutableDocument
 
         _adoptedNow = next;
         _adoptedEver = true;
+        _sheetKeys!.Add(key);
         if (!_txnAdopted!.Contains(key))
         {
             _txnAdopted.Add(key);
         }
 
         _dirty = true;
+    }
+
+    // Takes released nodes out of the current state and of every version kept, so that no sheet of theirs stays referenced.
+    private void ForgetSheets(List<ulong> keys)
+    {
+        _adoptedNow = (Dictionary<ulong, ConstructedStyleSheet[]>)Without(_adoptedNow!, keys, null);
+        _ownNow = (Dictionary<ulong, ElementSheet>)Without(_ownNow!, keys, null);
+        ForgetSheets(_adoptedAt!, keys);
+        ForgetSheets(_ownAt!, keys);
+    }
+
+    private static void ForgetSheets<T>(SortedDictionary<long, IReadOnlyDictionary<ulong, T>> history, List<ulong> keys)
+    {
+        // Versions in a row share one table, which is then copied once.
+        var copies = new Dictionary<IReadOnlyDictionary<ulong, T>, IReadOnlyDictionary<ulong, T>>(ReferenceEqualityComparer.Instance);
+        var versions = new List<long>(history.Keys);
+        foreach (long version in versions)
+        {
+            IReadOnlyDictionary<ulong, T> table = history[version];
+            history[version] = Without(table, keys, copies);
+        }
+    }
+
+    // The table without these keys: the table itself when it has none of them, otherwise a copy, as tables are replaced and never edited.
+    private static IReadOnlyDictionary<ulong, T> Without<T>(IReadOnlyDictionary<ulong, T> table, List<ulong> keys, Dictionary<IReadOnlyDictionary<ulong, T>, IReadOnlyDictionary<ulong, T>>? copies)
+    {
+        if (copies is not null && copies.TryGetValue(table, out IReadOnlyDictionary<ulong, T>? known))
+        {
+            return known;
+        }
+
+        Dictionary<ulong, T>? next = null;
+        foreach (ulong key in keys)
+        {
+            if (table.ContainsKey(key))
+            {
+                (next ??= new Dictionary<ulong, T>(table)).Remove(key);
+            }
+        }
+
+        IReadOnlyDictionary<ulong, T> result = next ?? table;
+        copies?.Add(table, result);
+        return result;
     }
 
     // Called at a commit: the holders set in the transaction (those still alive), and the state this version keeps.

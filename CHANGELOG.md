@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-26
+
 ### Security
 
 - One `SupportsCondition.Parse` of a condition nested thousands deep, which `CSS.supports` passes on, took memory quadratic in the

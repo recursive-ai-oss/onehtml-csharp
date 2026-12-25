@@ -318,6 +318,16 @@ public sealed partial class MutableDocument
     /// </summary>
     public long TreeVersion => _treeVersion;
 
+    private bool _copying;
+
+    /// <summary>
+    /// True while <see cref="MutationHooks.AttributeChangeSteps"/>, <see cref="MutationHooks.AttributeChangeStepsNs"/> or
+    /// <see cref="MutationHooks.CloningSteps"/> run for a copy: the elements made by <see cref="CloneNode"/>, <see cref="ImportNode(MutableNode, bool, CustomElementRegistry?)"/>,
+    /// <see cref="Import"/> and the copies into a <c>selectedcontent</c> element, whose attributes are not new writes. False for the
+    /// attributes of parsed markup and of every other change, also one a step makes while a copy's steps run.
+    /// </summary>
+    public bool IsCopying => _copying;
+
     /// <summary>
     /// A counter that increases when an attribute with this local name is added, changed (also to the same value) or removed on any element
     /// of the document, in constant time. Pair it with <see cref="TreeVersion"/>-style caches that depend on one attribute such as
@@ -736,7 +746,7 @@ public sealed partial class MutableDocument
     }
 
     // The same for every element of a new subtree, with its shadow trees and template contents, in tree order.
-    private void FireAppendedAttributesInTree(int root)
+    private void FireAppendedAttributesInTree(int root, HashSet<int>? copies = null)
     {
         if (!WantsAppendedAttributes())
         {
@@ -764,9 +774,18 @@ public sealed partial class MutableDocument
             }
         }
 
-        foreach (int n in elements)
+        bool copying = _copying;
+        try
         {
-            FireAppendedAttributes(n);
+            foreach (int n in elements)
+            {
+                _copying = copying || copies?.Contains(n) == true;
+                FireAppendedAttributes(n);
+            }
+        }
+        finally
+        {
+            _copying = copying;
         }
     }
 
@@ -786,18 +805,42 @@ public sealed partial class MutableDocument
             return;
         }
 
-        foreach (HookReg r in regs)
+        // A change made by a step that runs for a copy is not part of the copy.
+        bool copying = _copying;
+        _copying = false;
+        try
         {
-            if (HookMatches(r, element, MutationSteps.AttributeChange))
+            foreach (HookReg r in regs)
             {
-                r.Hooks.AttributeChangeSteps(Make(element), localName, ns, oldValue, value);
-                r.Hooks.AttributeChangeStepsNs(Make(element), localName, namespaceUri ?? StandardAttributeUri(ns), oldValue, value);
+                if (HookMatches(r, element, MutationSteps.AttributeChange))
+                {
+                    r.Hooks.AttributeChangeSteps(Make(element), localName, ns, oldValue, value);
+                    r.Hooks.AttributeChangeStepsNs(Make(element), localName, namespaceUri ?? StandardAttributeUri(ns), oldValue, value);
+                }
             }
+        }
+        finally
+        {
+            _copying = copying;
         }
     }
 
     // Walks the source tree and the copy in step: they have the same shape, but for the elements the copy left out.
     private void FireCloning(int source, int copy, bool deep, bool forSelectedContent)
+    {
+        bool copying = _copying;
+        _copying = true;
+        try
+        {
+            FireCloningCore(source, copy, deep, forSelectedContent);
+        }
+        finally
+        {
+            _copying = copying;
+        }
+    }
+
+    private void FireCloningCore(int source, int copy, bool deep, bool forSelectedContent)
     {
         var stack = new Stack<(int Src, int Dst, bool Children)>();
         var pairs = new List<(int Src, int Dst)>();

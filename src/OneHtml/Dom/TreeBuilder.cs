@@ -465,16 +465,12 @@ internal sealed partial class TreeBuilder
 
     private bool UseHtmlRules(bool startTag, bool eof, int name)
     {
-        if (_sp == 0 || eof)
+        if (_sp == 0 || eof || AdjustedIsHtml())
         {
             return true;
         }
 
         GetAdjusted(out byte ns, out int adjName, out bool integrationPoint);
-        if (ns == Html)
-        {
-            return true;
-        }
 
         if (ns == MathMl && adjName is N.Mi or N.Mo or N.Mn or N.Ms or N.Mtext)
         {
@@ -494,14 +490,17 @@ internal sealed partial class TreeBuilder
 
     private bool UseHtmlRulesForCharacter()
     {
-        if (_sp == 0)
+        if (_sp == 0 || AdjustedIsHtml())
         {
             return true;
         }
 
         GetAdjusted(out byte ns, out int adjName, out bool integrationPoint);
-        return ns == Html || (ns == MathMl && adjName is N.Mi or N.Mo or N.Mn or N.Ms or N.Mtext) || integrationPoint;
+        return (ns == MathMl && adjName is N.Mi or N.Mo or N.Mn or N.Ms or N.Mtext) || integrationPoint;
     }
+
+    // HTML 13.2.6 "HTML integration point": the encoding values that make a MathML annotation-xml element one.
+    internal static bool IsHtmlEncoding(ReadOnlySpan<char> encoding) => Quirks.AsciiEquals(encoding, "text/html") || Quirks.AsciiEquals(encoding, "application/xhtml+xml");
 
     /// <summary>
     /// The adjusted current node (HTML 13.2.4.2): the fragment context element when the stack holds only the root,
@@ -525,16 +524,11 @@ internal sealed partial class TreeBuilder
 
     private static bool IsSvgIntegrationName(byte ns, int name) => ns == Svg && name is N.CcForeignObject or N.Desc or N.Title;
 
-    private bool AdjustedIsForeign()
-    {
-        if (_sp == 0)
-        {
-            return false;
-        }
+    private bool AdjustedIsForeign() => _sp != 0 && !AdjustedIsHtml();
 
-        GetAdjusted(out byte ns, out _, out _);
-        return ns != Html;
-    }
+    // Whether the adjusted current node is an HTML element; asked several times for every token, so nothing else about the node is read. The
+    // stack must not be empty.
+    private bool AdjustedIsHtml() => (_fragment && _sp == 1 ? _ctxNs : _a.Ns[_stack[_sp - 1]]) == Html;
 
     // ---- Characters ----
 
@@ -1078,8 +1072,7 @@ internal sealed partial class TreeBuilder
             if (ns == MathMl && name == N.AnnotationXml)
             {
                 AttributeViewList attrs = _tz.Attributes;
-                if (attrs.TryGet("encoding", out AttributeView enc)
-                    && (Quirks.AsciiEquals(enc.Value, "text/html") || Quirks.AsciiEquals(enc.Value, "application/xhtml+xml")))
+                if (attrs.TryGet("encoding", out AttributeView enc) && IsHtmlEncoding(enc.Value))
                 {
                     _a.Flags[e] |= F.IntegrationPoint;
                 }

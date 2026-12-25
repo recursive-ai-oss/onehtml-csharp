@@ -24,7 +24,7 @@ public sealed partial class MutableDocument
 
         public readonly Arena Arena = new(64, 64, int.MaxValue, int.MaxValue);
         public readonly NameTable Names = new();
-        public readonly List<(int Source, int Target, RegSel Registry, bool InTemplate)> Open = [];
+        public readonly List<(int Source, int Target, RegSel Registry, bool InTemplate, bool Copy)> Open = [];
 
         public static FragmentScratch Rent()
         {
@@ -71,9 +71,10 @@ public sealed partial class MutableDocument
             for (int top = parsed.Arena.First[0]; top >= 0; top = parsed.Arena.Next[top])
             {
                 root = -1;
-                root = TakeSubtree(parsed, top, registry, tplCtx, scratch.Open);
+                HashSet<int>? copies = null;
+                root = TakeSubtree(parsed, top, registry, tplCtx, scratch.Open, ref copies);
                 RecomputeHeights(root);
-                FireAppendedAttributesInTree(root);
+                FireAppendedAttributesInTree(root, copies);
                 AppendRaw(fragment.Slot, root);
                 root = -1;
             }
@@ -107,29 +108,38 @@ public sealed partial class MutableDocument
 
     // The order the slots are taken in is the order custom element reactions are queued in: each parent's children in turn, the last child's
     // subtree first.
-    private int TakeSubtree(in ParsedFragment p, int top, RegSel context, bool inTemplate, List<(int Source, int Target, RegSel Registry, bool InTemplate)> open)
+    // copies gets the elements the parser itself copied into a selectedcontent, for hooks (IsCopying); it stays null without hooks or copies.
+    private int TakeSubtree(in ParsedFragment p, int top, RegSel context, bool inTemplate, List<(int Source, int Target, RegSel Registry, bool InTemplate, bool Copy)> open, ref HashSet<int>? copies)
     {
         Arena a = p.Arena;
         int root = TakeNode(p, top, context, out RegSel rootSel);
         open.Clear();
-        open.Add((top, root, rootSel, inTemplate));
+        open.Add((top, root, rootSel, inTemplate, false));
         while (open.Count > 0)
         {
-            (int s, int d, RegSel sel, bool tpl) = open[^1];
+            (int s, int d, RegSel sel, bool tpl, bool copied) = open[^1];
             open.RemoveAt(open.Count - 1);
             if (a.Kind[s] == (byte)NodeKind.Element && a.Aux[s] >= 0 && a.Kind[a.Aux[s]] == (byte)NodeKind.DocumentFragment && _aux[d] >= 0)
             {
                 // The content of a template belongs to an inert document, which has no registry.
-                open.Add((a.Aux[s], _aux[d], RegSel.Null, true));
+                open.Add((a.Aux[s], _aux[d], RegSel.Null, true, copied));
             }
 
             for (int c = a.First[s]; c >= 0; c = a.Next[c])
             {
                 int cd = TakeNode(p, c, sel, out RegSel childSel);
                 AppendRaw(d, cd);
+
+                // HTML 4.10.7: what a selectedcontent holds with no source of its own is a clone of the selected option's content.
+                bool copy = copied || (a.Name[s] == N.Selectedcontent && a.Ns[s] == (byte)ElementNamespace.Html && (a.Flags[c] & F.Synthesized) != 0);
+                if (copy && _hooks is not null && a.Kind[c] == (byte)NodeKind.Element)
+                {
+                    (copies ??= []).Add(cd);
+                }
+
                 if (a.First[c] >= 0 || a.Kind[c] == (byte)NodeKind.Element)
                 {
-                    open.Add((c, cd, childSel, tpl));
+                    open.Add((c, cd, childSel, tpl, copy));
                 }
             }
         }

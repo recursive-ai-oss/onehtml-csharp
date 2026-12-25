@@ -152,8 +152,9 @@ public sealed class FragmentContext
             }
         }
 
+        // The context element's own attribute decides, however the element was made (HTML 13.2.6, "HTML integration point").
         bool ip = element.Namespace == ElementNamespace.MathMl && element.LocalName == "annotation-xml"
-            && element.Document!.IsIntegrationPoint(element.Index);
+            && element.TryGetAttributeValue("encoding", out ReadOnlySpan<char> encoding) && TreeBuilder.IsHtmlEncoding(encoding);
         return new FragmentContext(element.Namespace, element.LocalName, inForm, ip, element.Document!.Mode);
     }
 }
@@ -487,8 +488,6 @@ public sealed partial class Document
     /// <param name="range">A range from this document, or <see cref="SourceRange.None"/>.</param>
     public SourceRange ToByteRange(SourceRange range) =>
         range.IsPresent ? new SourceRange(Source.ToByteOffset(range.Start), Source.ToByteOffset(range.End)) : range;
-
-    internal bool IsIntegrationPoint(int index) => (Arena.Flags[index] & F.IntegrationPoint) != 0;
 
     private static Document Run(SourceText source, ParseOptions options, FragmentContext? context, CancellationToken cancellationToken)
     {

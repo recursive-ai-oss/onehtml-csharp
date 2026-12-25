@@ -488,7 +488,8 @@ internal sealed partial class EditModel
         }
 
         var ns = (ElementNamespace)A.Ns[el];
-        bool ip = ns == ElementNamespace.MathMl && (A.Flags[el] & F.IntegrationPoint) != 0;
+        bool ip = ns == ElementNamespace.MathMl && A.Name[el] == N.AnnotationXml
+            && View.GetNode(el).TryGetAttributeValue("encoding", out ReadOnlySpan<char> encoding) && TreeBuilder.IsHtmlEncoding(encoding);
         return new FragmentContext(ns, Names.NameOf(A.Name[el]), inForm, ip, Base.Mode);
     }
 

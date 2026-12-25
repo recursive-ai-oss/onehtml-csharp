@@ -29,6 +29,10 @@ internal static class RestyleWork
     [ThreadStatic]
     public static int Computed;
 
+    // Elements that took the style of an earlier element with the same parent style and rules.
+    [ThreadStatic]
+    public static int Known;
+
     // Elements tried as a match of one compound while the matches of a :has() argument are marked.
     [ThreadStatic]
     public static int MarkTried;

@@ -352,6 +352,7 @@ internal sealed partial class StyleEngine
     private static readonly StyleValue?[] NoInherited = new StyleValue?[PropertyIds.InheritedIds.Length];
 
     private readonly SharedStyles _styles;
+    private readonly KnownStyles? _known;
 
     // The rules of style attributes and presentational hints by their text, held for as long as an element or a style uses one (a style's
     // values refer back to their rule), so elements written alike share a style. Texts that give no rule are remembered apart.
@@ -401,6 +402,7 @@ internal sealed partial class StyleEngine
         _computedValues = carry ? earlier!._computedValues : new(options.ValueCacheCapacity);
         _custom = new(options.ValueCacheCapacity);
         _styles = new(options.ValueCacheCapacity);
+        _known = options.ValueCacheCapacity == 0 ? null : new(options.ValueCacheCapacity);
         _winners = new(options.ValueCacheCapacity);
         Basis = new StyleBasis(baseLength, PropertyRegistry.Create(context.RegisteredProperties, db.PropertyRules, baseLength, _computedValues), context);
         RuleSummary sum = db.Summary!;
@@ -1323,6 +1325,24 @@ internal sealed partial class StyleEngine
             }
         }
 
+        // CSS Positioned Layout 4 section 3: an element in the top layer with `display: contents` computes to `block` (Chrome 156 does).
+        bool topLayer = options?.State?.FormState is { HasFullscreen: true } form && FormStateOverrides.FullscreenOf(form.Get(el.Index));
+
+        // An element whose parent style and rules are those of one cascaded before has its style. Not where the answer reads the element or
+        // its tree, such as for a rule that counts for another tree (see Remember for the rest). The root is one of a kind.
+        bool shares = _known is not null && parent is not null && overrides is null && knownMode < 0 && !s.MixedRanks;
+        int flags = 0, hash = 0;
+        if (shares)
+        {
+            flags = (s.ElCtx << 2) | (topLayer ? 2 : 0) | (el.Namespace == ElementNamespace.Svg && !IsOutermostSvg(el) ? 1 : 0);
+            hash = KnownStyles.Hash(parent!, s.Sources, flags);
+            if (_known!.Find(hash, parent!, s.Sources, flags) is { } held)
+            {
+                RestyleWork.Known++;
+                return held;
+            }
+        }
+
         // 1. Offer every declaration to its property. The custom ones are left out when the rules that declare them have been cascaded before.
         // Remembered winners are found again by the rules alone, so not where one rule counts for another tree than the element's.
         FindWinners(s, overrides is null && !s.MixedRanks);
@@ -1371,12 +1391,67 @@ internal sealed partial class StyleEngine
         if (knownMode < 0 && SubstitutedMode(el, s, parent, mode) is var substituted && substituted != mode)
         {
             // The logical declarations were merged under the wrong mode: cascade the element again.
-            return CascadeElement(el, parent, options, staticMatches, overrides, substituted);
+            int before = _styles.Published;
+            ComputedStyle again = CascadeElement(el, parent, options, staticMatches, overrides, substituted);
+            if (shares && _styles.Published != before)
+            {
+                Remember(hash, parent!, s, flags, again);
+            }
+
+            return again;
         }
 
-        // CSS Positioned Layout 4 section 3: an element in the top layer with `display: contents` computes to `block` (Chrome 156 does).
-        bool topLayer = options?.State?.FormState is { HasFullscreen: true } form && FormStateOverrides.FullscreenOf(form.Get(el.Index));
-        return Finish(el, s, parent, mode, topLayer);
+        // Remembered when the style is new: once every style is built, a restyle puts nothing here and so allocates nothing.
+        int built = _styles.Published;
+        ComputedStyle style = Finish(el, s, parent, mode, topLayer);
+        if (shares && _styles.Published != built)
+        {
+            Remember(hash, parent!, s, flags, style);
+        }
+
+        return style;
+    }
+
+    private void Remember(int hash, ComputedStyle parent, CascadeScratch s, int flags, ComputedStyle style)
+    {
+        // The same rules give another style when env() or a container unit reads another value.
+        if (style.UsesEnvironment || style.UsesContainerUnits)
+        {
+            return;
+        }
+
+        foreach ((StyleRule rule, long _) in s.Sources)
+        {
+            if ((rule.Contents & RuleContents.Attr) != 0)
+            {
+                return;
+            }
+
+            // Where trees have their own @keyframes, an animation-name of a sheet's rule means the sheet's, and one the element brings
+            // itself means its tree's, which the rules do not tell.
+            if (Db.HasScopedKeyframes && rule.Kind != DeclarationKind.Sheet && Declares(rule, AnimationNameId))
+            {
+                return;
+            }
+        }
+
+        _known!.Add(hash, parent, s.Sources, flags, style);
+    }
+
+    private static bool Declares(StyleRule rule, int property)
+    {
+        foreach (ParsedDeclaration d in rule.Parsed)
+        {
+            foreach (StyleValue v in d.Values)
+            {
+                if (v.PropertyId == property)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // Caller-supplied custom property values sit in the animation and transition origins (CSS Cascade 5 section 6.4): the animation origin beats every

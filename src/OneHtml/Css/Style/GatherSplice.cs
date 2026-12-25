@@ -14,7 +14,7 @@ internal sealed partial class RuleGatherer
     {
         GatherSegment old = _before!.Segments[place];
         if (_userAgentOnly || key.Origin == StyleOrigin.UserAgent || !old.Reusable || old.Sheets.Count != 1 || old.Imports.Count > 0
-            || old.Key != key with { Sheet = old.Key.Sheet } || (old.Owner.Document is { } d && _stale?.Contains(d) == true))
+            || old.Key != key with { Sheet = old.Key.Sheet } || IsStale(old))
         {
             return false;
         }

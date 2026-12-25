@@ -746,7 +746,7 @@ internal sealed class RuleDatabase
     public readonly Dictionary<string, MediaQueryList> ParsedQueries = new(StringComparer.Ordinal);
 
     /// <summary>The parsed text of each <c>style</c> element, so equal texts are parsed once, also by the gather after this one.</summary>
-    public readonly Dictionary<string, Stylesheet> ParsedSheets = new(StringComparer.Ordinal);
+    public readonly ElementTexts ParsedSheets = new();
 
     /// <summary>The parsed sheets this gather got as resources (linked, imported and host-supplied ones), kept for the gather after it.</summary>
     public readonly Dictionary<SheetResourceKey, (SheetResourceKey Key, Stylesheet Sheet)> ParsedResources = [];
@@ -1468,6 +1468,13 @@ internal sealed partial class RuleGatherer
         foreach (GatherSegment s in _db.Segments)
         {
             // A rule taken over moves to this gather's layer tree, which numbers its layers as before, so that the earlier tree can be collected.
+            // A sheet that names no layer and is in none says nothing a tree is asked for (every tree has the same roots), and is not
+            // walked: a restyle would otherwise write to every rule of the page. Its rules hold at most one older tree per sheet.
+            if (s.Layers.Count == 0 && s.Key.Layer == LayerTree.RootOf(s.Key.Origin))
+            {
+                continue;
+            }
+
             foreach (StyleRule r in s.Rules)
             {
                 r.Layers = _db.Layers;
@@ -2132,18 +2139,15 @@ internal sealed partial class RuleGatherer
         ReadOnlySpan<char> text = child.IsNull ? default
             : child.Kind == NodeKind.Text && child.NextSibling.IsNull ? child.Data
             : style.TextContent ?? string.Empty;
-        if (_db.ParsedSheets.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(text, out Stylesheet? sheet))
+        if (_db.ParsedSheets.TryGet(text, _before?.ParsedSheets, out Stylesheet? sheet))
         {
             return sheet;
         }
 
-        if (_before is not null && _before.ParsedSheets.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(text, out string? known, out sheet))
-        {
-            return _db.ParsedSheets[known] = sheet;
-        }
-
         string copy = text.ToString();
-        return _db.ParsedSheets[copy] = Stylesheet.Parse(copy, null, _parse, _ct);
+        sheet = Stylesheet.Parse(copy, null, _parse, _ct);
+        _db.ParsedSheets.Add(copy, sheet);
+        return sheet;
     }
 
     private Stylesheet ParseResource(StylesheetResource res, string? url, string? charsetHint)
@@ -2284,7 +2288,14 @@ internal sealed partial class RuleGatherer
         }
 
         _predecessor = -1;
-        if (earlier >= 0 && Pair(_before!.Segments[earlier], segment, firstId) is { } successor)
+
+        // A segment flattened only to let go of an old document, and small beside the whole, is filed like a new one: its rules are
+        // taken out of their buckets and added again, while a successor has every bucket searched for them.
+        if (earlier >= 0 && IsStale(_before!.Segments[earlier]) && 8 * segment.Rules.Length < _before.Rules.Count)
+        {
+            _reusedFrom.Add(-1);
+        }
+        else if (earlier >= 0 && Pair(_before!.Segments[earlier], segment, firstId) is { } successor)
         {
             _successors.Add(_db.Segments.Count, successor);
             segment.DeriveInvalidation(successor, _db);
@@ -3361,6 +3372,8 @@ internal sealed partial class RuleGatherer
     private Dictionary<int, EarlierPreludes>? _preludes;
     private Dictionary<SegmentKey, Queue<int>>? _bySource;
     private readonly Dictionary<int, Successor> _successors = [];
+
+    private bool IsStale(GatherSegment s) => s.Owner.Document is { } d && _stale?.Contains(d) == true;
 
     // The rules of older documents stay reachable through their owner elements; beyond this many, the sheets of the documents with the
     // fewest rules are flattened again, so a page that keeps changing does not keep every document it went through.

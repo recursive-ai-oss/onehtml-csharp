@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Threading;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -41,6 +42,9 @@ internal sealed class CssTokenizer
     private bool _sawEscape;
 
     public Token[] Tokens;
+
+    /// <summary>True when <see cref="Tokens"/> is rented: a larger one is then rented too, and the old one given back.</summary>
+    public bool Pooled;
     public int Count;
     public int[] Comments; // pairs: start, end
     public int CommentCount; // number of ints used
@@ -82,7 +86,17 @@ internal sealed class CssTokenizer
         if (Count == Tokens.Length)
         {
             int newSize = (int)Math.Min((long)Tokens.Length * 2, _maxTokens);
-            Array.Resize(ref Tokens, newSize);
+            if (Pooled)
+            {
+                Token[] larger = ArrayPool<Token>.Shared.Rent(newSize);
+                Tokens.AsSpan(0, Count).CopyTo(larger);
+                ArrayPool<Token>.Shared.Return(Tokens);
+                Tokens = larger;
+            }
+            else
+            {
+                Array.Resize(ref Tokens, newSize);
+            }
         }
 
         Tokens[Count++] = new Token { Start = start, End = _pos, Aux = aux, Kind = kind, Flags = flags };

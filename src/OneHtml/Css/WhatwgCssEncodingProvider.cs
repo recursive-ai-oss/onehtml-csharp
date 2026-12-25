@@ -1,4 +1,6 @@
 using System;
+using System.Text.Unicode;
+using System.Text;
 using RecursiveAI.OneHtml.Encodings;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -43,6 +45,24 @@ public sealed class WhatwgCssEncodingProvider : ICssEncodingProvider
     {
         ArgumentNullException.ThrowIfNull(fallbackEncodingName);
         WhatwgEncoding encoding = WhatwgEncoding.ForLabel(fallbackEncodingName) ?? WhatwgEncoding.Utf8;
-        return SourceText.Decode(bytes.ToArray(), encoding, EncodingConfidence.Certain).Text;
+        return TryDecodePlainUtf8(bytes, encoding) ?? SourceText.Decode(bytes.ToArray(), encoding, EncodingConfidence.Certain).Text;
+    }
+
+    // Nearly every style sheet: well-formed UTF-8 with no carriage return to normalize. Its text needs no copy of the bytes and no map back to
+    // them. Anything else, a byte order mark of another encoding included, takes the decoder.
+    private static string? TryDecodePlainUtf8(ReadOnlySpan<byte> bytes, WhatwgEncoding encoding)
+    {
+        if (encoding != WhatwgEncoding.Utf8 || bytes.Length > ParseLimits.Default.MaxInputLength)
+        {
+            return null;
+        }
+
+        if (bytes.StartsWith("\uFEFF"u8))
+        {
+            bytes = bytes[3..];
+        }
+
+        // FF and FE are not UTF-8, so a UTF-16 byte order mark fails the check.
+        return !bytes.Contains((byte)'\r') && Utf8.IsValid(bytes) ? Encoding.UTF8.GetString(bytes) : null;
     }
 }

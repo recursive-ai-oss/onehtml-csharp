@@ -177,6 +177,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Performance
 
+- Computing custom properties and substituting `var()` make less garbage.
 - Parsing a large style sheet makes much less garbage: tokens and nodes are built in rented arrays and copied out once, and well-formed
   UTF-8 is decoded without a copy of its bytes.
 - A style sheet's selectors are no longer written out as text while its rules are filed: the text is made when something asks for it, which

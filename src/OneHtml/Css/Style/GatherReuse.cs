@@ -71,7 +71,7 @@ internal readonly struct SheetResourceKey : IEquatable<SheetResourceKey>
 }
 
 /// <summary>What parsing the selector of one style rule gave: the list and its canonical text, or why the rule is dropped.</summary>
-internal readonly record struct ParsedPrelude(SelectorList? List, string? Text, string? Error);
+internal readonly record struct ParsedPrelude(SelectorList? List, string? Error);
 
 /// <summary>
 /// What an earlier gather parsed of one sheet, for flattening it again: selectors and declaration lists by the rule node they came from. A node names its
@@ -106,7 +106,7 @@ internal sealed class EarlierRules
     {
         if (_rules.TryGetValue(rule, out StyleRule? r))
         {
-            parsed = new ParsedPrelude(r.Selectors, r.SelectorText, null);
+            parsed = new ParsedPrelude(r.Selectors, null);
             return true;
         }
 

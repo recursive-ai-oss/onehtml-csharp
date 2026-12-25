@@ -673,7 +673,8 @@ internal sealed class StyleRule
     public List<CssNode> DeclNodes = [];
     public CssTree? DeclTree;
     public SelectorList? Selectors;
-    public string SelectorText = string.Empty;
+    /// <summary>The canonical text of <see cref="Selectors"/>, empty for a rule that has none.</summary>
+    public string SelectorText => Selectors?.ToString() ?? string.Empty;
     public int Layer;
     /// <summary>The segment the rule came from (see <see cref="RuleDatabase.OrderOf"/>), or -1.</summary>
     public int Slot = -1;
@@ -711,7 +712,7 @@ internal sealed class StyleRule
             return true;
         }
 
-        if (a.Origin != b.Origin || a.DeclNodes.Count != b.DeclNodes.Count || !string.Equals(a.SelectorText, b.SelectorText, StringComparison.Ordinal)
+        if (a.Origin != b.Origin || a.DeclNodes.Count != b.DeclNodes.Count || (!ReferenceEquals(a.Selectors, b.Selectors) && !string.Equals(a.SelectorText, b.SelectorText, StringComparison.Ordinal))
             || !LayerTree.SamePath(a.Layers!, a.Layer, b.Layers!, b.Layer)
             || !ContainerCondition.SameAs(a.Container, b.Container)
             || (!ReferenceEquals(a.Sheet, b.Sheet) && !string.Equals(a.Sheet?.NamespaceKey, b.Sheet?.NamespaceKey, StringComparison.Ordinal)))

@@ -177,6 +177,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Performance
 
+- A style sheet's selectors are no longer written out as text while its rules are filed: the text is made when something asks for it, which
+  takes time and garbage off the first cascade of a page with much CSS.
 - `HasGeneratedContent` matches no selector for an element that no `::before` or `::after` rule declaring `content` can reach, so rules such as
   `*, ::before, ::after { box-sizing: border-box }` no longer cost it anything per element.
 

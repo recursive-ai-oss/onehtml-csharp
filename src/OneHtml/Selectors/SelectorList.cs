@@ -505,7 +505,10 @@ public sealed class SelectorList
         SelectorParser.TryParseValues(values, options, SelectorParser.Mode.Single, out _);
 
     /// <summary>The CSSOM serialization of the list (Selectors 4 / CSSOM "serialize a group of selectors").</summary>
-    public override string ToString() => SelectorSerializer.Serialize(this);
+    public override string ToString() => _text ??= SelectorSerializer.Serialize(this);
+
+    // The canonical text, written the first time it is asked for: a style sheet asks for few of its selectors' texts.
+    private string? _text;
 
     /// <summary>
     /// <see cref="ToString"/> as a browser reports <c>selectorText</c> in an HTML document: type selectors and attribute names are written in ASCII

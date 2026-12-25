@@ -343,7 +343,8 @@ public sealed class DeclarationSource
     /// <summary>The style rule that holds the declaration (the default node for inline style and hints). For a nested rule this is the nested rule.</summary>
     public CssNode Rule { get; }
 
-    /// <summary>The sheet, or null for inline style and hints.</summary>
+    /// <summary>The sheet, or null for inline style and hints. A rule that stayed while its sheet changed by other rules, or was given again,
+    /// names the version of the sheet it was read from, so <see cref="Declaration"/> and <see cref="Rule"/> are nodes of this sheet's tree.</summary>
     public Stylesheet? Sheet { get; }
 
     /// <summary>The <c>style</c>/<c>link</c> element of the sheet, the element carrying the <c>style=""</c> attribute or hint, or the null node for built-in and user sheets.
@@ -560,6 +561,11 @@ public sealed class StyleValue
 
     /// <summary>Where the value was declared, or null for an initial value.</summary>
     public DeclarationSource? Source => Declaration?.Source;
+
+    // What comparisons ask of the source, without making one: a source of a rule put into a sheet by itself takes that sheet's tree.
+    internal StyleOrigin? Origin => Declaration?.Rule.Origin;
+
+    internal bool IsImportant => Declaration?.Important ?? false;
 
     /// <summary>True when the value is the property's initial value (no declaration won, or <c>initial</c> was used).</summary>
     public bool IsInitial { get; internal init; }

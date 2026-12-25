@@ -707,10 +707,10 @@ internal sealed class RuleDatabase
     public int NextSlot;
 
     /// <summary>By <see cref="GatherSegment.Slot"/>: the place in the cascade order of the segment's first rule.</summary>
-    public int[] OrderBase = [];
+    public long[] OrderBase = [];
 
     /// <summary>The place of a rule in the order of appearance (CSS Cascade 5 section 6.1).</summary>
-    public long OrderOf(StyleRule r) => r.Slot < 0 ? r.Order : (long)OrderBase[r.Slot] + r.Order;
+    public long OrderOf(StyleRule r) => r.Slot < 0 ? r.Order : OrderBase[r.Slot] + r.Order;
 
     /// <summary>The media the rules were gathered under: every query answered for them.</summary>
     public MediaFeatures? GatheredMedia;
@@ -1239,7 +1239,7 @@ internal sealed class RuleDatabase
 }
 
 /// <summary>Gathers and flattens the style sources of a document (CSS Cascade 5 §2, §6; CSS Nesting 1; HTML 4.2.6 and 4.6.7).</summary>
-internal sealed class RuleGatherer
+internal sealed partial class RuleGatherer
 {
     private const int MaxDiagnostics = 256;
 
@@ -1259,7 +1259,15 @@ internal sealed class RuleGatherer
 
     // A rule costs a hundred times the memory of its text, so what imports apply is held to a quarter of what one sheet may hold.
     private long ImportedLengthLimit => _opts.MaxImportedLength ?? _parse.MaxInputLength / 4;
-    private int _order;
+    private long _order;
+
+    // The room left between the rules of a segment, for rules put into the sheet later.
+    private const int OrderStep = 256;
+
+    private int StepOfOrder => _opts.MaxRules <= int.MaxValue / OrderStep / 2 ? OrderStep : 1;
+
+    // After this many rule changes of one sheet it is flattened again, which lets go of its earlier versions.
+    private const int MaxSheetVersions = 32;
     private int _ruleCount;
     private bool _limitReported;
     private const int CssPerNested = 4;
@@ -1501,7 +1509,7 @@ internal sealed class RuleGatherer
         _db.Layers.Rank();
         _db.BuildKeyframeWinners();
         BuildIndexes();
-        _db.OrderCount = _order;
+        _db.OrderCount = (int)_order;
         _db.Summary = StyleEngine.Summarize(_db.Rules, 0, new StyleEngine.RuleSummary());
         return _db;
     }
@@ -1574,7 +1582,8 @@ internal sealed class RuleGatherer
     {
         if (_taking is { } from)
         {
-            _db.Rules = new List<StyleRule>(Math.Max(from.Count, _taken));
+            // Room for the few rules a change of one sheet adds.
+            _db.Rules = new List<StyleRule>(Math.Max(from.Count, _taken) + (from.Count >> 4) + 4);
             _db.Rules.AddRange(CollectionsMarshal.AsSpan(from)[.._taken]);
             _taking = null;
         }
@@ -2237,12 +2246,17 @@ internal sealed class RuleGatherer
         }
 
         int earlier = Predecessor(key);
+        if (earlier >= 0 && TrySplice(frames, key, owner, earlier))
+        {
+            return;
+        }
+
         _predecessor = earlier;
         int firstId = _db.NextRuleId;
         var segment = new GatherSegment { Key = key, Owner = owner, Slot = _db.NextSlot++, LayerPath = _db.Layers.PathOf(layer) };
         int rules = RulesSoFar, keyframes = _db.KeyframeEntries.Count, counters = _db.CounterStyleEntries.Count, sheets = _db.Sheets.Count;
         _segment = segment;
-        _segmentOrder = _order;
+        _segmentStart = rules;
         _db.Layers.Log = segment.Layers;
         PushSheet(frames, sheet, origin, owner, url, parent, layer);
         Drain(frames);
@@ -2282,8 +2296,22 @@ internal sealed class RuleGatherer
             _reusedFrom.Add(-1);
         }
 
+        AddSegment(segment);
+    }
+
+    // Segments stand one after another in the cascade order, however their rules are numbered within them.
+    private void AddSegment(GatherSegment segment)
+    {
         _db.Segments.Add(segment);
-        _orderBases.Add(_segmentOrder);
+        if (segment.Rules.Length == 0)
+        {
+            _orderBases.Add(_order);
+            return;
+        }
+
+        int first = segment.Rules[0].Order, last = segment.Rules[^1].Order;
+        _orderBases.Add(_order - first);
+        _order += (long)last - first + StepOfOrder;
     }
 
     private int _cursor;
@@ -2606,7 +2634,7 @@ internal sealed class RuleGatherer
             Selectors = list,
             Layer = layer,
             Slot = _segment?.Slot ?? -1,
-            Order = _segment is null ? _order++ : _order++ - _segmentOrder,
+            Order = _segment is null ? (int)_order++ : (RulesSoFar - _segmentStart) * StepOfOrder,
             Layers = _db.Layers,
             Dynamic = IsDynamic(list),
             Quirks = _db.Quirks && sc.Origin != StyleOrigin.UserAgent,
@@ -3319,10 +3347,10 @@ internal sealed class RuleGatherer
 
     private bool _userAgentOnly;
     private GatherSegment? _segment;
-    private int _segmentOrder;
+    private int _segmentStart;
 
     // Where the order of each segment of this gather starts, and its place in the earlier gather when it was taken over, else -1.
-    private readonly List<int> _orderBases = [];
+    private readonly List<long> _orderBases = [];
     private readonly List<int> _reusedFrom = [];
 
     // The earlier segments that can be taken over, by key, and the place of the last one taken: those taken keep their order, so that
@@ -3339,6 +3367,9 @@ internal sealed class RuleGatherer
     // The rules of older documents stay reachable through their owner elements; beyond this many, the sheets of the documents with the
     // fewest rules are flattened again, so a page that keeps changing does not keep every document it went through.
     private const int MaxOwnerDocuments = 3;
+
+    // The documents whose sheets are flattened again in this gather, so that they can be collected.
+    private HashSet<Document>? _stale;
 
     private void NotReusable(bool when = true)
     {
@@ -3379,6 +3410,7 @@ internal sealed class RuleGatherer
             }
         }
 
+        _stale = stale;
         _db.Layers = new LayerTree(before.Layers);
         _candidates = [];
         for (int i = 0; i < before.Segments.Count; i++)
@@ -3428,11 +3460,7 @@ internal sealed class RuleGatherer
             return false;
         }
 
-        if (RulesSoFar + s.Rules.Length > _opts.MaxRules || _sheetCount + Uncounted(s) > _opts.MaxSheets
-            || _db.KeyframeEntries.Count + s.Keyframes.Count > _opts.MaxRules || _db.CounterStyleEntries.Count + s.CounterStyles.Count > _opts.MaxRules
-            || (s.Imports.Count > 0 && (_importsExhausted || _importedLength + s.ImportedLength > ImportedLengthLimit))
-            || (s.NestedLength > 0 && (_nestedLimitReported || _nestedLength + s.NestedLength > NestedBudget))
-            || s.LayerPath != _db.Layers.PathOf(key.Layer) || !_db.Layers.CanReplay(s.Layers, _opts.MaxLayers))
+        if (_sheetCount + Uncounted(s) > _opts.MaxSheets || !CanReplay(s, key.Layer, s.Rules.Length))
         {
             return false;
         }
@@ -3447,7 +3475,6 @@ internal sealed class RuleGatherer
 
         places.Dequeue();
         _lastReused = place;
-        _nestedLength += s.NestedLength;
         _db.Layers.Replay(s.Layers);
         Take(s.Rules);
         foreach ((Stylesheet sheet, string? url, bool isImport) in s.Sheets)
@@ -3456,10 +3483,27 @@ internal sealed class RuleGatherer
             Admit(sheet, url);
             if (key.Origin != StyleOrigin.UserAgent)
             {
-                _cssLength += sheet.Text.Length;
+                _cssLength += sheet.Measure().Length;
             }
         }
 
+        Replay(s, owner);
+        AddSegment(s);
+        _reusedFrom.Add(place);
+        return true;
+    }
+
+    private bool CanReplay(GatherSegment s, int layer, int rules) =>
+        !(RulesSoFar + rules > _opts.MaxRules
+            || _db.KeyframeEntries.Count + s.Keyframes.Count > _opts.MaxRules || _db.CounterStyleEntries.Count + s.CounterStyles.Count > _opts.MaxRules
+            || (s.Imports.Count > 0 && (_importsExhausted || _importedLength + s.ImportedLength > ImportedLengthLimit))
+            || (s.NestedLength > 0 && (_nestedLimitReported || _nestedLength + s.NestedLength > NestedBudget))
+            || s.LayerPath != _db.Layers.PathOf(layer) || !_db.Layers.CanReplay(s.Layers, _opts.MaxLayers));
+
+    // What a segment taken over gives the database besides its rules and sheets.
+    private void Replay(GatherSegment s, Node owner)
+    {
+        _nestedLength += s.NestedLength;
         foreach (StyleDiagnostic d in s.Diagnostics)
         {
             if (_db.Diagnostics.Count < MaxDiagnostics)
@@ -3486,7 +3530,7 @@ internal sealed class RuleGatherer
         // The queries answer as they did (PrepareReuse checked), so the answers are copied, not worked out again.
         foreach (MediaQueryList query in s.Queries)
         {
-            if (_before.MediaAnswers.TryGetValue(query, out bool answer))
+            if (_before!.MediaAnswers.TryGetValue(query, out bool answer))
             {
                 _db.MediaAnswers[query] = answer;
             }
@@ -3495,11 +3539,6 @@ internal sealed class RuleGatherer
         _db.HasContainerRules |= s.HasContainerRules;
         _db.HasContainerCustomReaders |= s.HasContainerCustomReaders;
         _importedLength += s.ImportedLength;
-        _db.Segments.Add(s);
-        _orderBases.Add(_order);
-        _reusedFrom.Add(place);
-        _order += s.Rules.Length;
-        return true;
     }
 
     // Segments are taken over in order, so taking the one at a place gives up those before it. Where those are further copies of sheets this
@@ -3535,7 +3574,7 @@ internal sealed class RuleGatherer
 
     private void BuildOrder()
     {
-        _db.OrderBase = new int[_db.NextSlot];
+        _db.OrderBase = new long[_db.NextSlot];
         for (int i = 0; i < _db.Segments.Count; i++)
         {
             _db.OrderBase[_db.Segments[i].Slot] = _orderBases[i];
@@ -3976,7 +4015,10 @@ internal sealed class RuleGatherer
 
         if (added.Exists(a => a.Rules.Length > 0))
         {
-            _anchors = [.. _anchors];
+            // The rules that came add few, so the copy has their room from the start.
+            var anchors = new List<FocusAnchor>(_anchors.Count + (_anchors.Count >> 4) + 4);
+            anchors.AddRange(_anchors);
+            _anchors = anchors;
         }
 
         foreach ((GatherSegment s, StyleRule[] rules, Successor? successor) in added)
@@ -4007,6 +4049,10 @@ internal sealed class RuleGatherer
             if (successor.Kept.TryGetValue(r, out StyleRule? now))
             {
                 scoped.Add(now);
+            }
+            else if (successor.Shared && !successor.Removed.Contains(r))
+            {
+                scoped.Add(r);
             }
         }
 

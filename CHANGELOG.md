@@ -152,6 +152,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - After elements are added, removed or moved, a restyle does far less work on pages whose rules use `:has()` or positions among
   siblings: it starts from what came, went and stands beside, looks inside a moved sibling only when a selector can read its position
   from there, and keeps the indexes of the selectors that the same kind of change asks about.
+- **A style rule that is inserted, removed or replaced costs that rule, and a sheet given again as it was costs next to
+  nothing.** With `InsertRule`, `DeleteRule` or `ReplaceRule` on a sheet of 8,000 rules a restyle allocated 19 MB, now under
+  2 MB; with an equal sheet parsed again 7 MB, now 0.2 MB. The sheet's tree is no longer built for this. The rules that
+  stayed report the earlier version of the sheet in `DeclarationSource.Sheet` (`docs/cascade.md`, "Gathering again").
+- A restyle no longer makes a `DeclarationSource` for the declarations it compares.
 
 ### Fixed
 

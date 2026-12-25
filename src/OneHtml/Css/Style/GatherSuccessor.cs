@@ -11,8 +11,12 @@ namespace RecursiveAI.OneHtml.Css;
 /// <param name="Earlier">The earlier segment.</param>
 /// <param name="Removed">The rules of the earlier segment that are gone.</param>
 /// <param name="Added">The rules that are new.</param>
-/// <param name="Kept">Each earlier rule that stayed, with the rule that now stands for it.</param>
-internal sealed record Successor(GatherSegment Earlier, List<StyleRule> Removed, StyleRule[] Added, Dictionary<StyleRule, StyleRule> Kept);
+/// <param name="Kept">Each earlier rule that stayed as a new object, with the rule that now stands for it.</param>
+internal sealed record Successor(GatherSegment Earlier, List<StyleRule> Removed, StyleRule[] Added, Dictionary<StyleRule, StyleRule> Kept)
+{
+    /// <summary>True when the rules that stayed are the earlier objects themselves; <see cref="Kept"/> is then empty.</summary>
+    public bool Shared { get; init; }
+}
 
 /// <summary>
 /// The parsed selectors of an earlier sheet by their text, for a sheet that replaces it. What a prelude means depends on its text, on

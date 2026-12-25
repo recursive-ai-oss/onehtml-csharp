@@ -670,6 +670,9 @@ internal sealed class StyleRule
     public Node Owner;
     public string? Url;
     public CssNode RuleNode;
+
+    /// <summary>The rule was put into a sheet by itself: <see cref="RuleNode"/> is a node of its own parse, not of the sheet's tree.</summary>
+    public bool Apart;
     public List<CssNode> DeclNodes = [];
     public CssTree? DeclTree;
     public SelectorList? Selectors;
@@ -815,8 +818,12 @@ internal sealed class StyleRule
         }
     }
 
-    public DeclarationSource MakeSource(ParsedDeclaration d) =>
-        new(Kind, Origin, d.Node, RuleNode, Sheet, Owner, d.Important, Layers is null ? string.Empty : Layers.PathOf(Layer), Kind == DeclarationKind.Sheet ? SelectorText : null, Url);
+    public DeclarationSource MakeSource(ParsedDeclaration d)
+    {
+        // A source names a node of its sheet's tree.
+        (CssNode rule, CssNode declaration) = Apart ? Sheet!.InTree(RuleNode, d.Node) : (RuleNode, d.Node);
+        return new(Kind, Origin, declaration, rule, Sheet, Owner, d.Important, Layers is null ? string.Empty : Layers.PathOf(Layer), Kind == DeclarationKind.Sheet ? SelectorText : null, Url);
+    }
 }
 
 /// <summary>A declaration parsed for the cascade: validated, shorthands expanded to longhands (or kept pending for <c>var()</c>).</summary>

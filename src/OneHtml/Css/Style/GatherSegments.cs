@@ -58,6 +58,17 @@ internal sealed class GatherSegment
 
     public StyleRule[] Rules = [];
 
+    /// <summary>
+    /// For each rule, which of the rules of the sheet's own list it is or stands in; made when the sheet is first changed rule by rule.
+    /// </summary>
+    public int[]? RuleAt;
+
+    /// <summary>
+    /// How many times rules were put into this segment from a later version of its sheet. Each such rule keeps its version alive, so the
+    /// sheet is flattened again after a few.
+    /// </summary>
+    public int Versions;
+
     /// <summary>The layer path of the tree the segment is in, checked when it is taken over.</summary>
     public string LayerPath = string.Empty;
 

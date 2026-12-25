@@ -656,12 +656,11 @@ public sealed partial class ComputedStyle
         StyleValue v = _keyVals[at];
         if (v.RolledBackFrom is { } from)
         {
-            return new SpecifiedValue(SpecifiedKind.CssWide, from.Source?.Origin ?? StyleOrigin.Author, from.Source?.IsImportant ?? false, from.Keyword, null);
+            return new SpecifiedValue(SpecifiedKind.CssWide, from.Origin ?? StyleOrigin.Author, from.IsImportant, from.Keyword, null);
         }
 
-        DeclarationSource? src = v.Source;
-        StyleOrigin origin = src?.Origin ?? StyleOrigin.UserAgent;
-        bool important = src?.IsImportant ?? false;
+        StyleOrigin origin = v.Origin ?? StyleOrigin.UserAgent;
+        bool important = v.IsImportant;
         if (v.Keyword != CssWideKeyword.None)
         {
             return new SpecifiedValue(SpecifiedKind.CssWide, origin, important, v.Keyword, null);
@@ -669,7 +668,7 @@ public sealed partial class ComputedStyle
 
         // The computed value is what var() or attr() substituted to; an invalid substitution computes to the default, which nothing specified.
         StyleValue resolved = Get(slot);
-        if (v.Pending && resolved.Source is null)
+        if (v.Pending && resolved.Declaration is null)
         {
             return default;
         }
@@ -897,7 +896,7 @@ public sealed partial class ComputedStyle
             // The value text is not all there is: the origin of the winning declaration tells a user-agent default from an
             // author's choice of the same value (the accessibility tree reads it for the hidden attribute).
             if (_ownIds[i] != other._ownIds[i] || (!ReferenceEquals(_ownValues[i], other._ownValues[i])
-                && (_ownValues[i].Text != other._ownValues[i].Text || _ownValues[i].Source?.Origin != other._ownValues[i].Source?.Origin)))
+                && (_ownValues[i].Text != other._ownValues[i].Text || _ownValues[i].Origin != other._ownValues[i].Origin)))
             {
                 return false;
             }
@@ -962,7 +961,7 @@ public sealed partial class ComputedStyle
         for (int i = 0; i < _ownIds.Length; i++)
         {
             if (!ReferenceEquals(_ownValues[i], other._ownValues[i])
-                && (_ownValues[i].Text != other._ownValues[i].Text || _ownValues[i].Source?.Origin != other._ownValues[i].Source?.Origin))
+                && (_ownValues[i].Text != other._ownValues[i].Text || _ownValues[i].Origin != other._ownValues[i].Origin))
             {
                 return false;
             }
@@ -1019,7 +1018,7 @@ public sealed partial class ComputedStyle
 
         StyleValue p = x ?? InitialOf(PropertyIds.InheritedIds[slot]);
         StyleValue q = y ?? InitialOf(PropertyIds.InheritedIds[slot]);
-        return p.Text == q.Text && p.IsInitial == q.IsInitial && p.Source?.Origin == q.Source?.Origin;
+        return p.Text == q.Text && p.IsInitial == q.IsInitial && p.Origin == q.Origin;
     }
 
     // The winning declarations of two cascades: the same properties, each written the same way by the same kind of rule.
@@ -1036,7 +1035,7 @@ public sealed partial class ComputedStyle
             StyleValue a = values[i], b = otherValues[i];
             if (!ReferenceEquals(a, b)
                 && (a.PropertyId != b.PropertyId || a.Keyword != b.Keyword || a.Pending != b.Pending || a.RolledBackFrom?.Keyword != b.RolledBackFrom?.Keyword
-                    || a.Source?.Origin != b.Source?.Origin || a.Source?.IsImportant != b.Source?.IsImportant || !SameWritten(a, b)))
+                    || a.Origin != b.Origin || a.IsImportant != b.IsImportant || !SameWritten(a, b)))
             {
                 return false;
             }

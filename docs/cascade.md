@@ -784,7 +784,19 @@ gather would give either way.
   name (an anonymous one by its place among the anonymous layers of its parent).
 - Everything it imports is answered with the same sheet, and it reached no limit.
 
-A sheet that is not taken over is flattened. One that replaces a sheet of the earlier gather from the same place (tree,
+A sheet that replaces one from the same place is not flattened either when one of these holds, and the rules that stayed are
+then the ones the earlier gather made:
+
+- It was parsed from the same text for the same URL.
+- It was made from that sheet by `InsertRule`, `DeleteRule` or `ReplaceRule`, and the two differ only in plain style rules
+  (no nested rules, no at-rules) of the sheet's own list, at most 64 of them. Neither sheet imports another, the new rules
+  have declarations, and a sheet with `@namespace` rules may lose rules this way but not gain them.
+
+A rule kept like this goes on naming the version of the sheet it was read from: its `DeclarationSource.Sheet` is that
+`Stylesheet`, and the declaration's range is a range of that sheet's text, while `DocumentStyles.Sheets` lists the current one.
+After 32 changes that add rules the sheet is flattened again, which lets go of the earlier versions.
+
+Any other sheet that is not taken over is flattened. One that replaces a sheet of the earlier gather from the same place (tree,
 origin, URL and layer) and says at least half of what that one said, as after a rule is inserted, removed or edited, takes
 over rule by rule: a selector is not parsed again where the same text stood under the same parent selector and
 `@namespace` rules, and a rule with the same selector, declarations, layer and conditions takes the earlier rule's place in

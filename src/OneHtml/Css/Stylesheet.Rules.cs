@@ -16,9 +16,13 @@ public sealed partial class Stylesheet
     private CssTree? _tree;
     private SheetRules? _rules;
 
+    // True for a sheet made by one of the mutations below, which holds its rules before it has a tree.
+    private readonly bool _mutated;
+
     private Stylesheet(SheetRules rules, string? location)
     {
         _rules = rules;
+        _mutated = true;
         Location = location;
     }
 

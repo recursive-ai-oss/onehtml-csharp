@@ -675,7 +675,7 @@ public sealed partial class ComputedStyle
                     // animation duration reads 0s, as in Chrome (CSS Animations 1 section 3.8).
                     bool times = name is "animation-delay" or "animation-duration" or "transition-delay" or "transition-duration";
                     bool timing = name.EndsWith("-timing-function", StringComparison.Ordinal);
-                    if (times || timing || text.IndexOf(',', StringComparison.Ordinal) > 0)
+                    if ((times && text != "0s") || timing || text.IndexOf(',', StringComparison.Ordinal) > 0)
                     {
                         text = string.Join(", ", SplitLayers(text).Select(item => times ? (item == "auto" ? "0s" : InSeconds(item)) : timing ? CanonicalTiming(item) : item));
                     }
@@ -860,6 +860,12 @@ public sealed partial class ComputedStyle
 
     private string InSeconds(string item)
     {
+        // Nearly every element has the initial duration and delay, which computes to itself: no need to read it as CSS.
+        if (item == "0s")
+        {
+            return item;
+        }
+
         ComponentValueList values = CssTree.ParseComponentValueList(item).Values;
         TokenRange r = TokenRange.Of(values).Trim();
         if (r.IsEmpty || r.Kind(r.From) != CssTokenKind.Dimension || r.Next(r.From) != r.To || !CssQuantity.TryParse(values, QuantityKinds.Time, out CssQuantity q) || q.Calc is not null)

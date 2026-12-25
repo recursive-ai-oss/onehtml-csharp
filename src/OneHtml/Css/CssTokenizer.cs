@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace RecursiveAI.OneHtml.Css;
@@ -43,14 +44,17 @@ internal sealed class CssTokenizer
 
     public Token[] Tokens;
 
-    /// <summary>True when <see cref="Tokens"/> is rented: a larger one is then rented too, and the old one given back.</summary>
-    public bool Pooled;
+    // The pieces a long text's tokens are gathered in before they are copied into one array of their exact number.
+    private const int ChunkShift = 14;
+    private const int ChunkLength = 1 << ChunkShift;
+    private readonly bool _chunked;
+    private List<Token[]>? _full;
     public int Count;
     public int[] Comments; // pairs: start, end
     public int CommentCount; // number of ints used
 
     public CssTokenizer(string text, int start, int end, int maxTokens, bool unicodeRanges, bool recordComments,
-        Token[]? tokens, int count, CancellationToken cancel)
+        Token[]? tokens, int count, CancellationToken cancel, bool chunked = false)
     {
         _text = text;
         _pos = start;
@@ -60,7 +64,10 @@ internal sealed class CssTokenizer
         _recordComments = recordComments;
         _cancel = cancel;
         // Real stylesheets run about one token per three characters; the array doubles from there if needed.
-        Tokens = tokens ?? new Token[Math.Min(maxTokens, ((end - start) / 3) + 16)];
+        // A long text's tokens go into rented pieces of one size, which the pool has again for the next sheet of any length. An array of
+        // the whole text's size is seldom there when asked for, and then is garbage.
+        _chunked = chunked;
+        Tokens = tokens ?? (chunked ? ArrayPool<Token>.Shared.Rent(ChunkLength) : new Token[Math.Min(maxTokens, ((end - start) / 3) + 16)]);
         Count = count;
         Comments = recordComments ? new int[16] : [];
     }
@@ -83,23 +90,45 @@ internal sealed class CssTokenizer
             throw new CssLimitExceededException(CssLimit.TokenCount, _maxTokens);
         }
 
-        if (Count == Tokens.Length)
+        int at = Count;
+        if (_chunked)
+        {
+            at &= ChunkLength - 1;
+            if (at == 0 && Count != 0)
+            {
+                (_full ??= []).Add(Tokens);
+                Tokens = ArrayPool<Token>.Shared.Rent(ChunkLength);
+            }
+        }
+        else if (Count == Tokens.Length)
         {
             int newSize = (int)Math.Min((long)Tokens.Length * 2, _maxTokens);
-            if (Pooled)
+            Array.Resize(ref Tokens, newSize);
+        }
+
+        Tokens[at] = new Token { Start = start, End = _pos, Aux = aux, Kind = kind, Flags = flags };
+        Count++;
+    }
+
+    /// <summary>The tokens of a chunked run in one array of their number; the pieces go back to the pool.</summary>
+    public Token[] JoinChunks()
+    {
+        var all = new Token[Count];
+        int copied = 0;
+        if (_full is not null)
+        {
+            foreach (Token[] chunk in _full)
             {
-                Token[] larger = ArrayPool<Token>.Shared.Rent(newSize);
-                Tokens.AsSpan(0, Count).CopyTo(larger);
-                ArrayPool<Token>.Shared.Return(Tokens);
-                Tokens = larger;
-            }
-            else
-            {
-                Array.Resize(ref Tokens, newSize);
+                chunk.AsSpan(0, ChunkLength).CopyTo(all.AsSpan(copied));
+                copied += ChunkLength;
+                ArrayPool<Token>.Shared.Return(chunk);
             }
         }
 
-        Tokens[Count++] = new Token { Start = start, End = _pos, Aux = aux, Kind = kind, Flags = flags };
+        Tokens.AsSpan(0, Count - copied).CopyTo(all.AsSpan(copied));
+        ArrayPool<Token>.Shared.Return(Tokens);
+        Tokens = all;
+        return all;
     }
 
     private char At(int i) => _text[i];

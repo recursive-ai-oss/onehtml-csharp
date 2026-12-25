@@ -268,7 +268,8 @@ public class ComponentRestyleTests
 
     [Theory]
     [InlineData("@layer a, b;", "@layer b, a;", FullRecomputeReason.LayerOrderChanged)]
-    [InlineData("p { color: red }", "@property --w { syntax: '<length>'; inherits: false; initial-value: 1px }", FullRecomputeReason.RegisteredPropertiesChanged)]
+    [InlineData("@property --w { syntax: '<length>'; inherits: false; initial-value: 1px }", "p { color: red }", FullRecomputeReason.RegisteredPropertiesChanged)]
+    [InlineData("@property --w { syntax: '<length>'; inherits: false; initial-value: 1px }", "@property --w { syntax: '<length>'; inherits: false; initial-value: 2px }", FullRecomputeReason.RegisteredPropertiesChanged)]
     public void A_sheet_change_that_every_style_depends_on_recomputes_and_says_why(string before, string after, FullRecomputeReason reason)
     {
         MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><style>" + before + " p { margin: var(--w, 0) }</style><p>x</p>");
@@ -277,6 +278,43 @@ public class ComponentRestyleTests
         RestyleResult r = styles.Restyle(doc.Commit());
         Assert.True(r.FullRecompute);
         Assert.Equal(reason, r.Reason);
+    }
+
+    [Theory]
+    [InlineData("@property --w { syntax: '<length>'; inherits: false; initial-value: 1px }")]
+    [InlineData("@property --w { syntax: '<length>'; inherits: true; initial-value: 1px }")]
+    [InlineData("@property --w { syntax: '*'; inherits: false }")]
+    [InlineData("@property --c { syntax: '<color>'; inherits: false; initial-value: transparent }")]
+    public void Added_registrations_are_restyled_and_compared_with_the_styles_before(string added)
+    {
+        const string Sheet = "div { --w: 2em; --c: red } p { margin-top: var(--w, 0); color: var(--c, blue) } p::before { content: 'a'; width: var(--w, 3px) }";
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><style>" + Sheet + "</style><div><p>x</p></div><p>y</p><input><span style='--w: 5px'>z</span>");
+        DocumentStyles styles = DocumentStyles.Create(doc.Snapshot().Document);
+        styles.ComputeAll();
+        doc.DocumentElement.FirstChild.FirstChild.SetTextContent(added + " " + Sheet);
+        DocumentCommit commit = doc.Commit();
+        RestyleResult r = styles.Restyle(commit);
+
+        Assert.False(r.FullRecompute, r.Reason.ToString());
+        DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
+        var customOnly = new HashSet<int>(r.CustomPropertiesOnly);
+        var listed = new HashSet<int>(r.RestyledElements);
+        foreach (Node e in DocumentStyles.AllElements(commit.Snapshot.Document))
+        {
+            ComputedStyle before = styles.GetStyle(styles.Document.GetNode(e.Index)), after = r.Styles.GetStyle(e);
+            Assert.Contains(e.Index, listed);
+            Assert.Null(after.FirstComputedDifference(fresh.GetStyle(e)));
+            Assert.Equal(fresh.GetStyle(e).CustomProperties.OrderBy(p => p.Key, StringComparer.Ordinal), after.CustomProperties.OrderBy(p => p.Key, StringComparer.Ordinal));
+            if (customOnly.Contains(e.Index))
+            {
+                Assert.Null(before.FirstDifference(after) is { } name && !name.StartsWith("--", StringComparison.Ordinal) ? name : null);
+            }
+
+            if (e.LocalName == "p")
+            {
+                Assert.Equal(fresh.GetPseudoStyle(e, PseudoElementKind.Before)!.GetPropertyValue("width"), r.Styles.GetPseudoStyle(e, PseudoElementKind.Before)!.GetPropertyValue("width"));
+            }
+        }
     }
 
     [Fact]

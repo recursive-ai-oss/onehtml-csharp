@@ -301,6 +301,157 @@ public class PatchedSnapshotTests
         }
     }
 
+    // A page of components: shadow trees, custom elements and slots. Attributes, texts and single subtrees come and go.
+    [Fact]
+    public void Random_edits_on_pages_with_shadow_trees_give_snapshots_equal_to_whole_builds()
+    {
+        int patched = 0, spliced = 0, whole = 0;
+        string[] names = ["tabindex", "title", "datetime", "class", "slot", "name", "part", "data-a"];
+        for (int seed = 0; seed < 60; seed++)
+        {
+            var r = new Random(seed);
+            MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul id=l><li>one<li>two</ul><x-card id=c><b slot=h>Head</b><i>body</i><time>t</time></x-card><x-card><p>x</p></x-card>"
+                + "<div id=host><span>s</span></div><template><div>in</div></template>");
+            var internals = new List<ElementInternals>();
+            var def = new CustomElementTests.Def("x-card");
+            def.OnConstruct = e =>
+            {
+                internals.Add(doc.CustomElements.AttachInternals(e));
+                e.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<header><slot name=h></slot></header><div><slot></slot><x-chip></x-chip></div>");
+            };
+            doc.CustomElements.Define(def);
+            MutableNode host = doc.GetElementById("host").AttachShadow(new ShadowRootInit(ShadowRootMode.Closed));
+            host.SetInnerHtml("<em>e</em><slot></slot>");
+            doc.Commit();
+            WorkingSnapshot prev = doc.Snapshot();
+            int p0 = doc.SnapshotsPatched, s0 = doc.SnapshotsSpliced, b0 = doc.SnapshotsBuilt;
+            for (int step = 0; step < 60; step++)
+            {
+                var elements = new List<MutableNode>();
+                var texts = new List<MutableNode>();
+                var roots = new List<MutableNode>();
+                Walk(doc.Root, elements, texts, roots);
+                MutableNode at = elements[r.Next(elements.Count)];
+                string name = names[r.Next(names.Length)];
+                bool keep = at.LocalName is "html" or "head" or "body" || at.GetAttribute("id") is "l" or "host" or "c";
+                switch (r.Next(10))
+                {
+                    case 0:
+                    case 1:
+                        at.SetAttribute(name, r.Next(2) == 0 ? "h" : "v" + step);
+                        break;
+                    case 2:
+                        at.RemoveAttribute(name);
+                        break;
+                    case 3:
+                        if (texts.Count > 0)
+                        {
+                            texts[r.Next(texts.Count)].SetData("s" + step);
+                        }
+
+                        break;
+                    case 4:
+                        if (!keep)
+                        {
+                            at.Remove();
+                        }
+
+                        break;
+                    case 5:
+                        MutableNode made = doc.CreateElement(r.Next(3) == 0 ? "slot" : "u");
+                        made.SetAttribute("title", "n");
+                        made.AppendChild(doc.CreateTextNode("new"));
+                        if (r.Next(2) == 0 || at.FirstChild.IsNull)
+                        {
+                            at.AppendChild(made);
+                        }
+                        else
+                        {
+                            at.InsertBefore(made, at.FirstChild);
+                        }
+
+                        break;
+                    case 6:
+                        roots[r.Next(roots.Count)].SetReferenceTarget(r.Next(3) == 0 ? null : "r" + r.Next(2));
+                        break;
+                    case 7:
+                        if (internals.Count > 0)
+                        {
+                            internals[r.Next(internals.Count)].States.Add("s" + r.Next(2));
+                        }
+
+                        break;
+                    case 8:
+                        MutableNode template = elements.Find(e => e.LocalName == "template");
+                        if (!template.IsNull)
+                        {
+                            template.TemplateContent.FirstChild.SetAttribute(name, "t" + step);
+                        }
+
+                        break;
+                    default:
+                        at.SetAttribute("tabindex", "0");
+                        break;
+                }
+
+                DocumentCommit commit = doc.Commit();
+                if (commit.IsEmpty)
+                {
+                    continue;
+                }
+
+                WorkingSnapshot got = commit.Snapshot;
+                WorkingSnapshot want = doc.BuildWholeSnapshot();
+                AssertEqual(want, got);
+                AssertShadowEqual(want.Document, got.Document);
+                prev = got;
+                _ = prev.Document.Shadow;
+            }
+
+            patched += doc.SnapshotsPatched - p0;
+            spliced += doc.SnapshotsSpliced - s0;
+            whole += doc.SnapshotsBuilt - b0;
+        }
+
+        Assert.True(patched > 1000 && spliced > 100, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
+
+        static void Walk(MutableNode node, List<MutableNode> elements, List<MutableNode> texts, List<MutableNode> roots)
+        {
+            for (MutableNode c = node.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                if (c.Kind == NodeKind.Text)
+                {
+                    texts.Add(c);
+                }
+
+                if (c.Kind != NodeKind.Element)
+                {
+                    continue;
+                }
+
+                elements.Add(c);
+                if (!c.ShadowRoot.IsNull)
+                {
+                    roots.Add(c.ShadowRoot);
+                    Walk(c.ShadowRoot, elements, texts, roots);
+                }
+
+                Walk(c, elements, texts, roots);
+            }
+        }
+    }
+
+    private static void AssertShadowEqual(Document want, Document got)
+    {
+        for (int i = 0; i < want.NodeCount; i++)
+        {
+            Assert.Equal(want.Shadow.AssignedSlot(i), got.Shadow.AssignedSlot(i));
+            Assert.Equal(want.Arena.RefTargetOf(i), got.Arena.RefTargetOf(i));
+            Assert.Equal(want.CustomFacts?.IsUndefined(i), got.CustomFacts?.IsUndefined(i));
+            Assert.Equal(want.CustomFacts?.HasState(i, "s0"), got.CustomFacts?.HasState(i, "s0"));
+        }
+    }
+
     // Template contents are part of a snapshot, though no change set lists what happens in them: they are not in the document tree.
     [Theory]
     [InlineData("attribute")]

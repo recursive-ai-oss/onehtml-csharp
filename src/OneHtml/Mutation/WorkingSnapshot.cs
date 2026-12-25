@@ -470,10 +470,11 @@ public sealed partial class MutableDocument
                 continue;
             }
 
+            // Up to the root of the tree, through shadow roots to their hosts.
             int root = (int)(uint)key;
-            while (_parent[root] >= 0)
+            while (_parent[root] >= 0 || (_kind[root] == (byte)NodeKind.ShadowRoot && _owner[root] >= 0))
             {
-                root = _parent[root];
+                root = _parent[root] >= 0 ? _parent[root] : _owner[root];
             }
 
             if (root != 0 && _kind[root] == (byte)NodeKind.DocumentFragment && IdxOf(map, keys, root, previous.Document.NodeCount) >= 0)
@@ -499,10 +500,9 @@ public sealed partial class MutableDocument
             return null;
         }
 
-        if (ch.IsApproximate || ch.Inserted.Count != 0 || ch.Removed.Count != 0 || ch.Moved.Count != 0 || ch.ChildListChanged.Count != 0 || ch.FlatChildrenChanged.Count != 0
-            || ch.SlotsChanged.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
-            || ch.StyleAttributeIgnoredChanged.Count != 0
-            || _rootCount != 0 || (_manualLists is not null && _manualLists.Count != 0))
+        if (ch.IsApproximate || ch.Inserted.Count != 0 || ch.Removed.Count != 0 || ch.Moved.Count != 0 || ch.ChildListChanged.Count != 0
+            || ch.ShadowRootsAttached.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0 || ch.StyleAttributeIgnoredChanged.Count != 0
+            || (_manualLists is not null && _manualLists.Count != 0))
         {
             return null;
         }
@@ -576,6 +576,9 @@ public sealed partial class MutableDocument
             return null;
         }
 
+        // A reference target changes with no node or attribute changed, so what roots hold beside the columns is read again.
+        CopyRootTables(a, map, keys);
+
         // What the snapshot knows of custom elements is read from the working tree again: it can differ with no node or attribute changed.
         CustomElementFacts? facts = LiveSerializable() ? null : CustomFactsOf(keys, count);
 
@@ -614,6 +617,36 @@ public sealed partial class MutableDocument
 
         int i = map[slot];
         return i >= 0 && i < count && keys[i] == key ? i : -1;
+    }
+
+    // The reference targets and adopted sheet specifiers of the shadow roots the snapshot holds, by their index in it.
+    private void CopyRootTables(Arena a, int[] map, ulong[] keys)
+    {
+        a.RefTargets = null;
+        a.AdoptedSpecs = null;
+        if (_refTargets is not null)
+        {
+            foreach ((int slot, string value) in _refTargets)
+            {
+                int i = IdxOf(map, keys, slot, a.Count);
+                if (i >= 0)
+                {
+                    a.SetRefTarget(i, value);
+                }
+            }
+        }
+
+        if (_adoptedSpecs is not null)
+        {
+            foreach ((int slot, string value) in _adoptedSpecs)
+            {
+                int i = IdxOf(map, keys, slot, a.Count);
+                if (i >= 0)
+                {
+                    a.SetAdoptedSpecs(i, value);
+                }
+            }
+        }
     }
 
     // Writes the attribute rows of the changed elements into <paramref name="a"/>. While each keeps its names, only the value columns are

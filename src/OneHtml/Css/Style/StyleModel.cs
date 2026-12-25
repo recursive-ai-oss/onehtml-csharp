@@ -657,6 +657,9 @@ internal enum RuleContents
     Custom = 4,
     CustomAttr = 8,
     Content = 16,
+
+    /// <summary>Some declaration reads an attribute of its element with <c>attr()</c>.</summary>
+    Attr = 32,
 }
 
 internal sealed class StyleRule
@@ -751,6 +754,11 @@ internal sealed class StyleRule
                 {
                     foreach (StyleValue v in d.Values)
                     {
+                        if (v.NeedsAttrs)
+                        {
+                            found |= RuleContents.Attr;
+                        }
+
                         if (v.CustomName is null)
                         {
                             found |= v.PropertyId == ContentId ? RuleContents.Standard | RuleContents.Content : RuleContents.Standard;

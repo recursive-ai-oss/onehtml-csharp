@@ -77,12 +77,10 @@ internal sealed class CssTreeBuilder
         // About one token per three characters.
         int estimate = Math.Min(_options.MaxTokens, (_text.Length / 3) + 16);
         _pooled = _text.Length >= PooledLength && estimate <= MostPooled;
-        var tk = new CssTokenizer(_text, 0, _text.Length, _options.MaxTokens, false, true, _pooled ? ArrayPool<Token>.Shared.Rent(estimate) : null, 0, _cancel)
-        {
-            Pooled = _pooled,
-        };
+        bool chunked = _text.Length >= PooledLength;
+        var tk = new CssTokenizer(_text, 0, _text.Length, _options.MaxTokens, false, true, null, 0, _cancel, chunked);
         tk.Run();
-        _t = tk.Tokens;
+        _t = chunked ? tk.JoinChunks() : tk.Tokens;
         _n = _total = tk.Count;
         _comments = tk.Comments;
         _commentInts = tk.CommentCount;
@@ -126,22 +124,20 @@ internal sealed class CssTreeBuilder
         }
 
         // The tree lives as long as its style sheet: give back the unused part, and what was rented.
+        // Only values tokenized a second time make the tokens' array grow past them.
+        if (_t.Length - _total > (_pooled ? 0 : Math.Max(16, _total >> 3)))
+        {
+            _t = _t.AsSpan(0, _total).ToArray();
+        }
+
         if (_pooled)
         {
-            Token[] tokens = _t.AsSpan(0, _total).ToArray();
-            ArrayPool<Token>.Shared.Return(_t);
-            _t = tokens;
             Item[] items = _items.AsSpan(0, _itemCount).ToArray();
             ArrayPool<Item>.Shared.Return(_items);
             _items = items;
         }
         else
         {
-            if (_t.Length - _total > Math.Max(16, _total >> 3))
-            {
-                _t = _t.AsSpan(0, _total).ToArray();
-            }
-
             if (_items.Length - _itemCount > Math.Max(4, _itemCount >> 3))
             {
                 _items = _items.AsSpan(0, _itemCount).ToArray();
@@ -757,7 +753,7 @@ internal sealed class CssTreeBuilder
     {
         int from = _t[item.V0].Start;
         int to = _t[item.V1 - 1].End;
-        var tk = new CssTokenizer(_text, from, to, _options.MaxTokens, true, false, _t, _total, _cancel) { Pooled = _pooled };
+        var tk = new CssTokenizer(_text, from, to, _options.MaxTokens, true, false, _t, _total, _cancel);
         tk.Run();
         _t = tk.Tokens;
         int first = _total;

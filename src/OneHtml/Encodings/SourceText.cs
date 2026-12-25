@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Text.Unicode;
 using System.Threading;
 
 namespace RecursiveAI.OneHtml.Encodings;
@@ -296,6 +297,14 @@ public sealed class SourceText
         cancellationToken.ThrowIfCancellationRequested();
         ReadOnlySpan<byte> body = bytes.Span[bomLength..];
 
+        // UTF-8 with nothing to replace and no carriage return, the common case, needs no buffer beside the string: a large
+        // one is seldom in the pool when it is asked for, and then is as much garbage again as the text.
+        if (encoding.Kind == EncodingKind.Utf8 && !body.Contains((byte)'\r') && Utf8.IsValid(body))
+        {
+            OffsetMap offsets = MapOfUtf8(body, bomLength, limits, cancellationToken);
+            return new SourceText(bytes, System.Text.Encoding.UTF8.GetString(body), encoding, confidence, offsets, 0, limits);
+        }
+
         // No decoder produces more UTF-16 code units than it consumes bytes (the replacement encoding produces one
         // for any length), so the byte count bounds the buffer. The size was checked against the limit above.
         char[] buffer = ArrayPool<char>.Shared.Rent(Math.Max(body.Length, 1));
@@ -311,5 +320,35 @@ public sealed class SourceText
         {
             ArrayPool<char>.Shared.Return(buffer);
         }
+    }
+
+    // The map DecodeSink builds for the same bytes: a run for each stretch of characters that take as many bytes as each other.
+    private static OffsetMap MapOfUtf8(ReadOnlySpan<byte> body, int bomLength, ParseLimits limits, CancellationToken cancellationToken)
+    {
+        var map = new OffsetMap(bomLength, limits.MaxOffsetMapRuns);
+        int ticks = 0;
+        for (int i = 0; i < body.Length;)
+        {
+            if ((++ticks & 0xFFFF) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            int ascii = body[i..].IndexOfAnyExceptInRange((byte)0, (byte)0x7F);
+            if (ascii != 0)
+            {
+                int run = ascii < 0 ? body.Length - i : ascii;
+                map.Add(1, 1, run);
+                i += run;
+                continue;
+            }
+
+            // The bytes are valid, so the first one of a character says how many it has.
+            int length = body[i] < 0xE0 ? 2 : body[i] < 0xF0 ? 3 : 4;
+            map.Add(length, length == 4 ? 2 : 1, 1);
+            i += length;
+        }
+
+        return map;
     }
 }

@@ -38,6 +38,21 @@ public class LargeSheetParseTests
         });
     }
 
+    // Tokens are gathered in pieces of 16,384: a sheet that ends just before, at and after a piece is full must lose none.
+    [Theory]
+    [InlineData(5460)]
+    [InlineData(5461)]
+    [InlineData(5462)]
+    [InlineData(40000)]
+    public void Every_token_of_a_sheet_longer_than_a_piece_is_kept(int declarations)
+    {
+        // Three tokens each, and one before and one after them: a unicode-range at the end is tokenized again after the last.
+        string css = "a{" + string.Concat(Enumerable.Repeat("b:c;", declarations)) + "}@font-face{unicode-range:U+4??}";
+        Stylesheet parsed = Stylesheet.Parse(css);
+        Assert.Equal(css, parsed.ToSourceText());
+        Assert.Equal(css.Replace(";}", "}", StringComparison.Ordinal).Count(c => c == ':'), parsed.Serialize().Count(c => c == ':'));
+    }
+
     [Theory]
     [InlineData("61 7B 7D")]
     [InlineData("EF BB BF 61 7B 7D")]

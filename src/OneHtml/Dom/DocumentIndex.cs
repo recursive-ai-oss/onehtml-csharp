@@ -84,6 +84,9 @@ internal sealed class DocumentIndex
 
     public FormTables Forms => _forms ?? Publish(ref _forms, FormTables.Build(_doc));
 
+    /// <summary>Whether <see cref="Forms"/> was built, for tests that count work.</summary>
+    public bool HasForms => _forms is not null;
+
     /// <summary>The names on each element's ancestors, for rejecting descendant selectors early.</summary>
     public Selectors.AncestorFilter Ancestors => _ancestors ?? Publish(ref _ancestors, new Selectors.AncestorFilter(_doc));
 

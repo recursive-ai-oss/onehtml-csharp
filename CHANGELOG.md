@@ -58,6 +58,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Form state no longer costs a walk over the whole document unless a radio group or a default button is asked about. On a page with a
+  ticked checkbox, the first selector query after each change of the tree built the form tables of the document again, and so did
+  `LiveDocumentStyles.Create` on any page.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.
 - `LiveDocumentStyles.ToSnapshot` costs what changed since the call before and returns the same instance while nothing has
   changed. Before, once form or interaction state differed from the starting styles, every call matched the whole document

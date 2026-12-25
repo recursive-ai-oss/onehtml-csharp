@@ -49,7 +49,9 @@ internal static class FormDependents
                 into.Add(owner);
             }
         }
-        else if (kind == FormStateKind.Checked && element.Document!.Index.Forms.RadioGroupOf.TryGetValue(element.Index, out int group))
+        // Only a radio button has a group to reach: the tables of the tree are not asked for anything else.
+        else if (kind == FormStateKind.Checked && ElementState.GetInputType(element) == InputType.Radio
+            && element.Document!.Index.Forms.RadioGroupOf.TryGetValue(element.Index, out int group))
         {
             foreach (int member in element.Document.Index.Forms.RadioGroupMembers[group])
             {

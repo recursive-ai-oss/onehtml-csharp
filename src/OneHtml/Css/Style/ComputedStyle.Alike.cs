@@ -51,7 +51,7 @@ public sealed partial class ComputedStyle
         if (_mode != other._mode || _declared != other._declared || AnimationScope != other.AnimationScope || !SameContainer(_container, other._container)
             || UsesContainerUnits || other.UsesContainerUnits || UsesEnvironment || other.UsesEnvironment || RefersToDocument || other.RefersToDocument
             || !Basis.ComputesAs(other.Basis)
-            || !(ReferenceEquals(_custom, other._custom) || (_custom.Values.SameAs(other._custom.Values) && SameNames(_custom.Tainted, other._custom.Tainted))))
+            || !(ReferenceEquals(_custom, other._custom) || (_custom.Values.SameAs(other._custom.Values) && SameNames(_custom.Tainted, other._custom.Tainted) && SameAddresses(other))))
         {
             return false;
         }

@@ -917,8 +917,41 @@ public sealed partial class ComputedStyle
             }
         }
 
-        return ReferenceEquals(_custom, other._custom) || (_custom.Values.SameAs(other._custom.Values) && SameNames(_custom.Tainted, other._custom.Tainted));
+        return ReferenceEquals(_custom, other._custom)
+            || (_custom.Values.SameAs(other._custom.Values) && SameNames(_custom.Tainted, other._custom.Tainted) && SameAddresses(other));
     }
+
+    // A URL in a custom property is read against the sheet of its declaration (GetSource), which equal text does not tell. The declared
+    // custom properties of both styles are in ordinal order of their names; a value is looked at only where the sheets differ, which is seldom.
+    private bool SameAddresses(ComputedStyle other)
+    {
+        if (ReferenceEquals(_keyCVals, other._keyCVals))
+        {
+            return true;
+        }
+
+        string[] mine = _keyCNames, theirs = other._keyCNames;
+        for (int i = 0, j = 0; i < mine.Length || j < theirs.Length;)
+        {
+            int order = i == mine.Length ? 1 : j == theirs.Length ? -1 : string.CompareOrdinal(mine[i], theirs[j]);
+            if (order == 0)
+            {
+                StyleValue a = _keyCVals[i++], b = other._keyCVals[j++];
+                if (!ReferenceEquals(a, b) && a.Declaration?.Rule.Url != b.Declaration?.Rule.Url && HoldsAddress(mine[i - 1]))
+                {
+                    return false;
+                }
+            }
+            else if (order < 0 ? HoldsAddress(mine[i++]) : other.HoldsAddress(theirs[j++]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool HoldsAddress(string customProperty) => _custom.Values.TryGetValue(customProperty, out string? text) && !NeutralRules.ReadsNoSheetAddress(text);
 
     // The values of every property that is not custom. What an em or a percentage resolves to is then the same too, if the same holds up the tree.
     internal bool StandardValuesEqual(ComputedStyle other)

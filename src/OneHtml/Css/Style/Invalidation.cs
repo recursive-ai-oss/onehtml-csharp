@@ -640,7 +640,9 @@ internal sealed class InvalidationPart
             foreach (ComplexSelector c in list.Items)
             {
                 bool wide = anywhere || (!ReferenceEquals(list, relative) && c.Compounds.Length > 1);
-                outside |= wide || (c.Deps & OutsideDeps) != 0;
+                // An argument after the anchor counts siblings that come before the anchor too (:nth-child, :only-of-type), and one
+                // of those can come or go without being below or after it (Selectors 4 section 14).
+                outside |= wide || (c.Deps & OutsideDeps) != 0 || (sideways && (c.Deps & SelectorDependencies.Structural) != 0);
                 // With only child combinators between, the anchor of a feature is a known number of levels up.
                 bool counted = fixedReach is null && !sideways && ReferenceEquals(list, relative) && c.Leading is Combinator.Child;
                 for (int i = 0; i < c.Compounds.Length; i++)

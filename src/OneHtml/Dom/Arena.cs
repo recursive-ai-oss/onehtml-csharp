@@ -190,7 +190,6 @@ internal sealed class Arena
         AValLen = new int[attributeCapacity];
     }
 
-    /// <summary>Adds a detached node and returns its index.</summary>
     // Makes a tree builder's arena empty again for another parse. The columns keep their size: AddNode and AddAttribute write every column of
     // the rows they hand out. The namespace columns are never written by a parser.
     internal void Reset(int maxNodes, int maxAttributes)
@@ -205,6 +204,7 @@ internal sealed class Arena
         AdoptedSpecs = null;
     }
 
+    /// <summary>Adds a detached node and returns its index.</summary>
     public int AddNode(NodeKind kind, byte ns, int name)
     {
         int n = Count;

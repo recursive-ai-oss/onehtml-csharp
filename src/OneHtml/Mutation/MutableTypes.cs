@@ -180,6 +180,15 @@ public sealed class MutableDocumentOptions
     /// <summary>How many commits back <see cref="MutableDocument.ChangesSince"/> can name nodes precisely. Default 256.</summary>
     public int JournalCommits { get; init; } = 256;
 
+    /// <summary>
+    /// About how much memory the change records kept for <see cref="MutableDocument.ChangesSince"/> may take, in bytes: the records of
+    /// inserted, removed, moved and changed nodes and the old and new values they hold. The oldest commits are forgotten first, and the
+    /// latest commit is kept whatever its size. Asking for changes since a forgotten version gives a result with
+    /// <see cref="DocumentChanges.IsApproximate"/> true, as beyond <see cref="JournalCommits"/>. Zero or less keeps only the latest commit.
+    /// Default 8,388,608.
+    /// </summary>
+    public long JournalBytes { get; init; } = 8 * 1024 * 1024;
+
     /// <summary>The longest XML text <see cref="MutableDocument.ParseXml"/> accepts, in characters; longer input is refused before any work. Default 67,108,864.</summary>
     public int MaxXmlInputLength { get; init; } = 64 * 1024 * 1024;
 

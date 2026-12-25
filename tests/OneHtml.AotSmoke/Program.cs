@@ -581,6 +581,21 @@ bool srOk = srSeen is { Count: 1 } && srSeen[0] == srRange && !srRange.Collapsed
     && new RecursiveAI.OneHtml.Events.InputEvent("input") { TargetRanges = [srRange] }.GetTargetRanges().Count == 0;
 Console.WriteLine($"staticRange={srOk}");
 
+// Listeners a host object owns, moved with an adopted node and dropped by Release.
+var ownHooks = new OwnerHooks();
+var ownDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<p id=p></p>");
+var ownTo = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<body></body>");
+ownDoc.EventHooks = ownHooks;
+ownTo.EventHooks = ownHooks;
+RecursiveAI.OneHtml.Mutation.MutableNode ownNode = ownDoc.CreateElement("div");
+int ownCalls = 0;
+RecursiveAI.OneHtml.Events.NodeEvents.AddEventListener(ownNode, "ping", _ => ownCalls++);
+RecursiveAI.OneHtml.Mutation.MutableNode ownMoved = ownTo.AdoptNode(ownNode);
+RecursiveAI.OneHtml.Events.NodeEvents.DispatchEvent(ownMoved, new RecursiveAI.OneHtml.Events.DomEvent("ping"));
+ownTo.Release(ownMoved);
+bool ownOk = ownCalls == 1 && ownHooks.Owner.Listeners is not null && !RecursiveAI.OneHtml.Events.EventDispatcher.HasListeners(ownTo.Root, "ping");
+Console.WriteLine($"listenerOwner={ownOk}");
+
 // Shadow DOM in the mutable layer: attachShadow, named and manual slotting, assign, the slot signal list, serialization with roots, a scoped saved edit.
 RecursiveAI.OneHtml.Mutation.MutableDocument msdoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><body><div id=host><b slot=x>one</b><i>two</i></div><div id=m><u>a</u><u>b</u></div>");
 RecursiveAI.OneHtml.Mutation.MutableNode sbody = msdoc.DocumentElement.LastChild;
@@ -993,7 +1008,7 @@ var unscripted = RecursiveAI.OneHtml.Document.Parse("<!doctype html><body><noscr
 var noscriptTree = RecursiveAI.OneHtml.Accessibility.AccessibilityTree.Build(unscripted, RecursiveAI.OneHtml.Css.DocumentStyles.Create(unscripted), options: new RecursiveAI.OneHtml.Accessibility.AccessibilityOptions { NoscriptFollowsStyle = true });
 bool noscriptOk = noscriptTree.Find(unscripted.GetElementById("n")) is not null;
 Console.WriteLine($"noscript={noscriptOk}");
-return scriptPositionOk && noscriptOk && scriptingOk && moveOk && faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && limitOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk && fullOk ? 0 : 1;
+return scriptPositionOk && noscriptOk && scriptingOk && moveOk && faceOk && highlightOk && kfOk && computedFormsOk && overrideOk && typedOverrideOk && hostSeamsOk && counterPseudoOk && askOk && xmlOk && cssomOk && formOk && valueOk && nodeModelOk && mutableShadowOk && scopedEditOk && liveQueryOk && validationOk && htmlOk && cssOk && lossless && elements > 15 && valueApiOk && envOk && queryOk && catalogueOk && editOk && rolesOk && styleOk && liveOk && limitOk && replayOk && restyleEditOk && treeOk && factsOk && updateOk && recheckOk && mutationOk && shadowOk && eventsOk && evFocus && scopedOk && incrOk && refOk && containerOk && anchorOk && attrOk && inhOk && fullOk && ownOk ? 0 : 1;
 
 internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation.MutationHooks
 {
@@ -1085,4 +1100,17 @@ internal sealed class MoveDefinition : RecursiveAI.OneHtml.Mutation.CustomElemen
     public override RecursiveAI.OneHtml.Mutation.MutableNode Construct(RecursiveAI.OneHtml.Mutation.MutableDocument document) => document.CustomElements.ConstructHtmlElement(this);
 
     public override void ConnectedMove(RecursiveAI.OneHtml.Mutation.MutableNode element) => Moves++;
+}
+
+// One node's object is enough here: it follows the node into the other document.
+internal sealed class OwnerHooks : RecursiveAI.OneHtml.Events.EventHostHooks
+{
+    public NodeOwner Owner { get; } = new();
+
+    public override RecursiveAI.OneHtml.Events.IEventListenerOwner? GetListenerOwner(RecursiveAI.OneHtml.Mutation.MutableNode node, bool create) => Owner;
+}
+
+internal sealed class NodeOwner : RecursiveAI.OneHtml.Events.IEventListenerOwner
+{
+    public RecursiveAI.OneHtml.Events.EventListenerList? Listeners { get; set; }
 }

@@ -45,7 +45,7 @@ internal sealed class ListenerEntry
     public bool Passive;
     public bool Removed;
     public bool IsHandler;       // an event handler IDL attribute (HTML 8.1.8.1): its callback is replaced in place
-    public ListenerList? Owner;
+    public EventListenerList? Owner;
     public CancellationTokenRegistration SignalRegistration;
 }
 
@@ -63,7 +63,7 @@ public readonly struct ListenerToken : IEquatable<ListenerToken>
     public bool IsValid => _entry is not null;
 
     /// <summary>True while the listener is still registered.</summary>
-    public bool IsActive => _entry is ListenerEntry { Removed: false };
+    public bool IsActive => _entry is ListenerEntry { Removed: false } e && e.Owner is { IsReleased: false };
 
     /// <summary>Removes the listener (DOM 2.7 "remove an event listener"). Safe to call during dispatch: the listener is not called after this returns.</summary>
     public void Remove()
@@ -91,34 +91,188 @@ public readonly struct ListenerToken : IEquatable<ListenerToken>
 }
 
 /// <summary>
+/// Implemented by the host's object for a node that is to own the node's event listeners and handlers, so that they live and die with
+/// that object: a listener that refers to its own node then does not keep the object alive. See <see cref="EventHostHooks.GetListenerOwner"/>.
+/// </summary>
+public interface IEventListenerOwner
+{
+    /// <summary>The node's listeners, or null before there are any. Only the library sets it; the host keeps it and gives it back.</summary>
+    EventListenerList? Listeners { get; set; }
+}
+
+// What the document keeps in place of a list a host object owns: the counts behind the quick answer "nobody listens", and the
+// abort registrations, so that releasing the node can undo both after the object is gone. It refers to no callback.
+internal sealed class ListenerTally(EventState state, ulong key)
+{
+    private readonly List<string> _types = new(1);
+    private List<CancellationTokenRegistration>? _signals;
+
+    public EventState State { get; private set; } = state;
+
+    public ulong Key { get; private set; } = key;
+
+    /// <summary>The node was released: the list, if anyone still holds it, has no listeners any more.</summary>
+    public bool Released { get; private set; }
+
+    public void Counted(string type, int delta)
+    {
+        if (Released)
+        {
+            return;
+        }
+
+        if (delta > 0)
+        {
+            _types.Add(type);
+        }
+        else
+        {
+            _types.Remove(type);
+        }
+
+        State.Counted(type, delta);
+    }
+
+    public void Signalled(CancellationTokenRegistration registration) => (_signals ??= []).Add(registration);
+
+    public void Unsignalled(CancellationTokenRegistration registration) => _signals?.Remove(registration);
+
+    // The list was in the document's own table until now, which has counted it already.
+    public void TakeOver(string type, CancellationTokenRegistration registration)
+    {
+        _types.Add(type);
+        if (registration != default)
+        {
+            Signalled(registration);
+        }
+    }
+
+    public void MoveTo(EventState to, ulong key)
+    {
+        foreach (string type in _types)
+        {
+            State.Counted(type, -1);
+            to.Counted(type, +1);
+        }
+
+        State = to;
+        Key = key;
+    }
+
+    public void Release()
+    {
+        foreach (string type in _types)
+        {
+            State.Counted(type, -1);
+        }
+
+        if (_signals is not null)
+        {
+            foreach (CancellationTokenRegistration r in _signals)
+            {
+                r.Dispose();
+            }
+        }
+
+        _types.Clear();
+        _signals = null;
+        Released = true;
+    }
+}
+
+/// <summary>
+/// The event listeners and handlers of one node. A host that owns a node's listeners (<see cref="IEventListenerOwner"/>) keeps this
+/// object with its own object for the node; it has nothing for the host to read. Only the library creates one.
+/// </summary>
+/// <remarks>
 /// One target's event listener list (DOM 2.7). Adding appends; removing marks the entry removed and, when no dispatch is walking the
 /// list, compacts it. A dispatch walks the entries that existed when it started and skips the ones marked removed, which is the
 /// DOM Standard's "clone the list, and check the removed flag" without the copy.
-/// </summary>
-internal sealed class ListenerList
+/// </remarks>
+public sealed class EventListenerList
 {
     private ListenerEntry[] _items = new ListenerEntry[4];
     private int _count;
     private int _walkers;
     private bool _dirty;
-    private readonly EventState? _owner;
+    // A node's list is counted by the document that keeps it, or through a tally when a host object owns it; a host target's by neither.
+    private object? _counter;
 
-    public ListenerList(EventState? owner) => _owner = owner;
+    internal EventListenerList(EventState? state, ulong key = 0)
+    {
+        _counter = state;
+        Key = key;
+    }
 
-    public int Count => _count;
+    // The node key the document's own table has the list under.
+    internal ulong Key { get; private set; }
 
-    public ListenerEntry[] Items => _items;
+    internal EventState? State => _counter as EventState;
 
-    public bool IsEmpty => _count == 0;
+    internal ListenerTally? Tally => _counter as ListenerTally;
+
+    internal bool IsReleased => Tally is { Released: true };
+
+    // From the document's table to a host object: the counts stay, the tally now remembers them.
+    internal ListenerTally HandOver()
+    {
+        var tally = new ListenerTally((EventState)_counter!, Key);
+        for (int i = 0; i < _count; i++)
+        {
+            if (!_items[i].Removed)
+            {
+                tally.TakeOver(_items[i].Type, _items[i].SignalRegistration);
+            }
+        }
+
+        _counter = tally;
+        return tally;
+    }
+
+    // Adoption into another document, for a list the document keeps.
+    internal void MoveTo(EventState to, ulong key)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            if (!_items[i].Removed)
+            {
+                State?.Counted(_items[i].Type, -1);
+                to.Counted(_items[i].Type, +1);
+            }
+        }
+
+        _counter = to;
+        Key = key;
+    }
+
+    internal void Signalled(ListenerEntry e) => Tally?.Signalled(e.SignalRegistration);
+
+    private void Counted(string type, int delta)
+    {
+        if (_counter is EventState state)
+        {
+            state.Counted(type, delta);
+        }
+        else
+        {
+            (_counter as ListenerTally)?.Counted(type, delta);
+        }
+    }
+
+    internal int Count => _count;
+
+    internal ListenerEntry[] Items => _items;
+
+    internal bool IsEmpty => _count == 0;
 
     /// <summary>Starts a walk over the entries present now; call <see cref="EndWalk"/> in a finally block.</summary>
-    public int BeginWalk()
+    internal int BeginWalk()
     {
         _walkers++;
         return _count;
     }
 
-    public void EndWalk()
+    internal void EndWalk()
     {
         if (--_walkers == 0 && _dirty)
         {
@@ -126,7 +280,7 @@ internal sealed class ListenerList
         }
     }
 
-    public ListenerEntry? Find(string type, object key, bool capture)
+    internal ListenerEntry? Find(string type, object key, bool capture)
     {
         for (int i = 0; i < _count; i++)
         {
@@ -140,7 +294,7 @@ internal sealed class ListenerList
         return null;
     }
 
-    public ListenerEntry? FindHandler(string type)
+    internal ListenerEntry? FindHandler(string type)
     {
         for (int i = 0; i < _count; i++)
         {
@@ -154,7 +308,7 @@ internal sealed class ListenerList
         return null;
     }
 
-    public void Add(ListenerEntry e)
+    internal void Add(ListenerEntry e)
     {
         if (_count == _items.Length)
         {
@@ -163,10 +317,10 @@ internal sealed class ListenerList
 
         e.Owner = this;
         _items[_count++] = e;
-        _owner?.Counted(e.Type, +1);
+        Counted(e.Type, +1);
     }
 
-    public void Remove(ListenerEntry e)
+    internal void Remove(ListenerEntry e)
     {
         if (e.Removed)
         {
@@ -175,7 +329,8 @@ internal sealed class ListenerList
 
         e.Removed = true;
         e.SignalRegistration.Dispose();
-        _owner?.Counted(e.Type, -1);
+        Tally?.Unsignalled(e.SignalRegistration);
+        Counted(e.Type, -1);
         if (_walkers == 0)
         {
             Compact();
@@ -186,7 +341,7 @@ internal sealed class ListenerList
         }
     }
 
-    public bool HasType(string type, bool nonPassiveOnly)
+    internal bool HasType(string type, bool nonPassiveOnly)
     {
         for (int i = 0; i < _count; i++)
         {
@@ -200,7 +355,7 @@ internal sealed class ListenerList
         return false;
     }
 
-    public void Clear()
+    internal void Clear()
     {
         for (int i = 0; i < _count; i++)
         {
@@ -208,7 +363,8 @@ internal sealed class ListenerList
             {
                 _items[i].Removed = true;
                 _items[i].SignalRegistration.Dispose();
-                _owner?.Counted(_items[i].Type, -1);
+                Tally?.Unsignalled(_items[i].SignalRegistration);
+                Counted(_items[i].Type, -1);
             }
         }
 

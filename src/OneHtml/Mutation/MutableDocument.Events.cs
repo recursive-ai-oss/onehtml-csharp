@@ -14,6 +14,20 @@ public sealed partial class MutableDocument
 
     internal EventState? EventsOrNull => _events;
 
+    // DOM "adopt" keeps the node, so its listeners go with it. Called while src still holds the old subtree.
+    private void TransferListeners(MutableDocument src, System.Collections.Generic.List<(int Old, int New)> pairs)
+    {
+        if (src._events is not { } from)
+        {
+            return;
+        }
+
+        foreach ((int old, int now) in pairs)
+        {
+            from.MoveTo(src.KeyOf(old), Events, KeyOf(now));
+        }
+    }
+
     /// <summary>
     /// The window-like host target that stands above the document node in event paths (HTML: the document's relevant global object).
     /// Null when the document has no browsing context, which is the default; the document node is then the top of every path.

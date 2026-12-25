@@ -351,6 +351,55 @@ public sealed class DocumentChanges
     /// treat every surviving node as changed. <see cref="Impact"/> then has every flag set.
     /// </summary>
     public bool IsApproximate { get; }
+
+    // What keeping these changes costs, for the journal's limit: the records with their lists and the characters of the values they hold.
+    // Object and array headers are rounded in; a string the tree still holds is counted as if only the record held it.
+    internal long ApproximateBytes()
+    {
+        const int Handle = 16, Record = 32;
+        static long Chars(string? s) => s is null ? 0 : (2L * s.Length) + 24;
+
+        long bytes = 256
+            + (4L * Handle * (Inserted.Count + Removed.Count))
+            + (7L * Handle * Moved.Count)
+            + ((long)Handle * (ChildListChanged.Count + FlatChildrenChanged.Count + SlotsChanged.Count + ShadowRootsAttached.Count
+                + AdoptedStyleSheetsChanged.Count + CustomElementsChanged.Count + StyleAttributeIgnoredChanged.Count));
+
+        foreach (AttributeChange c in Attributes)
+        {
+            bytes += Record;
+            foreach (AttributeDelta d in c.Deltas)
+            {
+                bytes += (2 * Record) + Chars(d.Old) + Chars(d.New);
+            }
+        }
+
+        foreach (ClassChange c in Classes)
+        {
+            bytes += 3 * Record;
+            foreach (string name in c.Added)
+            {
+                bytes += Chars(name);
+            }
+
+            foreach (string name in c.Removed)
+            {
+                bytes += Chars(name);
+            }
+        }
+
+        foreach (InlineStyleChange c in InlineStyles)
+        {
+            bytes += (2 * Record) + Chars(c.Old) + Chars(c.New);
+        }
+
+        foreach (TextChange c in Text)
+        {
+            bytes += Record + Chars(c.Old) + Chars(c.New);
+        }
+
+        return bytes;
+    }
 }
 
 /// <summary>One commit: what changed, and the snapshot it produced.</summary>

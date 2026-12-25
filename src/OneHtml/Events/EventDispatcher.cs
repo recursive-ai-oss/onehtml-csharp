@@ -79,7 +79,20 @@ public static class EventDispatcher
         }
 
         hooks ??= s_defaultHooks;
-        return DispatchCore(target, e, hooks, st, targetOverride);
+        if (st is null)
+        {
+            return DispatchCore(target, e, hooks, st, targetOverride);
+        }
+
+        st.BeginDispatch();
+        try
+        {
+            return DispatchCore(target, e, hooks, st, targetOverride);
+        }
+        finally
+        {
+            st.EndDispatch();
+        }
     }
 
     private static bool DispatchCore(EventTargetRef target, DomEvent e, EventHostHooks hooks, EventState? st, EventTargetRef targetOverride)
@@ -218,6 +231,20 @@ public static class EventDispatcher
             if (top.Kind == NodeKind.Document && st.Window is { } window && e.Type != "load")
             {
                 AppendHostItems(e, window, related);
+            }
+        }
+
+        // Lists that host objects own are fetched now: holding them and their objects keeps the path's listeners, even for a node that
+        // is adopted while the event is on its way. A node without one now is looked up again when its turn comes.
+        if (st is { HasOwnedLists: true })
+        {
+            PathItem[] path = e.PathArray;
+            for (int i = 0; i < n; i++)
+            {
+                if (st.GetOwned(path[i].Invocation.Node, out IEventListenerOwner? owner) is { } owned)
+                {
+                    e.SetOwned(i, owned, owner!);
+                }
             }
         }
 
@@ -404,7 +431,8 @@ public static class EventDispatcher
 
         EventTargetRef current = path[index].Invocation;
         e.CurrentTarget = current;
-        ListenerList? list = current.IsNode ? current.Node.Document!.EventsOrNull?.Get(current.Node) : current.Host!.ListenersOrNull;
+        EventListenerList? list = e.OwnedList(index)
+            ?? (current.IsNode ? current.Node.Document!.EventsOrNull?.Get(current.Node) : current.Host!.ListenersOrNull);
         if (list is null || list.IsEmpty)
         {
             // Nothing to call; the legacy-name retry below finds nothing either.
@@ -434,7 +462,7 @@ public static class EventDispatcher
         _ => null,
     };
 
-    private static bool InnerInvoke(DomEvent e, ListenerList list, bool capturing, bool inShadowTree, EventHostHooks hooks)
+    private static bool InnerInvoke(DomEvent e, EventListenerList list, bool capturing, bool inShadowTree, EventHostHooks hooks)
     {
         _ = inShadowTree; // only decides the window's "current event" attribute, which is the script runtime's
         bool found = false;
@@ -582,7 +610,7 @@ public static class EventDispatcher
             for (int i = 0; i < e.PathCount; i++)
             {
                 EventTargetRef inv = path[i].Invocation;
-                ListenerList? l = inv.IsNode ? inv.Node.Document!.EventsOrNull?.Get(inv.Node) : inv.Host!.ListenersOrNull;
+                EventListenerList? l = e.OwnedList(i) ?? (inv.IsNode ? inv.Node.Document!.EventsOrNull?.Get(inv.Node) : inv.Host!.ListenersOrNull);
                 if (l is not null && (l.HasType(e.Type, true)
                     || (LegacyType(e.Type, e.IsTrusted) is { } legacy && !l.HasType(e.Type, false) && l.HasType(legacy, true))))
                 {

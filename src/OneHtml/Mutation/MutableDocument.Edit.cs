@@ -1591,9 +1591,27 @@ public sealed partial class MutableDocument
     private readonly Stack<int> _relStack = new();
     private readonly List<int> _relOrder = [];
 
+    // What is kept per slot or per node key and not dropped by the removal steps: it goes now, not when the slot is used again.
+    private void ForgetKeptState(int s, ulong key)
+    {
+        _idIndexes?.Remove(s);
+        _scriptPositions?.Remove(s);
+        _doctypeIds?.Remove(s);
+        _refTargets?.Remove(s);
+        _adoptedSpecs?.Remove(s);
+        _tokenOf?.Remove(s);
+        _scCache?.Remove(key);
+        _scPending?.Remove(s);
+        _scListed?.Remove(s);
+    }
+
     /// <summary>
     /// Frees a detached subtree: its slots become reusable after the next commit and every handle into it becomes stale. Only the root of a
-    /// subtree that is not attached can be released.
+    /// subtree that is not attached can be released. What the document keeps for the released nodes is dropped at once: event listeners and
+    /// handlers, activation behaviors, adopted style sheets and sheets set on style and link elements (also for earlier versions, so
+    /// <see cref="CreateStyleSourceOptions"/> for an old snapshot that held such a node no longer names them), and form state. While an
+    /// event is being dispatched on this document, listeners and activation behaviors are dropped when the dispatch ends, so it still
+    /// calls every listener on the path it built.
     /// </summary>
     /// <param name="detachedRoot">The root of a subtree with no parent.</param>
     /// <exception cref="DomException"><see cref="DomExceptionKind.WrongDocument"/>, <see cref="DomExceptionKind.StaleNode"/>, or <see cref="DomExceptionKind.HierarchyRequest"/> when the node has a parent or is the document root.</exception>
@@ -1611,6 +1629,7 @@ public sealed partial class MutableDocument
         stack.Clear();
         order.Clear();
         stack.Push(root);
+        List<ulong>? sheetHolders = null;
         while (stack.Count > 0)
         {
             int s = stack.Pop();
@@ -1654,10 +1673,24 @@ public sealed partial class MutableDocument
             CeForget(s);
             ForgetFormSlot(s);
 
+            ulong key = Pack(s, _gen[s]);
+            _events?.Release(key);
+            if (_sheetKeys is not null && _sheetKeys.Remove(key))
+            {
+                (sheetHolders ??= []).Add(key);
+            }
+
+            ForgetKeptState(s, key);
+
             _gen[s]++;
             _flags[s] = 0;
             _live--;
             _pendingFree.Add(s);
+        }
+
+        if (sheetHolders is not null)
+        {
+            _forgetSheets!(sheetHolders);
         }
 
         // Collections rooted in or holding the released subtree must notice it is gone.

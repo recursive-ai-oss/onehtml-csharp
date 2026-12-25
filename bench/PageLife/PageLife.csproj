@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>RecursiveAI.OneHtml.PageLife</RootNamespace>
+    <TieredPGO>true</TieredPGO>
+    <!-- Build with -p:WithoutOwners=true against a version that has no listener owners, to compare. -->
+    <DefineConstants Condition="'$(WithoutOwners)' != 'true'">$(DefineConstants);OWNERS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/OneHtml/OneHtml.csproj" />
+  </ItemGroup>
+</Project>

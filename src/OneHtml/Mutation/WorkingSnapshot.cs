@@ -438,7 +438,7 @@ public sealed partial class MutableDocument
 
         SnapshotsBuilt++;
 
-        Document d = BuildArena(0, true, ct, out int[]? indexOfSlot, out ulong[]? keys);
+        Document d = BuildArena(0, true, ct, out int[]? indexOfSlot, out ulong[]? keys, _patchBasis);
         _latest = new WorkingSnapshot(this, _version, d, indexOfSlot, keys, _poolEpoch);
         _patchBasis = null;
         _patchChanges = null;
@@ -664,12 +664,13 @@ public sealed partial class MutableDocument
         }
 
         changed.RemoveRange(unique, changed.Count - unique);
-        int total = old.AttrTotal;
+        int appended = 0, left = 0;
         bool sameRows = true;
         foreach (int i in changed)
         {
             int s = (int)(uint)keys[i];
-            total += _attrCount[s] - old.AttrCount[i];
+            appended += _attrCount[s];
+            left += old.AttrCount[i];
             sameRows &= _attrCount[s] == old.AttrCount[i];
             for (int k = 0; sameRows && k < _attrCount[s]; k++)
             {
@@ -703,35 +704,21 @@ public sealed partial class MutableDocument
             return false;
         }
 
-        int rows = Math.Max(total, 1);
-        a.AttrTotal = total;
+        // The changed elements get new rows at the end, and the rows they had are left behind.
         a.AttrStart = (int[])old.AttrStart.Clone();
         a.AttrCount = (int[])old.AttrCount.Clone();
-        a.AName = new int[rows];
-        a.AFlags = new byte[rows];
-        a.AValOff = new int[rows];
-        a.AValLen = new int[rows];
-        a.ANameStart = a.ANameEnd = a.AValStart = a.AValEnd = Zeros(rows);
-
-        // copied: the first old row not yet copied. shift: how far the rows from there on have moved.
-        int copied = 0, shift = 0, next = 0;
-        for (int i = changed[0]; i < old.Count; i++)
+        foreach (int i in changed)
         {
-            if (old.Kind[i] != (byte)NodeKind.Element)
-            {
-                continue;
-            }
+            a.AttrCount[i] = 0;
+        }
 
-            a.AttrStart[i] += shift;
-            if (next == changed.Count || changed[next] != i)
-            {
-                continue;
-            }
-
-            next++;
-            CopyRows(old, a, copied, old.AttrStart[i] - copied, shift);
+        int at = AppendRows(a, old, appended, left);
+        foreach (int i in changed)
+        {
             int s = (int)(uint)keys[i];
-            for (int k = 0; k < _attrCount[s]; k++)
+            a.AttrStart[i] = at;
+            a.AttrCount[i] = _attrCount[s];
+            for (int k = 0; k < _attrCount[s]; k++, at++)
             {
                 AttrRec r = AttrRecAt(_attrStart[s] + k);
                 if (r.Ns == AttributeNamespace.Other)
@@ -739,28 +726,92 @@ public sealed partial class MutableDocument
                     return false;
                 }
 
-                int ai = a.AttrStart[i] + k;
-                a.AName[ai] = r.Name;
-                a.AFlags[ai] = SnapshotAttrFlags(r.Ns);
-                a.AValOff[ai] = r.Off;
-                a.AValLen[ai] = r.Len;
+                a.AName[at] = r.Name;
+                a.AFlags[at] = SnapshotAttrFlags(r.Ns);
+                a.AValOff[at] = r.Off;
+                a.AValLen[at] = r.Len;
             }
-
-            a.AttrCount[i] = _attrCount[s];
-            copied = old.AttrStart[i] + old.AttrCount[i];
-            shift += _attrCount[s] - old.AttrCount[i];
         }
 
-        CopyRows(old, a, copied, old.AttrTotal - copied, shift);
         return true;
     }
 
-    private static void CopyRows(Arena from, Arena to, int start, int length, int shift)
+    // The capacity an attribute column of a snapshot is made with: the rows, and some for those later snapshots add.
+    private static int RowCapacity(int rows) => checked(rows + (rows >> 3) + 16);
+
+    // Gives <paramref name="a"/> attribute columns for the earlier snapshot's rows and <paramref name="appended"/> more, and returns where the
+    // new ones are to be written. <paramref name="left"/> rows of the earlier one belong to no element any more. The elements of
+    // <paramref name="a"/> that keep their rows have them in AttrStart and AttrCount; those getting new ones have a count of zero.
+    //
+    // While there is room, the earlier snapshot's arrays are shared and written only past its AttrTotal, which neither it nor any before
+    // it reads. That holds because a snapshot is only made from the latest one, so no other writes there. Once the rows left behind are a
+    // quarter of all, or the room is used up, the rows are laid out again, in document order.
+    private int AppendRows(Arena a, Arena old, int appended, int left)
     {
-        Array.Copy(from.AName, start, to.AName, start + shift, length);
-        Array.Copy(from.AFlags, start, to.AFlags, start + shift, length);
-        Array.Copy(from.AValOff, start, to.AValOff, start + shift, length);
-        Array.Copy(from.AValLen, start, to.AValLen, start + shift, length);
+        int total = checked(old.AttrTotal + appended), dead = old.MovedAttributeRows + left;
+        int room = Math.Min(Math.Min(old.AName.Length, old.AFlags.Length), Math.Min(old.AValOff.Length, old.AValLen.Length));
+        int at = old.AttrTotal;
+        if (total > room || dead > total >> 2)
+        {
+            int capacity = RowCapacity(total - dead);
+            a.AName = new int[capacity];
+            a.AFlags = new byte[capacity];
+            a.AValOff = new int[capacity];
+            a.AValLen = new int[capacity];
+
+            // Rows that lie together are copied together.
+            int from = 0, length = 0;
+            at = 0;
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (a.Kind[i] != (byte)NodeKind.Element)
+                {
+                    continue;
+                }
+
+                int start = a.AttrStart[i], n = a.AttrCount[i];
+                a.AttrStart[i] = at + length;
+                if (n == 0)
+                {
+                    continue;
+                }
+
+                if (start != from + length)
+                {
+                    CopyRows(old, a, from, at, length);
+                    at += length;
+                    from = start;
+                    length = 0;
+                }
+
+                length += n;
+            }
+
+            CopyRows(old, a, from, at, length);
+            at += length;
+            total = at + appended;
+            dead = 0;
+        }
+        else
+        {
+            a.AName = old.AName;
+            a.AFlags = old.AFlags;
+            a.AValOff = old.AValOff;
+            a.AValLen = old.AValLen;
+        }
+
+        a.AttrTotal = total;
+        a.MovedAttributeRows = dead;
+        a.ANameStart = a.ANameEnd = a.AValStart = a.AValEnd = Zeros(total);
+        return at;
+    }
+
+    private static void CopyRows(Arena from, Arena to, int start, int dest, int length)
+    {
+        Array.Copy(from.AName, start, to.AName, dest, length);
+        Array.Copy(from.AFlags, start, to.AFlags, dest, length);
+        Array.Copy(from.AValOff, start, to.AValOff, dest, length);
+        Array.Copy(from.AValLen, start, to.AValLen, dest, length);
     }
 
     private static byte SnapshotAttrFlags(AttributeNamespace ns) =>
@@ -821,7 +872,7 @@ public sealed partial class MutableDocument
     private List<int>? _buildOrder;
 
     // Writes the arena columns of the subtree at root in document order (a template's content follows the template element).
-    private Document BuildArena(int root, bool wantMaps, CancellationToken ct, out int[]? indexOfSlot, out ulong[]? keys)
+    private Document BuildArena(int root, bool wantMaps, CancellationToken ct, out int[]? indexOfSlot, out ulong[]? keys, WorkingSnapshot? previous = null)
     {
         // Sized by what the walk finds, not by the document: serializing a small subtree of a big document must not allocate for the whole of it.
         // The list of a whole document is kept for the next build: a page builds one for nearly every change.
@@ -887,14 +938,27 @@ public sealed partial class MutableDocument
         int[] none = MinusOnes(count);
         int rows = Math.Max(attrTotal, 1);
         int[] zeros = Zeros(rows);
+        // The snapshot that is kept has room for the rows the ones made from it add.
+        int capacity = wantMaps ? RowCapacity(attrTotal) : rows;
+        // Text or a small part replaced by one of the same shape leaves the numbering as it was, and most columns with it. A column that
+        // comes out equal to the basis's is taken from the basis, and the array written here waits for the next build.
+        // Later snapshots write past the rows of an attribute column they share, so the rows are only taken from a snapshot built here. The
+        // starting document is the caller's: other working documents made from it would write into the same arrays.
+        Arena? basis = previous?.Document.Arena;
+        bool sameNodes = basis is not null && basis.Count == count;
+        bool sameRows = basis is not null && previous!.SlotMap is not null && basis.AttrTotal == attrTotal;
+        SpareColumns? spare = sameNodes || sameRows ? Interlocked.Exchange(ref _spareColumns, null) ?? new SpareColumns() : null;
         var a = new Arena
         {
             Count = count,
-            Kind = new byte[count], Ns = new byte[count], Flags = new ushort[count], Name = new int[count],
-            Parent = new int[count], First = new int[count], Last = new int[count], Next = new int[count], Prev = new int[count],
-            AttrStart = new int[count], AttrCount = new int[count], DataOff = new int[count], DataLen = new int[count],
+            Kind = Column(spare?.Kind, count), Ns = Column(spare?.Ns, count), Flags = Column(spare?.Flags, count), Name = Column(spare?.Name, count),
+            Parent = Column(spare?.Parent, count), First = Column(spare?.First, count), Last = Column(spare?.Last, count),
+            Next = Column(spare?.Next, count), Prev = Column(spare?.Prev, count),
+            AttrStart = Column(spare?.AttrStart, count), AttrCount = Column(spare?.AttrCount, count),
+            DataOff = Column(spare?.DataOff, count), DataLen = Column(spare?.DataLen, count),
             SrcStart = none, SrcEnd = none, EndStart = none, EndEnd = none, Aux = none,
-            AName = new int[rows], AFlags = new byte[rows], AValOff = new int[rows], AValLen = new int[rows],
+            AName = RowColumn(spare?.AName, rows, capacity), AFlags = RowColumn(spare?.AFlags, rows, capacity),
+            AValOff = RowColumn(spare?.AValOff, rows, capacity), AValLen = RowColumn(spare?.AValLen, rows, capacity),
             ANameStart = zeros, ANameEnd = zeros, AValStart = zeros, AValEnd = zeros,
         };
         if (aux)
@@ -1006,6 +1070,12 @@ public sealed partial class MutableDocument
             }
         }
 
+        if (spare is not null)
+        {
+            ShareEqualColumns(a, basis!, spare, sameNodes, sameRows);
+            Volatile.Write(ref _spareColumns, spare);
+        }
+
         a.Side = _pool;
         a.SideLen = _poolLen;
         bool isFragment = _kind[root] == (byte)NodeKind.DocumentFragment;
@@ -1041,6 +1111,76 @@ public sealed partial class MutableDocument
         }
 
         return doc;
+    }
+
+    // The arrays of the last build that came out equal to its basis's and were not handed out.
+    private sealed class SpareColumns
+    {
+        public byte[]? Kind, Ns, AFlags;
+        public ushort[]? Flags;
+        public int[]? Name, Parent, First, Last, Next, Prev, AttrStart, AttrCount, DataOff, DataLen, AName, AValOff, AValLen;
+    }
+
+    private SpareColumns? _spareColumns;
+
+    // The spare array if it has the length, cleared, since not every entry of a column is written.
+    private static T[] Column<T>(T[]? spare, int length)
+    {
+        if (spare is null || spare.Length != length)
+        {
+            return new T[length];
+        }
+
+        Array.Clear(spare);
+        return spare;
+    }
+
+    private static T[] RowColumn<T>(T[]? spare, int rows, int capacity)
+    {
+        if (spare is null || spare.Length < rows || spare.Length > capacity)
+        {
+            return new T[capacity];
+        }
+
+        Array.Clear(spare);
+        return spare;
+    }
+
+    // Each spare field is left holding the array that was not used, so that no array is both in a snapshot and spare.
+    private static void ShareEqualColumns(Arena a, Arena basis, SpareColumns spare, bool sameNodes, bool sameRows)
+    {
+        int nodes = a.Count, rows = a.AttrTotal;
+        spare.Kind = Share(ref a.Kind, basis.Kind, nodes, sameNodes);
+        spare.Ns = Share(ref a.Ns, basis.Ns, nodes, sameNodes);
+        spare.Flags = Share(ref a.Flags, basis.Flags, nodes, sameNodes);
+        spare.Name = Share(ref a.Name, basis.Name, nodes, sameNodes);
+        spare.Parent = Share(ref a.Parent, basis.Parent, nodes, sameNodes);
+        spare.First = Share(ref a.First, basis.First, nodes, sameNodes);
+        spare.Last = Share(ref a.Last, basis.Last, nodes, sameNodes);
+        spare.Next = Share(ref a.Next, basis.Next, nodes, sameNodes);
+        spare.Prev = Share(ref a.Prev, basis.Prev, nodes, sameNodes);
+        spare.AttrStart = Share(ref a.AttrStart, basis.AttrStart, nodes, sameNodes);
+        spare.AttrCount = Share(ref a.AttrCount, basis.AttrCount, nodes, sameNodes);
+        spare.DataOff = Share(ref a.DataOff, basis.DataOff, nodes, sameNodes);
+        spare.DataLen = Share(ref a.DataLen, basis.DataLen, nodes, sameNodes);
+        spare.AName = Share(ref a.AName, basis.AName, rows, sameRows);
+        spare.AFlags = Share(ref a.AFlags, basis.AFlags, rows, sameRows);
+        spare.AValOff = Share(ref a.AValOff, basis.AValOff, rows, sameRows);
+        spare.AValLen = Share(ref a.AValLen, basis.AValLen, rows, sameRows);
+    }
+
+    // Takes the basis's array where its first <paramref name="length"/> entries are those written, and gives back the one written.
+    private static T[]? Share<T>(ref T[] written, T[] basis, int length, bool possible)
+        where T : IEquatable<T>
+    {
+        if (!possible || basis.Length < length || !basis.AsSpan(0, length).SequenceEqual(written.AsSpan(0, length)))
+        {
+            return null;
+        }
+
+        T[] spare = written;
+        written = basis;
+        return spare;
     }
 
     private static int Map(int[]? idx, Dictionary<int, int>? dict, int slot) => slot < 0 ? -1 : idx is not null ? idx[slot] : dict![slot];

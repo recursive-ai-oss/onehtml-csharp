@@ -1572,7 +1572,32 @@ public sealed partial class MutableDocument
     internal string? AttrValue(int e, string name)
     {
         int i = FindAttrByName(e, name);
-        return i < 0 ? null : new string(_pool, _aOff[i], _aLen[i]);
+        return i < 0 ? null : SharedString(_pool.AsSpan(_aOff[i], _aLen[i]));
+    }
+
+    // A host reads the same attributes over and over, class and id above all, and elements share values. A short one is taken from
+    // the last string made for its text, where there is one. The text is compared each time, so an edit needs no care; the table has
+    // a fixed size, and the newest value takes a slot over.
+    private const int LongestSharedValue = 512;
+    private string?[]? _sharedValues;
+
+    private string SharedString(ReadOnlySpan<char> value)
+    {
+        if (value.Length is 0 or > LongestSharedValue)
+        {
+            return value.ToString();
+        }
+
+        string?[] table = _sharedValues ??= new string?[2048];
+        ref string? slot = ref table[string.GetHashCode(value) & (table.Length - 1)];
+        // Read once: threads that read a document side by side may take a slot from each other.
+        string? shared = slot;
+        if (shared is null || !value.SequenceEqual(shared))
+        {
+            slot = shared = value.ToString();
+        }
+
+        return shared;
     }
 
     // ---- class list (DOM DOMTokenList over the class attribute) ----

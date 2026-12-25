@@ -5,7 +5,8 @@ namespace RecursiveAI.OneHtml.Dom;
 
 /// <summary>
 /// The flat columns of a document: one slot per node in each node column, one per attribute in each attribute column.
-/// Index 0 is the root. Indices are never reused, and a finished arena is never written again.
+/// Index 0 is the root. Indices are never reused, and what a finished arena holds is never written again. A later snapshot of a mutable
+/// document may share its attribute columns and write past <see cref="AttrTotal"/>.
 /// </summary>
 internal sealed class Arena
 {
@@ -36,7 +37,7 @@ internal sealed class Arena
     public int AttrTotal;
 
     // Rows the parser left behind when it moved an element's attributes to the end of the table, and rows it keeps free after them.
-    // Neither counts against the limit.
+    // Neither counts against the limit. A snapshot of a mutable document also leaves behind the rows of elements that changed or left.
     public int MovedAttributeRows;
     public int[] AName;
     public byte[] AFlags;
@@ -145,7 +146,7 @@ internal sealed class Arena
     {
         var a = new Arena
         {
-            Count = Count, Kind = Kind, Ns = Ns, Flags = Flags, Name = Name, Parent = Parent, First = First, Last = Last, Next = Next, Prev = Prev,
+            Count = Count, MovedAttributeRows = MovedAttributeRows, Kind = Kind, Ns = Ns, Flags = Flags, Name = Name, Parent = Parent, First = First, Last = Last, Next = Next, Prev = Prev,
             AttrStart = AttrStart, AttrCount = AttrCount, SrcStart = SrcStart, SrcEnd = SrcEnd, EndStart = EndStart, EndEnd = EndEnd,
             DataOff = DataOff, DataLen = DataLen, Aux = Aux, AttrTotal = AttrTotal, AName = AName, AFlags = AFlags, ANameStart = ANameStart,
             ANameEnd = ANameEnd, AValStart = AValStart, AValEnd = AValEnd, AValOff = AValOff, AValLen = AValLen, Uris = Uris, NodeUri = NodeUri,

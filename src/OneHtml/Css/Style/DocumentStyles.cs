@@ -1845,7 +1845,7 @@ public sealed partial class DocumentStyles
             bulk.HasWalked = [];
         }
 
-        var affected = new HashSet<int>();
+        HashSet<int> affected = NodeSetPool.Rent();
         if (roots && newDb is not null)
         {
             AddTreesWithOtherRules(newDocument, _engine.Db, newDb, affected);
@@ -1853,7 +1853,7 @@ public sealed partial class DocumentStyles
 
         // Elements beside and below what came, went or moved. Their own content and ancestors are as before, so they are restyled only where a
         // selector that reads positions answers otherwise for them (AddPositionReach).
-        var beside = new HashSet<int>();
+        HashSet<int> beside = NodeSetPool.Rent();
         ShapeNames? names = null;
         // The siblings whose own place changed, and the elements right beside a gap, where the edit says where the gaps are.
         HashSet<int>? positional = null;
@@ -1905,7 +1905,8 @@ public sealed partial class DocumentStyles
         // Pseudo-element rules are not part of an element's own style, so the reach below skips them. The elements they
         // can restyle are found the same way, in a second pass over the pseudo-element selectors only, and reported apart.
         bool anyPseudo = _engine.Db.PseudoIndex.Count > 0 || (engine.Db.PseudoIndex.Count > 0);
-        HashSet<int>? pseudoAffected = anyPseudo ? new HashSet<int>(affected) : null;
+        HashSet<int>? pseudoAffected = anyPseudo ? NodeSetPool.Rent() : null;
+        pseudoAffected?.UnionWith(affected);
 
         foreach (ElementChange ch in change.Elements)
         {
@@ -2061,6 +2062,11 @@ public sealed partial class DocumentStyles
             view._pseudo = _pseudo.Carry(oldToNew, pseudoAffected is null ? changed : pseudoList, newDocument.Shadow.HasRoots ? i => !PseudoNames.InShadowScope(newDocument, i) : null);
         }
 
+        // Nothing keeps a set: what is handed on was copied from them.
+        NodeSetPool.Return(affected);
+        NodeSetPool.Return(beside);
+        NodeSetPool.Return(positional);
+        NodeSetPool.Return(pseudoAffected);
         return new RestyleResult(view, changed, false, pseudoList) { CustomPropertiesOnly = Marked(changed, customOnly) };
     }
 
@@ -2435,7 +2441,7 @@ public sealed partial class DocumentStyles
         }
 
         // The siblings whose match can differ, and the parents that became or stopped being empty.
-        var siblings = new HashSet<int>();
+        HashSet<int> siblings = NodeSetPool.Rent();
         positional = siblings;
         void Add(int i)
         {
@@ -2447,7 +2453,7 @@ public sealed partial class DocumentStyles
 
         bool neighbours = hasRules || (needs & (StructureNeeds.Edge | StructureNeeds.Next)) != 0;
         bool later = (needs & StructureNeeds.Later) != 0, earlier = (needs & StructureNeeds.Earlier) != 0, ofType = (needs & StructureNeeds.EdgeOfType) != 0;
-        HashSet<int>? laterSeen = later ? [] : null, earlierSeen = earlier ? [] : null;
+        HashSet<int>? laterSeen = later ? NodeSetPool.Rent() : null, earlierSeen = earlier ? NodeSetPool.Rent() : null;
         foreach (ShapeGap g in seed.Gaps!)
         {
             if (neighbours)
@@ -2511,6 +2517,9 @@ public sealed partial class DocumentStyles
             }
         }
 
+        NodeSetPool.Return(laterSeen);
+        NodeSetPool.Return(earlierSeen);
+
         // A parent that became or stopped being empty: what an :empty before a combinator reaches is every later sibling and everything below.
         bool emptyReach = (needs & StructureNeeds.EmptyReach) != 0;
         if (emptyReach)
@@ -2538,7 +2547,7 @@ public sealed partial class DocumentStyles
             return;
         }
 
-        var seen = new HashSet<int>();
+        HashSet<int> seen = NodeSetPool.Rent();
         foreach (int s in siblings)
         {
             if (!seen.Add(s))
@@ -2563,6 +2572,8 @@ public sealed partial class DocumentStyles
                 }
             }
         }
+
+        NodeSetPool.Return(seen);
     }
 
     // Selectors 4 :empty: no element children and no text with data (comments and processing instructions do not count).
@@ -3634,7 +3645,8 @@ public sealed partial class DocumentStyles
         Arena a = _doc.Arena;
         bool flat = _doc.Shadow.HasRoots;
         var queue = new PriorityQueue<int, int>();
-        var queued = new HashSet<int>(affected);
+        HashSet<int> queued = NodeSetPool.Rent();
+        queued.UnionWith(affected);
         foreach (int e in affected)
         {
             queue.Enqueue(e, flat ? FlatDepth(e) : Depth(a, e));
@@ -3767,6 +3779,7 @@ public sealed partial class DocumentStyles
             }
         }
 
+        NodeSetPool.Return(queued);
         return customOnly;
     }
 

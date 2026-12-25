@@ -452,6 +452,11 @@ public sealed partial class MutableDocument
             _sheetNodes++;
         }
 
+        if (_search is not null && kind == NodeKind.Element)
+        {
+            SearchElementCreated(s, name);
+        }
+
         return s;
     }
 

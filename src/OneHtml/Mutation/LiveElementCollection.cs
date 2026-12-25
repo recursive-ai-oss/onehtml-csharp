@@ -173,6 +173,8 @@ public sealed class LiveElementCollection : IReadOnlyList<MutableNode>
         _doc.CollectDescendants(_root.Slot, this);
     }
 
+    internal bool PickCandidates(MutableDocument doc) => doc.PickForCollection(_filter, _a, _lower, _classes);
+
     internal bool Accepts(int slot, bool quirks)
     {
         switch (_filter)
@@ -241,6 +243,11 @@ public sealed partial class MutableDocument
     // Fills the collection with the matching descendant elements of root in tree order, without recursion.
     internal void CollectDescendants(int root, LiveElementCollection into)
     {
+        if (TryCollectByKey(root, into))
+        {
+            return;
+        }
+
         bool quirks = _mode == QuirksMode.Quirks;
         int x = _first[root];
         while (x >= 0)

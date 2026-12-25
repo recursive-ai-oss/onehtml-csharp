@@ -3131,11 +3131,7 @@ public sealed partial class DocumentStyles
         }
 
         var plan = new InvalidationPlan();
-        foreach (int seed in seeds)
-        {
-            plan.Add(has, seed);
-        }
-
+        plan.AddFromAll(has, seeds);
         CompareMatches(view, plan, newToOld, affected, pseudo, ct);
     }
 

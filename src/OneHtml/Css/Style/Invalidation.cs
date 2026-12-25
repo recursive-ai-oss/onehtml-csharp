@@ -612,6 +612,18 @@ internal sealed class InvalidationPlan
         }
     }
 
+    /// <summary>
+    /// Follows the sets from many elements, once each for its reach: the same as <see cref="Add"/> for each element, without looking up
+    /// each set's group again for every one. The sets have different reaches.
+    /// </summary>
+    public void AddFromAll(IReadOnlyList<Invalidation> sets, List<int> origins)
+    {
+        foreach (Invalidation set in sets)
+        {
+            Group(set.Reach, set).AddRange(origins);
+        }
+    }
+
     /// <summary>Compares the sets for every element of the document.</summary>
     public void AddEverywhere(IReadOnlyList<Invalidation> sets)
     {
@@ -643,6 +655,8 @@ internal sealed class InvalidationPlan
     /// </summary>
     public IEnumerable<(IEnumerable<Node> Elements, List<Invalidation> Sets)> Resolve(Document doc, bool shadow, CancellationToken ct)
     {
+        // Many groups start from the same elements and differ only in their anchor, so the walk up is made once for them.
+        var climbed = new Dictionary<(bool Sideways, byte Depth), (List<int> Origins, List<int> Anchors)>();
         foreach ((Reach reach, (List<int> origins, List<Invalidation> sets)) in _groups)
         {
             ct.ThrowIfCancellationRequested();
@@ -657,30 +671,48 @@ internal sealed class InvalidationPlan
             }
             else
             {
-                yield return (Walk(doc, reach, origins), sets);
+                yield return (Walk(doc, reach, origins, climbed), sets);
             }
         }
     }
 
-    private static List<Node> Walk(Document doc, Reach reach, List<int> origins)
+    private static List<Node> Walk(Document doc, Reach reach, List<int> origins, Dictionary<(bool Sideways, byte Depth), (List<int> Origins, List<int> Anchors)> climbed)
     {
         Arena a = doc.Arena;
-        var from = new List<int>(origins.Count);
-        var seen = new HashSet<int>();
-        foreach (int o in origins)
+        List<int> from;
+        if (reach.Up == 0)
         {
-            if (o >= 0 && o < doc.NodeCount && a.Kind[o] == (byte)NodeKind.Element && seen.Add(o))
-            {
-                from.Add(o);
-            }
+            from = Elements(doc, origins);
         }
-
-        if (reach.Up != 0)
+        else
         {
-            from = Anchors(a, from, reach.Up == 2, reach.Depth);
+            (bool, byte) up = (reach.Up == 2, reach.Depth);
+            List<int> anchors;
+            if (climbed.TryGetValue(up, out (List<int> Origins, List<int> Anchors) known) && SameOrigins(known.Origins, origins))
+            {
+                anchors = known.Anchors;
+            }
+            else
+            {
+                anchors = Anchors(a, Elements(doc, origins), reach.Up == 2, reach.Depth);
+                climbed[up] = (origins, anchors);
+            }
+
             if (reach.Anchor is { } anchor)
             {
-                from.RemoveAll(i => !CanBeAnchor(new Node(doc, i), anchor));
+                string name = anchor[0] is '#' or '.' ? anchor[1..] : anchor;
+                from = [];
+                foreach (int i in anchors)
+                {
+                    if (CanBeAnchor(new Node(doc, i), anchor[0], name))
+                    {
+                        from.Add(i);
+                    }
+                }
+            }
+            else
+            {
+                from = anchors;
             }
         }
 
@@ -705,6 +737,40 @@ internal sealed class InvalidationPlan
         }
 
         return nodes;
+    }
+
+    // The elements among the origins, each once.
+    private static List<int> Elements(Document doc, List<int> origins)
+    {
+        var from = new List<int>(origins.Count);
+        var seen = new HashSet<int>(origins.Count);
+        foreach (int o in origins)
+        {
+            if (o >= 0 && o < doc.NodeCount && doc.Arena.Kind[o] == (byte)NodeKind.Element && seen.Add(o))
+            {
+                from.Add(o);
+            }
+        }
+
+        return from;
+    }
+
+    private static bool SameOrigins(List<int> a, List<int> b)
+    {
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i] != b[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Each element with all inside it: its children, its shadow tree and, for a slot, what is assigned to it.
@@ -746,23 +812,22 @@ internal sealed class InvalidationPlan
     }
 
     // Ids and classes without regard to case covers quirks mode, where they match so.
-    private static bool CanBeAnchor(Node e, string anchor)
+    // Whether the element has the anchor's id ('#'), class ('.') or type name. Read in place: this runs for every group and candidate.
+    private static bool CanBeAnchor(Node e, char kind, string name)
     {
-        if (anchor[0] == '#')
+        if (kind == '#')
         {
-            return e.GetAttribute("id") is { } id && id.AsSpan().Equals(anchor.AsSpan(1), StringComparison.OrdinalIgnoreCase);
+            return e.FindAttr(N.Id) is int id && id >= 0 && e.AttrValue(id).Equals(name, StringComparison.OrdinalIgnoreCase);
         }
 
-        if (anchor[0] != '.')
+        if (kind != '.')
         {
-            return e.LocalName.Equals(anchor, StringComparison.OrdinalIgnoreCase);
+            return e.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase);
         }
 
-        ReadOnlySpan<char> classes = e.GetAttribute("class");
-        ReadOnlySpan<char> name = anchor.AsSpan(1);
-        foreach (Range r in classes.SplitAny(" \t\n\r\f"))
+        foreach (ReadOnlySpan<char> own in e.ClassList)
         {
-            if (classes[r].Equals(name, StringComparison.OrdinalIgnoreCase))
+            if (own.Equals(name, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

@@ -149,6 +149,7 @@ public sealed class MutableDocumentOptions
     public long MaxValueStoreChars { get; init; } = 256L * 1024 * 1024; // live attribute and text characters
     public int MaxObserverNesting { get; init; } = 64;                 // commits made from inside observers during one delivery
     public int JournalCommits { get; init; } = 256;                    // how far back ChangesSince can name elements precisely
+    public long JournalBytes { get; init; } = 8 * 1024 * 1024;         // about what the kept change records may weigh
     public ParseLimits? FragmentLimits { get; init; }                  // for ParseFragment / SetInnerHtml
 }
 
@@ -308,7 +309,7 @@ public readonly record struct TextChange(MutableNode Node, string Old, string Ne
   - *Subtree roots only:* descendants of an inserted or removed root are not listed; a node moved with its subtree is one `MovedNode`. A node inside a moved subtree that is also moved *relative to its parent* is listed separately.
 - **`ChildListChanged`** lists each parent once; it exists because `:empty`, `:first-child`, `:nth-*`, sibling combinators and the accessibility tree's required-owned-elements checks depend on child lists, and so the restyle can seed those parents.
 - **`Impact`** says which of the consumers' work lists is non-empty; `StyleSheets` is what turns on `StyleChange.SheetsChanged`.
-- **`ChangesSince(earlier)`** merges the retained per-commit changes with the same net-effect rules (first old, last new). Slots released in between are never named. If `earlier` is older than `JournalCommits` commits, the result has `IsApproximate = true` and empty per-node lists: restyle then treats every surviving element as changed (correct, slower), and the id map for `OldToNew` is still exact because every snapshot records (slot, generation) per index.
+- **`ChangesSince(earlier)`** merges the retained per-commit changes with the same net-effect rules (first old, last new). Slots released in between are never named. The history is bounded by number (`JournalCommits`) and by size (`JournalBytes`, about the memory of the kept records and the values they hold): the oldest commits go first, and the latest commit is kept whatever it weighs. If `earlier` is older than what is kept, the result has `IsApproximate = true` and empty per-node lists: restyle then treats every surviving element as changed (correct, slower), and the id map for `OldToNew` is still exact because every snapshot records (slot, generation) per index.
 - **Observers** receive the `DocumentCommit` after the version has been bumped.
 
 ## 5. The commit model
@@ -354,7 +355,7 @@ Every limit is checked **before** the allocation or work it guards, and throws `
 - **Values:** one attribute value or text node ≤ `MaxValueLength`; all live values ≤ `MaxValueStoreChars`. The pool also holds dead characters; when dead exceeds live it is compacted (O(live), amortized O(1) per character written), so a loop that rewrites one attribute forever uses bounded memory. Per-call cost of class edits and attribute rewrites is linear in the current value length (a 1 MiB class string edited a million times is a million megabyte-scans; the default per-value cap bounds one call, not a loop; callers rate-limit scripts).
 - **Depth:** insertion validates that the tree depth stays ≤ `MaxDepth` (walk up from the parent, at most `MaxDepth` steps; a per-node height upper bound for the inserted subtree, refreshed at each commit's walk). No operation recurses on tree depth: insertion, removal, clone, import, serialization and snapshot building use explicit stacks.
 - **Cycles:** the "inserted node is a host-including inclusive ancestor of the parent" check (DOM 4.2.3 step 2) is an ancestor walk, O(depth) ≤ `MaxDepth`. It steps from a shadow root to its host and from a template's contents to the template element, so a template, or anything that contains it, cannot be inserted into its own contents, however many template boundaries lie between (`HierarchyRequestError`).
-- **Quadratic hazards:** `AppendChild`/`RemoveChild` are O(1) on linked children, never O(siblings). No operation computes a child index. `ChildListChanged`, net-effect bookkeeping and observers are O(touched). A same-parent reorder is O(c log c) in that parent's touched survivor count. `SetInnerHtml` is O(markup + old subtree). Observer nesting is bounded by `MaxObserverNesting`. The journal keeps `JournalCommits` commits, each O(its own k), so its memory is bounded by edits made, not by n.
+- **Quadratic hazards:** `AppendChild`/`RemoveChild` are O(1) on linked children, never O(siblings). No operation computes a child index. `ChildListChanged`, net-effect bookkeeping and observers are O(touched). A same-parent reorder is O(c log c) in that parent's touched survivor count. `SetInnerHtml` is O(markup + old subtree). Observer nesting is bounded by `MaxObserverNesting`. The journal keeps at most `JournalCommits` commits and about `JournalBytes` of records (the latest commit always), each O(its own k).
 - **Fragment markup** is subject to `FragmentLimits` (default `ParseLimits.Default`).
 
 ## 8. Serialization and lossless behaviour

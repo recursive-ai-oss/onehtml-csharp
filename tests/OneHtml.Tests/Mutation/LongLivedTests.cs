@@ -8,7 +8,7 @@ using Xunit;
 
 namespace RecursiveAI.OneHtml.Tests.Mutation;
 
-/// <summary>A document that lives long: released nodes leave nothing behind.</summary>
+/// <summary>A document that lives long: released nodes leave nothing behind, and the change history has a limit.</summary>
 public class LongLivedTests
 {
     private static void Collect()
@@ -123,5 +123,111 @@ public class LongLivedTests
         Assert.Equal(["b", "a"], log);
         Assert.False(outer.IsActive);
         Assert.False(EventDispatcher.HasListeners(d.Root, "x"));
+    }
+
+    private static void Replace(MutableNode w, int round)
+    {
+        var markup = new System.Text.StringBuilder();
+        for (int i = 0; i < 200; i++)
+        {
+            markup.Append("<p title=t").Append(round).Append(">x</p>");
+        }
+
+        w.SetInnerHtml(markup.ToString());
+    }
+
+    [Theory]
+    [InlineData(256, long.MaxValue, 20)]
+    [InlineData(4, long.MaxValue, 4)]
+    [InlineData(256, 0, 1)]
+    public void The_history_reaches_back_as_far_as_its_limits(int commits, long bytes, int exact)
+    {
+        MutableDocument d = MutableDocumentTests.Doc("<div id=w></div>", new MutableDocumentOptions { JournalCommits = commits, JournalBytes = bytes });
+        MutableNode w = MutableDocumentTests.Find(d, "w");
+        var snapshots = new List<WorkingSnapshot> { d.Snapshot() };
+        for (int i = 0; i < 20; i++)
+        {
+            Replace(w, i);
+            snapshots.Add(d.Commit().Snapshot);
+        }
+
+        for (int back = 1; back <= 20; back++)
+        {
+            Assert.Equal(back > exact, d.ChangesSince(snapshots[^(back + 1)]).IsApproximate);
+        }
+    }
+
+    [Fact]
+    public void The_default_byte_limit_bounds_large_commits_and_keeps_small_ones()
+    {
+        MutableDocument d = MutableDocumentTests.Doc("<div id=w></div><i id=i></i>");
+        MutableNode i = MutableDocumentTests.Find(d, "i");
+        WorkingSnapshot first = d.Snapshot();
+        for (int n = 0; n < 250; n++)
+        {
+            i.SetAttribute("data-n", n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            d.Commit();
+        }
+
+        Assert.False(d.ChangesSince(first).IsApproximate);
+        WorkingSnapshot small = d.Snapshot();
+        for (int n = 0; n < 400; n++)
+        {
+            Replace(MutableDocumentTests.Find(d, "w"), n);
+            d.Commit();
+        }
+
+        Assert.True(d.ChangesSince(small).IsApproximate);
+    }
+
+    [Fact]
+    public void Restyle_and_live_styles_are_right_when_the_history_does_not_reach_back()
+    {
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            var random = new Random(seed);
+            var d = MutableDocument.Create(Document.Parse(MutationFuzzTests.StyledPage), new MutableDocumentOptions { JournalBytes = 0 });
+            var gen = new MutationGen(d, random, false);
+            WorkingSnapshot from = d.Snapshot();
+            var live = LiveDocumentStyles.Create(DocumentStyles.Create(from.Document, default(StyleContext), d.CreateStyleSourceOptions(from)));
+            for (int round = 0; round < 10; round++)
+            {
+                for (int commit = 0; commit < 3; commit++)
+                {
+                    for (int step = random.Next(1, 6); step > 0; step--)
+                    {
+                        gen.Step();
+                    }
+
+                    if (commit == 1 && round % 3 == 0)
+                    {
+                        MutableNode root = d.Root;
+                        root.AdoptedStyleSheets = [ConstructedStyleSheet.Create("li,div{color:rgb(1,2," + round + ")}")];
+                    }
+
+                    d.Commit();
+                }
+
+                WorkingSnapshot to = d.Snapshot();
+                if (to.Version < from.Version + 2)
+                {
+                    continue;
+                }
+
+                DocumentChanges since = d.ChangesSince(from);
+                Assert.True(since.IsApproximate);
+                RestyleResult restyle = live.ToSnapshot().Restyle(since, from, to);
+                live = LiveDocumentStyles.Rebase(live, restyle, from, to).Styles;
+                DocumentStyles fresh = DocumentStyles.Create(to.Document, default(StyleContext), d.CreateStyleSourceOptions(to));
+                foreach (Node e in to.Document.Root.DescendantElements)
+                {
+                    string where = "seed " + seed + " round " + round + " <" + e.LocalName + "> #" + e.Index;
+                    Assert.True(restyle.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)) is null, "restyle " + where);
+                    Assert.True(live.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)) is null, "live " + where);
+                }
+
+                from = to;
+            }
+        }
     }
 }

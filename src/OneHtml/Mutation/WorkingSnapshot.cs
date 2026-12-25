@@ -194,7 +194,8 @@ public sealed partial class MutableDocument
     private TxnBaseline? _txnBaseline;
     private NameTable? _lastNamesClone;
     private int _lastNamesCount = -1;
-    private readonly Queue<(long Version, DocumentChanges Changes, ulong[] Candidates)> _journal = new();
+    private readonly Queue<(long Version, DocumentChanges Changes, ulong[] Candidates, long Bytes)> _journal = new();
+    private long _journalBytes;
 
     private readonly List<Action<DocumentCommit>> _observers = [];
     private Action<DocumentCommit>[]? _observerArray;
@@ -919,10 +920,14 @@ public sealed partial class MutableDocument
             changes.Impact |= StyleImpact.StyleSheets;
         }
 
-        _journal.Enqueue((_version, changes, keys));
-        while (_journal.Count > Math.Max(_opt.JournalCommits, 1))
+        long bytes = changes.ApproximateBytes() + (sizeof(ulong) * (long)keys.Length);
+        _journal.Enqueue((_version, changes, keys, bytes));
+        _journalBytes += bytes;
+
+        // The newest commit stays whatever it weighs, so that asking for what the last commit changed is always answered precisely.
+        while (_journal.Count > 1 && (_journal.Count > _opt.JournalCommits || _journalBytes > _opt.JournalBytes))
         {
-            _journal.Dequeue();
+            _journalBytes -= _journal.Dequeue().Bytes;
         }
 
         ClearBase();
@@ -1012,7 +1017,7 @@ public sealed partial class MutableDocument
     /// <summary>
     /// The changes from an earlier snapshot to the latest commit, as one transaction would have made them: first old values, last new values,
     /// and a node inserted and removed in between not listed. Exact while the journal reaches back to <paramref name="earlier"/>
-    /// (<see cref="MutableDocumentOptions.JournalCommits"/> commits); otherwise <see cref="DocumentChanges.IsApproximate"/> is true.
+    /// (<see cref="MutableDocumentOptions.JournalCommits"/> commits and <see cref="MutableDocumentOptions.JournalBytes"/>); otherwise <see cref="DocumentChanges.IsApproximate"/> is true.
     /// </summary>
     /// <param name="earlier">A snapshot of this document, made before or at the latest version.</param>
     /// <exception cref="ArgumentNullException"><paramref name="earlier"/> is null.</exception>
@@ -1046,7 +1051,7 @@ public sealed partial class MutableDocument
         var unionSeen = new HashSet<(int, ulong)>();
         var adoptedUnion = new List<MutableNode>();
         long expected = earlier.Version + 1;
-        foreach ((long v, DocumentChanges changesOfCommit, ulong[] keys) in _journal)
+        foreach ((long v, DocumentChanges changesOfCommit, ulong[] keys, _) in _journal)
         {
             if (v < expected)
             {

@@ -399,8 +399,8 @@ public sealed partial class MutableDocument
         if (_liveTreeVersion != _treeVersion || _liveCount != _count || _liveSeenEpoch != _liveEpoch)
         {
             d.ResetLiveTables();
-            // The state overrides carry radio group counts of the tree they were built on.
-            _formOverrides = null;
+            // The state overrides are by slot and stay; what they worked out from the tree (radio group counts) does not.
+            _formOverrides?.ForgetTreeFacts();
             d.ManualSlotAssignments = _manualLists is { Count: > 0 } ? LiveManualAssignments() : null;
             _liveTreeVersion = _treeVersion;
             _liveCount = _count;

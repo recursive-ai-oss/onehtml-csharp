@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using RecursiveAI.OneHtml.Dom;
 
 namespace RecursiveAI.OneHtml.Selectors;
@@ -274,8 +275,10 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     // The elements with the fullscreen flag, and (built when first asked for) the shadow hosts whose shadow trees hold one.
     private HashSet<int>? _fullscreen;
     private HashSet<int>? _fullscreenHosts;
-    private Dictionary<int, int>? _deltaSparse;
-    private int[]? _deltaDense;
+
+    // What GroupDelta answers from, by radio group: built when first asked for, because it needs the tables of the whole tree, which most
+    // pages never need, and kept up to date from then on.
+    private Dictionary<int, int>? _delta;
     private int _count;
 
     private FormStateOverrides(Document? doc, Dictionary<int, uint>? sparse)
@@ -289,7 +292,6 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     {
         _doc = doc;
         _dense = new Css.NodeSlots<uint>(doc.NodeCount);
-        _deltaDense = new int[doc.Index.Forms.RadioGroupMembers.Length];
     }
 
     /// <summary>True when no element has an override.</summary>
@@ -535,11 +537,6 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
         }
 
         var copy = new FormStateOverrides(doc, _sparse is null ? [] : new Dictionary<int, uint>(_sparse));
-        if (_deltaSparse is not null)
-        {
-            copy._deltaSparse = new Dictionary<int, int>(_deltaSparse);
-        }
-
         copy._count = _count;
         if (_fullscreen is not null)
         {
@@ -753,7 +750,11 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     }
 
     /// <summary>Drops what was worked out from the tree, which has changed.</summary>
-    internal void ForgetFullscreenHosts() => _fullscreenHosts = null;
+    internal void ForgetTreeFacts()
+    {
+        _fullscreenHosts = null;
+        _delta = null;
+    }
 
     /// <summary>The text of the value override of an element, or null.</summary>
     internal string? TextOf(int index) => _text is not null && _text.TryGetValue(index, out string? t) ? t : null;
@@ -797,12 +798,40 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
     /// <summary>The checked members a radio group gains (or loses, when negative) from the overrides, relative to its attributes.</summary>
     internal int GroupDelta(int group)
     {
-        if (_deltaDense is not null)
+        Dictionary<int, int> delta = Volatile.Read(ref _delta) ?? BuildDeltas();
+        return delta.TryGetValue(group, out int d) ? d : 0;
+    }
+
+    // Any number of threads may read an immutable instance, so the map is complete before it is published.
+    private Dictionary<int, int> BuildDeltas()
+    {
+        var delta = new Dictionary<int, int>();
+        if (_count > 0)
         {
-            return _deltaDense[group];
+            foreach ((int index, uint flags) in Entries())
+            {
+                AddDelta(delta, index, 0, flags);
+            }
         }
 
-        return _deltaSparse is not null && _deltaSparse.TryGetValue(group, out int d) ? d : 0;
+        return Interlocked.CompareExchange(ref _delta, delta, null) ?? delta;
+    }
+
+    // What an element's checkedness going from one set of flags to another does to the count of its radio group.
+    private void AddDelta(Dictionary<int, int> delta, int index, uint old, uint now)
+    {
+        if (Decode(old, CheckedShift) == Decode(now, CheckedShift) || !_doc!.Index.Forms.RadioGroupOf.TryGetValue(index, out int group))
+        {
+            return;
+        }
+
+        bool attr = ElementState.Has(new Node(_doc, index), "checked");
+        int change = EffectiveChecked(now, attr) - EffectiveChecked(old, attr);
+        if (change != 0)
+        {
+            delta.TryGetValue(group, out int cur);
+            delta[group] = cur + change;
+        }
     }
 
     internal bool IsLive => _dense is not null;
@@ -819,23 +848,9 @@ public sealed class FormStateOverrides : IEquatable<FormStateOverrides>
             return false;
         }
 
-        if (kind == FormStateKind.Checked && _doc!.Index.Forms.RadioGroupOf.TryGetValue(index, out int group))
+        if (kind == FormStateKind.Checked && _delta is { } delta)
         {
-            bool attr = ElementState.Has(new Node(_doc, index), "checked");
-            int delta = EffectiveChecked(now, attr) - EffectiveChecked(old, attr);
-            if (delta != 0)
-            {
-                if (_deltaDense is not null)
-                {
-                    _deltaDense[group] += delta;
-                }
-                else
-                {
-                    _deltaSparse ??= [];
-                    _deltaSparse.TryGetValue(group, out int cur);
-                    _deltaSparse[group] = cur + delta;
-                }
-            }
+            AddDelta(delta, index, old, now);
         }
 
         if (kind == FormStateKind.Fullscreen)

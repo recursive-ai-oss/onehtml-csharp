@@ -127,6 +127,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   takes time and garbage off the first cascade of a page with much CSS.
 - `HasGeneratedContent` matches no selector for an element that no `::before` or `::after` rule declaring `content` can reach, so rules such as
   `*, ::before, ::after { box-sizing: border-box }` no longer cost it anything per element.
+- Form state no longer costs a walk over the whole document unless a radio group or a default button is asked about. On a page with a
+  ticked checkbox, the first selector query after each change of the tree built the form tables of the document again, and so did
+  `LiveDocumentStyles.Create` on any page.
 
 ### Fixed
 

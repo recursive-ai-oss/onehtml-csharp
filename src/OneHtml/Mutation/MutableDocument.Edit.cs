@@ -532,7 +532,7 @@ public sealed partial class MutableDocument
         if (_endsOnRemoval is { Count: > 0 })
         {
             // Which shadow hosts have a fullscreen element below them follows the tree.
-            _formOverrides?.ForgetFullscreenHosts();
+            _formOverrides?.ForgetTreeFacts();
         }
 
         if (reference >= 0)

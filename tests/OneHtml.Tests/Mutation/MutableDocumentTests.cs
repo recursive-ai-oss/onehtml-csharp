@@ -589,4 +589,13 @@ public class MutableDocumentTests
         Assert.Equal(1, d.Version);
         Assert.Equal("en", c.Snapshot.Document.DocumentElement.GetAttribute("lang"));
     }
+
+    [Fact]
+    public void TextContentIsTheTextOfEveryDescendantInTreeOrder()
+    {
+        MutableDocument d = Doc("<div id=d>a<b>b<i></i><i>c<!--x-->d</i></b>e<p><span>f</span></p></div><p id=e><i></i></p><p id=o><i>only</i></p>");
+        Assert.Equal("abcdef", Find(d, "d").TextContent);
+        Assert.Equal(string.Empty, Find(d, "e").TextContent);
+        Assert.Equal("only", Find(d, "o").TextContent);
+    }
 }

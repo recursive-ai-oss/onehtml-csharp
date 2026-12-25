@@ -84,6 +84,46 @@ internal static class SelectorParser
         public readonly List<Combinator> Combs = [];
         public readonly List<ComplexSelector> Items = [];
 
+        // One array of each short length for the values of a prelude, which are only read while it is parsed: every rule of a
+        // sheet comes through here. Taken out while in use, and emptied before it is put back so that it holds no sheet.
+        private readonly ComponentValue[]?[] _values = new ComponentValue[]?[65];
+
+        public ComponentValue[] RentValues(ComponentValueList list)
+        {
+            int n = 0;
+            foreach (ComponentValue _ in list)
+            {
+                n++;
+            }
+
+            ComponentValue[]? spare = n < _values.Length ? _values[n] : null;
+            if (spare is null)
+            {
+                spare = new ComponentValue[n];
+            }
+            else
+            {
+                _values[n] = null;
+            }
+
+            n = 0;
+            foreach (ComponentValue cv in list)
+            {
+                spare[n++] = cv;
+            }
+
+            return spare;
+        }
+
+        public void ReturnValues(ComponentValue[] values)
+        {
+            if (values.Length < _values.Length)
+            {
+                Array.Clear(values);
+                _values[values.Length] = values;
+            }
+        }
+
         public (int, int, int, int) Mark => (Parts.Count, Compounds.Count, Combs.Count, Items.Count);
 
         public void Back((int Parts, int Compounds, int Combs, int Items) mark)
@@ -169,21 +209,22 @@ internal static class SelectorParser
     {
         Gathered gathered = t_gathered ??= new();
         var mark = gathered.Mark;
+        ComponentValue[] arr = gathered.RentValues(values);
         try
         {
-            return ParseGathering(values, options, mode, gathered);
+            return ParseGathering(values, arr, options, mode, gathered);
         }
         finally
         {
+            gathered.ReturnValues(arr);
             gathered.Back(mark);
         }
     }
 
-    private static SelectorList ParseGathering(ComponentValueList values, SelectorParseOptions? options, Mode mode, Gathered gathered)
+    private static SelectorList ParseGathering(ComponentValueList values, ComponentValue[] arr, SelectorParseOptions? options, Mode mode, Gathered gathered)
     {
         var st = new State { Limits = options?.Limits ?? SelectorLimits.Default, Namespaces = options?.Namespaces, UserAgent = options?.UserAgent ?? false, Gathered = gathered };
         values.TryGetBounds(out st.Tree, out _, out _);
-        ComponentValue[] arr = ToArray(values);
         if (arr.Length > st.Limits.MaxLength)
         {
             throw new SelectorLimitExceededException(nameof(SelectorLimits.MaxLength));

@@ -46,7 +46,7 @@ internal static class CssChars
 
         if (i == raw.Length)
         {
-            return raw.ToString();
+            return Shared(raw);
         }
 
         var sb = new StringBuilder(raw.Length);
@@ -122,6 +122,30 @@ internal static class CssChars
         }
 
         return sb.ToString();
+    }
+
+    // A sheet writes the same class, property and keyword names over and over. A short one is taken from the last string made
+    // for its text on this thread, where there is one; the table has a fixed size, and the newest name takes a slot over.
+    private const int LongestShared = 32;
+
+    [ThreadStatic]
+    private static string?[]? t_shared;
+
+    private static string Shared(ReadOnlySpan<char> raw)
+    {
+        if (raw.Length is 0 or > LongestShared)
+        {
+            return raw.ToString();
+        }
+
+        string?[] table = t_shared ??= new string?[4096];
+        ref string? slot = ref table[string.GetHashCode(raw) & (table.Length - 1)];
+        if (slot is null || !raw.SequenceEqual(slot))
+        {
+            slot = raw.ToString();
+        }
+
+        return slot;
     }
 
     private static int AppendChar(StringBuilder sb, ReadOnlySpan<char> raw, int i)

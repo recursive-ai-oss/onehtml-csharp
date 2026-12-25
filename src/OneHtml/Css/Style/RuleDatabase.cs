@@ -2594,14 +2594,12 @@ internal sealed partial class RuleGatherer
             List<CssNode>? earlier = EarlierFor(f.Sheet.Sheet)?.SameDeclarations(f.ParentRule, run);
             if (counted)
             {
-                AddRule(f.Sheet, f.ParentRule, f.ParentList, f.Layer, earlier ?? run, f.Container);
+                // A copy of the run at its size: the rule keeps it for as long as the sheet, and the list gathers the next run.
+                AddRule(f.Sheet, f.ParentRule, f.ParentList, f.Layer, earlier ?? new List<CssNode>(run), f.Container);
             }
 
-            if (earlier is not null || !counted)
-            {
-                run.Clear();
-                _spareRuns.Push(run);
-            }
+            run.Clear();
+            _spareRuns.Push(run);
         }
 
         f.Run = null;

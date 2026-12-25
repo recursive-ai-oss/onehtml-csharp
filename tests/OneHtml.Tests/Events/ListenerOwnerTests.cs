@@ -195,6 +195,30 @@ public class ListenerOwnerTests
         GC.KeepAlive(keep);
     }
 
+    [Fact]
+    public void A_dispatch_with_owned_lists_allocates_nothing()
+    {
+        var (d, host) = Hosted("<div id=a><b id=b></b></div>");
+        MutableNode a = Find(d, "a"), b = Find(d, "b");
+        NodeObject[] keep = [host.Wrap(a), host.Wrap(b)];
+        a.AddEventListener("x", static _ => { });
+        b.AddEventListener("x", static _ => { });
+        var e = new DomEvent("x", bubbles: true);
+        for (int i = 0; i < 100; i++)
+        {
+            b.DispatchEvent(e);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            b.DispatchEvent(e);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        GC.KeepAlive(keep);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static List<WeakReference> Arm(MutableDocument d, Host host, List<string> log)
     {

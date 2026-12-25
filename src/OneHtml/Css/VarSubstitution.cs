@@ -473,9 +473,18 @@ public static class VarSubstitution
         ArgumentNullException.ThrowIfNull(specified);
         limits ??= VarLimits.Default;
         var names = new List<string>(specified.Keys);
-        names.Sort(StringComparer.Ordinal);
         int n = names.Count;
-        // Made at the first reference: an element with tokens alone has none.
+        // The cascade hands the names over in order, which one pass tells.
+        for (int i = 1; i < n; i++)
+        {
+            if (string.CompareOrdinal(names[i - 1], names[i]) > 0)
+            {
+                names.Sort(StringComparer.Ordinal);
+                break;
+            }
+        }
+
+        // References are found in the sorted names; only attr() dependencies make a table of them.
         Dictionary<string, int>? index = null;
         Dictionary<string, int> Index()
         {
@@ -513,7 +522,7 @@ public static class VarSubstitution
                         soft[ft - r.From]--;
                     }
                 }
-                else if (r.IsFunction(k, "var") && TryReferenceName(r, k, out string? target, out _, out _) && (index ??= Index()).TryGetValue(target!, out int t))
+                else if (r.IsFunction(k, "var") && TryReferenceName(r, k, out string? target, out _, out _) && names.BinarySearch(target!, StringComparer.Ordinal) is int t and >= 0)
                 {
                     (edges[i] ??= []).Add(t);
                     if (inFallbacks == 0)

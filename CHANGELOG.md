@@ -23,9 +23,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style
   rules add up to.
-- `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
-  not lay out or paint again for their other properties. That includes the elements restyled only because their parent's style object is
-  new, such as everything below a `body` that gets a border.
 - Quirks-mode documents read unitless lengths (`top: 3`, `padding: 5`) and hashless hex colours (`color: ff0000`) in the properties the
   standards list, and give them back with their unit and `#`.
 - `DeclarationSupport.IsSupported(property, value, mode, out stored)` answers for a style declaration setter on an element of a document in
@@ -56,6 +53,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `MutableDocumentOptions.JournalBytes` (default 8 MiB) limits what the history behind `ChangesSince` keeps by size as well as by
   number of commits. A snapshot older than the history gets the approximate answer, as before.
 - `MutationHooks.Steps` (`MutationSteps`): a hooks object can name the steps it wants; the others are neither run nor prepared for.
+- `MutationHooks.CustomElementStateChangeSteps(element, state)` (`MutationSteps.CustomElementStateChange`): an upgrade made an element
+  custom or failed.
+- `RestyleResult.CustomPropertiesOnly` names the restyled elements whose styles differ at most in custom properties, which a renderer need
+  not lay out or paint again for their other properties. That includes the elements restyled only because their parent's style object is
+  new, such as everything below a `body` that gets a border. It also does so after a style sheet arrived or changed.
 
 ### Changed
 
@@ -160,6 +162,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   stayed report the earlier version of the sheet in `DeclarationSource.Sheet` (`docs/cascade.md`, "Gathering again").
 - A restyle no longer makes a `DeclarationSource` for the declarations it compares.
 - The same restyle makes less garbage on the way from the change to the elements a `:has()` rule may answer otherwise for.
+- A restyle keeps everything below an element whose new style gives the values its old one gave, so
+  `RestyledElements` names only that element: on a recorded load of a search results page about 1,000 elements instead of 12,000.
+  `ComputedStyle.Parent` of a kept style is the style the parent element had when it was computed: the same values as the
+  parent's current style, though which declarations won may be older; read `GetStyle` of the parent element for those.
+- A first cascade of a page with many `:has()` rules costs less: their arguments are tried on the elements that have the id, class or
+  type name they ask for, and not on every element.
+- Threads that ask one `DocumentStyles` for the styles of different parts of a document no longer each cascade the root and the
+  other elements above their parts: one does, and the rest wait for it.
 
 ### Fixed
 
@@ -244,6 +254,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   decoded as it arrives; and with a certain encoding the parser no longer waits for `PrescanLimit` bytes.
 - `IncrementalParser` with byte input no longer drops a line feed that follows a CR LF in the next piece, and no longer misses a byte
   order mark split between pieces when `PrescanLimit` is smaller than it.
+- Edits of a `MutableDocument` that ran no mutation hooks where the DOM and HTML Standards run steps, so that what a host kept from
+  the hooks went stale: `AttachShadow` over a declarative shadow root emptied it silently (no removing steps, children changed steps,
+  mutation records or `disconnectedCallback`); replacing character data ran no children changed steps; cloning, importing and
+  fragment parsing ran no attribute change steps; cloning skipped the cloning steps in `template` contents and below the first
+  level of a shallow clone's shadow tree; nodes moved out of a template's content ran no adopting steps; `ReplaceChild` of a child
+  with itself ran nothing and with another node removed the two in the wrong order; and the copies for `selectedcontent` were cloned
+  whole and then cut down without a step. `GetElementById` also finds an `id` that a second `html` or `body` tag adds during an
+  incremental parse.
+- A restyle that found the same `url()` text in a style sheet at another address kept the older style, or found no rule changed,
+  so a relative URL was read against the wrong sheet.
 
 ## [1.14.1] - 2026-12-24
 

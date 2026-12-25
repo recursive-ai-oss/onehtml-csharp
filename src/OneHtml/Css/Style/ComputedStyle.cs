@@ -312,11 +312,16 @@ public sealed partial class ComputedStyle
 
     // Built from the same parent and the same winning declarations as another, with nothing read from the container or the environment, which
     // the declarations do not say.
-    internal bool IsBuiltAs(ComputedStyle other) =>
+    // With parentsAlike the two parents may be different styles that the caller has found alike.
+    internal bool IsBuiltAs(ComputedStyle other, bool parentsAlike = false) =>
         !UsesContainerUnits && !UsesEnvironment && !other.UsesContainerUnits && !other.UsesEnvironment
-        && KeyMatches(other.Parent, other._keyIds, other._keyVals, other._keyCNames, other._keyCVals, other.AnimationScope);
+        && KeyMatches(parentsAlike ? Parent : other.Parent, other._keyIds, other._keyVals, other._keyCNames, other._keyCVals, other.AnimationScope);
 
-    /// <summary>The parent element's style, or null for the root element.</summary>
+    /// <summary>
+    /// The style the parent element had when this style was computed, or null for the root element. Its values are those of the parent's
+    /// current style; which declarations won may be older, here and further up. For those, read <see cref="DocumentStyles.GetStyle(Node)"/> of the
+    /// parent element.
+    /// </summary>
     public ComputedStyle? Parent { get; }
 
     /// <summary>A number unique among the styles of one <see cref="DocumentStyles"/>, for telling shared styles apart.</summary>
@@ -896,7 +901,7 @@ public sealed partial class ComputedStyle
             // The value text is not all there is: the origin of the winning declaration tells a user-agent default from an
             // author's choice of the same value (the accessibility tree reads it for the hidden attribute).
             if (_ownIds[i] != other._ownIds[i] || (!ReferenceEquals(_ownValues[i], other._ownValues[i])
-                && (_ownValues[i].Text != other._ownValues[i].Text || _ownValues[i].Origin != other._ownValues[i].Origin)))
+                && (_ownValues[i].Text != other._ownValues[i].Text || _ownValues[i].Origin != other._ownValues[i].Origin || !SameBase(_ownValues[i], other._ownValues[i]))))
             {
                 return false;
             }
@@ -906,7 +911,7 @@ public sealed partial class ComputedStyle
         {
             StyleValue? a = _inherited[i];
             StyleValue? b = other._inherited[i];
-            if (!ReferenceEquals(a, b) && (a is null || b is null ? (a ?? InitialOf(PropertyIds.InheritedIds[i])).Text != (b ?? InitialOf(PropertyIds.InheritedIds[i])).Text : a.Text != b.Text))
+            if (!ReferenceEquals(a, b) && (a is null || b is null ? (a ?? InitialOf(PropertyIds.InheritedIds[i])).Text != (b ?? InitialOf(PropertyIds.InheritedIds[i])).Text : a.Text != b.Text || !SameBase(a, b)))
             {
                 return false;
             }
@@ -1004,6 +1009,19 @@ public sealed partial class ComputedStyle
         }
 
         return true;
+    }
+
+    // A relative URL in a value is resolved against its sheet's (DeclarationSource.SheetUrl), so the same text from a sheet elsewhere
+    // is another value.
+    private static bool SameBase(StyleValue a, StyleValue b)
+    {
+        if (ReferenceEquals(a, b) || a.Declaration?.Rule.Url == b.Declaration?.Rule.Url)
+        {
+            return true;
+        }
+
+        // A value left for var() has its text in the declaration.
+        return NeutralRules.ReadsNoSheetAddress(a.Pending && a.Declaration is { ShorthandName: not null } d ? d.FullValue.Raw : a.Text);
     }
 
     // A var() that stops resolving can leave the same text, inherited from a parent at the initial value: nothing specifies that.

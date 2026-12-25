@@ -1027,6 +1027,7 @@ public sealed partial class MutableDocument
         }
 
         RecomputeHeights(root);
+        FireAppendedAttributesInTree(root);
         return Make(root);
     }
 
@@ -1188,7 +1189,9 @@ public sealed partial class MutableDocument
         }
     }
 
-    private MutableNode CloneNodeCore(MutableNode node, bool deep, RegSel fallback)
+    // forSelectedContent leaves out what the clone of an option's child for a selectedcontent excludes (HTML 4.10.7): such nodes are
+    // never made, so no step hears of them.
+    private MutableNode CloneNodeCore(MutableNode node, bool deep, RegSel fallback, bool forSelectedContent = false)
     {
         int src = Check(node);
         if (_kind[src] == (byte)NodeKind.ShadowRoot)
@@ -1198,7 +1201,7 @@ public sealed partial class MutableDocument
 
         int root = CloneShallow(src);
         CeCloneRegistry(src, root, fallback);
-        if ((_ceData is not null || _ceRegistry is not null) && CeInTemplateContent(src))
+        if (TracksTemplateDocument && CeInTemplateContent(src))
         {
             // A copy made inside the template contents owner document stays in it until it is inserted elsewhere.
             CeEnsure(root).TemplateDocument = true;
@@ -1240,6 +1243,11 @@ public sealed partial class MutableDocument
             RegSel childFallback = _kind[s] == (byte)NodeKind.Element && CeGet(s) is { Mode: RegMode.Null, KeepNull: true } ? RegSel.Null : fb;
             for (int c = _first[s]; c >= 0; c = _next[c])
             {
+                if (forSelectedContent && ScExcluded(this, c))
+                {
+                    continue;
+                }
+
                 int cd = CloneShallow(c);
                 CeCloneRegistry(c, cd, childFallback);
                 AppendRaw(d, cd);
@@ -1251,7 +1259,7 @@ public sealed partial class MutableDocument
         RecomputeHeights(root);
         if (_hooks is not null)
         {
-            FireCloning(src, root, deep);
+            FireCloning(src, root, deep, forSelectedContent);
         }
 
         return Make(root);

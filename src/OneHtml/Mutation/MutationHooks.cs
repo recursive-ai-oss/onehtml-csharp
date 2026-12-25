@@ -38,8 +38,11 @@ public enum MutationSteps
     /// <summary><see cref="MutationHooks.SlotChangeSteps"/>.</summary>
     SlotChange = 256,
 
+    /// <summary><see cref="MutationHooks.CustomElementStateChangeSteps"/>.</summary>
+    CustomElementStateChange = 512,
+
     /// <summary>Every step.</summary>
-    All = Insertion | PostConnection | Removing | ChildrenChanged | Moving | Adopting | Cloning | AttributeChange | SlotChange,
+    All = Insertion | PostConnection | Removing | ChildrenChanged | Moving | Adopting | Cloning | AttributeChange | SlotChange | CustomElementStateChange,
 }
 
 /// <summary>
@@ -78,7 +81,7 @@ public class MutationHooks
     {
     }
 
-    /// <summary>The children changed steps, run on a node after one of its children was inserted or removed (once per insertion, once per removal).</summary>
+    /// <summary>The children changed steps, run on a node after one of its children was inserted or removed (once per insertion, once per removal), or had its character data replaced, also by the same data (DOM 4.10 "replace data").</summary>
     /// <param name="parent">The node whose children changed.</param>
     public virtual void ChildrenChangedSteps(MutableNode parent)
     {
@@ -98,6 +101,8 @@ public class MutationHooks
     /// <summary>
     /// The adopting steps (DOM 4.5 adopt), run on the hooks of the document the node moved to, for the adopted node and each of its shadow-including
     /// descendants in tree order, after <see cref="NodeAdopted"/> for the same node. <paramref name="node"/> is the node's <b>new</b> handle.
+    /// A node that leaves a <c>template</c>'s content for its document is adopted too, but keeps its handle: the step runs without
+    /// <see cref="NodeAdopted"/>, with <see cref="MutableDocument.TemplateContentsOwnerDocument"/> as <paramref name="oldDocument"/>.
     /// </summary>
     /// <param name="node">The adopted node.</param>
     /// <param name="oldDocument">The document it came from.</param>
@@ -131,7 +136,7 @@ public class MutationHooks
     {
     }
 
-    /// <summary>The attribute change steps (DOM 4.9 "handle attribute changes"), run after an attribute was added, changed (also to the same value) or removed.</summary>
+    /// <summary>The attribute change steps (DOM 4.9 "handle attribute changes"), run after an attribute was added, changed (also to the same value) or removed. The elements that cloning, importing and fragment parsing make run them for each attribute, with a null old value, while they are still detached.</summary>
     /// <param name="element">The element.</param>
     /// <param name="localName">The attribute's local name.</param>
     /// <param name="ns">The attribute's namespace.</param>
@@ -160,6 +165,18 @@ public class MutationHooks
     /// </summary>
     /// <param name="slot">A slot whose assigned nodes changed.</param>
     public virtual void SlotChangeSteps(MutableNode slot)
+    {
+    }
+
+    /// <summary>
+    /// An upgrade changed an element's custom element state (HTML 4.13.5 "upgrade an element"): <paramref name="state"/> is
+    /// <see cref="CustomElementState.Custom"/>, after the constructor returned and a form-associated element got its form owner, or
+    /// <see cref="CustomElementState.Failed"/>, before the constructor's exception goes on. An element that is created already defined, or
+    /// already failed, changes no state and gets no call: the insertion steps show it.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="state">The state it has now.</param>
+    public virtual void CustomElementStateChangeSteps(MutableNode element, CustomElementState state)
     {
     }
 }
@@ -375,6 +392,20 @@ public sealed partial class MutableDocument
     // DOM 4.2.3 insert, per node: link it (after a hook moved it elsewhere, taking it out of the way as an adoption does) and run the insertion steps.
     private void LinkInserted(int parent, int node, ref int reference)
     {
+        // A node that comes out of a template's content is adopted into this document before it is linked (DOM 4.2.3 "insert", 4.5
+        // "adopt"). The parser moves only nodes it made for the tree they are in, also while it holds them in an element not yet inserted.
+        if (_ceData is not null && CeGet(node) is { TemplateDocument: true } data && !CeInTemplateContent(parent))
+        {
+            if (node == _scParserNode)
+            {
+                data.TemplateDocument = false;
+            }
+            else
+            {
+                LeaveTemplateDocument(node);
+            }
+        }
+
         if (_hooksEver)
         {
             if (_parent[node] >= 0)
@@ -560,6 +591,146 @@ public sealed partial class MutableDocument
         }
     }
 
+    private void LeaveTemplateDocument(int node)
+    {
+        CeGet(node)!.TemplateDocument = false;
+        if (!Wanted(MutationSteps.Adopting))
+        {
+            return;
+        }
+
+        MutableDocument old = TemplateContentsOwnerDocument;
+        foreach (int d in Subtree(node))
+        {
+            HookReg[]? regs = _hooks;
+            if (regs is null)
+            {
+                return;
+            }
+
+            if ((_flags[d] & FLive) == 0)
+            {
+                continue;
+            }
+
+            foreach (HookReg r in regs)
+            {
+                if (HookMatches(r, d, MutationSteps.Adopting))
+                {
+                    r.Hooks.AdoptingSteps(Make(d), old);
+                }
+            }
+        }
+    }
+
+    private void FireCustomElementState(int element, CustomElementState state)
+    {
+        HookReg[]? regs = _hooks;
+        if (regs is null || (_flags[element] & FLive) == 0)
+        {
+            return;
+        }
+
+        foreach (HookReg r in regs)
+        {
+            if (HookMatches(r, element, MutationSteps.CustomElementStateChange))
+            {
+                r.Hooks.CustomElementStateChangeSteps(Make(element), state);
+            }
+        }
+    }
+
+    // Copies and parsed fragments get their attributes without the change steps while they are built. DOM 4.9 "append an attribute" runs
+    // them, so they run here once the element is whole. The custom element hooks are left out: a new element is not custom yet, and
+    // the forms it may belong to are looked at when it is inserted.
+    private bool WantsAppendedAttributes()
+    {
+        if (!Wanted(MutationSteps.AttributeChange))
+        {
+            return false;
+        }
+
+        foreach (HookReg r in _hooks!)
+        {
+            if (r.Hooks is not CeHooks && (r.Steps & MutationSteps.AttributeChange) != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void FireAppendedAttributes(int element)
+    {
+        if ((_flags[element] & FLive) == 0 || _kind[element] != (byte)NodeKind.Element || _attrCount[element] == 0 || !WantsAppendedAttributes())
+        {
+            return;
+        }
+
+        // Read first: a step may change the element's attributes.
+        var attributes = new (string Name, AttributeNamespace Ns, string Value, string? Uri)[_attrCount[element]];
+        for (int k = 0; k < attributes.Length; k++)
+        {
+            AttrRec a = AttrRecAt(_attrStart[element] + k);
+            string? uri = a.Ns == AttributeNamespace.None ? null : AttrUriOfRow(a, 0);
+            attributes[k] = (_names.NameOf(a.Name), a.Ns, new string(_pool, a.Off, a.Len), uri);
+        }
+
+        foreach ((string name, AttributeNamespace ns, string value, string? uri) in attributes)
+        {
+            HookReg[]? regs = _hooks;
+            if (regs is null || (_flags[element] & FLive) == 0)
+            {
+                return;
+            }
+
+            foreach (HookReg r in regs)
+            {
+                if (r.Hooks is not CeHooks && HookMatches(r, element, MutationSteps.AttributeChange))
+                {
+                    r.Hooks.AttributeChangeSteps(Make(element), name, ns, null, value);
+                    r.Hooks.AttributeChangeStepsNs(Make(element), name, uri ?? StandardAttributeUri(ns), null, value);
+                }
+            }
+        }
+    }
+
+    // The same for every element of a new subtree, with its shadow trees and template contents, in tree order.
+    private void FireAppendedAttributesInTree(int root)
+    {
+        if (!WantsAppendedAttributes())
+        {
+            return;
+        }
+
+        var elements = new List<int>();
+        var stack = new Stack<int>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            for (int c = _last[n]; c >= 0; c = _prev[c])
+            {
+                stack.Push(c);
+            }
+
+            if (_kind[n] == (byte)NodeKind.Element)
+            {
+                elements.Add(n);
+                if (_aux[n] >= 0)
+                {
+                    stack.Push(_aux[n]);
+                }
+            }
+        }
+
+        foreach (int n in elements)
+        {
+            FireAppendedAttributes(n);
+        }
+    }
+
     private static string? StandardAttributeUri(AttributeNamespace ns) => ns switch
     {
         AttributeNamespace.XLink => XmlNames.XLink,
@@ -586,14 +757,22 @@ public sealed partial class MutableDocument
         }
     }
 
-    // Walks the source tree and the copy in step: they have the same shape.
-    private void FireCloning(int source, int copy, bool deep)
+    // Walks the source tree and the copy in step: they have the same shape, but for the elements the copy left out.
+    private void FireCloning(int source, int copy, bool deep, bool forSelectedContent)
     {
-        var stack = new Stack<(int Src, int Dst)>();
-        stack.Push((source, copy));
+        var stack = new Stack<(int Src, int Dst, bool Children)>();
+        var pairs = new List<(int Src, int Dst)>();
+        stack.Push((source, copy, deep));
         while (stack.Count > 0)
         {
-            (int s, int d) = stack.Pop();
+            (int s, int d, bool children) = stack.Pop();
+            if (_hooks is null)
+            {
+                return;
+            }
+
+            // The copy's attributes are appended before its cloning steps run (DOM 4.5 "clone a single node").
+            FireAppendedAttributes(d);
             HookReg[]? regs = _hooks;
             if (regs is null)
             {
@@ -608,29 +787,45 @@ public sealed partial class MutableDocument
                 }
             }
 
-            // DOM 4.5: a clonable shadow root was cloned with the host, children and all, whether or not the clone is deep; its steps run last.
+            // Pushed in the reverse of the order the steps run in: the contents of a template (HTML 4.12.3, its cloning steps), the
+            // children, then a clonable shadow root, which was cloned with the host, children and all, whether or not the clone is deep.
             int sr = RootOfHost(s);
             int dr = RootOfHost(d);
             if (sr >= 0 && dr >= 0)
             {
-                stack.Push((sr, dr));
+                stack.Push((sr, dr, true));
             }
 
-            if (!deep && _kind[s] != (byte)NodeKind.ShadowRoot)
+            if (!children)
             {
                 continue;
             }
 
-            var pairs = new List<(int, int)>();
-            for (int cs = _first[s], cd = _first[d]; cs >= 0 && cd >= 0; cs = _next[cs], cd = _next[cd])
+            PushChildPairs(stack, pairs, s, d, forSelectedContent);
+            if (sr < 0 && _kind[s] == (byte)NodeKind.Element && _aux[s] >= 0 && _aux[d] >= 0)
             {
-                pairs.Add((cs, cd));
+                PushChildPairs(stack, pairs, _aux[s], _aux[d], forSelectedContent);
+            }
+        }
+    }
+
+    private void PushChildPairs(Stack<(int Src, int Dst, bool Children)> stack, List<(int Src, int Dst)> pairs, int source, int copy, bool forSelectedContent)
+    {
+        pairs.Clear();
+        for (int cs = _first[source], cd = _first[copy]; cs >= 0 && cd >= 0; cs = _next[cs])
+        {
+            if (forSelectedContent && ScExcluded(this, cs))
+            {
+                continue;
             }
 
-            for (int i = pairs.Count - 1; i >= 0; i--)
-            {
-                stack.Push(pairs[i]);
-            }
+            pairs.Add((cs, cd));
+            cd = _next[cd];
+        }
+
+        for (int i = pairs.Count - 1; i >= 0; i--)
+        {
+            stack.Push((pairs[i].Src, pairs[i].Dst, true));
         }
     }
 }

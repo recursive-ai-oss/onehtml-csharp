@@ -53,6 +53,9 @@ internal ref struct MatchCtx
     public Dictionary<ComplexSelector, ulong[]>? HasMarks;
     public HashSet<ComplexSelector>? StaleHasMarks;
 
+    /// <summary>The cache that keeps <see cref="HasMarks"/> and the names they are built from.</summary>
+    public SelectorBulkCache? Cache;
+
     /// <summary>The steps building each selector's marks took.</summary>
     public Dictionary<ComplexSelector, long>? HasSteps;
 
@@ -316,6 +319,7 @@ internal static class SelectorMatcher
         MatchCtx c = Create(element, options, options?.BulkCache is not null);
         if (options?.BulkCache is { } cache)
         {
+            c.Cache = cache;
             c.HasMarks = cache.HasMarks;
             c.HasWalked = cache.HasWalked;
             c.Walked = cache.Walked;
@@ -2489,6 +2493,30 @@ internal static class SelectorMatcher
     private static void MarkTree(ref MatchCtx c, Compound k, Combinator comb, int tree, ulong[]? among, ulong[] marks)
     {
         Arena a = c.A;
+        if (c.Cache?.NamesOf(c.Doc, k, tree) is { } names)
+        {
+            List<int> found = names.For(k);
+
+            // Counted as the walk counts, so that what a limit allows does not depend on which was taken.
+            c.Steps += names.Nodes;
+            Css.RestyleWork.MarkTried += found.Count;
+            for (int i = 0; i < found.Count; i++)
+            {
+                if ((i & 1023) == 0)
+                {
+                    CallerStop.Token.ThrowIfCancellationRequested();
+                }
+
+                int x = found[i];
+                if ((among is null || (among[x >> 6] & (1UL << (x & 63))) != 0) && MatchCompound(ref c, k, x))
+                {
+                    MarkFrom(a, comb, x, marks);
+                }
+            }
+
+            return;
+        }
+
         for (int x = Node.NextPreorder(a, tree, tree); x >= 0; x = Node.NextPreorder(a, x, tree))
         {
             if ((x & 1023) == 0)
@@ -2497,50 +2525,60 @@ internal static class SelectorMatcher
             }
 
             c.Steps++;
-            if (a.Kind[x] != (byte)NodeKind.Element || (among is not null && (among[x >> 6] & (1UL << (x & 63))) == 0) || !MatchCompound(ref c, k, x))
+            if (a.Kind[x] != (byte)NodeKind.Element)
             {
                 continue;
             }
 
-            switch (comb)
+            Css.RestyleWork.MarkTried++;
+            if ((among is null || (among[x >> 6] & (1UL << (x & 63))) != 0) && MatchCompound(ref c, k, x))
             {
-                case Combinator.Child:
-                {
-                    int p = a.Parent[x];
-                    if (p >= 0)
-                    {
-                        marks[p >> 6] |= 1UL << (p & 63);
-                    }
-
-                    break;
-                }
-
-                case Combinator.NextSibling:
-                {
-                    int q = PrevElement(a, x);
-                    if (q >= 0)
-                    {
-                        marks[q >> 6] |= 1UL << (q & 63);
-                    }
-
-                    break;
-                }
-
-                case Combinator.SubsequentSibling:
-                    for (int q = PrevElement(a, x); q >= 0 && (marks[q >> 6] & (1UL << (q & 63))) == 0; q = PrevElement(a, q))
-                    {
-                        marks[q >> 6] |= 1UL << (q & 63);
-                    }
-
-                    break;
-                default:
-                    for (int p = a.Parent[x]; p >= 0 && (marks[p >> 6] & (1UL << (p & 63))) == 0; p = a.Parent[p])
-                    {
-                        marks[p >> 6] |= 1UL << (p & 63);
-                    }
-
-                    break;
+                MarkFrom(a, comb, x, marks);
             }
+        }
+    }
+
+    // Marks the elements that reach x by the combinator.
+    private static void MarkFrom(Arena a, Combinator comb, int x, ulong[] marks)
+    {
+        switch (comb)
+        {
+            case Combinator.Child:
+            {
+                int p = a.Parent[x];
+                if (p >= 0)
+                {
+                    marks[p >> 6] |= 1UL << (p & 63);
+                }
+
+                break;
+            }
+
+            case Combinator.NextSibling:
+            {
+                int q = PrevElement(a, x);
+                if (q >= 0)
+                {
+                    marks[q >> 6] |= 1UL << (q & 63);
+                }
+
+                break;
+            }
+
+            case Combinator.SubsequentSibling:
+                for (int q = PrevElement(a, x); q >= 0 && (marks[q >> 6] & (1UL << (q & 63))) == 0; q = PrevElement(a, q))
+                {
+                    marks[q >> 6] |= 1UL << (q & 63);
+                }
+
+                break;
+            default:
+                for (int p = a.Parent[x]; p >= 0 && (marks[p >> 6] & (1UL << (p & 63))) == 0; p = a.Parent[p])
+                {
+                    marks[p >> 6] |= 1UL << (p & 63);
+                }
+
+                break;
         }
     }
 }

@@ -684,6 +684,27 @@ invalidation sets below), when a changed rule matches it, or when its parent's s
 A parent whose child list changed is listed. A recomputed element that has the same parent style, winning declarations and
 values as before keeps its style object, so nothing below it is visited. Everything else keeps its style object.
 
+**Kept below a replaced style.** When an element's new style gives every value its old one gave, custom properties included, and
+so does every style above it, only the declarations that won are different ones: a sheet that declares on `body` what `body` had
+already. The element is listed and has its new style; nothing is done below it, and what is below keeps its style objects. It
+still happens when a value differs in a property that nothing inherits, when `color`, `font-size` or `font-weight` changes between
+declared and not, when the origin of an inherited value changes, when a value that may hold a URL comes from a sheet with another
+address (a relative URL is read against it), and for styles that read container units, `env()` or `attr()`.
+
+The `Parent` of a kept style is therefore the style the parent element had when the kept one was computed. Its values are those
+of the parent's current style, all the way up; which declarations won may be older, also for values inherited from there
+(`GetSource`). Read `GetStyle` of the parent element where that matters.
+
+**Form controls.** An `input`, `textarea`, `meter`, `progress` or `details` element that `PseudoElementsMayDiffer` names, below a
+replaced style, is listed with a new style object also when its own values are what they were: a renderer may make the parts of a
+control (`::placeholder`, the slider track) again only for listed elements. Its descendants and siblings are not listed for that.
+So the list may name an element whose values are the same.
+
+**What the list promises.** `RestyledElements` holds every element whose values, or whose own winning declarations, differ from
+before, apart from what **Declarations** below allows. It says nothing about which rules match: a rule can start or stop
+matching an element and change no value of it, and the element is then listed or not. What depends on matching itself is to be
+asked of the selectors.
+
 **Around an element that came, went or moved.** An element beside it or below such a neighbour has the same content and
 ancestors as before. It is recomputed only when a selector that reads positions (`+`, `~`, `:empty`, `:first-child`,
 `:nth-*` and the other positional pseudo-classes, wherever in the selector they stand) matches it differently in the old
@@ -741,8 +762,9 @@ fallback now supplies it; one written another way counts as changed, even when i
 Registered custom properties are custom properties: a change of their values does not keep an element off the list unless an
 ordinary property reads it, and a changed registration recomputes everything.
 
-The list is never wrong but may be incomplete. It is empty when the sheets were gathered again, with an `@container` rule that
-asks a `style()` query or compares a size with a function, and it leaves out new elements, elements that use container units,
+The list is never wrong but may be incomplete. It is made also when the sheets were gathered again; what a sheet says beside
+styles (`@font-face`, `@keyframes`, `@counter-style` and the like) may then have changed, whether an element is listed or not.
+It leaves out new elements, elements that use container units,
 and everything below an element whose inherited properties, writing mode or declared `color`, `font-size` or `font-weight`
 changed. An element that takes a changed value of an ancestor with `inherit` is not listed; what is below it is, where it takes
 nothing that changed. The list is made while restyling: an element is looked at only when its custom properties or its parent's
@@ -931,8 +953,9 @@ equals `DocumentStyles.Create` on the new document with the same context and opt
   with. The old styles keep the old sheet.
 
 The restyle keeps an old style object for an element whose recomputed values are textually equal only when it still hangs
-below the same parent style object: `em`, `%`, `currentcolor` and `bolder` resolve through the parent chain, so a
-replaced parent replaces every descendant style that the new rules reach.
+below the same parent style object, or below one that gives the same values all the way up (see "Kept below a replaced
+style"): `em`, `%`, `currentcolor` and `bolder` resolve through the parent chain, so a parent with other values replaces
+every descendant style that the new rules reach.
 
 A retained style also needs the same winning declarations: the same properties, written the same way, with the same origin and
 importance. Equal value text is not enough: an `em`, `%`, `bolder` or `currentcolor` an element declares resolves otherwise than

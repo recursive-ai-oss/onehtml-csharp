@@ -202,7 +202,7 @@ public enum FullRecomputeReason
 
 /// <summary>The outcome of <see cref="DocumentStyles.Restyle"/>.</summary>
 /// <param name="Styles">The styles of the new document.</param>
-/// <param name="RestyledElements">The indices (<see cref="Node.Index"/>) of the elements whose style object was replaced, ascending. Empty after a full recompute, which replaces everything.</param>
+/// <param name="RestyledElements">The indices (<see cref="Node.Index"/>) of the elements whose style object was replaced, ascending. The list may name an element whose values are the same, such as a form control whose <c>::placeholder</c> may differ. Empty after a full recompute, which replaces everything.</param>
 /// <param name="FullRecompute">True when the change could not be applied incrementally (the tree shape differs) and every style is computed afresh.</param>
 /// <param name="PseudoElementsMayDiffer">The indices of the elements whose <c>::before</c>, <c>::after</c> or <c>::marker</c> style may differ from the old document's, ascending: a superset of <paramref name="RestyledElements"/> that adds the elements whose pseudo-element rules match differently (an attribute, class or id change reaching a selector before the pseudo-element, a shape change, an added, removed or edited rule). Without any pseudo-element rule it is just the changed elements; after a full recompute it is empty.</param>
 public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> RestyledElements, bool FullRecompute, IReadOnlyList<int>? PseudoElementsMayDiffer = null)
@@ -218,8 +218,7 @@ public sealed record RestyleResult(DocumentStyles Styles, IReadOnlyList<int> Res
     /// differs at all, restyled only because its parent's style object is new, is listed too. The parent itself may have
     /// changed: what a renderer derives from both, such as the blockified display of a flex item, it has to look at again. It has to take the new style
     /// object from <see cref="Styles"/>, and look again at whatever it reads from custom properties itself (<c>var()</c> in keyframes among it) and at
-    /// the pseudo-element styles (<see cref="PseudoElementsMayDiffer"/>). The list may be incomplete, and is empty after a full recompute or when the
-    /// style sheets were gathered again: an element of <see cref="RestyledElements"/> that is not listed may differ in anything.
+    /// the pseudo-element styles (<see cref="PseudoElementsMayDiffer"/>). The list may be incomplete, and is empty after a full recompute: an element of <see cref="RestyledElements"/> that is not listed may differ in anything.
     /// </summary>
     public IReadOnlyList<int> CustomPropertiesOnly { get; init; } = [];
 
@@ -536,6 +535,8 @@ public sealed partial class DocumentStyles
     ];
 
     private DocumentStyles? _visitedPass;
+
+    private Lock[]? _gates;
 
     /// <summary>
     /// The style the element paints its colors with, where <see cref="StyleContext.VisitedLinks"/> says which links are visited: links the host accepts
@@ -889,18 +890,34 @@ public sealed partial class DocumentStyles
 
         for (int i = pending.Count - 1; i >= 0; i--)
         {
-            int idx = pending[i];
-            ComputedStyle built = _engine.Compute(new Node(_doc, idx), parent, _match);
-            ComputedStyle? prior = Interlocked.CompareExchange(ref _styles.Slot(idx), built, null);
-            parent = prior ?? built;
+            parent = ComputeAndShare(pending[i], parent);
         }
 
         return parent!;
     }
 
     // Computes an element's style from its parent's and stores it, keeping the one that won if another thread stored first.
+    //
+    // Threads that style different parts of a document all need the elements above their parts, and the first of those (the root with its
+    // custom properties) costs far more than a leaf. So an element with children is computed by one thread while the others that need it
+    // wait. A gate is held for one element's cascade, which asks only for styles that are there already: gates never nest.
     private ComputedStyle ComputeAndShare(int index, ComputedStyle? parent)
     {
+        if (_doc.Arena.First[index] < 0)
+        {
+            return ComputeAndStore(index, parent);
+        }
+
+        Lock[] gates = LazyInitializer.EnsureInitialized(ref _gates, static () => [new(), new(), new(), new(), new(), new(), new(), new()])!;
+        lock (gates[index & (gates.Length - 1)])
+        {
+            return Volatile.Read(ref _styles!.Slot(index)) ?? ComputeAndStore(index, parent);
+        }
+    }
+
+    private ComputedStyle ComputeAndStore(int index, ComputedStyle? parent)
+    {
+        RestyleWork.Computed++;
         ComputedStyle built = _engine.Compute(new Node(_doc, index), parent, _match);
         return Interlocked.CompareExchange(ref _styles!.Slot(index), built, null) ?? built;
     }
@@ -2014,7 +2031,12 @@ public sealed partial class DocumentStyles
         // After a gather, too, an element that is not listed only inherits something new: no changed rule reaches it, or what it reaches says what
         // its style holds already. Trees of shadow roots and container queries read more than the rules, and are matched again.
         bool reinherit = !engine.Db.HasContainerRules && !_engine.Db.HasContainerRules && !engine.Db.HasScopedKeyframes;
-        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit);
+        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit, classify: true);
+        if (pseudoAffected is not null)
+        {
+            view.NameControls(pseudoAffected, ref customOnly);
+        }
+
         var changed = new List<int>(view._overlay!.Keys);
         changed.Sort();
         List<int> pseudoList = [];
@@ -3599,9 +3621,10 @@ public sealed partial class DocumentStyles
 
     // With inheritOnlyFrom (the document before the change), `affected` holds every element whose matching rules or own declarations may differ,
     // and the rules are the ones the old styles were built from: the others reached below them only inherit something new, and are not matched again (see Reparent).
-    // It returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none was found.
+    // With classify it returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none
+    // was found.
     // An element is looked at when its custom properties or its parent's style object are new, so a restyle that replaces no parent pays nothing.
-    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false)
+    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false, bool classify = false)
     {
         if (affected.Count == 0)
         {
@@ -3631,6 +3654,7 @@ public sealed partial class DocumentStyles
         // The replaced elements whose new style passes down to a child what the old one did, apart from custom properties.
         ulong[]? passing = null;
         (ComputedStyle? Old, ComputedStyle? Fresh)[]? pairs = null;
+        Dictionary<(ComputedStyle, ComputedStyle), bool>? alikeStyles = null;
         int n = 0;
         while (queue.TryDequeue(out int idx, out int depth))
         {
@@ -3684,7 +3708,12 @@ public sealed partial class DocumentStyles
             // An engine built by an earlier gather has not published the styles kept from before it, so it builds again what is already there: with
             // the same inputs and values that is no change either. Its inputs are other objects where their sheet was read again, so values are
             // compared then, as during the gather.
-            bool same = ReferenceEquals(fresh, old) || (ReferenceEquals(old.Parent, parent) && replace?.Contains(idx) != true && (compareByValue || !_engine.Made(old) || fresh.IsBuiltAs(old)) && fresh.FastValueEquals(old));
+            // An element kept below a replaced parent that gives the same values still names the older one (see ComputedStyle.Alike), which
+            // stands for the one the parent has now.
+            bool sameParent = ReferenceEquals(old.Parent, parent);
+            bool forced = replace?.Contains(idx) == true;
+            bool same = ReferenceEquals(fresh, old) || (!forced && fresh.FastValueEquals(old) && (sameParent || ((classify || !_overlay!.ContainsKey(p)) && ComputedStyle.Alike(old.Parent, parent, ref alikeStyles)))
+                && (compareByValue || !_engine.Made(old) || fresh.IsBuiltAs(old, parentsAlike: !sameParent)));
             if (same)
             {
                 continue;
@@ -3693,12 +3722,11 @@ public sealed partial class DocumentStyles
             _overlay![idx] = fresh;
 
             // What a replaced style shares with the one before it, among elements that were there before.
-            if (inheritOnly && (newToOld is null || newToOld[idx] >= 0))
+            if (classify && (newToOld is null || newToOld[idx] >= 0))
             {
                 // The parent passes down what it did: the old style hung below the very style the parent still has, or had before it was replaced
                 // by one that passes down the same.
-                bool sameParent = ReferenceEquals(old.Parent, parent);
-                bool below = sameParent || (passing is not null && parent is not null && IsMarked(passing, p) && ReferenceEquals(old.Parent, _fallback!.StyleOf(p)));
+                bool below = sameParent || (passing is not null && parent is not null && IsMarked(passing, p) && ComputedStyle.Alike(old.Parent, _fallback!.StyleOf(p), ref alikeStyles));
                 bool known = false;
 
                 // Looked at for the list only where custom properties or the parent's style are new. Elements share styles, and what holds for one
@@ -3732,10 +3760,47 @@ public sealed partial class DocumentStyles
                 restyled.Add(idx);
             }
 
-            QueueChildren(idx, depth, queue, queued);
+            // Only the declarations that won are other ones: everything below computes to what it has, and is left as it is.
+            if (!classify || forced || restyled?.Contains(idx) == true || !ComputedStyle.Alike(old, fresh, ref alikeStyles))
+            {
+                QueueChildren(idx, depth, queue, queued);
+            }
         }
 
         return customOnly;
+    }
+
+    // A renderer makes the parts of a form control (::placeholder, the slider track) again when the control itself is listed, and need not
+    // look for them in PseudoElementsMayDiffer. Below a replaced style where a part may differ, the control is therefore listed with a new
+    // style object, though its own values are what they were. Nothing below it or beside it is.
+    private void NameControls(HashSet<int> pseudoAffected, ref ulong[]? customOnly)
+    {
+        Arena a = _doc.Arena;
+        bool flat = _doc.Shadow.HasRoots;
+        foreach (int idx in pseudoAffected)
+        {
+            if (_overlay!.ContainsKey(idx) || a.Kind[idx] != (byte)NodeKind.Element)
+            {
+                continue;
+            }
+
+            var element = new Node(_doc, idx);
+            if (element.Namespace != ElementNamespace.Html || element.LocalName is not ("input" or "textarea" or "meter" or "progress" or "details"))
+            {
+                continue;
+            }
+
+            int parent = flat ? _doc.Shadow.FlatParent(a, idx) : a.Parent[idx];
+            for (int p = parent; p >= 0; p = flat ? _doc.Shadow.FlatParent(a, p) : a.Parent[p])
+            {
+                if (_overlay.ContainsKey(p))
+                {
+                    _overlay[idx] = _engine.Again(element, _fallback!.StyleOf(idx), StyleOf(parent), _match);
+                    (customOnly ??= new ulong[(_doc.NodeCount + 63) >> 6])[idx >> 6] |= 1UL << idx;
+                    break;
+                }
+            }
+        }
     }
 
     private void QueueChildren(int idx, int depth, PriorityQueue<int, int> queue, HashSet<int> queued)

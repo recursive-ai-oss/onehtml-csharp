@@ -24,4 +24,12 @@ internal static class RestyleWork
     // Pseudo-element questions that had to match selectors, on the thread that asks.
     [ThreadStatic]
     public static int PseudoMatched;
+
+    // Elements cascaded for the first time when their style was asked for.
+    [ThreadStatic]
+    public static int Computed;
+
+    // Elements tried as a match of one compound while the matches of a :has() argument are marked.
+    [ThreadStatic]
+    public static int MarkTried;
 }

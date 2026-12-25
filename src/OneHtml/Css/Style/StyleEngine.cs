@@ -2631,6 +2631,17 @@ internal sealed partial class StyleEngine
         return _styles.Publish(hash, built, parent, ids, vals, cNames, cVals, old.AnimationScope);
     }
 
+    // A style of its own for an element whose values and declarations stay, below the parent style given: not the shared one.
+    public ComputedStyle Again(Node element, ComputedStyle old, ComputedStyle parent, SelectorMatchOptions options)
+    {
+        old.GetKey(out int[] ids, out StyleValue[] vals, out string[] cNames, out StyleValue[] cVals);
+        ComputedStyle built = BuildWithEnvironment(options, parent, ids, vals, cNames, cVals, HashOfCustom(cVals), old.Mode);
+        built.AnimationScope = old.AnimationScope;
+
+        // Container units are resolved for one element, which only the cascade knows.
+        return built.UsesContainerUnits ? Compute(element, parent, options) : built;
+    }
+
     // An element that writes one of these with var() takes it from the parent's computed value, which the parent's mode does not follow.
     private static bool SameModeValues(ComputedStyle a, ComputedStyle b) =>
         a.Get(PropertyIds.WritingMode).Text == b.Get(PropertyIds.WritingMode).Text && a.Get(PropertyIds.Direction).Text == b.Get(PropertyIds.Direction).Text
@@ -3307,6 +3318,11 @@ internal enum StructureNeeds : byte
 internal sealed class StyleBasis(LengthContext baseLength, PropertyRegistry? registry, StyleContext context)
 {
     public LengthContext BaseLength { get; } = baseLength;
+
+    // Whether typed values come out the same under both, as between an engine and the one made when the sheets were gathered again.
+    // Registered properties are not looked at: a change of them recomputes everything.
+    public bool ComputesAs(StyleBasis other) =>
+        ReferenceEquals(this, other) || (MediaDark == other.MediaDark && DefaultFontFamily == other.DefaultFontFamily && BaseLength.Equals(other.BaseLength));
 
     /// <summary>The computed values that were long to write, by the style that wrote them.</summary>
     public BoundedCache<(ComputedStyle Style, string Property, bool Concrete), string> LongValues { get; } = new(64);

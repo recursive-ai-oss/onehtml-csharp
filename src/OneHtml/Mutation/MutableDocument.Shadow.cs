@@ -671,7 +671,12 @@ public sealed partial class MutableDocument
                 throw new DomException(DomExceptionKind.NotSupportedError, "The element already has a shadow root.");
             }
 
-            RemoveAllChildren(existing);
+            RemoveShadowChildren(existing);
+            if ((_flags[existing] & FLive) == 0)
+            {
+                throw new DomException(DomExceptionKind.StaleNode, "The shadow root was released while it was being emptied.");
+            }
+
             _dataOff[existing] &= ~ShadowBits.Declarative;
             if (init.ReferenceTarget is not null)
             {
@@ -746,6 +751,39 @@ public sealed partial class MutableDocument
 
         // A host's light children now have a root to be slotted into (named mode); the new root has no slots yet, so there is nothing to assign.
         return Make(root);
+    }
+
+    // DOM 4.9 "attach a shadow root" on a declarative root: each child is removed in tree order, as any removal, with its record and steps.
+    private void RemoveShadowChildren(int root)
+    {
+        if (MoOn)
+        {
+            MoPrecheck();
+        }
+
+        var children = new List<int>();
+        for (int c = _first[root]; c >= 0; c = _next[c])
+        {
+            children.Add(c);
+        }
+
+        bool own = CeBegin(false);
+        ScBeginDefer();
+        try
+        {
+            foreach (int c in children)
+            {
+                if (_parent[c] == root)
+                {
+                    MoRemoveNode(c, false);
+                }
+            }
+        }
+        finally
+        {
+            ScEndDefer();
+            CeEnd(own);
+        }
     }
 
     // DOM 4.2.2.4 "assign": any slottables are accepted. A node of another document cannot be a child of this document's host yet, so the list keeps a

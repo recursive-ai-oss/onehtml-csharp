@@ -95,14 +95,28 @@ public class CustomPropertiesOnlyTests
     }
 
     [Fact]
-    public void Sheets_gathered_again_list_nothing()
+    public void Sheets_gathered_again_list_what_kept_its_values()
     {
-        (MutableDocument doc, DocumentStyles styles) = Page("<!doctype html><style>:root{--v:1}</style><body><p>x</p>");
-        doc.DocumentElement.FirstChild.FirstChild.SetTextContent(":root{--v:2}");
+        (MutableDocument doc, DocumentStyles styles) = Page("<!doctype html><html><head><style>body{color:black}p{margin:0}</style></head><body id=body><div id=a><p id=p>x</p></div>");
+        // The body declares what it had by inheritance or as the initial value: its declarations are new, its values are not.
+        doc.DocumentElement.FirstChild.FirstChild.SetTextContent("body{color:black;float:none}p{margin:0}");
         RestyleResult result = styles.Restyle(doc.Commit());
 
-        Assert.NotEmpty(result.RestyledElements);
-        Assert.Empty(result.CustomPropertiesOnly);
+        Assert.False(result.FullRecompute);
+        Assert.Equal([result.Styles.Document.GetElementById("body").Index], result.RestyledElements);
+        // What is below it keeps its style; the body itself hangs where it did, and is not looked at.
+        Assert.Empty(Ids(result));
+    }
+
+    [Fact]
+    public void Sheets_gathered_again_do_not_list_what_reads_a_changed_value()
+    {
+        (MutableDocument doc, DocumentStyles styles) = Page("<!doctype html><html><head><style>:root{--v:1}#p{z-index:var(--v)}</style></head><body id=body><p id=p>x</p>");
+        doc.DocumentElement.FirstChild.FirstChild.SetTextContent(":root{--v:2}#p{z-index:var(--v)}");
+        RestyleResult result = styles.Restyle(doc.Commit());
+
+        Assert.Equal(["body"], Ids(result));
+        Assert.Contains(result.Styles.Document.GetElementById("p").Index, result.RestyledElements);
     }
 
     [Fact]

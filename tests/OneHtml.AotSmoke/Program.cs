@@ -401,6 +401,14 @@ ceDoc.Commit();
 bool ceOk = ceDef.Log.SequenceEqual(["constructed", "attr:t", "connected", "attr:u", "disconnected"])
     && ceDoc.CustomElements.GetState(ceA) == RecursiveAI.OneHtml.Mutation.CustomElementState.Custom
     && ceDoc.CustomElements.HasCustomState(ceA, "on");
+var stateLog = new List<string>();
+var upgradeDoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!doctype html><x-smoke></x-smoke>");
+using (upgradeDoc.AddMutationHooks(new HookProbe(stateLog)))
+{
+    upgradeDoc.CustomElements.Define(new SmokeDefinition());
+}
+
+ceOk = ceOk && stateLog.Contains("state:Custom");
 var scoped = ceDoc.CreateScopedCustomElementRegistry();
 scoped.Define(new SmokeDefinition());
 var ceShadow = ceDoc.CreateElement("div").AttachShadow(new RecursiveAI.OneHtml.Mutation.ShadowRootInit(RecursiveAI.OneHtml.ShadowRootMode.Open) { CustomElementRegistry = scoped, CustomElementRegistryIsSet = true });
@@ -1021,6 +1029,8 @@ internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation
     public override void ChildrenChangedSteps(RecursiveAI.OneHtml.Mutation.MutableNode parent) => log.Add("children");
 
     public override void AttributeChangeSteps(RecursiveAI.OneHtml.Mutation.MutableNode element, string localName, RecursiveAI.OneHtml.AttributeNamespace ns, string? oldValue, string? value) => log.Add("attr");
+
+    public override void CustomElementStateChangeSteps(RecursiveAI.OneHtml.Mutation.MutableNode element, RecursiveAI.OneHtml.Mutation.CustomElementState state) => log.Add("state:" + state);
 }
 
 internal sealed class SmokeDefinition : RecursiveAI.OneHtml.Mutation.CustomElementDefinition

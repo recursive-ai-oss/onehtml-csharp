@@ -130,22 +130,8 @@ public sealed partial class MutableDocument
             return;
         }
 
-        string name = _names.NameOf(atom);
-        string text = new(value);
-        if (MoOn)
-        {
-            MoPrecheck();
-            MoQueueAttribute(e, AttributeNamespace.None, name, null);
-        }
-
-        TouchAttrs(e);
-        AddAttrCore(e, AttributeNamespace.None, atom, value);
-        _dirty = true;
-        BumpAttribute(atom);
-        if (_hooks is not null)
-        {
-            FireAttribute(e, name, AttributeNamespace.None, null, text);
-        }
+        // The ordinary "append an attribute": the element may be observed and indexed by id.
+        SetAttrValueCore<NoFormHook>(e, -1, AttributeNamespace.None, atom, new string(value), 0, 0, 0);
     }
 
     // Parser-inserted script elements only; scripts are few, so a table rather than a column.
@@ -282,6 +268,7 @@ public sealed partial class MutableDocument
         PoolAppend(slot, data);
         _dirty = true;
         _treeVersion++;
+        DataReplaced(slot);
     }
 
     // HTML 13.2.6.4.4, the template start tag with a shadowrootmode attribute: the steps that attach a shadow root fail, and the template is an

@@ -498,7 +498,7 @@ public sealed partial class MutableDocument
         }
 
         // A node taken out of template content is still a node of the template contents owner document until it is inserted elsewhere.
-        bool fromTemplate = (_ceData is not null || _ceRegistry is not null) && CeInTemplateContent(n);
+        bool fromTemplate = TracksTemplateDocument && CeInTemplateContent(n);
 
         BaseRec? r = TouchStruct(n);
         RecordLinks(_prev[n]);
@@ -551,6 +551,11 @@ public sealed partial class MutableDocument
         _prev[n] = -1;
         _next[n] = -1;
         _dirty = true;
+        if (fromTemplate)
+        {
+            CeEnsure(n).TemplateDocument = true;
+        }
+
         if (_rootCount > 0)
         {
             OnUnlinked(p, n);
@@ -770,7 +775,7 @@ public sealed partial class MutableDocument
         }
 
         // Replacing a child with itself changes nothing, but an observer still sees it leave and come back (DOM 4.2.3 "replace").
-        if (node == old && !MoOn && !_lrOn)
+        if (node == old && !MoOn && !_lrOn && _hooks is null)
         {
             return;
         }
@@ -806,9 +811,9 @@ public sealed partial class MutableDocument
                     MoRemoveNode(node, false);
                 }
             }
-            else if (_lrOn && !IsFragmentLike(node))
+            else if ((_lrOn || _hooks is not null) && !IsFragmentLike(node))
             {
-                // DOM 4.2.3 "replace" adopts the node before the child is removed, and that removal moves live ranges.
+                // DOM 4.2.3 "replace" adopts the node before the child is removed, and that removal moves live ranges and runs the removing steps.
                 MoRemoveNode(node, false);
             }
 
@@ -823,6 +828,12 @@ public sealed partial class MutableDocument
                 }
 
                 MoRemoveNode(old, true);
+            }
+
+            // A removing step may have taken the reference child away.
+            if (reference >= 0 && _parent[reference] != parent)
+            {
+                reference = -1;
             }
 
             InsertNode(parent, node, reference, -1, true);
@@ -957,6 +968,8 @@ public sealed partial class MutableDocument
         {
             LrReplaceData(slot, 0, old, data.Length);
         }
+
+        DataReplaced(slot);
     }
 
     private void SetDataCore(int slot, string data)
@@ -1089,6 +1102,17 @@ public sealed partial class MutableDocument
         {
             LrReplaceData(slot, offset, count, data.Length);
         }
+
+        DataReplaced(slot);
+    }
+
+    // The last step of DOM 4.10 "replace data", which runs also when the data stays the same.
+    private void DataReplaced(int slot)
+    {
+        if (_parent[slot] >= 0 && Wanted(MutationSteps.ChildrenChanged))
+        {
+            FireChildrenChanged(_parent[slot]);
+        }
     }
 
     // DOM 4.4 "normalize": a node's own data takes the data of the text nodes that follow it directly, which are then removed.
@@ -1147,7 +1171,18 @@ public sealed partial class MutableDocument
             }
 
             int mergedLength = _dataLen[n];
+            int parent = _parent[n];
             ReplaceData(n, int.MaxValue, 0, sb.ToString());
+            if (_hooks is not null)
+            {
+                // The children changed steps may have moved or removed some of these.
+                if ((_flags[n] & FLive) == 0)
+                {
+                    continue;
+                }
+
+                run.RemoveAll(s => (_flags[s] & FLive) == 0 || _parent[s] != parent);
+            }
             if (_lrOn)
             {
                 // Points inside a following text node, or just before it in the parent, move into this node before those nodes go.

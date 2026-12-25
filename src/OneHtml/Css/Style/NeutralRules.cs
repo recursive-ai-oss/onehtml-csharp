@@ -444,7 +444,7 @@ internal sealed class NeutralRules
     }
 
     // A relative URL is read against the sheet that declared it. A backslash could spell the function's name another way.
-    private static bool ReadsNoSheetAddress(ReadOnlySpan<char> text) =>
+    internal static bool ReadsNoSheetAddress(ReadOnlySpan<char> text) =>
         !text.Contains('\\') && !text.Contains("url", StringComparison.OrdinalIgnoreCase) && !text.Contains("src(", StringComparison.OrdinalIgnoreCase)
             && !text.Contains("image", StringComparison.OrdinalIgnoreCase) && !text.Contains("cross-fade", StringComparison.OrdinalIgnoreCase);
 }

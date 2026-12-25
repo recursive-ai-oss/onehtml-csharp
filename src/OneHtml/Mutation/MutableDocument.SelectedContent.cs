@@ -332,39 +332,19 @@ public sealed partial class MutableDocument
                     continue;
                 }
 
-                int clone = CloneNode(Make(c), true).Slot;
-                ScPrune(clone);
-                clones.Add(clone);
+                bool own = CeBegin(false);
+                try
+                {
+                    clones.Add(CloneNodeCore(Make(c), true, RegSel.Null, forSelectedContent: true).Slot);
+                }
+                finally
+                {
+                    CeEnd(own);
+                }
             }
         }
 
         ReplaceAllChildren(content, clones.ToArray());
-    }
-
-    // The clone algorithm's excludeDescendant: scripts, frames, embeds and objects are left out of the copy.
-    private void ScPrune(int root)
-    {
-        var stack = new Stack<int>();
-        stack.Push(root);
-        while (stack.Count > 0)
-        {
-            int n = stack.Pop();
-            int c = _first[n];
-            while (c >= 0)
-            {
-                int next = _next[c];
-                if (ScExcluded(this, c))
-                {
-                    UnlinkFromParent(c);
-                }
-                else
-                {
-                    stack.Push(c);
-                }
-
-                c = next;
-            }
-        }
     }
 
     private List<int> ScContentsOf(int select)

@@ -53,6 +53,9 @@ internal ref struct MatchCtx
     public Dictionary<ComplexSelector, ulong[]>? HasMarks;
     public HashSet<ComplexSelector>? StaleHasMarks;
 
+    /// <summary>The words of each element's own names, when a cascade matches over a snapshot.</summary>
+    public AncestorFilter? OwnNames;
+
     /// <summary>The cache that keeps <see cref="HasMarks"/> and the names they are built from.</summary>
     public SelectorBulkCache? Cache;
 
@@ -317,6 +320,9 @@ internal static class SelectorMatcher
     private static MatchCtx CreateForFilter(Node element, SelectorMatchOptions? options)
     {
         MatchCtx c = Create(element, options, options?.BulkCache is not null);
+
+        // A live view changes under the table, as it does under the ancestors' names.
+        c.OwnNames = c.Doc.IsLive ? null : c.Doc.Index.Ancestors;
         if (options?.BulkCache is { } cache)
         {
             c.Cache = cache;
@@ -335,7 +341,10 @@ internal static class SelectorMatcher
     private static void Filter(ref MatchCtx c, int el, List<Css.RuleSel> candidates, List<Css.RuleSel> matched, bool skipDynamic)
     {
         bool roots = c.Doc.Shadow.HasRoots;
-        AncestorFilter? ancestors = null;
+
+        // A live tree changes under the names, so it is matched in full.
+        bool live = c.Doc.IsLive;
+        ReadOnlySpan<ulong> above = default;
         for (int i = 0; i < candidates.Count; i++)
         {
             if ((i & 63) == 0)
@@ -356,9 +365,19 @@ internal static class SelectorMatcher
             c.Steps++;
 
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
-            if (LacksAncestor(ref c, sel, el, ref ancestors))
+            // As LacksAncestor, with the element's words looked up once for all the selectors.
+            uint[] required = sel.AncestorNames;
+            if (required.Length != 0 && !live)
             {
-                continue;
+                if (above.IsEmpty)
+                {
+                    above = c.Doc.Index.Ancestors.Above(el);
+                }
+
+                if (!AncestorFilter.MayHold(above, required))
+                {
+                    continue;
+                }
             }
 
             if (roots && !EnterScope(ref c, rs.Rule, sel, el))
@@ -1355,6 +1374,11 @@ internal static class SelectorMatcher
 
             case SimpleKind.Id:
             {
+                if (LacksOwnName(ref c, s, el))
+                {
+                    return false;
+                }
+
                 var n = new Node(c.Doc, el);
                 int at = n.FindAttr(N.Id);
                 if (at < 0)
@@ -1368,6 +1392,11 @@ internal static class SelectorMatcher
 
             case SimpleKind.Class:
             {
+                if (LacksOwnName(ref c, s, el))
+                {
+                    return false;
+                }
+
                 var n = new Node(c.Doc, el);
                 int at = n.FindAttr(N.Class);
                 if (at < 0)
@@ -1379,7 +1408,7 @@ internal static class SelectorMatcher
             }
 
             case SimpleKind.Attribute:
-                return MatchAttribute(ref c, s, el);
+                return !LacksOwnName(ref c, s, el) && MatchAttribute(ref c, s, el);
 
             case SimpleKind.PseudoClass:
                 return MatchPseudo(ref c, s, el);
@@ -1441,6 +1470,11 @@ internal static class SelectorMatcher
                 return false;
         }
     }
+
+    // Most id, class and attribute selectors a cascade tries name something the element does not have, and one bit tells. Only a
+    // match over a snapshot has the table.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool LacksOwnName(ref MatchCtx c, Simple s, int el) => c.OwnNames is { } names && (names.OwnNames(el) & s.OwnBit) == 0;
 
     private static bool MatchType(ref MatchCtx c, Simple s, int el)
     {

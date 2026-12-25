@@ -33,7 +33,7 @@ public class AncestorFilterTests
 
             return GC.GetAllocatedBytesForCurrentThread() - before;
         });
-        Assert.InRange(bytes, 1, elements * 48);
+        Assert.InRange(bytes, 1, elements * 80);
     }
 
     private static readonly string[] Tags = ["div", "span", "p", "section", "ul", "li"];

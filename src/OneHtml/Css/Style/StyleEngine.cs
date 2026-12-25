@@ -526,10 +526,67 @@ internal sealed partial class StyleEngine
             }
         }
 
+        // Where the element before a "+" or "~" reads its own place ("a + b + c", ":first-child + p"), the subject is further from
+        // the change than the neighbours: every later sibling is looked at. A last or only element of a type can stand before the
+        // change, with the elements that follow it, so those before are looked at too.
+        for (int j = 0; j < cs.Combs.Length; j++)
+        {
+            if (cs.Combs[j] is not (Combinator.NextSibling or Combinator.SubsequentSibling))
+            {
+                continue;
+            }
+
+            bool after = j > 0 && cs.Combs[j - 1] is Combinator.NextSibling or Combinator.SubsequentSibling;
+            StructureNeeds own = OwnPlace(cs.Compounds[j]);
+            if (after || own != StructureNeeds.None)
+            {
+                needs |= StructureNeeds.Later;
+            }
+
+            if ((own & StructureNeeds.EdgeOfType) != 0)
+            {
+                needs |= StructureNeeds.Earlier;
+            }
+        }
+
         // A position dependency this walk does not know by name is treated as reading everything.
         if (needs == StructureNeeds.None && (cs.Deps & PositionDeps) != 0)
         {
             needs = StructureNeeds.All;
+        }
+
+        return needs;
+    }
+
+    // What a compound reads of its own element's place: by a pseudo-class, or by the selectors of a list in it. Selector nesting
+    // is bounded by the parser's limit.
+    private static StructureNeeds OwnPlace(Compound compound)
+    {
+        StructureNeeds needs = StructureNeeds.None;
+        foreach (Simple part in compound.Parts)
+        {
+            if (part.Sub is { } sub)
+            {
+                foreach (ComplexSelector item in sub.Items)
+                {
+                    needs |= NeedsOf(item);
+                }
+            }
+
+            if (part.Kind == SimpleKind.Nth)
+            {
+                needs |= StructureNeeds.Later;
+            }
+            else if (part.Kind == SimpleKind.PseudoClass)
+            {
+                needs |= part.Pseudo switch
+                {
+                    PseudoKind.FirstChild or PseudoKind.LastChild or PseudoKind.OnlyChild => StructureNeeds.Edge,
+                    PseudoKind.FirstOfType or PseudoKind.LastOfType or PseudoKind.OnlyOfType => StructureNeeds.EdgeOfType,
+                    PseudoKind.Empty => StructureNeeds.Empty,
+                    _ => StructureNeeds.None,
+                };
+            }
         }
 
         return needs;

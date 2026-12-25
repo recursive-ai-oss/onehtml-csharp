@@ -1838,11 +1838,30 @@ public sealed partial class DocumentStyles
         // selector that reads positions answers otherwise for them (AddPositionReach).
         var beside = new HashSet<int>();
         ShapeNames? names = null;
+        // The siblings whose own place changed, and the elements right beside a gap, where the edit says where the gaps are.
+        HashSet<int>? positional = null;
+        List<int>? neighbours = null;
         if (newToOld is not null)
         {
             if (change.Seed is { Gaps: not null } precise)
             {
                 AddPreciseShape(newDocument, newToOld, precise, engine.StructureNeeds | _engine.StructureNeeds, engine.UsesStructure || _engine.UsesStructure, engine.UsesHas || _engine.UsesHas, engine.UsesStructureBelow || _engine.UsesStructureBelow, affected, beside, out HashSet<int>? siblings);
+                positional = siblings;
+                if (siblings is not null)
+                {
+                    neighbours = [];
+                    foreach (ShapeGap g in precise.Gaps!)
+                    {
+                        foreach (int n in (ReadOnlySpan<int>)[g.Before, g.After])
+                        {
+                            if (n >= 0)
+                            {
+                                neighbours.Add(n);
+                            }
+                        }
+                    }
+                }
+
                 names = NamesOfShape(newDocument, oldToNew!, newToOld, precise, siblings);
             }
             else if (change.Seed is { } seed)
@@ -1862,18 +1881,9 @@ public sealed partial class DocumentStyles
 
         // :has() rules reach from a changed node to its ancestors and beside them (AddHasReach); the seeds are what the shape
         // change touched, before any attribute reach is added.
-        List<int>? hasSeeds = null;
-        if (newToOld is not null && _engine.UsesHas)
-        {
-            hasSeeds = [.. affected];
-            foreach (int e in beside)
-            {
-                if (!affected.Contains(e))
-                {
-                    hasSeeds.Add(e);
-                }
-            }
-        }
+        // What a :has() argument reads is below or after its anchor, so the walk up to the anchors needs what came and went, the parents
+        // and the neighbours. Only an argument that looks outside its anchor needs everything beside and below a gap as well.
+        HasSeeds? hasSeeds = newToOld is not null && _engine.UsesHas ? new HasSeeds(affected, beside, neighbours) : null;
 
         // Pseudo-element rules are not part of an element's own style, so the reach below skips them. The elements they
         // can restyle are found the same way, in a second pass over the pseudo-element selectors only, and reported apart.
@@ -1890,10 +1900,10 @@ public sealed partial class DocumentStyles
 
         if (beside.Count > 0)
         {
-            AddPositionReach(view, beside, newToOld!, affected, pseudo: false, names, cancellationToken);
+            AddPositionReach(view, positional, beside, newToOld!, affected, pseudo: false, names, cancellationToken);
             if (pseudoAffected is not null)
             {
-                AddPositionReach(view, beside, newToOld!, pseudoAffected, pseudo: true, names, cancellationToken);
+                AddPositionReach(view, positional, beside, newToOld!, pseudoAffected, pseudo: true, names, cancellationToken);
 
                 // The pseudo-element rules of another tree (:host(), ::slotted(), ::part()) are not compared, so what they can style counts as changed.
                 if (roots)
@@ -3117,12 +3127,52 @@ public sealed partial class DocumentStyles
         return names;
     }
 
-    private void AddHasReach(DocumentStyles view, List<int> seeds, int[]? newToOld, HashSet<int> affected, bool pseudo, ShapeNames? names, CancellationToken ct)
+    // Where the walk to :has() anchors starts: from All for an argument that looks outside its anchor, from Near for the others.
+    private sealed class HasSeeds
     {
+        public readonly List<int> All;
+        public readonly List<int> Near;
+
+        public HasSeeds(HashSet<int> affected, HashSet<int> beside, List<int>? neighbours)
+        {
+            All = [.. affected];
+            foreach (int e in beside)
+            {
+                if (!affected.Contains(e))
+                {
+                    All.Add(e);
+                }
+            }
+
+            if (neighbours is null)
+            {
+                Near = All;
+                return;
+            }
+
+            Near = [.. affected];
+            foreach (int n in neighbours)
+            {
+                if (!affected.Contains(n))
+                {
+                    Near.Add(n);
+                }
+            }
+        }
+    }
+
+    private void AddHasReach(DocumentStyles view, HasSeeds seeds, int[]? newToOld, HashSet<int> affected, bool pseudo, ShapeNames? names, CancellationToken ct)
+    {
+        // A change of attributes or text alone leaves the tree's shape as it was, so there is nothing to follow it from.
+        if (seeds.All.Count == 0)
+        {
+            return;
+        }
+
         IReadOnlyList<Invalidation> has = _engine.Db.Invalidation.Get(FeatureKind.Has, string.Empty, pseudo);
         if (names is not null)
         {
-            has = ShapeNames.Relevant(has, names.Changed.CanTurnHas, _engine.Db.Quirks);
+            has = ShapeNames.Relevant(has, names.Changed.CanTurnHas);
         }
 
         if (has.Count == 0)
@@ -3131,7 +3181,11 @@ public sealed partial class DocumentStyles
         }
 
         var plan = new InvalidationPlan();
-        plan.AddFromAll(has, seeds);
+        foreach (Invalidation set in has)
+        {
+            plan.AddFromAll(set, set.Reach.Outside ? seeds.All : seeds.Near);
+        }
+
         CompareMatches(view, plan, newToOld, affected, pseudo, ct);
     }
 
@@ -3175,12 +3229,12 @@ public sealed partial class DocumentStyles
 
     // Adds those of the elements that match a selector reading positions (+, ~, :empty, :nth-* and the like, Selectors 4 sections 14 and 16)
     // differently in the old and the new document.
-    private void AddPositionReach(DocumentStyles view, HashSet<int> beside, int[] newToOld, HashSet<int> affected, bool pseudo, ShapeNames? names, CancellationToken ct)
+    private void AddPositionReach(DocumentStyles view, HashSet<int>? siblings, HashSet<int> beside, int[] newToOld, HashSet<int> affected, bool pseudo, ShapeNames? names, CancellationToken ct)
     {
         IReadOnlyList<Invalidation> sets = _engine.Db.Invalidation.Get(FeatureKind.Position, string.Empty, pseudo);
         if (names is not null)
         {
-            sets = ShapeNames.Relevant(sets, c => names.Beside.CanMove(c, names.Parents), _engine.Db.Quirks);
+            sets = ShapeNames.Relevant(sets, c => names.Beside.CanMove(c, names.Parents));
         }
 
         if (sets.Count == 0)
@@ -3191,29 +3245,61 @@ public sealed partial class DocumentStyles
         var cand = new List<List<RuleSel>>();
         var oldM = new List<RuleSel>();
         var newM = new List<RuleSel>();
-        RuleIndex index = sets[0].Index;
         int count = 0;
-        foreach (int e in beside)
+        foreach (Invalidation set in sets)
         {
-            if ((++count & 255) == 0)
+            // A selector that reads the positions of its subjects alone says nothing new about what is inside the siblings that moved.
+            RuleIndex index = set.Index;
+            IEnumerable<int> elements = siblings is null ? beside
+                : !set.Reach.Outside ? siblings
+                : set.Pivots is { } pivots ? WithInside(view._doc, siblings, newToOld, pivots)
+                : beside;
+            foreach (int e in elements)
             {
-                ct.ThrowIfCancellationRequested();
-            }
+                if ((++count & 255) == 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                }
 
-            int oi = newToOld[e];
-            if (oi < 0 || affected.Contains(e))
+                int oi = newToOld[e];
+                if (oi < 0 || affected.Contains(e))
+                {
+                    continue;
+                }
+
+                RestyleWork.Compared++;
+                StyleEngine.MatchSet(_doc.GetNode(oi), index, _match, cand, oldM, pseudo);
+                StyleEngine.MatchSet(view._doc.GetNode(e), index, view._match, cand, newM, pseudo);
+                if (!SameMatches(oldM, newM))
+                {
+                    affected.Add(e);
+                }
+            }
+        }
+    }
+
+    // The siblings, with everything inside those of them that one of the pivot names can be, before the change or after it.
+    private HashSet<int> WithInside(Document now, HashSet<int> siblings, int[] newToOld, PivotNames pivots)
+    {
+        Arena a = now.Arena;
+        var found = new HashSet<int>(siblings);
+        foreach (int s in siblings)
+        {
+            if (!pivots.Has(new Node(now, s)) && !(newToOld[s] >= 0 && pivots.Has(_doc.GetNode(newToOld[s]))))
             {
                 continue;
             }
 
-            RestyleWork.Compared++;
-            StyleEngine.MatchSet(_doc.GetNode(oi), index, _match, cand, oldM, pseudo);
-            StyleEngine.MatchSet(view._doc.GetNode(e), index, view._match, cand, newM, pseudo);
-            if (!SameMatches(oldM, newM))
+            for (int i = Node.NextPreorder(a, s, s); i >= 0; i = Node.NextPreorder(a, i, s))
             {
-                affected.Add(e);
+                if (a.Kind[i] == (byte)NodeKind.Element)
+                {
+                    found.Add(i);
+                }
             }
         }
+
+        return found;
     }
 
     // Adds the elements the plan reaches that match some of its selectors differently in the old and the new document. Elements

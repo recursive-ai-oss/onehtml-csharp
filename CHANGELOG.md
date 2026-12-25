@@ -149,6 +149,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Editing a `MutableDocument` costs less, above all on nodes that are not in the document: no record of their old state is kept for
   the change set, mutation hooks allocate no list per change, and compaction and `Release` no longer pay for tables and slots they
   do not need. A node made and released within one transaction no longer counts against `JournalBytes`.
+- After elements are added, removed or moved, a restyle does far less work on pages whose rules use `:has()` or positions among
+  siblings: it starts from what came, went and stands beside, looks inside a moved sibling only when a selector can read its position
+  from there, and keeps the indexes of the selectors that the same kind of change asks about.
 
 ### Fixed
 
@@ -224,6 +227,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A mutation hook that released a node still to be inserted, or moved the parent of the insertion inside it, could leave the tree with a
   cycle, after which edits looped for ever. Such a node is now not linked.
 - After an edit refused for being over a limit, a new node taking the slot of the released one could be missing from the change set.
+- A restyle took time quadratic in the length of a list when many of its items changed place and a rule had `:has(+ …)` or `:has(~ …)`.
 
 ## [1.14.1] - 2026-12-24
 

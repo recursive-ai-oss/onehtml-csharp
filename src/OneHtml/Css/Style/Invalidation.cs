@@ -42,6 +42,14 @@ internal enum FeatureKind : byte
 /// </summary>
 internal readonly record struct Reach(byte Up, byte Side, byte Down, byte Depth = 0, string? Anchor = null, bool Cross = false)
 {
+    /// <summary>
+    /// For the <see cref="FeatureKind.Position"/> sets: the selector reads the position of another element than its subject, so a sibling
+    /// that moves can change what it matches inside that sibling.
+    /// For the <see cref="FeatureKind.Has"/> sets: the argument reads something that need not be below or after the anchor (an ancestor
+    /// named in a list inside it, state inherited or shared with other elements, a shadow tree), so a change outside the anchor can turn it.
+    /// </summary>
+    public bool Outside { get; init; }
+
     /// <summary>Any element of the document.</summary>
     public static readonly Reach Everything = new(3, 0, 0);
 
@@ -95,6 +103,56 @@ internal sealed class Invalidation(Reach reach, bool quirks)
     // Most features (a class name read by one rule) have one selector.
     public readonly List<RuleSel> Selectors = new(1);
     private RuleIndex? _index;
+
+    // Parts of this set asked for by name, with the index each has made. A page changes in the same few ways again and again.
+    private const int MaxParts = 32;
+    private List<Invalidation>? _parts;
+    private PivotNames? _pivots;
+    private bool _pivotsFound;
+
+    /// <summary>For position selectors that read another element than their subject: see <see cref="ElementNames.Pivots"/>.</summary>
+    public PivotNames? Pivots
+    {
+        get
+        {
+            lock (Selectors)
+            {
+                if (!_pivotsFound)
+                {
+                    (_pivots, _pivotsFound) = (ElementNames.Pivots(Selectors), true);
+                }
+
+                return _pivots;
+            }
+        }
+    }
+
+    /// <summary>The set of these selectors, which are some of this one's in this one's order: the same object for the same selectors.</summary>
+    public Invalidation Part(ReadOnlySpan<RuleSel> wanted)
+    {
+        lock (Selectors)
+        {
+            _parts ??= [];
+            foreach (Invalidation part in _parts)
+            {
+                if (wanted.SequenceEqual(CollectionsMarshal.AsSpan(part.Selectors)))
+                {
+                    return part;
+                }
+            }
+
+            if (_parts.Count == MaxParts)
+            {
+                _parts.Clear();
+            }
+
+            var made = new Invalidation(Reach, quirks);
+            made.Selectors.Capacity = wanted.Length;
+            made.Selectors.AddRange(wanted);
+            _parts.Add(made);
+            return made;
+        }
+    }
 
     /// <summary>The selectors keyed by their subject compound, so that only elements that could match one are compared. Built on first use.</summary>
     public RuleIndex Index
@@ -258,6 +316,10 @@ internal sealed class InvalidationPart
     private const SelectorDependencies TreeDeps =
         SelectorDependencies.Has | SelectorDependencies.Empty | SelectorDependencies.FormState | SelectorDependencies.HostState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState | PositionDeps;
 
+    // State that a change elsewhere in the tree can alter: a disabled fieldset, a radio group, a default button, an inherited language.
+    private const SelectorDependencies OutsideDeps =
+        SelectorDependencies.FormState | SelectorDependencies.HostState | SelectorDependencies.LangOrDir | SelectorDependencies.CustomState;
+
     private const SelectorDependencies PositionDeps = SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator | SelectorDependencies.Empty;
 
     private readonly bool _quirks;
@@ -416,7 +478,7 @@ internal sealed class InvalidationPart
             Walk(list.Items[i], steps, false, null, null);
             if (!names && (list.Items[i].Deps & PositionDeps) != 0)
             {
-                _found.Add((FeatureKind.Position, string.Empty, Reach.Everything));
+                _found.Add((FeatureKind.Position, string.Empty, Reach.Everything with { Outside = ElementNames.ReadsPositionsElsewhere(list.Items[i]) }));
             }
 
             if (_found.Count == 0)
@@ -558,18 +620,16 @@ internal sealed class InvalidationPart
     // A feature read inside :has() belongs to an element below (or beside) the anchor, so the anchor is looked for upward first.
     private void WalkHas(SelectorList relative, List<ReachStep> after, Reach? fixedReach, string? anchor)
     {
+        // Only a leading + or ~ puts the anchor beside what the argument reads. A sibling combinator further on relates two elements
+        // below (or beside) the same anchor, so it does not move the anchor off the ancestors of either.
         bool sideways = false;
         foreach (ComplexSelector rel in relative.Items)
         {
             sideways |= rel.Leading is Combinator.NextSibling or Combinator.SubsequentSibling;
-            foreach (Combinator c in rel.Combs)
-            {
-                sideways |= c is Combinator.NextSibling or Combinator.SubsequentSibling;
-            }
         }
 
         Reach reach = fixedReach ?? Follow(new Reach(sideways ? (byte)2 : (byte)1, 0, 0, 0, anchor), after);
-        _found.Add((FeatureKind.Has, string.Empty, reach));
+        bool outside = fixedReach is not null;
 
         // A nested list with combinators of its own reads elements that need not be inside what the anchor reaches.
         var pending = new Stack<(SelectorList List, bool Anywhere)>();
@@ -580,6 +640,7 @@ internal sealed class InvalidationPart
             foreach (ComplexSelector c in list.Items)
             {
                 bool wide = anywhere || (!ReferenceEquals(list, relative) && c.Compounds.Length > 1);
+                outside |= wide || (c.Deps & OutsideDeps) != 0;
                 // With only child combinators between, the anchor of a feature is a known number of levels up.
                 bool counted = fixedReach is null && !sideways && ReferenceEquals(list, relative) && c.Leading is Combinator.Child;
                 for (int i = 0; i < c.Compounds.Length; i++)
@@ -599,6 +660,8 @@ internal sealed class InvalidationPart
                 }
             }
         }
+
+        _found.Add((FeatureKind.Has, string.Empty, reach with { Outside = outside }));
     }
 
     // What compound i of a selector requires of its element, the subject's compound of an argument also what the compound around it does.
@@ -735,9 +798,12 @@ internal sealed class InvalidationPlan
     {
         foreach (Invalidation set in sets)
         {
-            Group(set.Reach, set).AddRange(origins);
+            AddFromAll(set, origins);
         }
     }
+
+    /// <summary>Follows one set from many elements.</summary>
+    public void AddFromAll(Invalidation set, List<int> origins) => Group(set.Reach, set).AddRange(origins);
 
     /// <summary>Compares the sets for every element of the document.</summary>
     public void AddEverywhere(IReadOnlyList<Invalidation> sets)
@@ -771,7 +837,7 @@ internal sealed class InvalidationPlan
     public IEnumerable<(IEnumerable<Node> Elements, List<Invalidation> Sets)> Resolve(Document doc, bool shadow, CancellationToken ct)
     {
         // Many groups start from the same elements and differ only in their anchor, so the walk up is made once for them.
-        var climbed = new Dictionary<(bool Sideways, byte Depth), (List<int> Origins, List<int> Anchors)>();
+        var climbed = new Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)>();
         foreach ((Reach reach, (List<int> origins, List<Invalidation> sets)) in _groups)
         {
             ct.ThrowIfCancellationRequested();
@@ -791,7 +857,7 @@ internal sealed class InvalidationPlan
         }
     }
 
-    private static List<Node> Walk(Document doc, Reach reach, List<int> origins, Dictionary<(bool Sideways, byte Depth), (List<int> Origins, List<int> Anchors)> climbed)
+    private static List<Node> Walk(Document doc, Reach reach, List<int> origins, Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)> climbed)
     {
         Arena a = doc.Arena;
         List<int> from;
@@ -801,7 +867,7 @@ internal sealed class InvalidationPlan
         }
         else
         {
-            (bool, byte) up = (reach.Up == 2, reach.Depth);
+            (bool, byte, bool) up = (reach.Up == 2, reach.Depth, reach.Outside);
             List<int> anchors;
             if (climbed.TryGetValue(up, out (List<int> Origins, List<int> Anchors) known) && SameOrigins(known.Origins, origins))
             {
@@ -995,7 +1061,20 @@ internal sealed class InvalidationPlan
                 {
                     for (int s = a.Prev[cur]; s >= 0; s = a.Prev[s])
                     {
-                        Take(s);
+                        RestyleWork.Climbed++;
+                        if (a.Kind[s] != (byte)NodeKind.Element)
+                        {
+                            continue;
+                        }
+
+                        // An element already taken had its earlier siblings taken with it. Going on would walk a long list once
+                        // from every one of its elements that changed.
+                        if (!found.Add(s))
+                        {
+                            break;
+                        }
+
+                        result.Add(s);
                     }
                 }
             }

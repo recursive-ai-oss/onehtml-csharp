@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Selectors;
@@ -201,6 +202,92 @@ internal sealed class ElementNames
         return false;
     }
 
+    /// <summary>
+    /// Whether the selector reads where another element than its subject stands. One that does not can only answer otherwise for the
+    /// elements whose own place among their siblings changed, and for none of what is inside them.
+    /// </summary>
+    public static bool ReadsPositionsElsewhere(ComplexSelector selector)
+    {
+        if (selector.HasHostForm)
+        {
+            return true;
+        }
+
+        for (int j = 0; j < selector.Compounds.Length; j++)
+        {
+            Compound compound = selector.Compounds[j];
+            if (compound.Slotted is not null || compound.Part is not null
+                || (j < selector.Compounds.Length - 1 && ReadsOwnPosition(selector, j)) || ListReadsElsewhere(compound))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The names an element must have one of for a move among its siblings to change what these selectors match inside it, or null when
+    /// that may be any element. It is the element a selector reads the position of before going on to what is inside.
+    /// </summary>
+    public static PivotNames? Pivots(List<RuleSel> selectors)
+    {
+        var names = new PivotNames();
+        foreach (RuleSel rs in selectors)
+        {
+            ComplexSelector selector = rs.Rule.Selectors!.Items[rs.Sel];
+            if (selector.HasHostForm)
+            {
+                return null;
+            }
+
+            for (int j = 0; j < selector.Compounds.Length; j++)
+            {
+                Compound compound = selector.Compounds[j];
+                if (compound.Slotted is not null || compound.Part is not null || ListReadsElsewhere(compound))
+                {
+                    return null;
+                }
+
+                // Before a + or ~ the next compound reads a position too, and it is that sibling which holds the subjects.
+                if (j < selector.Compounds.Length - 1 && selector.Combs[j] is not (Combinator.NextSibling or Combinator.SubsequentSibling)
+                    && ReadsOwnPosition(selector, j) && !names.Add(compound))
+                {
+                    return null;
+                }
+            }
+        }
+
+        return names;
+    }
+
+    // The same for the lists in one compound: a position read by a compound that is not the subject of its list, or anywhere in a :has().
+    // Selector nesting is bounded by the parser's limit.
+    private static bool ListReadsElsewhere(Compound compound)
+    {
+        foreach (Simple part in compound.Parts)
+        {
+            if (part.Sub is not { } sub)
+            {
+                continue;
+            }
+
+            bool has = part.Kind == SimpleKind.Logical && part.Logical == LogicalKind.Has;
+            foreach (ComplexSelector item in sub.Items)
+            {
+                for (int k = 0; !item.Invalid && k < item.Compounds.Length; k++)
+                {
+                    if (((has || k < item.Compounds.Length - 1) && ReadsOwnPosition(item, k)) || ListReadsElsewhere(item.Compounds[k]))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
     // Positions read of other elements than the compound's own: the other compounds of a list in it, and every compound of a :has().
     private bool MovesInside(Compound compound, ElementNames parents, ref bool found)
     {
@@ -259,6 +346,75 @@ internal sealed class ElementNames
     }
 }
 
+/// <summary>Ids, classes and types, of which an element is asked to have one. Compared without regard to case, which covers quirks mode.</summary>
+internal sealed class PivotNames
+{
+    private readonly HashSet<string> _ids = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _classes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _types = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Takes one name the compound requires; false when it requires none.</summary>
+    public bool Add(Compound compound)
+    {
+        string? type = null, name = null;
+        foreach (Simple part in compound.Parts)
+        {
+            if (part.Kind == SimpleKind.Id)
+            {
+                _ids.Add(part.Name);
+                return true;
+            }
+
+            if (part.Kind == SimpleKind.Class)
+            {
+                name = part.Name;
+            }
+            else if (part.Kind == SimpleKind.Type && !part.IsUniversal)
+            {
+                type = part.Name;
+            }
+        }
+
+        if (name is not null)
+        {
+            _classes.Add(name);
+        }
+        else if (type is not null)
+        {
+            _types.Add(type);
+        }
+
+        return name is not null || type is not null;
+    }
+
+    public bool Has(Node element)
+    {
+        if (_types.Count > 0 && _types.Contains(element.LocalName))
+        {
+            return true;
+        }
+
+        if (_ids.Count > 0 && element.TryGetAttributeValue("id", out ReadOnlySpan<char> id) && _ids.GetAlternateLookup<ReadOnlySpan<char>>().Contains(id))
+        {
+            return true;
+        }
+
+        if (_classes.Count > 0)
+        {
+            HashSet<string>.AlternateLookup<ReadOnlySpan<char>> classes = _classes.GetAlternateLookup<ReadOnlySpan<char>>();
+            foreach (ReadOnlySpan<char> name in element.ClassList)
+            {
+                if (classes.Contains(name))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+}
+
 /// <summary>What a tree change involves, by name: see <see cref="ElementNames"/>.</summary>
 internal sealed class ShapeNames
 {
@@ -272,31 +428,32 @@ internal sealed class ShapeNames
     public readonly ElementNames Parents = new();
 
     /// <summary>The selectors of the sets that <paramref name="can"/> keeps, with their reaches; the set itself when it keeps all of one.</summary>
-    public static List<Invalidation> Relevant(IReadOnlyList<Invalidation> sets, Func<ComplexSelector, bool> can, bool quirks)
+    public static List<Invalidation> Relevant(IReadOnlyList<Invalidation> sets, Func<ComplexSelector, bool> can)
     {
         var relevant = new List<Invalidation>();
-        var kept = new List<RuleSel>();
         foreach (Invalidation set in sets)
         {
-            kept.Clear();
+            // Rented, so that asking the same of a thousand selectors again costs no list of a thousand.
+            RuleSel[] kept = ArrayPool<RuleSel>.Shared.Rent(set.Selectors.Count);
+            int count = 0;
             foreach (RuleSel rs in set.Selectors)
             {
                 if (can(rs.Rule.Selectors!.Items[rs.Sel]))
                 {
-                    kept.Add(rs);
+                    kept[count++] = rs;
                 }
             }
 
-            if (kept.Count == set.Selectors.Count)
+            if (count == set.Selectors.Count)
             {
                 relevant.Add(set);
             }
-            else if (kept.Count > 0)
+            else if (count > 0)
             {
-                var some = new Invalidation(set.Reach, quirks);
-                some.Selectors.AddRange(kept);
-                relevant.Add(some);
+                relevant.Add(set.Part(kept.AsSpan(0, count)));
             }
+
+            ArrayPool<RuleSel>.Shared.Return(kept, clearArray: true);
         }
 
         return relevant;

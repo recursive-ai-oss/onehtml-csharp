@@ -9,6 +9,10 @@ internal static class RestyleWork
     [ThreadStatic]
     public static int Compared;
 
+    // Nodes stepped over on the way from a change to the elements a selector may now answer otherwise for.
+    [ThreadStatic]
+    public static int Climbed;
+
     // Elements whose style was computed, or computed from a new parent style.
     [ThreadStatic]
     public static int Cascaded;

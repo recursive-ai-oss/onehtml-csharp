@@ -130,6 +130,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Form state no longer costs a walk over the whole document unless a radio group or a default button is asked about. On a page with a
   ticked checkbox, the first selector query after each change of the tree built the form tables of the document again, and so did
   `LiveDocumentStyles.Create` on any page.
+- Reading a style sheet makes less garbage: about a third less for each selector, and none for the texts a shorthand fills its other longhands with.
 
 ### Fixed
 

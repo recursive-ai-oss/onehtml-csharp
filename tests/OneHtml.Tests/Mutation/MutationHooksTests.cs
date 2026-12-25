@@ -162,10 +162,10 @@ public class MutationHooksTests
         var log = new Log();
         d.AddMutationHooks(log);
         MutableNode copy = d.CloneNode(Find(d, "p"), deep: true);
-        Assert.Equal(["clone p of p deep", "clone b of b deep", "clone #text of #text deep", "clone i of i deep"], log.Lines);
+        Assert.Equal(["attr p id null->p", "clone p of p deep", "attr b id null->b", "clone b of b deep", "clone #text of #text deep", "attr i id null->i", "clone i of i deep"], log.Lines);
         log.Lines.Clear();
         d.CloneNode(Find(d, "p"));
-        Assert.Equal(["clone p of p"], log.Lines);
+        Assert.Equal(["attr p id null->p", "clone p of p"], log.Lines);
         Assert.False(copy.IsNull);
     }
 

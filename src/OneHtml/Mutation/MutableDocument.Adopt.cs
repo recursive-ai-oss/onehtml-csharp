@@ -389,6 +389,12 @@ public sealed partial class MutableDocument
                     RemoveNode(_parent[s], s);
                 }
 
+                // A node of a template's content, or one taken out of it, moves to this document now (DOM 4.5 "adopt").
+                if (_ceData is not null && (_flags[s] & FLive) != 0 && CeGet(s) is { TemplateDocument: true })
+                {
+                    LeaveTemplateDocument(s);
+                }
+
                 return node;
             }
 
@@ -741,7 +747,14 @@ public sealed partial class MutableDocument
             bool ownSame = CeBegin(false);
             try
             {
-                return CloneNodeCore(node, deep, fallback);
+                MutableNode clone = CloneNodeCore(node, deep, fallback);
+                // importNode makes the copy in this document, also from a template's content.
+                if (CeGet(clone.Slot) is { } data)
+                {
+                    data.TemplateDocument = false;
+                }
+
+                return clone;
             }
             finally
             {
@@ -786,6 +799,7 @@ public sealed partial class MutableDocument
             {
                 foreach ((int old, int nw) in pairs)
                 {
+                    FireAppendedAttributes(nw);
                     foreach (HookReg r in regs)
                     {
                         if (HookMatches(r, nw, MutationSteps.Cloning))

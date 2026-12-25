@@ -56,6 +56,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `MutableDocumentOptions.JournalBytes` (default 8 MiB) limits what the history behind `ChangesSince` keeps by size as well as by
   number of commits. A snapshot older than the history gets the approximate answer, as before.
 - `MutationHooks.Steps` (`MutationSteps`): a hooks object can name the steps it wants; the others are neither run nor prepared for.
+- `MutationHooks.CustomElementStateChangeSteps(element, state)` (`MutationSteps.CustomElementStateChange`): an upgrade made an element
+  custom or failed.
 
 ### Changed
 
@@ -244,6 +246,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   decoded as it arrives; and with a certain encoding the parser no longer waits for `PrescanLimit` bytes.
 - `IncrementalParser` with byte input no longer drops a line feed that follows a CR LF in the next piece, and no longer misses a byte
   order mark split between pieces when `PrescanLimit` is smaller than it.
+- Edits of a `MutableDocument` that ran no mutation hooks where the DOM and HTML Standards run steps, so that what a host kept from
+  the hooks went stale: `AttachShadow` over a declarative shadow root emptied it silently (no removing steps, children changed steps,
+  mutation records or `disconnectedCallback`); replacing character data ran no children changed steps; cloning, importing and
+  fragment parsing ran no attribute change steps; cloning skipped the cloning steps in `template` contents and below the first
+  level of a shallow clone's shadow tree; nodes moved out of a template's content ran no adopting steps; `ReplaceChild` of a child
+  with itself ran nothing and with another node removed the two in the wrong order; and the copies for `selectedcontent` were cloned
+  whole and then cut down without a step. `GetElementById` also finds an `id` that a second `html` or `body` tag adds during an
+  incremental parse.
 
 ## [1.14.1] - 2026-12-24
 

@@ -902,6 +902,10 @@ public sealed partial class MutableDocument
     // The content of a template belongs to another document, the template contents owner document, whose custom element registry is null. A node that
     // moves between the two is adopted (DOM 4.5 "adopt"): a null registry that is not kept null, or a global one, is replaced by the effective global
     // registry of the new document's, or of the parent's, registry.
+    // Whether a node taken out of a template's content is remembered as the template document's until it is inserted elsewhere:
+    // custom elements and the adopting steps need to know.
+    private bool TracksTemplateDocument => _ceData is not null || _ceRegistry is not null || Wanted(MutationSteps.Adopting);
+
     private void CeAdoptOnInsert(int parent, int node)
     {
         // Only a node that leaves template content is adopted into a document with a registry. One that goes into template content keeps what it has:
@@ -910,11 +914,6 @@ public sealed partial class MutableDocument
         if (CeInTemplateContent(parent) || !CeInTemplateContent(node))
         {
             return;
-        }
-
-        if (CeGet(node) is { } nd)
-        {
-            nd.TemplateDocument = false;
         }
 
         foreach (int x in Subtree(node))
@@ -1160,8 +1159,17 @@ public sealed partial class MutableDocument
             CeEnqueueCallback(s, CeKind.Connected, null);
         }
 
+        try
+        {
+            CeEnterDepth();
+        }
+        catch (DomException)
+        {
+            FireCustomElementState(s, CustomElementState.Failed);
+            throw;
+        }
+
         def.ConstructionStack.Add(s);
-        CeEnterDepth();
         object identity = def.CapturedIdentity;
         _ceActiveConstructors ??= new(ReferenceEqualityComparer.Instance);
         _ceActiveConstructors.TryGetValue(identity, out CustomElementRegistry? previous);
@@ -1185,6 +1193,7 @@ public sealed partial class MutableDocument
             d.State = CustomElementState.Failed;
             d.Def = null;
             d.Queue?.Clear();
+            FireCustomElementState(s, CustomElementState.Failed);
             throw;
         }
         finally
@@ -1220,6 +1229,7 @@ public sealed partial class MutableDocument
 
         d.State = CustomElementState.Custom;
         CeStateSetChanged(s);
+        FireCustomElementState(s, CustomElementState.Custom);
     }
 
     // ---- reactions ----
@@ -1538,7 +1548,9 @@ public sealed partial class MutableDocument
         public override void CloningSteps(MutableNode copy, MutableNode source, bool subtree)
         {
             int c = copy.Slot;
-            if (d._kind[c] == (byte)NodeKind.Element && d._ns[c] == (byte)ElementNamespace.Html)
+            // A template's content belongs to an inert document without a registry: nothing in it is upgraded.
+            int root = d.CeTreeRoot(c);
+            if (d._kind[c] == (byte)NodeKind.Element && d._ns[c] == (byte)ElementNamespace.Html && !(d._kind[root] == (byte)NodeKind.DocumentFragment && d._owner[root] >= 0))
             {
                 d.CeFinishCreatedFromMarkup(c, source.Document!.CeGet(source.Slot)?.IsValue, d.CeSelOf(c));
             }

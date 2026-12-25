@@ -234,6 +234,17 @@ public static class EventDispatcher
             }
         }
 
+        // Lists that host objects own are fetched now: holding them and their objects keeps the path's listeners, even for a node that
+        // is adopted while the event is on its way. A node without one now is looked up again when its turn comes.
+        if (st is { HasOwnedLists: true })
+        {
+            PathItem[] path = e.PathArray;
+            for (int i = 0; i < n; i++)
+            {
+                path[i].Listeners = st.GetOwned(path[i].Invocation.Node);
+            }
+        }
+
         FillTouches(e, n);
 
         // The thread keeps the buffer; the nodes in it must not stay reachable from there.
@@ -417,7 +428,8 @@ public static class EventDispatcher
 
         EventTargetRef current = path[index].Invocation;
         e.CurrentTarget = current;
-        ListenerList? list = current.IsNode ? current.Node.Document!.EventsOrNull?.Get(current.Node) : current.Host!.ListenersOrNull;
+        EventListenerList? list = path[index].Listeners
+            ?? (current.IsNode ? current.Node.Document!.EventsOrNull?.Get(current.Node) : current.Host!.ListenersOrNull);
         if (list is null || list.IsEmpty)
         {
             // Nothing to call; the legacy-name retry below finds nothing either.
@@ -447,7 +459,7 @@ public static class EventDispatcher
         _ => null,
     };
 
-    private static bool InnerInvoke(DomEvent e, ListenerList list, bool capturing, bool inShadowTree, EventHostHooks hooks)
+    private static bool InnerInvoke(DomEvent e, EventListenerList list, bool capturing, bool inShadowTree, EventHostHooks hooks)
     {
         _ = inShadowTree; // only decides the window's "current event" attribute, which is the script runtime's
         bool found = false;
@@ -595,7 +607,7 @@ public static class EventDispatcher
             for (int i = 0; i < e.PathCount; i++)
             {
                 EventTargetRef inv = path[i].Invocation;
-                ListenerList? l = inv.IsNode ? inv.Node.Document!.EventsOrNull?.Get(inv.Node) : inv.Host!.ListenersOrNull;
+                EventListenerList? l = path[i].Listeners ?? (inv.IsNode ? inv.Node.Document!.EventsOrNull?.Get(inv.Node) : inv.Host!.ListenersOrNull);
                 if (l is not null && (l.HasType(e.Type, true)
                     || (LegacyType(e.Type, e.IsTrusted) is { } legacy && !l.HasType(e.Type, false) && l.HasType(legacy, true))))
                 {

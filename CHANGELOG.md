@@ -21,11 +21,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A node adopted into another document keeps its event listeners, event handlers and registered activation behavior (they were
+  lost before).
 - `MutableDocument.Release` drops at once what the document kept for the released nodes: event listeners and handlers, activation
   behaviors, adopted style sheets and own sheets (of earlier versions too). `HasListeners` no longer counts listeners of released nodes.
 
 ### Added
 
+- A host can own a node's event listeners, so that a listener that refers to its node does not keep the host's node object
+  alive: `IEventListenerOwner`, `EventListenerList` and `EventHostHooks.GetListenerOwner`.
 - `MutableDocumentOptions.JournalBytes` (default 8 MiB) limits what the history behind `ChangesSince` keeps by size as well as by
   number of commits. A snapshot older than the history gets the approximate answer, as before.
 - `StyleSourceOptions.MaxNestedSelectorLength` (default 4,194,304) sets the floor of the bound on the selector text that nested style

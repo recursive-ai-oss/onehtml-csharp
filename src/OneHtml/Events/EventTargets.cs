@@ -78,7 +78,7 @@ public readonly struct EventTargetRef : IEquatable<EventTargetRef>
 /// </summary>
 public class HostEventTarget
 {
-    private ListenerList? _listeners;
+    private EventListenerList? _listeners;
 
     /// <summary>Anything the host wants to keep with the target, such as its wrapper object. Never read by the library.</summary>
     public object? HostData { get; set; }
@@ -103,9 +103,9 @@ public class HostEventTarget
 
     internal bool HasNonPassive(string type) => _listeners is { IsEmpty: false } l && l.HasType(type, true);
 
-    internal ListenerList? ListenersOrNull => _listeners;
+    internal EventListenerList? ListenersOrNull => _listeners;
 
-    internal ListenerList ListenersOrCreate => _listeners ??= new ListenerList(null);
+    internal EventListenerList ListenersOrCreate => _listeners ??= new EventListenerList(null);
 
     /// <summary>Adds a listener (DOM 2.7 addEventListener). See <see cref="NodeEvents.AddEventListener"/> for the rules.</summary>
     /// <param name="type">The event type, compared ordinally.</param>
@@ -142,15 +142,17 @@ public class HostEventTarget
 /// <summary>The per-document event state: listener tables, counters, host hooks, focus and slot signals.</summary>
 internal sealed class EventState
 {
-    private ListenerList?[] _lists = new ListenerList?[16];
+    // By slot: the list itself, or the tally of a list a host object owns. The key says which node the entry is for.
+    private object?[] _items = new object?[16];
     private ulong[] _keys = new ulong[16];
     private readonly Dictionary<string, int> _typeCounts = new(StringComparer.Ordinal);
     private Dictionary<ulong, ActivationBehavior>? _activation;
 
-    // Dispatches running on this document, and the nodes released meanwhile: a dispatch still calls the listeners of the path it built,
-    // so what a released node had is dropped when the outermost dispatch has ended.
+    // Dispatches running on this document, and what they need until the outermost one has ended: a released or adopted node keeps its
+    // entry, because a dispatch still calls the listeners of the path it built, and the owner objects it was given stay alive.
     private int _dispatching;
     private List<ulong>? _releasedInDispatch;
+    private HashSet<object>? _held;
 
     public EventState(MutableDocument doc) => Document = doc;
 
@@ -173,6 +175,9 @@ internal sealed class EventState
     }
     public bool HasActivationRegistrations => _activation is { Count: > 0 };
 
+    /// <summary>True once a host object has owned a list here, so a dispatch has to fetch those lists as it builds its path.</summary>
+    public bool HasOwnedLists { get; private set; }
+
     public void Counted(string type, int delta)
     {
         _typeCounts.TryGetValue(type, out int n);
@@ -193,7 +198,13 @@ internal sealed class EventState
 
     public void EndDispatch()
     {
-        if (--_dispatching == 0 && _releasedInDispatch is { Count: > 0 } released)
+        if (--_dispatching != 0)
+        {
+            return;
+        }
+
+        _held?.Clear();
+        if (_releasedInDispatch is { Count: > 0 } released)
         {
             foreach (ulong key in released)
             {
@@ -221,44 +232,159 @@ internal sealed class EventState
     {
         int s = (int)(uint)key;
 
-        // Another key here means the slot was used again and GetOrCreate has cleared the old list already.
+        // Another key here means the slot was used again and GetOrCreate has dropped the old entry already.
         if (s < _keys.Length && _keys[s] == key)
         {
-            _lists[s]?.Clear();
-            _lists[s] = null;
+            // A list that moved to another node by adoption is no longer this entry's to clear.
+            if (_items[s] is EventListenerList list && list.State == this && list.Key == key)
+            {
+                list.Clear();
+            }
+            else if (_items[s] is ListenerTally tally && tally.State == this && tally.Key == key)
+            {
+                tally.Release();
+            }
+
+            _items[s] = null;
             _keys[s] = 0;
         }
 
         _activation?.Remove(key);
     }
 
-    public ListenerList? Get(MutableNode node)
+    public EventListenerList? Get(MutableNode node)
     {
         int s = node.Slot;
-        return s >= 0 && s < _lists.Length && _keys[s] == node.Key ? _lists[s] : null;
+        if (s < 0 || s >= _items.Length || _keys[s] != node.Key)
+        {
+            return null;
+        }
+
+        object? item = _items[s];
+        return item is ListenerTally tally ? Owned(node, tally) : (EventListenerList?)item;
     }
 
-    public ListenerList GetOrCreate(MutableNode node)
+    // The list of a node's host object, when a host object owns it.
+    public EventListenerList? GetOwned(MutableNode node)
     {
         int s = node.Slot;
-        if (s >= _lists.Length)
+        return s >= 0 && s < _items.Length && _keys[s] == node.Key && _items[s] is ListenerTally tally ? Owned(node, tally) : null;
+    }
+
+    private EventListenerList? Owned(MutableNode node, ListenerTally tally)
+    {
+        if (node.IsStale || Hooks?.GetListenerOwner(node, create: false) is not { } owner || owner.Listeners is not { } list || list.Tally != tally)
         {
-            int cap = Math.Max(s + 1, _lists.Length * 2);
-            Array.Resize(ref _lists, cap);
+            return null;
+        }
+
+        Hold(owner);
+        return list;
+    }
+
+    private void Hold(IEventListenerOwner owner)
+    {
+        if (_dispatching > 0)
+        {
+            (_held ??= new HashSet<object>(ReferenceEqualityComparer.Instance)).Add(owner);
+        }
+    }
+
+    private int Reserve(ulong key)
+    {
+        int s = (int)(uint)key;
+        if (s >= _items.Length)
+        {
+            int cap = Math.Max(s + 1, _items.Length * 2);
+            Array.Resize(ref _items, cap);
             Array.Resize(ref _keys, cap);
         }
 
-        ulong key = node.Key;
         if (_keys[s] != key)
         {
             // A reused slot: whatever the previous node left behind goes first, so the counts stay right.
-            _lists[s]?.Clear();
-            _lists[s] = null;
-            _activation?.Remove(_keys[s]);
+            if (_keys[s] != 0)
+            {
+                Drop(_keys[s]);
+            }
+
             _keys[s] = key;
         }
 
-        return _lists[s] ??= new ListenerList(this);
+        return s;
+    }
+
+    // The list to add to. A node has one list, so that listeners run in the order they were added whoever added them: a host object
+    // that appears for a node whose list the document keeps takes that list over.
+    public EventListenerList GetOrCreate(MutableNode node)
+    {
+        // Asked first: the host's code may itself add a listener.
+        IEventListenerOwner? owner = Hooks?.GetListenerOwner(node, create: true);
+        ulong key = node.Key;
+        int s = Reserve(key);
+        object? item = _items[s];
+        if (owner is null)
+        {
+            if (item is EventListenerList kept)
+            {
+                return kept;
+            }
+
+            if (item is ListenerTally owned)
+            {
+                if (Owned(node, owned) is { } theirs)
+                {
+                    return theirs;
+                }
+
+                owned.Release();
+            }
+
+            var made = new EventListenerList(this, key);
+            _items[s] = made;
+            return made;
+        }
+
+        var tally = item as ListenerTally;
+        EventListenerList? list = owner.Listeners;
+        if (tally is null || list is null || list.Tally != tally)
+        {
+            tally?.Release();
+            list = item as EventListenerList ?? new EventListenerList(this, key);
+            _items[s] = list.HandOver();
+            owner.Listeners = list;
+            HasOwnedLists = true;
+        }
+
+        Hold(owner);
+        return list;
+    }
+
+    // Adoption: the node is now another document's, under another key, and keeps its listeners and activation behaviour.
+    public void MoveTo(ulong key, EventState to, ulong newKey)
+    {
+        int s = (int)(uint)key;
+        object? item = s < _keys.Length && _keys[s] == key ? _items[s] : null;
+        if (item is not null)
+        {
+            int n = to.Reserve(newKey);
+            if (item is ListenerTally tally)
+            {
+                tally.MoveTo(to, newKey);
+                to.HasOwnedLists = true;
+            }
+            else
+            {
+                ((EventListenerList)item).MoveTo(to, newKey);
+            }
+
+            to._items[n] = item;
+        }
+
+        if (_activation is not null && _activation.TryGetValue(key, out ActivationBehavior? behavior))
+        {
+            (to._activation ??= [])[newKey] = behavior;
+        }
     }
 
     public void SetActivation(MutableNode node, ActivationBehavior? behavior)

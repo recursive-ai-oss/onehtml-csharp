@@ -26,6 +26,7 @@ internal struct PathItem
     public bool InvocationInShadowTree;
     public bool RootOfClosedTree;
     public bool SlotInClosedTree;
+    public EventListenerList? Listeners;
 }
 
 /// <summary>

@@ -624,7 +624,7 @@ internal static class SelectorParser
                         return null;
                     }
 
-                    s = new Simple { Kind = SimpleKind.Id, Name = t.Value, Specificity = new Specificity(1, 0, 0) };
+                    s = new Simple { Kind = SimpleKind.Id, Name = t.Value, LowerName = AsciiLower(t.Value), Specificity = new Specificity(1, 0, 0) };
                     pos++;
                 }
                 else if (IsDelim(c, '.'))
@@ -634,7 +634,7 @@ internal static class SelectorParser
                         return null;
                     }
 
-                    s = new Simple { Kind = SimpleKind.Class, Name = v[pos + 1].Token.Value, Specificity = new Specificity(0, 1, 0) };
+                    s = new Simple { Kind = SimpleKind.Class, Name = v[pos + 1].Token.Value, LowerName = AsciiLower(v[pos + 1].Token.Value), Specificity = new Specificity(0, 1, 0) };
                     pos += 2;
                 }
                 else if (t.Kind == CssTokenKind.Colon)

@@ -54,6 +54,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change of the style sheets allocates less: what a change of a class or of the tree can reach is filed without an object for
+  every rule read.
 - Inserting many elements on a page with many `:has()` rules takes less time and far less memory: the way up from what was
   inserted is walked once for all the rules, not once for each anchor.
 - `ParseLimits.MaxAttributesPerTag` and `MutableDocumentOptions.MaxAttributesPerElement` default to 4,096 instead of 1,024.

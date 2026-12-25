@@ -148,9 +148,10 @@ internal sealed class InvalidationMap
     {
         var map = new Dictionary<(FeatureKind Kind, string Name, bool Pseudo), List<Invalidation>>();
         var steps = new List<ReachStep>();
+        var features = new List<Feature>();
         foreach (StyleRule rule in _db.Rules)
         {
-            foreach ((RuleSel rs, bool pseudo, FeatureKind kind, string name, Reach reach) in Features(rule, names, steps))
+            foreach ((RuleSel rs, bool pseudo, FeatureKind kind, string name, Reach reach) in Features(rule, names, steps, features))
             {
                 Entry(map, kind, name, pseudo, reach).Selectors.Add(rs);
             }
@@ -159,14 +160,18 @@ internal sealed class InvalidationMap
         return map;
     }
 
+    private readonly record struct Feature(RuleSel Selector, bool Pseudo, FeatureKind Kind, string Name, Reach Reach);
+
     // The features one half of the map lists the selectors of a rule under.
-    private IEnumerable<(RuleSel Selector, bool Pseudo, FeatureKind Kind, string Name, Reach Reach)> Features(StyleRule rule, bool names, List<ReachStep> steps)
+    // The list is the caller's, filled again for every rule: a map is made from tens of thousands of them.
+    private List<Feature> Features(StyleRule rule, bool names, List<ReachStep> steps, List<Feature> into)
     {
+        into.Clear();
         _db.RulesMapped++;
         SelectorList list = rule.Selectors!;
         if (!names && (list.Dependencies & TreeDeps) == 0)
         {
-            yield break;
+            return into;
         }
 
         for (int i = 0; i < list.Count; i++)
@@ -190,10 +195,12 @@ internal sealed class InvalidationMap
             {
                 if (names == kind is FeatureKind.Class or FeatureKind.Id or FeatureKind.Attribute)
                 {
-                    yield return (rs, pseudo, kind, name, reach);
+                    into.Add(new Feature(rs, pseudo, kind, name, reach));
                 }
             }
         }
+
+        return into;
     }
 
     /// <summary>The map of a database that holds the same rules as this one's: the same lists, which neither changes.</summary>
@@ -235,6 +242,7 @@ internal sealed class InvalidationMap
         var entries = new HashSet<Invalidation>();
         var emptied = new HashSet<(FeatureKind Kind, string Name, bool Pseudo)>();
         var steps = new List<ReachStep>();
+        var features = new List<Feature>();
 
         Invalidation Own((FeatureKind Kind, string Name, bool Pseudo) key, Reach reach)
         {
@@ -244,7 +252,12 @@ internal sealed class InvalidationMap
                 lists.Add(l);
             }
 
-            int at = l.FindIndex(e => e.Reach == reach);
+            int at = l.Count - 1;
+            while (at >= 0 && l[at].Reach != reach)
+            {
+                at--;
+            }
+
             if (at >= 0 && entries.Contains(l[at]))
             {
                 return l[at];
@@ -269,7 +282,7 @@ internal sealed class InvalidationMap
         var purged = new HashSet<Invalidation>();
         foreach (StyleRule rule in leaving)
         {
-            foreach ((_, bool pseudo, FeatureKind kind, string name, Reach reach) in Features(rule, names, steps))
+            foreach ((_, bool pseudo, FeatureKind kind, string name, Reach reach) in Features(rule, names, steps, features))
             {
                 Invalidation e = Own((kind, name, pseudo), reach);
                 if (purged.Add(e))
@@ -312,7 +325,7 @@ internal sealed class InvalidationMap
 
         foreach (StyleRule rule in coming)
         {
-            foreach ((RuleSel rs, bool pseudo, FeatureKind kind, string name, Reach reach) in Features(rule, names, steps))
+            foreach ((RuleSel rs, bool pseudo, FeatureKind kind, string name, Reach reach) in Features(rule, names, steps, features))
             {
                 Own((kind, name, pseudo), reach).Selectors.Add(rs);
             }
@@ -531,10 +544,10 @@ internal sealed class InvalidationMap
         switch (s.Kind)
         {
             case SimpleKind.Class:
-                _found.Add((FeatureKind.Class, s.Name.AsciiLower(), reach));
+                _found.Add((FeatureKind.Class, s.LowerName, reach));
                 break;
             case SimpleKind.Id:
-                _found.Add((FeatureKind.Id, s.Name.AsciiLower(), reach));
+                _found.Add((FeatureKind.Id, s.LowerName, reach));
                 break;
             case SimpleKind.Attribute:
                 _found.Add((FeatureKind.Attribute, s.LowerName, reach));

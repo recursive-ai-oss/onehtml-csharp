@@ -145,6 +145,56 @@ public class GatherWorkTests
     }
 
     [Fact]
+    public void Sheets_added_one_after_another_to_a_large_page_cost_their_own_rules()
+    {
+        var page = new Page($"<style id=s>{Rules()}</style>{Body}");
+        for (int i = 0; i < 24; i++)
+        {
+            page.Head.AppendChild(page.NewStyle($".r{i} {{ padding-left: {i}px }} .x {{ margin-top: {i}px }}"));
+            (int parsed, int indexed, _) = page.Step();
+
+            // The small sheets are filed again now and then, to let go of the documents they came with; the large one is not.
+            Assert.True(parsed <= 2 && indexed <= 2 * (i + 1), $"{i}: parsed {parsed}, indexed {indexed}");
+        }
+    }
+
+    [Fact]
+    public void Style_elements_that_share_texts_come_go_and_move()
+    {
+        string[] texts = [".r1 { color: red }", ".x { color: blue }", ".r1 { color: green }"];
+        var page = new Page($"<style id=s>{Rules()}</style>{Body}");
+        var random = new Random(7);
+        var added = new List<MutableNode>();
+        for (int i = 0; i < 60; i++)
+        {
+            if (added.Count < 3 || random.Next(3) != 0)
+            {
+                MutableNode style = page.NewStyle(texts[random.Next(texts.Length)]);
+                page.Head.InsertBefore(style, added.Count > 0 && random.Next(2) == 0 ? added[random.Next(added.Count)] : default);
+                added.Add(style);
+            }
+            else
+            {
+                int at = random.Next(added.Count);
+                if (random.Next(2) == 0)
+                {
+                    added[at].Remove();
+                    added.RemoveAt(at);
+                }
+                else
+                {
+                    added[at].SetTextContent(texts[random.Next(texts.Length)]);
+                }
+            }
+
+            // Equal texts are one sheet, parsed once.
+            Assert.InRange(page.Step().Parsed, 0, 1);
+            List<Stylesheet> sheets = [.. page.Styles.Sheets.Where(x => !x.Owner.IsNull && x.Sheet.Text.Length < 40).Select(x => x.Sheet)];
+            Assert.Equal(sheets.Select(x => x.Text).Distinct().Count(), sheets.Distinct().Count());
+        }
+    }
+
+    [Fact]
     public void The_text_of_a_style_element_that_changes_by_a_rule_costs_that_rule()
     {
         var page = new Page($"<style id=s>{Rules()}</style>{Body}");

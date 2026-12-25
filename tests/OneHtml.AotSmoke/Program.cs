@@ -357,6 +357,11 @@ using (mdoc.AddMutationHooks(new HookProbe(hookLog), "li"))
     bool observerOk = moLog.SequenceEqual(["childList:1:0::", "attributes:0:0:title:", "attributes:0:0:title:t", "childList:0:1::"]);
     bool hooksOk = hookLog.SequenceEqual(["insert", "post", "attr", "attr", "remove"]) && mdoc.TreeVersion > tv0 && mdoc.GetAttributeVersion("title") == 2;
     bool kindOk = new RecursiveAI.OneHtml.Mutation.DomException[] { Capture(() => mlist.AppendChild(mlist)) }[0].Name == "HierarchyRequestError";
+    RecursiveAI.OneHtml.Mutation.MutableNode copied = mdoc.CreateElement("li");
+    copied.SetAttribute("title", "c");
+    hookLog.Clear();
+    mdoc.CloneNode(copied);
+    hooksOk = hooksOk && hookLog.SequenceEqual(["copy"]) && !mdoc.IsCopying;
     Console.WriteLine($"observers={observerOk} hooks={hooksOk} kinds={kindOk}");
     mutationOk = mutationOk && observerOk && hooksOk && kindOk;
 }
@@ -1028,7 +1033,7 @@ internal sealed class HookProbe(List<string> log) : RecursiveAI.OneHtml.Mutation
 
     public override void ChildrenChangedSteps(RecursiveAI.OneHtml.Mutation.MutableNode parent) => log.Add("children");
 
-    public override void AttributeChangeSteps(RecursiveAI.OneHtml.Mutation.MutableNode element, string localName, RecursiveAI.OneHtml.AttributeNamespace ns, string? oldValue, string? value) => log.Add("attr");
+    public override void AttributeChangeSteps(RecursiveAI.OneHtml.Mutation.MutableNode element, string localName, RecursiveAI.OneHtml.AttributeNamespace ns, string? oldValue, string? value) => log.Add(element.Document!.IsCopying ? "copy" : "attr");
 
     public override void CustomElementStateChangeSteps(RecursiveAI.OneHtml.Mutation.MutableNode element, RecursiveAI.OneHtml.Mutation.CustomElementState state) => log.Add("state:" + state);
 }

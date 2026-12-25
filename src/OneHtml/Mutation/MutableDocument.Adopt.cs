@@ -809,16 +809,25 @@ public sealed partial class MutableDocument
             HookReg[]? regs = _hooks;
             if (regs is not null)
             {
-                foreach ((int old, int nw) in pairs)
+                bool copying = _copying;
+                _copying = true;
+                try
                 {
-                    FireAppendedAttributes(nw);
-                    foreach (HookReg r in regs)
+                    foreach ((int old, int nw) in pairs)
                     {
-                        if (HookMatches(r, nw, MutationSteps.Cloning))
+                        FireAppendedAttributes(nw);
+                        foreach (HookReg r in regs)
                         {
-                            r.Hooks.CloningSteps(Make(nw), src.Make(old), deep);
+                            if (HookMatches(r, nw, MutationSteps.Cloning))
+                            {
+                                r.Hooks.CloningSteps(Make(nw), src.Make(old), deep);
+                            }
                         }
                     }
+                }
+                finally
+                {
+                    _copying = copying;
                 }
             }
 

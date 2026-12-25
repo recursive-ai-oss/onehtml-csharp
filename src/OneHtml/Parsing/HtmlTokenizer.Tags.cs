@@ -426,7 +426,7 @@ public sealed partial class HtmlTokenizer
     private bool _currentIsDuplicate;
 
     // Adds the attribute whose name was just read. Duplicates (HTML 13.2.5.33) go to their own list.
-    private void AddAttribute(TextRef name, int start, int end, int valueAt)
+    private void AddAttribute(in TextRef name, int start, int end, int valueAt)
     {
         ReadOnlySpan<char> nameSpan = Resolve(name);
         int hash = HashName(nameSpan);
@@ -440,7 +440,7 @@ public sealed partial class HtmlTokenizer
             }
 
             _currentIsDuplicate = true;
-            _dupes[_dupCount++] = NewEntry(name, start, end, valueAt, hash);
+            NewEntry(ref _dupes[_dupCount++], name, start, end, valueAt, hash);
             return;
         }
 
@@ -450,7 +450,7 @@ public sealed partial class HtmlTokenizer
         }
 
         _currentIsDuplicate = false;
-        _attrs[_attrCount] = NewEntry(name, start, end, valueAt, hash);
+        NewEntry(ref _attrs[_attrCount], name, start, end, valueAt, hash);
         if (_indexActive || _attrCount + 1 >= IndexThreshold)
         {
             IndexAttribute(_attrCount, hash);
@@ -459,17 +459,22 @@ public sealed partial class HtmlTokenizer
         _attrCount++;
     }
 
-    private static AttrEntry NewEntry(TextRef name, int start, int end, int valueAt, int hash) => new()
+    // Writes the entry where it is kept: it is large enough that building it elsewhere and copying it shows in a profile.
+    private static void NewEntry(ref AttrEntry entry, in TextRef name, int start, int end, int valueAt, int hash)
     {
-        Name = name,
-        NameStart = start,
-        NameEnd = end,
-        Quote = AttributeQuote.NoValue,
-        ValueStart = valueAt,
-        ValueEnd = valueAt,
-        Value = new TextRef { Start = valueAt, Length = 0, SourceStart = valueAt, SourceEnd = valueAt },
-        Hash = hash,
-    };
+        entry.Name = name;
+        entry.NameStart = start;
+        entry.NameEnd = end;
+        entry.Quote = AttributeQuote.NoValue;
+        entry.ValueStart = valueAt;
+        entry.ValueEnd = valueAt;
+        entry.Value.Start = valueAt;
+        entry.Value.Length = 0;
+        entry.Value.InBuffer = false;
+        entry.Value.SourceStart = valueAt;
+        entry.Value.SourceEnd = valueAt;
+        entry.Hash = hash;
+    }
 
     // Tags with many attributes use a small hash index so that finding a duplicate stays cheap.
     private const int IndexThreshold = 16;

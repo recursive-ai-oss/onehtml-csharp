@@ -980,12 +980,15 @@ public sealed partial class MutableDocument
     public MutableNode Import(Node source, bool deep = true)
     {
         bool own = CeBegin(false);
+        bool copying = _copying;
         try
         {
+            _copying = true;
             return ImportCore(source, deep, allRoots: false, DocSel);
         }
         finally
         {
+            _copying = copying;
             CeEnd(own);
         }
     }
@@ -1380,6 +1383,26 @@ public sealed partial class MutableDocument
     private ParseOptions? _fragmentOptions;
     private ParseOptions? _fragmentOptionsDeclarative;
 
+    // For a context element, the element's own attribute decides, however it was made and whatever it was parsed with (HTML 13.2.6, "HTML
+    // integration point"). The flag the parser keeps is for the elements on its stack.
+    private bool IsAnnotationIntegrationPoint(int c)
+    {
+        if (_ns[c] != (byte)ElementNamespace.MathMl || _name[c] != N.AnnotationXml)
+        {
+            return false;
+        }
+
+        int atom = _names.Find("encoding");
+        int row = atom < 0 ? -1 : FindAttr(c, AttributeNamespace.None, atom);
+        if (row < 0)
+        {
+            return false;
+        }
+
+        AttrRec a = AttrRecAt(row);
+        return TreeBuilder.IsHtmlEncoding(_pool.AsSpan(a.Off, a.Len));
+    }
+
     private MutableNode ParseFragmentCore(string html, int c, bool declarativeShadowRoots, RegSel registry)
     {
         bool tplCtx = (_ceData is not null || _ceRegistry is not null) && (CeIsHtml(c, "template") || CeInTemplateContent(c));
@@ -1394,7 +1417,7 @@ public sealed partial class MutableDocument
             }
         }
 
-        var fc = new FragmentContext((ElementNamespace)_ns[c], _names.NameOf(_name[c]), inForm, (_flags[c] & FIntegration) != 0, _mode);
+        var fc = new FragmentContext((ElementNamespace)_ns[c], _names.NameOf(_name[c]), inForm, IsAnnotationIntegrationPoint(c), _mode);
         // The options are the same for every call unless the shadow-host probe was replaced, so they are made once per setting.
         ref ParseOptions? cached = ref declarativeShadowRoots ? ref _fragmentOptionsDeclarative : ref _fragmentOptions;
         if (cached is null || !ReferenceEquals(cached.CustomElementDisablesShadow, CustomElementDisablesShadow))
@@ -1402,7 +1425,17 @@ public sealed partial class MutableDocument
             cached = new ParseOptions { Limits = _opt.FragmentLimits, ScriptingEnabled = _scripting, DeclarativeShadowRoots = declarativeShadowRoots, CustomElementDisablesShadow = CustomElementDisablesShadow };
         }
 
-        return TakeFragment(html, fc, cached, registry, tplCtx);
+        // Parsed markup is not a copy, also when a step of a copy sets it.
+        bool copying = _copying;
+        _copying = false;
+        try
+        {
+            return TakeFragment(html, fc, cached, registry, tplCtx);
+        }
+        finally
+        {
+            _copying = copying;
+        }
     }
 
     // A node named as a child or reference child. One from another document is simply not a child of anything here, so it is a

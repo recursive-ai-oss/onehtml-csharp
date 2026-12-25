@@ -1778,6 +1778,7 @@ public sealed partial class DocumentStyles
 
         StyleEngine engine = _engine;
         RuleDatabase? newDb = null;
+        bool registered = false;
         bool roots = _doc.Shadow.HasRoots || newDocument.Shadow.HasRoots;
 
         // The rules of a document with shadow roots name their trees by node index. While the sheets and the trees stay the same, the database is
@@ -1806,7 +1807,10 @@ public sealed partial class DocumentStyles
             gathered = gatherer.Changes;
             engine = new StyleEngine(newDocument, newContext, newDb, options, _engine);
             FullRecomputeReason reason = FullReason(_engine.Db, newDb);
-            if (reason != FullRecomputeReason.None)
+            // Added registrations alone change which values elements have and how those are typed, and nothing else that is kept from the view
+            // before: every element is computed and compared, so that a renderer learns where only custom properties changed.
+            registered = reason == FullRecomputeReason.RegisteredPropertiesChanged && KeepsRegistrations(_engine.Db.PropertyRules, newDb.PropertyRules);
+            if (reason != FullRecomputeReason.None && !registered)
             {
                 return new RestyleResult(new DocumentStyles(newDocument, newContext, options, engine, null), [], true) { Reason = reason };
             }
@@ -2032,7 +2036,19 @@ public sealed partial class DocumentStyles
         // After a gather, too, an element that is not listed only inherits something new: no changed rule reaches it, or what it reaches says what
         // its style holds already. Trees of shadow roots and container queries read more than the rules, and are matched again.
         bool reinherit = !engine.Db.HasContainerRules && !_engine.Db.HasContainerRules && !engine.Db.HasScopedKeyframes;
-        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit, classify: true);
+        // A kept style would answer for the registry it was built under, so with a new one every style is replaced.
+        HashSet<int>? replace = null;
+        if (registered)
+        {
+            foreach (Node e in AllElements(newDocument))
+            {
+                affected.Add(e.Index);
+            }
+
+            replace = [.. affected];
+        }
+
+        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, replace, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit, classify: true);
         if (pseudoAffected is not null)
         {
             view.NameControls(pseudoAffected, ref customOnly);
@@ -2186,12 +2202,15 @@ public sealed partial class DocumentStyles
             }
         }
 
-        return SameRegistrations(old.PropertyRules, now.PropertyRules) ? FullRecomputeReason.None : FullRecomputeReason.RegisteredPropertiesChanged;
+        return old.PropertyRules.Count == now.PropertyRules.Count && KeepsRegistrations(old.PropertyRules, now.PropertyRules)
+            ? FullRecomputeReason.None
+            : FullRecomputeReason.RegisteredPropertiesChanged;
     }
 
-    private static bool SameRegistrations(Dictionary<string, RegisteredProperty> a, Dictionary<string, RegisteredProperty> b)
+    // Every registration of a is in b, unchanged.
+    private static bool KeepsRegistrations(Dictionary<string, RegisteredProperty> a, Dictionary<string, RegisteredProperty> b)
     {
-        if (a.Count != b.Count)
+        if (a.Count > b.Count)
         {
             return false;
         }

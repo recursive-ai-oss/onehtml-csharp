@@ -24,17 +24,17 @@ public sealed partial class MutableDocument
         }
 
         if (ch.IsApproximate || ch.Moved.Count != 0 || ch.Inserted.Count + ch.Removed.Count != 1 || ch.Attributes.Count != 0 || ch.Classes.Count != 0 || ch.InlineStyles.Count != 0
-            || ch.Text.Count != 0 || ch.SlotsChanged.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.CustomElementsChanged.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
+            || ch.Text.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
             || ch.StyleAttributeIgnoredChanged.Count != 0
-            || _rootCount != 0 || !LiveSerializable() || (_manualLists is not null && _manualLists.Count != 0))
+            || (_manualLists is not null && _manualLists.Count != 0))
         {
             return null;
         }
 
         Document before = previous.Document;
         Arena old = before.Arena;
-        if (old.Uris is not null || old.NodeUri is not null || old.AttrUri is not null || old.NodePrefix is not null || old.AttrPrefix is not null || old.RefTargets is not null
-            || old.AdoptedSpecs is not null || _uriOf is not null || _aExt is not null || _isFragmentRoot())
+        if (old.Uris is not null || old.NodeUri is not null || old.AttrUri is not null || old.NodePrefix is not null || old.AttrPrefix is not null
+            || _uriOf is not null || _isFragmentRoot())
         {
             return null;
         }
@@ -415,12 +415,14 @@ public sealed partial class MutableDocument
 
         a2.Side = _pool;
         a2.SideLen = _poolLen;
+        CopyRootTables(a2, idx, newKeys);
         int de = before.DocumentElementIndex, dt = before.DoctypeIndex;
         var doc = new Document(a2, NamesForSnapshot(), s_emptySource, _mode, before.IsFragment, de < 0 ? -1 : OldToNew(de), dt < 0 ? -1 : OldToNew(dt), before.DoctypePublicId, before.DoctypeSystemId, [])
         {
             ScriptingEnabled = _scripting,
             IsXmlContent = _xml,
             IsXmlTree = _xml,
+            CustomFacts = LiveSerializable() ? null : CustomFactsOf(newKeys, newCount),
         };
         _latest = new WorkingSnapshot(this, _version, doc, idx, newKeys, _poolEpoch);
         SnapshotsSpliced++;

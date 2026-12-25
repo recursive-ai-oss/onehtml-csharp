@@ -131,6 +131,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   ticked checkbox, the first selector query after each change of the tree built the form tables of the document again, and so did
   `LiveDocumentStyles.Create` on any page.
 - Reading a style sheet makes less garbage: about a third less for each selector, and none for the texts a shorthand fills its other longhands with.
+- A commit that only adds or removes attributes, or changes custom element state, also makes its snapshot from the one before it,
+  keeping the node numbering: no walk of the document, no new node columns and no restyle remapping. Before, it built the whole
+  document again.
+- Pages with shadow trees or custom elements make their snapshots the cheap ways too, for changed values and for one inserted or
+  removed subtree. Before, every commit on such a page built the whole document.
 
 ### Fixed
 
@@ -193,6 +198,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   that ticking a box applies `::slotted(input:checked)`. It compares only the elements those rules can reach from the changed one.
 - A change of the form state now reaches rules that read `:playing`, `:paused`, `:muted` and the other media states in
   `DocumentStyles.WithContext`.
+- A node released from a `MutableDocument` stayed in the manual assignment list of its slot (`slot.assign()`), so a new node that took
+  its place was assigned to that slot.
+- A snapshot of a `MutableDocument` could keep the old contents of a `template`: a change inside template contents, which no change
+  set lists, was lost when the snapshot was made from the one before it.
 
 ## [1.14.1] - 2026-12-24
 

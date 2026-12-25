@@ -288,6 +288,72 @@ public class MutableShadowTests
         Assert.Equal(DomExceptionKind.HierarchyRequest, Assert.Throws<DomException>(() => h.Assign(p1)).Kind);
     }
 
+    // A released node's number is used again: no assignment that named the old node may pass to the new one.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_released_node_leaves_no_manual_assignment_behind(bool shadow)
+    {
+        MutableDocument d = MutableDocument.Parse("<!doctype html><body><div id=h><p id=p></p></div>");
+        MutableNode h = Q(d, "h");
+        MutableNode root = shadow ? h.AttachShadow(new ShadowRootInit(ShadowRootMode.Open) { SlotAssignment = SlotAssignmentMode.Manual }) : h;
+        MutableNode s1 = El(d, "slot", ("id", "s1"));
+        root.AppendChild(s1);
+        MutableNode p = Q(d, "p");
+        s1.Assign(p);
+        int number = p.Slot;
+        p.Remove();
+        d.Commit();
+        d.Release(p);
+
+        MutableNode taken = default;
+        for (int i = 0; i < 8 && taken.IsNull; i++)
+        {
+            MutableNode e = El(d, "i");
+            h.AppendChild(e);
+            d.Commit();
+            taken = e.Slot == number ? e : default;
+        }
+
+        Assert.False(taken.IsNull);
+        root.AppendChild(El(d, "slot", ("id", "s2")));
+        d.Commit();
+        Assert.Empty(s1.GetAssignedNodes());
+        Assert.True(taken.AssignedSlot.IsNull);
+    }
+
+    // The other end: a released slot leaves its nodes free of it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_released_slot_leaves_no_manual_assignment_behind(bool shadow)
+    {
+        MutableDocument d = MutableDocument.Parse("<!doctype html><body><div id=h><p id=p></p></div>");
+        MutableNode h = Q(d, "h");
+        MutableNode root = shadow ? h.AttachShadow(new ShadowRootInit(ShadowRootMode.Open) { SlotAssignment = SlotAssignmentMode.Manual }) : h;
+        MutableNode s1 = El(d, "slot", ("id", "s1"));
+        root.AppendChild(s1);
+        MutableNode p = Q(d, "p");
+        s1.Assign(p);
+        int number = s1.Slot;
+        s1.Remove();
+        d.Commit();
+        d.Release(s1);
+
+        MutableNode taken = default;
+        for (int i = 0; i < 8 && taken.IsNull; i++)
+        {
+            MutableNode e = El(d, "slot");
+            root.AppendChild(e);
+            d.Commit();
+            taken = e.Slot == number ? e : default;
+        }
+
+        Assert.False(taken.IsNull);
+        Assert.Empty(taken.GetAssignedNodes());
+        Assert.True(p.AssignedSlot.IsNull);
+    }
+
     [Fact]
     public void Flattened_assigned_nodes_follow_nested_slots_live()
     {

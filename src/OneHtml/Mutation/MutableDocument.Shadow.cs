@@ -525,12 +525,50 @@ public sealed partial class MutableDocument
         }
     }
 
+    // A slot outside any shadow tree takes manual assignments too, and the last shadow root can be released before the nodes it assigned.
+    private bool HasShadowSlotState => _rootCount > 0 || _manualOf is { Count: > 0 } || _manualLists is { Count: > 0 } || _assignedOf is { Count: > 0 } || _assignedLists is { Count: > 0 };
+
+    // Assignments are kept from both ends, so releasing either end clears the other: the slot number is used again, and a list still naming it
+    // would hand the new node to a slot it was never assigned to.
     private void ForgetShadowSlot(int s)
     {
-        _assignedOf?.Remove(s);
-        _assignedLists?.Remove(s);
-        _manualOf?.Remove(s);
-        _manualLists?.Remove(s);
+        if (_assignedOf is not null && _assignedOf.Remove(s, out int assigned) && _assignedLists!.TryGetValue(assigned, out List<int>? slotted))
+        {
+            slotted.Remove(s);
+        }
+
+        if (_assignedLists is not null && _assignedLists.Remove(s, out List<int>? children))
+        {
+            foreach (int n in children)
+            {
+                if (_assignedOf!.TryGetValue(n, out int of) && of == s)
+                {
+                    _assignedOf.Remove(n);
+                }
+            }
+        }
+
+        if (_manualOf is not null && _manualOf.Remove(s, out int holder) && _manualLists!.TryGetValue(holder, out List<int>? held))
+        {
+            held.Remove(s);
+        }
+
+        if (_manualLists is not null && _manualLists.Remove(s, out List<int>? named))
+        {
+            foreach (int n in named)
+            {
+                // A negative entry stands for a node now in another document, which remembers this list.
+                if (n < 0)
+                {
+                    TokenOfEntry(n)?.Holders.Remove((this, s));
+                }
+                else if (_manualOf!.TryGetValue(n, out int of) && of == s)
+                {
+                    _manualOf.Remove(n);
+                }
+            }
+        }
+
         _slotMaps?.Remove(s);
         _txnFlat.Remove(s);
         _txnSlots.Remove(s);

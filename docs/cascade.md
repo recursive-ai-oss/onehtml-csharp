@@ -690,7 +690,12 @@ ancestors as before. It is recomputed only when a selector that reads positions 
 and the new document; `:has()` and the state pseudo-classes are followed as described below. Which elements are looked at
 depends on what the sheets read: the neighbours, the earlier or later siblings, those of one type, and, when such a selector
 reaches below, as `li:last-child a` does, their descendants. Under a host that is looked at, its shadow tree is looked at
-too, since `:host(:first-child) p` reads where the host stands.
+too, since `:host(:first-child) p` reads where the host stands. Where the element before a `+` or `~` itself reads its place
+(`a + b + c`, `:first-child + p`), all later siblings are looked at, and after `:first-of-type` and the like the earlier ones
+too.
+
+A `:has()` argument that starts with `+` or `~` and reads positions (`:has(+ :only-of-type)`) is looked at again after any
+change among the siblings, also one before its anchor.
 
 A change of the `body` element's `link` attribute recomputes every `a` and `area` element, whose colour hint reads it.
 

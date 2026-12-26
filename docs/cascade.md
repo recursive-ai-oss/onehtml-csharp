@@ -1023,7 +1023,10 @@ work, not time.
 **What is counted.** For each element and pseudo-element that is computed:
 
 - 1 for each rule tried: a selector of the rule index whose key the element has, and each item of a selector list inside a
-  pseudo-class;
+  pseudo-class. Where 128 or more selectors with one key require a class or id of an ancestor (`.card span`), those whose name no
+  ancestor has are not tried, unless the ancestors are more than 256 or carry more attributes, class text or class names than
+  reading them is worth. Finding the others counts 1 for each ancestor read and each name looked up, at most as many as are not
+  tried;
 - 1 for each further element a selector looks at (ancestors, siblings, the elements `:has()` and `:nth-child(of)` visit), each
   text or comment passed over between siblings, and each ancestor `:lang()` and `:dir()` walk;
 - 1 for each 64 characters of text `:dir()` reads;

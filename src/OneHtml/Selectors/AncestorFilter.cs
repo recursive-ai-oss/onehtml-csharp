@@ -178,7 +178,7 @@ internal sealed class AncestorFilter
     }
 
     // The element that stands above a node for matching: its parent element, or the host of the shadow root that is its parent.
-    private static int ParentOf(Arena a, int node)
+    internal static int ParentOf(Arena a, int node)
     {
         int p = a.Parent[node];
         if (p < 0)

@@ -291,11 +291,38 @@ internal static class SelectorMatcher
         c.Meter = meter;
         foreach (List<Css.RuleSel> bucket in buckets)
         {
-            Filter(ref c, element.Index, bucket, matched, skipDynamic);
+            List<Css.RuleSel> narrowed = Narrowed(ref c, element.Index, bucket);
+            Filter(ref c, element.Index, narrowed, matched, skipDynamic);
+            Release(narrowed, bucket);
         }
 
         AddSteps(ref c);
 
+    }
+
+    // Of a large bucket of a rule index, only what the names on the element's ancestors allow. Only for the index's own buckets:
+    // what is made of one is kept with the list, and the flat lists callers gather candidates into are filled again and again.
+    private static List<Css.RuleSel> Narrowed(ref MatchCtx c, int el, List<Css.RuleSel> bucket)
+    {
+        if (bucket.Count < AncestorSplit.Worthwhile)
+        {
+            return bucket;
+        }
+
+        List<Css.RuleSel> narrowed = AncestorSplit.Narrow(c.Doc, el, bucket, c.Quirks, c.Meter is not null, out int work);
+
+        // Looking the names up counts as work, never more than the tries it saves.
+        c.Steps += work;
+        return narrowed;
+    }
+
+    // A list made for one element is emptied after it: it would keep the rules of a document that is gone otherwise.
+    private static void Release(List<Css.RuleSel> narrowed, List<Css.RuleSel> bucket)
+    {
+        if (!ReferenceEquals(narrowed, bucket))
+        {
+            narrowed.Clear();
+        }
     }
 
     private static void AddSteps(ref MatchCtx c)
@@ -345,6 +372,7 @@ internal static class SelectorMatcher
         // A live tree changes under the names, so it is matched in full.
         bool live = c.Doc.IsLive;
         ReadOnlySpan<ulong> above = default;
+
         for (int i = 0; i < candidates.Count; i++)
         {
             if ((i & 63) == 0)
@@ -545,7 +573,9 @@ internal static class SelectorMatcher
         AncestorFilter? ancestors = null;
         foreach (List<Css.RuleSel> bucket in buckets)
         {
-            FilterPseudo(ref c, element.Index, bucket, matched, ref ancestors);
+            List<Css.RuleSel> narrowed = Narrowed(ref c, element.Index, bucket);
+            FilterPseudo(ref c, element.Index, narrowed, matched, ref ancestors);
+            Release(narrowed, bucket);
         }
 
         AddSteps(ref c);

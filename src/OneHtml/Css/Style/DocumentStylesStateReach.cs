@@ -26,7 +26,7 @@ public sealed partial class DocumentStyles
             || ChainChanged(old, old.ActiveControl, now, now?.ActiveControl ?? default, oldToNew)
             || ChainChanged(old, old.Focus, now, now?.Focus ?? default, oldToNew)
             || ChainChanged(old, old.Target, now, now?.Target ?? default, oldToNew)
-            || (!old.Focus.IsNull && (now is null || old.FocusVisible != now.FocusVisible || HostsChanged(old.Focus, now.Focus, oldToNew)));
+            || (!old.Focus.IsNull && (now is null || old.FocusVisible != now.FocusVisible));
     }
 
     // :fullscreen reaches the shadow hosts above the element, and a commit can move an element to under other hosts (a move keeps the flag) or
@@ -61,6 +61,11 @@ public sealed partial class DocumentStyles
 
     private static bool ChainChanged(InteractionState oldState, Node from, InteractionState? newState, Node to, int[]? oldToNew)
     {
+        if (TreeChainChanged(from, to, oldToNew))
+        {
+            return true;
+        }
+
         int i = from.IsNull ? -1 : from.Index;
         int j = to.IsNull ? -1 : to.Index;
         for (int guard = 0; (i >= 0 || j >= 0) && guard < 1 << 20; guard++)
@@ -86,8 +91,11 @@ public sealed partial class DocumentStyles
         }
     }
 
-    // The hosts of the shadow trees an element is in, which need not be its ancestors in the flat tree.
-    private static bool HostsChanged(Node from, Node to, int[]? oldToNew)
+    // With shadow trees the flat tree is not the whole story: :has() and the combinators read the tree itself, and a shadow host matches
+    // :focus wherever it is. A slot's fallback element made a light child that fills the slot keeps its flat parent, a light child in no slot
+    // has none, and a host above the focused element need not be above it in the flat tree. So parents, and hosts above shadow roots, are
+    // compared too. Without shadow trees both chains are the same.
+    private static bool TreeChainChanged(Node from, Node to, int[]? oldToNew)
     {
         if (from.IsNull || to.IsNull || (!from.Document!.Shadow.HasRoots && !to.Document!.Shadow.HasRoots))
         {
@@ -96,35 +104,23 @@ public sealed partial class DocumentStyles
 
         int i = from.Index;
         int j = to.Index;
-        for (int guard = 0; guard < 1 << 20; guard++)
+        for (int guard = 0; (i >= 0 || j >= 0) && guard < 1 << 20; guard++)
         {
-            i = HostAbove(from.Document!.Arena, i);
-            j = HostAbove(to.Document!.Arena, j);
-            if (i < 0 || j < 0)
-            {
-                return i >= 0 || j >= 0;
-            }
-
-            if ((oldToNew is null ? i : oldToNew[i]) != j)
+            if (i < 0 || j < 0 || (oldToNew is null ? i : oldToNew[i]) != j)
             {
                 return true;
             }
+
+            i = Above(from.Document!.Arena, i);
+            j = Above(to.Document!.Arena, j);
         }
 
         return false;
 
-        static int HostAbove(Arena a, int index)
+        static int Above(Arena a, int index)
         {
-            for (int i = index; i >= 0; i = a.Parent[i])
-            {
-                int p = a.Parent[i];
-                if (p >= 0 && a.Kind[p] == (byte)NodeKind.ShadowRoot)
-                {
-                    return a.Aux[p];
-                }
-            }
-
-            return -1;
+            int p = a.Parent[index];
+            return p >= 0 && a.Kind[p] == (byte)NodeKind.ShadowRoot ? a.Aux[p] : p;
         }
     }
 

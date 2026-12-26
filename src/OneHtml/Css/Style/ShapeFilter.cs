@@ -16,6 +16,10 @@ internal sealed class ElementNames
 {
     private const SelectorDependencies Positions = SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator | SelectorDependencies.Empty;
 
+    // What the interaction state answers. It reads the focused, hovered and active elements and what is above them.
+    private const SelectorDependencies Interaction =
+        SelectorDependencies.Hover | SelectorDependencies.Active | SelectorDependencies.Focus | SelectorDependencies.FocusWithin;
+
     // Without regard to case, which covers quirks mode and type and attribute names in HTML.
     private readonly HashSet<string> _types = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _ids = new(StringComparer.OrdinalIgnoreCase);
@@ -88,8 +92,12 @@ internal sealed class ElementNames
     /// <summary>
     /// Whether inserting, moving or removing the named elements can change what a <c>:has()</c> of the selector answers. A match of an argument
     /// made of descendant and child steps that comes or goes holds one of those elements. An argument that reads positions, or holds another
-    /// <c>:has()</c>, can change with no such element in it.
+    /// <c>:has()</c>, can change with no such element in it, and with no element at all where it reads text, state or slots.
     /// </summary>
+    /// <remarks>
+    /// Interaction state is left out of what can turn an argument: the caller compares every element with the rules that read it whenever a
+    /// focused, hovered or active element, or one above it, changed its place.
+    /// </remarks>
     public bool CanTurnHas(ComplexSelector selector)
     {
         foreach (Compound compound in selector.Compounds)
@@ -119,19 +127,9 @@ internal sealed class ElementNames
                         continue;
                     }
 
-                    // A pseudo-class may read state that follows from elsewhere in the tree (a radio group, a disabled fieldset, a slot).
-                    if (item.Deps != SelectorDependencies.None || item.Leading is Combinator.NextSibling or Combinator.SubsequentSibling
-                        || Array.Exists(item.Compounds, c => Array.Exists(c.Parts, x => x.Kind == SimpleKind.PseudoClass && x.Pseudo == PseudoKind.HasSlotted)))
+                    if (CanTurnArgument(item))
                     {
                         return true;
-                    }
-
-                    foreach (Compound inner in item.Compounds)
-                    {
-                        if (CouldMatch(inner))
-                        {
-                            return true;
-                        }
                     }
                 }
             }
@@ -139,6 +137,49 @@ internal sealed class ElementNames
 
         return false;
     }
+
+    // Whether the change can turn what one argument of a :has() answers below or beside an anchor.
+    private bool CanTurnArgument(ComplexSelector item)
+    {
+        // While the state stays where it was, it answers the same for every element that was there, and no new element is in it.
+        SelectorDependencies reads = item.Deps & ~Interaction;
+
+        // Text that comes or goes leaves every element where it stands.
+        bool elements = _types.Count > 0;
+        if (!elements)
+        {
+            reads &= ~(SelectorDependencies.Structural | SelectorDependencies.SiblingCombinator);
+        }
+
+        // A pseudo-class may read state that follows from elsewhere in the tree (a radio group, a disabled fieldset, a slot).
+        if (reads != SelectorDependencies.None || (elements && item.Leading is Combinator.NextSibling or Combinator.SubsequentSibling)
+            || Array.Exists(item.Compounds, c => Array.Exists(c.Parts, x => x.Kind == SimpleKind.PseudoClass && x.Pseudo == PseudoKind.HasSlotted)))
+        {
+            return true;
+        }
+
+        // A subject that has to be in a state that stayed is one of the elements the state is on, and all that the steps above it match
+        // are above that one. None of them came, went or moved, or the state would have moved.
+        if (!elements || RequiresState(item.Compounds[^1]))
+        {
+            return false;
+        }
+
+        foreach (Compound inner in item.Compounds)
+        {
+            if (CouldMatch(inner))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether the compound itself asks for the interaction state, not inside :not() or a list of alternatives.
+    private static bool RequiresState(Compound compound) =>
+        compound.Slotted is null && compound.Part is null && Array.Exists(compound.Parts, x => x.Kind == SimpleKind.PseudoClass
+            && x.Pseudo is PseudoKind.Hover or PseudoKind.Active or PseudoKind.Focus or PseudoKind.FocusVisible or PseudoKind.FocusWithin);
 
     /// <summary>
     /// Whether a part of the selector that reads positions can answer otherwise for one of the named elements, where these are the elements

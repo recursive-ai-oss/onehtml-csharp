@@ -850,8 +850,10 @@ a shadow root that comes or goes. These cost more, and give the same result:
   the recorded state compounds belong to rules that are gone.
 - Nothing is taken over when the quirks mode, the parse limits, the limits or validator of the options, or any answer of a
   media query differs; or when most rule ids or layer numbers belong to what is gone (they are then numbered afresh).
-- Flattened sheets that kept the owner elements of more than three earlier documents alive are flattened again, the
-  smallest first; their rules keep their places in the indexes.
+- A flattened sheet keeps the document of its owner element alive. When the sheets of a view keep more than 32 earlier
+  documents alive, or earlier documents of more than 262,144 nodes together, the sheets of all but the three with the
+  most rules are flattened again, so that the others can be collected; their rules keep their places in the indexes.
+  Three earlier documents may stay however large they are.
 
 When no rule came or went, the indexes and the invalidation sets are those of the earlier gather.
 

@@ -195,6 +195,19 @@ public class GatherWorkTests
     }
 
     [Fact]
+    public void Sheets_added_one_at_a_time_do_not_flatten_the_others_again()
+    {
+        var page = new Page($"<style id=s>{Rules()}</style>{Body}");
+        for (int i = 0; i < 24; i++)
+        {
+            page.Head.AppendChild(page.NewStyle($".added{i} > b {{ color: red }}"));
+            var before = new HashSet<object>(page.Styles.Database.Rules, ReferenceEqualityComparer.Instance);
+            page.Step();
+            Assert.Equal(1, page.Styles.Database.Rules.Count(r => !before.Contains(r)));
+        }
+    }
+
+    [Fact]
     public void The_text_of_a_style_element_that_changes_by_a_rule_costs_that_rule()
     {
         var page = new Page($"<style id=s>{Rules()}</style>{Body}");

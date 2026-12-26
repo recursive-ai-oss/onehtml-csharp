@@ -4,6 +4,50 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `MutableDocument.IsCopying` tells mutation hooks that the attribute change or cloning steps they get are for a copy (`cloneNode`,
+  `importNode`, `selectedcontent`), not for a new write.
+
+### Changed
+
+- A restyle after a style sheet is added no longer hashes the text of unchanged `style` elements or walks every rule of the page.
+- A style sheet that only adds `@property` rules restyles in place: the restyle lists what changed instead of recomputing the whole page.
+- Parsing HTML takes about 4% fewer instructions.
+- `innerHTML`, `outerHTML` and `insertAdjacentHTML` cost fewer instructions and about 45% less garbage a write: the parsed nodes go straight
+  into the document. With mutation hooks registered a write costs about a third less.
+- A node no registration of `MutationHooks` names is no longer checked against each of them.
+- A snapshot of a `MutableDocument` costs less memory: columns that stay the same are shared with the snapshot before, and changed or added
+  attributes are written after its attribute rows.
+- Reading an attribute of a `MutableNode` again, or a value another element has too, returns the same string (values up to 512 characters).
+- Restyling after an edit makes less garbage: the sets of elements it works with are kept for the next restyle.
+- First cascades with many custom properties or many declarations do a little less work.
+- First cascades match selectors with less work: up to a quarter fewer instructions on the pages measured.
+- On a large live document, `querySelector`, `querySelectorAll` and the `getElementsBy…` lookups by id, class, attribute or tag cost by
+  the elements that have it, not by the size of the document.
+- A first cascade costs less on pages that repeat themselves: an element whose parent style and matching rules are those of an earlier
+  element takes its style without working out which declarations win.
+- Parsing a large style sheet makes less garbage: its tokens are gathered in pieces that the next sheet of any length uses again,
+  and the table of its nodes is made once, at about its size. Gathering its rules makes less too: a name written many times is
+  one string, and each rule keeps its declarations in a list of their number.
+- Reading the `TextContent` of an element of a `MutableDocument` allocates the string and nothing beside it.
+- Reading the initial duration or delay of transitions and animations no longer parses it as CSS: it allocated about 2 KB a read, which
+  renderers pay for every element.
+- `SourceText.Decode` of valid UTF-8 without carriage returns makes no working buffer: it allocates the text and its offset map only,
+  which about halves what decoding a large script or style sheet costs in memory.
+- Since 1.15.0 a program that writes several check reports in a row can peak higher in memory on pages with tens of thousands of findings,
+  although the reports allocate less: the collector runs less often. What stays in memory is no more than before.
+
+### Fixed
+
+- The first query with `:first-child`, `:last-child`, `:nth-child()` or an `-of-type` selector after a change cost by every node the
+  document had ever made; it costs by the siblings it asks about.
+- An element the incremental parser is still filling can be adopted into another document; parsing goes on into it. It threw a
+  `DomException` (`StaleNode`).
+- The incremental parser no longer makes a node its own ancestor when a script moved the place it inserts at inside that node.
+- Markup that exceeds a limit of the document no longer leaves some of its nodes behind.
+- A MathML `annotation-xml` element with an HTML `encoding` that `innerHTML` or a script made parses its own `innerHTML` as HTML.
+
 ## [1.15.0] - 2026-12-26
 
 ### Security

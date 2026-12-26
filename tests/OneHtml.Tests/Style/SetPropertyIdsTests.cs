@@ -87,6 +87,22 @@ public class SetPropertyIdsTests
         }
     }
 
+    [Theory]
+    [InlineData("color:initial", "color")]
+    [InlineData("all:initial", "letter-spacing")]
+    [InlineData("all:initial", "border-spacing")]
+    [InlineData("border-spacing:initial", "border-spacing")]
+    public void A_declared_inherited_property_is_listed_although_initial(string declaration, string property)
+    {
+        DocumentStyles styles = DocumentStyles.Create(Document.Parse($"<div style='color:red;letter-spacing:1px;border-spacing:2px'><p style='{declaration}'></p></div>"));
+        ComputedStyle style = styles.GetStyle(styles.Document.DocumentElement.QuerySelector("p"));
+        var ids = new int[PropertyTable.Count];
+        int count = style.CopySetPropertyIds(ids);
+        int id = PropertyTable.IdOf(property);
+        Assert.True(style.GetValue(id)!.IsInitial);
+        Assert.Contains(id, ids[..count]);
+    }
+
     [Fact]
     public void Follows_restyles_and_live_documents()
     {
@@ -210,11 +226,12 @@ public class SetPropertyIdsTests
             listed.Add(buffer[i]);
         }
 
-        // The promise, over every id of the table: what is not listed is initial, with nothing that declared it.
+        // Over every id of the table: what is not listed is initial with no source, and an inherited property is also listed when declared.
         for (int id = 0; id < PropertyTable.Count; id++)
         {
             StyleValue value = style.GetValue(id)!;
             bool set = !value.IsInitial || value.Source is not null;
+            set |= PropertyTable.All[id].Inherited == PropertyInheritance.Yes && style.IsDeclared(id);
             Assert.True(set == listed.Contains(id), $"{what}: {PropertyTable.All[id].Name} set {set}, listed {listed.Contains(id)}");
         }
     }

@@ -692,6 +692,28 @@ public class ScopedRegistryTests
         Assert.Equal(CustomElementState.Undefined, d.CustomElements.GetState(Q(scoped, "other-element")));
     }
 
+    // DOM 4.5 "adopt": a copy of a template's content belongs to the template contents owner document, and adoptNode brings it into this one, where
+    // a null custom element registry becomes the global one. HTML 4.13.5: its elements are then upgraded when they are connected.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AdoptNode_of_a_template_clone_gives_its_elements_the_global_registry(bool fromContent)
+    {
+        var f = new ImportFixture();
+        MutableDocument d = f.D;
+        MutableNode template = d.CreateElement("template");
+        template.SetInnerHtml("<div><some-element><other-element></other-element></some-element></div>");
+        MutableNode source = fromContent ? template.TemplateContent.FirstChild : template.TemplateContent.CloneNode(true);
+        MutableNode adopted = d.AdoptNode(source);
+        Same(d.CustomElements, Q(adopted, "some-element"));
+        Same(d.CustomElements, Q(adopted, "other-element"));
+        MutableNode outer = Q(adopted, "some-element");
+        MutableNode inner = Q(adopted, "other-element");
+        d.Root.LastChild.LastChild.AppendChild(adopted);
+        Assert.True(IsInstance(d, outer, f.GlobalSomeDef));
+        Assert.True(IsInstance(d, inner, f.GlobalOtherDef));
+    }
+
     [Fact]
     public void ImportNode_of_template_content_leaves_nested_template_content_inert()
     {

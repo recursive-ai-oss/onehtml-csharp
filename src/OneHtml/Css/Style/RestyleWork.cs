@@ -5,6 +5,10 @@ namespace RecursiveAI.OneHtml.Css;
 // Elements a restyle looked at, counted on the thread that restyles, so that tests can hold the work to what changed.
 internal static class RestyleWork
 {
+    // Computed values written out from the property up, not answered by their cascaded text.
+    [ThreadStatic]
+    public static int ValuesWritten;
+
     // Elements matched against the rules to see whether they answer otherwise than before.
     [ThreadStatic]
     public static int Compared;

@@ -65,9 +65,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   less work for that step on large pages.
 - A restyle under `:has()` rules reads apart only the class attributes that may hold the class name of an anchor: about a third less of that
   work on a large page.
+- Reading a computed value that is a keyword or an initial value, of a property whose value is written as it was cascaded, is much cheaper and
+  allocates nothing.
 
 ### Fixed
 
+- `AdoptNode` of a template's content, or of a copy of it, gives its elements the global custom element registry, so that they are upgraded
+  when they are connected.
 - Text inside an element that a script put into a `style` element is no longer read as part of the style sheet.
 - A registered custom property may have `currentcolor`, or a color function that holds it, as its initial value; the registration was dropped
   before.

@@ -916,6 +916,13 @@ public sealed partial class MutableDocument
             return;
         }
 
+        CeAdoptRegistries(node);
+    }
+
+    // DOM 4.5 "adopt", for custom element registries: of a node that comes into this document and its shadow-including descendants, a null registry
+    // that is not kept null, or a global one, becomes the effective global registry of the new document or parent.
+    private void CeAdoptRegistries(int node)
+    {
         foreach (int x in Subtree(node))
         {
             if (_kind[x] != (byte)NodeKind.Element && _kind[x] != (byte)NodeKind.ShadowRoot)

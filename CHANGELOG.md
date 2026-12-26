@@ -7,7 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `ComputedStyle.CopySetPropertyIds` lists, without allocating, the ids of the properties that are not at their initial values: a property it
-  leaves out is initial. An engine that translates styles reads some 15 properties of an element instead of all of them.
+  leaves out is initial, and an inherited one it leaves out is not declared on the element either. An engine that translates styles reads some 15 properties of an element instead of all of them.
 - `MutableDocument.IsCopying` tells mutation hooks that the attribute change or cloning steps they get are for a copy (`cloneNode`,
   `importNode`, `selectedcontent`), not for a new write.
 

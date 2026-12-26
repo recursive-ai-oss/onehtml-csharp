@@ -7,22 +7,30 @@ namespace RecursiveAI.OneHtml.Mutation;
 
 public sealed partial class MutableDocument
 {
+    // More subtrees than this inserted and removed by one commit are built whole: every link of the arena is compared with each place.
+    private const int MostSpliced = 64;
+
+    // One place where the earlier numbering and the next one part: a removed block of Removed nodes from At, or a run of new siblings, put
+    // before the node at At, whose Count slots lie in the list of new slots from First. Depth is that of the run's parent.
+    private record struct Seam(int At, int Removed, int Depth, int First, int Count);
+
     /// <summary>
-    /// The snapshot of the latest version made from the one before it when the commit did one thing: inserted or removed a single subtree under an
-    /// element. The columns of the earlier snapshot are copied around the gap, node indices after it shifted by the size of the subtree, and the
-    /// rows of the subtree written from the working tree, so the cost is memory moves and one integer pass, not a walk of the tree and a map of its
-    /// slots. Null when the commit changed anything else, so the caller builds the snapshot whole.
+    /// The snapshot of the latest version made from the one before it when the commit inserted and removed subtrees under elements, together
+    /// with any changes of attributes and character data. The columns of the earlier snapshot are copied around the places that changed, node
+    /// indices after each shifted by what it added or took, and the rows of the new nodes and changed elements written from the working tree,
+    /// so the cost is memory moves and one integer pass, not a walk of the tree and a map of its slots. Null when the commit changed anything
+    /// else, so the caller builds the snapshot whole.
     /// </summary>
     internal WorkingSnapshot? SpliceSnapshot(WorkingSnapshot previous, DocumentChanges ch)
     {
-        if (_latest is not null || _dirty || previous.SlotMap is not { } map || previous.Keys is not { } keys || previous.Version + 1 != _version || ch.ToVersion != _version
+        if (_latest is not null || _dirty || previous.SlotMap is not { } map || previous.Keys is not { } keys || ch.ToVersion != _version
             || ch.FromVersion != previous.Version || previous.PoolEpoch != _poolEpoch || !ReferenceEquals(previous.Source, this))
         {
             return null;
         }
 
-        if (ch.IsApproximate || ch.Moved.Count != 0 || ch.Inserted.Count + ch.Removed.Count != 1 || ch.Attributes.Count != 0 || ch.Classes.Count != 0 || ch.InlineStyles.Count != 0
-            || ch.Text.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
+        int subtrees = ch.Inserted.Count + ch.Removed.Count;
+        if (ch.IsApproximate || ch.Moved.Count != 0 || subtrees == 0 || subtrees > MostSpliced || ch.ShadowRootsAttached.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0
             || ch.StyleAttributeIgnoredChanged.Count != 0
             || (_manualLists is not null && _manualLists.Count != 0))
         {
@@ -38,167 +46,30 @@ public sealed partial class MutableDocument
         }
 
         int oldCount = old.Count;
-        int p, kr = 0, ki = 0, ar = 0, ai = 0;
-        int rootSlot, parentSlot, prevSlot, nextSlot;
-        List<int>? order = null;
-        if (ch.Inserted.Count == 1)
+        int kr = 0, ar = 0, ai = 0;
+        var seams = new List<Seam>(subtrees);
+        var order = new List<int>();
+
+        // The survivors whose links to children or siblings are written again, by slot.
+        var relinked = new List<int>(3 * subtrees);
+
+        HashSet<int>? gone = null;
+        foreach (RemovedNode rem in ch.Removed)
         {
-            InsertedNode ins = ch.Inserted[0];
-            if (ins.Node.IsNull)
+            int at = rem.Node.IsNull ? -1 : IdxOf(map, keys, rem.Node.Slot, oldCount);
+            if (at < 0 || old.Parent[at] <= 0 || old.Kind[old.Parent[at]] != (byte)NodeKind.Element
+                || rem.OldParent.IsNull || IdxOf(map, keys, rem.OldParent.Slot, oldCount) != old.Parent[at])
             {
                 return null;
             }
 
-            rootSlot = ins.Node.Slot;
-            parentSlot = _parent[rootSlot];
-            if (parentSlot <= 0 || _kind[parentSlot] != (byte)NodeKind.Element || IdxOf(map, keys, parentSlot, oldCount) < 0 || IdxOf(map, keys, rootSlot, oldCount) >= 0)
+            int end = EndOfBlock(old, at);
+            if (end <= at)
             {
                 return null;
             }
 
-            prevSlot = _prev[rootSlot];
-            nextSlot = _next[rootSlot];
-            if (nextSlot >= 0)
-            {
-                p = IdxOf(map, keys, nextSlot, oldCount);
-            }
-            else
-            {
-                // After the last child: at the end of the parent's block, which is where the next node after the parent starts.
-                p = -1;
-                int a = parentSlot;
-                while (true)
-                {
-                    if (a == 0)
-                    {
-                        p = oldCount;
-                        break;
-                    }
-
-                    if (_kind[a] != (byte)NodeKind.Element)
-                    {
-                        return null;
-                    }
-
-                    int an = _next[a];
-                    if (an >= 0)
-                    {
-                        p = IdxOf(map, keys, an, oldCount);
-                        break;
-                    }
-
-                    a = _parent[a];
-                    if (a < 0)
-                    {
-                        return null;
-                    }
-                }
-            }
-
-            if (p < 0)
-            {
-                return null;
-            }
-
-            order = [];
-            var stack = new Stack<int>();
-            stack.Push(rootSlot);
-            while (stack.Count > 0)
-            {
-                int n = stack.Pop();
-                order.Add(n);
-                byte kind = _kind[n];
-                if (kind == (byte)NodeKind.Element)
-                {
-                    if (_aux[n] >= 0)
-                    {
-                        return null;
-                    }
-
-                    for (int k = 0; k < _attrCount[n]; k++)
-                    {
-                        if (AttrNs(_attrStart[n] + k) == AttributeNamespace.Other || (_aExt is not null && _aExt[_attrStart[n] + k] != 0))
-                        {
-                            return null;
-                        }
-                    }
-
-                    ai += _attrCount[n];
-                }
-                else if (kind is not ((byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction))
-                {
-                    return null;
-                }
-
-                for (int c = _last[n]; c >= 0; c = _prev[c])
-                {
-                    stack.Push(c);
-                }
-            }
-
-            ki = order.Count;
-        }
-        else
-        {
-            RemovedNode rem = ch.Removed[0];
-            if (rem.Node.IsNull)
-            {
-                return null;
-            }
-
-            rootSlot = rem.Node.Slot;
-            p = IdxOf(map, keys, rootSlot, oldCount);
-            if (p < 0 || old.Parent[p] <= 0 || old.Kind[old.Parent[p]] != (byte)NodeKind.Element)
-            {
-                return null;
-            }
-
-            parentSlot = rem.OldParent.IsNull ? -1 : rem.OldParent.Slot;
-            prevSlot = rem.OldPreviousSibling.IsNull ? -1 : rem.OldPreviousSibling.Slot;
-            nextSlot = rem.OldNextSibling.IsNull ? -1 : rem.OldNextSibling.Slot;
-            if (parentSlot <= 0 || IdxOf(map, keys, parentSlot, oldCount) != old.Parent[p])
-            {
-                return null;
-            }
-
-            int end;
-            if (old.Next[p] >= 0)
-            {
-                end = old.Next[p];
-            }
-            else
-            {
-                end = -1;
-                int a = old.Parent[p];
-                while (true)
-                {
-                    if (a == 0)
-                    {
-                        end = oldCount;
-                        break;
-                    }
-
-                    if (old.Next[a] >= 0)
-                    {
-                        end = old.Next[a];
-                        break;
-                    }
-
-                    a = old.Parent[a];
-                    if (a < 0)
-                    {
-                        return null;
-                    }
-                }
-            }
-
-            kr = end - p;
-            if (kr <= 0)
-            {
-                return null;
-            }
-
-            for (int i = p; i < end; i++)
+            for (int i = at; i < end; i++)
             {
                 if (old.Aux[i] >= 0 || old.Kind[i] is not ((byte)NodeKind.Element or (byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction))
                 {
@@ -210,89 +81,253 @@ public sealed partial class MutableDocument
                     ar += old.AttrCount[i];
                 }
             }
+
+            kr += end - at;
+            seams.Add(new Seam(at, end - at, 0, 0, 0));
+            (gone ??= []).Add(at);
         }
 
-        if ((prevSlot >= 0 && IdxOf(map, keys, prevSlot, oldCount) < 0) || (nextSlot >= 0 && IdxOf(map, keys, nextSlot, oldCount) < 0))
+        foreach (int at in gone ?? [])
         {
-            return null;
+            int prev = old.Prev[at], next = old.Next[at];
+            while (prev >= 0 && gone!.Contains(prev))
+            {
+                prev = old.Prev[prev];
+            }
+
+            while (next >= 0 && gone!.Contains(next))
+            {
+                next = old.Next[next];
+            }
+
+            relinked.Add((int)(uint)keys[old.Parent[at]]);
+            if (prev >= 0)
+            {
+                relinked.Add((int)(uint)keys[prev]);
+            }
+
+            if (next >= 0)
+            {
+                relinked.Add((int)(uint)keys[next]);
+            }
         }
 
-        int shift = ki - kr;
-        int newCount = oldCount + shift;
-        int tail = p + kr;
-        int OldToNew(int x) => x < 0 ? -1 : x < p ? x : x >= tail ? x + shift : -1;
+        if (ch.Inserted.Count != 0)
+        {
+            var roots = new HashSet<int>(ch.Inserted.Count);
+            foreach (InsertedNode ins in ch.Inserted)
+            {
+                if (ins.Node.IsNull || IdxOf(map, keys, ins.Node.Slot, oldCount) >= 0 || !roots.Add(ins.Node.Slot))
+                {
+                    return null;
+                }
+            }
 
-        // The slot map: each slot's index after the change.
+            int found = 0;
+            var stack = new Stack<int>();
+            foreach (InsertedNode ins in ch.Inserted)
+            {
+                // A run of new siblings is taken from its first one: the one that no new node precedes.
+                int head = ins.Node.Slot, prev = _prev[head];
+                if (prev >= 0 && IdxOf(map, keys, prev, oldCount) < 0)
+                {
+                    continue;
+                }
+
+                int parent = _parent[head];
+                int parentAt = parent <= 0 || _kind[parent] != (byte)NodeKind.Element ? -1 : IdxOf(map, keys, parent, oldCount);
+                if (parentAt < 0)
+                {
+                    return null;
+                }
+
+                int first = order.Count, s = head;
+                for (; s >= 0 && IdxOf(map, keys, s, oldCount) < 0; s = _next[s])
+                {
+                    if (!roots.Contains(s))
+                    {
+                        return null;
+                    }
+
+                    found++;
+                    stack.Push(s);
+                    while (stack.Count > 0)
+                    {
+                        int n = stack.Pop();
+                        order.Add(n);
+                        byte kind = _kind[n];
+                        if (kind == (byte)NodeKind.Element)
+                        {
+                            if (_aux[n] >= 0)
+                            {
+                                return null;
+                            }
+
+                            for (int k = 0; k < _attrCount[n]; k++)
+                            {
+                                if (AttrNs(_attrStart[n] + k) == AttributeNamespace.Other || (_aExt is not null && _aExt[_attrStart[n] + k] != 0))
+                                {
+                                    return null;
+                                }
+                            }
+
+                            ai += _attrCount[n];
+                        }
+                        else if (kind is not ((byte)NodeKind.Text or (byte)NodeKind.Comment or (byte)NodeKind.ProcessingInstruction))
+                        {
+                            return null;
+                        }
+
+                        for (int c = _last[n]; c >= 0; c = _prev[c])
+                        {
+                            stack.Push(c);
+                        }
+                    }
+                }
+
+                // Before the next sibling that was there, or after the last child, where the parent's block ends.
+                int at = s >= 0 ? IdxOf(map, keys, s, oldCount) : EndOfBlock(old, parentAt);
+                if (at < 0)
+                {
+                    return null;
+                }
+
+                int depth = 0;
+                for (int a = parentAt; a > 0; a = old.Parent[a])
+                {
+                    depth++;
+                }
+
+                seams.Add(new Seam(at, 0, depth, first, order.Count - first));
+                relinked.Add(parent);
+                if (prev >= 0)
+                {
+                    relinked.Add(prev);
+                }
+
+                if (s >= 0)
+                {
+                    relinked.Add(s);
+                }
+            }
+
+            if (found != ch.Inserted.Count)
+            {
+                return null;
+            }
+        }
+
+        // In the order of the nodes. At one index what is put there comes before what is taken from there, and the run of a deeper parent,
+        // which ends that parent's block, before that of one further out.
+        seams.Sort(static (x, y) => x.At != y.At ? x.At.CompareTo(y.At) : x.Removed != y.Removed ? x.Removed.CompareTo(y.Removed) : y.Depth.CompareTo(x.Depth));
+
+        // From each cut on, the nodes that stay move by its delta more.
+        var cuts = new int[seams.Count];
+        var deltas = new int[seams.Count];
+        for (int k = 0, copied = 0; k < seams.Count; k++)
+        {
+            Seam seam = seams[k];
+            if (seam.At < copied)
+            {
+                return null;
+            }
+
+            copied = seam.At + seam.Removed;
+            cuts[k] = copied;
+            deltas[k] = seam.Count - seam.Removed;
+        }
+
+        int ki = order.Count;
+        int newCount = oldCount - kr + ki;
+        int After(int x)
+        {
+            int moved = x;
+            for (int k = 0; x >= 0 && k < cuts.Length && x >= cuts[k]; k++)
+            {
+                moved += deltas[k];
+            }
+
+            return moved;
+        }
+
+        // The slot map: each slot's index after the change. A slot freed by a removal may be in use again by a new node.
         var idx = new int[Math.Max(map.Length, _count)];
         map.AsSpan().CopyTo(idx);
         idx.AsSpan(map.Length).Fill(-1);
-        IndexRuns.Move(idx.AsSpan(0, map.Length), p, tail, shift);
-
-        if (order is not null)
+        IndexRuns.Shift(idx.AsSpan(0, map.Length), cuts, deltas);
+        foreach (Seam seam in seams)
         {
-            for (int j = 0; j < ki; j++)
+            for (int i = seam.At; i < seam.At + seam.Removed; i++)
             {
-                idx[order[j]] = p + j;
+                idx[(int)(uint)keys[i]] = -1;
             }
         }
 
         var newKeys = new ulong[newCount];
-        Array.Copy(keys, 0, newKeys, 0, p);
-        Array.Copy(keys, tail, newKeys, p + ki, oldCount - tail);
-        if (order is not null)
+        Splice(keys, newKeys, oldCount, seams);
+        var added = new int[ki];
+        for (int k = 0, shift = 0; k < seams.Count; k++)
         {
-            for (int j = 0; j < ki; j++)
+            Seam seam = seams[k];
+            for (int j = 0; j < seam.Count; j++)
             {
-                newKeys[p + j] = Pack(order[j], _gen[order[j]]);
+                int s = order[seam.First + j], i = seam.At + shift + j;
+                added[seam.First + j] = i;
+                idx[s] = i;
+                newKeys[i] = Pack(s, _gen[s]);
             }
+
+            shift += deltas[k];
         }
 
         // Columns that hold the same value for every node of a snapshot of a working document (no source map) are shared between snapshots.
         int[] minusOnes = MinusOnes(newCount);
         bool noAux = !old.Aux.AsSpan(0, oldCount).ContainsAnyExcept(-1);
+        T[] Column<T>(T[] src)
+        {
+            var dst = new T[Math.Max(newCount, 8)];
+            Splice(src, dst, oldCount, seams);
+            return dst;
+        }
+
         var a2 = new Arena
         {
             Count = newCount,
-            Kind = Gap(old.Kind, p, kr, ki, oldCount, newCount),
-            Ns = Gap(old.Ns, p, kr, ki, oldCount, newCount),
-            Flags = Gap(old.Flags, p, kr, ki, oldCount, newCount),
-            Name = Gap(old.Name, p, kr, ki, oldCount, newCount),
-            AttrCount = Gap(old.AttrCount, p, kr, ki, oldCount, newCount),
-            AttrStart = Gap(old.AttrStart, p, kr, ki, oldCount, newCount),
+            Kind = Column(old.Kind),
+            Ns = Column(old.Ns),
+            Flags = Column(old.Flags),
+            Name = Column(old.Name),
+            AttrCount = Column(old.AttrCount),
+            AttrStart = Column(old.AttrStart),
             SrcStart = minusOnes,
             SrcEnd = minusOnes,
             EndStart = minusOnes,
             EndEnd = minusOnes,
-            DataOff = Gap(old.DataOff, p, kr, ki, oldCount, newCount),
-            DataLen = Gap(old.DataLen, p, kr, ki, oldCount, newCount),
-            Parent = Gap(old.Parent, p, kr, ki, oldCount, newCount),
-            First = Gap(old.First, p, kr, ki, oldCount, newCount),
-            Last = Gap(old.Last, p, kr, ki, oldCount, newCount),
-            Next = Gap(old.Next, p, kr, ki, oldCount, newCount),
-            Prev = Gap(old.Prev, p, kr, ki, oldCount, newCount),
-            Aux = noAux ? minusOnes : Gap(old.Aux, p, kr, ki, oldCount, newCount),
+            DataOff = Column(old.DataOff),
+            DataLen = Column(old.DataLen),
+            Parent = Column(old.Parent),
+            First = Column(old.First),
+            Last = Column(old.Last),
+            Next = Column(old.Next),
+            Prev = Column(old.Prev),
+            Aux = noAux ? minusOnes : Column(old.Aux),
         };
 
         // Links that point at old indices are moved to the new numbering. The elements that stay keep their attribute rows where they are.
-        // The entries of the inserted nodes are moved with the rest and written afterwards.
-        IndexRuns.Move(a2.Parent.AsSpan(0, newCount), p, tail, shift);
-        IndexRuns.Move(a2.First.AsSpan(0, newCount), p, tail, shift);
-        IndexRuns.Move(a2.Last.AsSpan(0, newCount), p, tail, shift);
-        IndexRuns.Move(a2.Next.AsSpan(0, newCount), p, tail, shift);
-        IndexRuns.Move(a2.Prev.AsSpan(0, newCount), p, tail, shift);
+        // The entries of the new nodes are moved with the rest and written afterwards, as are the links that pointed at what was removed.
+        IndexRuns.Shift(a2.Parent.AsSpan(0, newCount), cuts, deltas);
+        IndexRuns.Shift(a2.First.AsSpan(0, newCount), cuts, deltas);
+        IndexRuns.Shift(a2.Last.AsSpan(0, newCount), cuts, deltas);
+        IndexRuns.Shift(a2.Next.AsSpan(0, newCount), cuts, deltas);
+        IndexRuns.Shift(a2.Prev.AsSpan(0, newCount), cuts, deltas);
         if (!noAux)
         {
-            IndexRuns.Move(a2.Aux.AsSpan(0, newCount), p, tail, shift);
+            IndexRuns.Shift(a2.Aux.AsSpan(0, newCount), cuts, deltas);
         }
 
-        // The nodes beside the change point at each other now.
-        foreach (int s in new[] { parentSlot, prevSlot, nextSlot })
+        // The nodes beside the changes point at each other now.
+        foreach (int s in relinked)
         {
-            if (s < 0)
-            {
-                continue;
-            }
-
             int i = idx[s];
             if (i < 0)
             {
@@ -307,69 +342,137 @@ public sealed partial class MutableDocument
 
         for (int j = 0; j < ki; j++)
         {
-            a2.Kind[p + j] = _kind[order![j]];
+            a2.Kind[added[j]] = _kind[order[j]];
         }
 
-        int attrAt = AppendRows(a2, old, ai, ar);
-        if (order is not null)
+        // Text of nodes that stayed, and the elements that stayed and had attributes changed: those get new rows like the new elements.
+        foreach (TextChange t in ch.Text)
         {
-            for (int j = 0; j < ki; j++)
+            if (IndexIn(map, keys, t.Node.Key, oldCount) < 0 || IndexIn(idx, newKeys, t.Node.Key, newCount) is not (>= 0 and int i))
             {
-                int s = order[j];
-                int i = p + j;
-                var kind = (NodeKind)_kind[s];
-                a2.Kind[i] = (byte)kind;
-                a2.Ns[i] = _ns[s];
-                a2.Name[i] = kind is NodeKind.Element or NodeKind.DocumentType or NodeKind.ProcessingInstruction ? _name[s] : 0;
-                a2.Parent[i] = Ix(idx, _parent[s]);
-                a2.First[i] = Ix(idx, _first[s]);
-                a2.Last[i] = Ix(idx, _last[s]);
-                a2.Next[i] = Ix(idx, _next[s]);
-                a2.Prev[i] = Ix(idx, _prev[s]);
-                if (!noAux)
-                {
-                    a2.Aux[i] = -1;
-                }
-
-                a2.DataOff[i] = 0;
-                a2.DataLen[i] = 0;
-                var flags = (ushort)(F.Synthesized | (_flags[s] & F.StyleAttributeIgnored));
-                if ((_flags[s] & FIntegration) != 0)
-                {
-                    flags |= F.IntegrationPoint;
-                }
-
-                if (kind == NodeKind.Element)
-                {
-                    a2.AttrStart[i] = attrAt;
-                    a2.AttrCount[i] = _attrCount[s];
-                    for (int k = 0; k < _attrCount[s]; k++)
-                    {
-                        int row = _attrStart[s] + k;
-                        AttrRec r = AttrRecAt(row);
-                        a2.AName[attrAt] = r.Name;
-                        a2.AFlags[attrAt] = (byte)(AF.ValueSide | ((byte)r.Ns << AF.NsShift) | (byte)AttributeQuote.DoubleQuoted);
-                        a2.AValOff[attrAt] = r.Off;
-                        a2.AValLen[attrAt] = r.Len;
-                        attrAt++;
-                    }
-                }
-                else
-                {
-                    flags |= F.DataSide;
-                    a2.DataOff[i] = _dataOff[s];
-                    a2.DataLen[i] = _dataLen[s];
-                }
-
-                a2.Flags[i] = flags;
+                continue;
             }
+
+            int s = t.Node.Slot;
+            if ((NodeKind)a2.Kind[i] is not (NodeKind.Text or NodeKind.Comment or NodeKind.ProcessingInstruction) || _kind[s] != a2.Kind[i])
+            {
+                return null;
+            }
+
+            a2.DataOff[i] = _dataOff[s];
+            a2.DataLen[i] = _dataLen[s];
+        }
+
+        var changed = new List<int>(ch.Attributes.Count + ch.Classes.Count + ch.InlineStyles.Count);
+        bool Note(MutableNode element)
+        {
+            if (IndexIn(map, keys, element.Key, oldCount) < 0 || IndexIn(idx, newKeys, element.Key, newCount) is not (>= 0 and int i))
+            {
+                return true;
+            }
+
+            changed.Add(i);
+            return a2.Kind[i] == (byte)NodeKind.Element && _kind[element.Slot] == (byte)NodeKind.Element;
+        }
+
+        foreach (AttributeChange c in ch.Attributes)
+        {
+            if (!Note(c.Element))
+            {
+                return null;
+            }
+        }
+
+        foreach (ClassChange c in ch.Classes)
+        {
+            if (!Note(c.Element))
+            {
+                return null;
+            }
+        }
+
+        foreach (InlineStyleChange c in ch.InlineStyles)
+        {
+            if (!Note(c.Element))
+            {
+                return null;
+            }
+        }
+
+        foreach (int was in LaidOutAnew(old, map, keys, previous.Version))
+        {
+            // Not one of those taken out: its slot is no longer where it was.
+            if (IndexIn(idx, newKeys, keys[was], newCount) is >= 0 and int i)
+            {
+                changed.Add(i);
+            }
+        }
+
+        Unique(changed);
+        int appended = ai, left = ar;
+        foreach (int i in changed)
+        {
+            int s = (int)(uint)newKeys[i];
+            appended += _attrCount[s];
+            left += a2.AttrCount[i];
+            a2.AttrCount[i] = 0;
+        }
+
+        int attrAt = AppendRows(a2, old, appended, left);
+        foreach (int i in changed)
+        {
+            if (!WriteRows(a2, i, (int)(uint)newKeys[i], ref attrAt))
+            {
+                return null;
+            }
+        }
+
+        for (int j = 0; j < ki; j++)
+        {
+            int s = order[j];
+            int i = added[j];
+            var kind = (NodeKind)_kind[s];
+            a2.Kind[i] = (byte)kind;
+            a2.Ns[i] = _ns[s];
+            a2.Name[i] = kind is NodeKind.Element or NodeKind.DocumentType or NodeKind.ProcessingInstruction ? _name[s] : 0;
+            a2.Parent[i] = Ix(idx, _parent[s]);
+            a2.First[i] = Ix(idx, _first[s]);
+            a2.Last[i] = Ix(idx, _last[s]);
+            a2.Next[i] = Ix(idx, _next[s]);
+            a2.Prev[i] = Ix(idx, _prev[s]);
+            if (!noAux)
+            {
+                a2.Aux[i] = -1;
+            }
+
+            a2.DataOff[i] = 0;
+            a2.DataLen[i] = 0;
+            var flags = (ushort)(F.Synthesized | (_flags[s] & F.StyleAttributeIgnored));
+            if ((_flags[s] & FIntegration) != 0)
+            {
+                flags |= F.IntegrationPoint;
+            }
+
+            if (kind == NodeKind.Element)
+            {
+                // No namespace of its own, as seen above.
+                WriteRows(a2, i, s, ref attrAt);
+            }
+            else
+            {
+                flags |= F.DataSide;
+                a2.DataOff[i] = _dataOff[s];
+                a2.DataLen[i] = _dataLen[s];
+            }
+
+            a2.Flags[i] = flags;
         }
 
         a2.Side = _pool;
         a2.SideLen = _poolLen;
         CopyRootTables(a2, idx, newKeys);
         int de = before.DocumentElementIndex, dt = before.DoctypeIndex;
-        var doc = new Document(a2, NamesForSnapshot(), s_emptySource, _mode, before.IsFragment, de < 0 ? -1 : OldToNew(de), dt < 0 ? -1 : OldToNew(dt), before.DoctypePublicId, before.DoctypeSystemId, [])
+        var doc = new Document(a2, NamesForSnapshot(), s_emptySource, _mode, before.IsFragment, After(de), After(dt), before.DoctypePublicId, before.DoctypeSystemId, [])
         {
             ScriptingEnabled = _scripting,
             IsXmlContent = _xml,
@@ -396,13 +499,58 @@ public sealed partial class MutableDocument
 
     private static int Ix(int[] idx, int slot) => slot < 0 ? -1 : idx[slot];
 
-    // A new array of newLength entries: the first p entries, a gap of ki entries, then the entries after the kr that were replaced.
-    private static T[] Gap<T>(T[] src, int p, int kr, int ki, int count, int newLength)
+    // Where the block of the node at i ends: at the next node that is not inside it. -1 inside template contents, which this numbering
+    // does not tell.
+    private static int EndOfBlock(Arena a, int i)
     {
-        var dst = new T[Math.Max(newLength, 8)];
-        Array.Copy(src, 0, dst, 0, p);
-        Array.Copy(src, p + kr, dst, p + ki, count - p - kr);
-        return dst;
+        while (i > 0)
+        {
+            if (a.Next[i] >= 0)
+            {
+                return a.Next[i];
+            }
+
+            i = a.Parent[i];
+        }
+
+        return i == 0 ? a.Count : -1;
+    }
+
+    // Writes the attribute rows of the element at i from the working tree, from row at on. False at an attribute of a namespace of its own.
+    private bool WriteRows(Arena a, int i, int s, ref int at)
+    {
+        a.AttrStart[i] = at;
+        a.AttrCount[i] = _attrCount[s];
+        for (int k = 0; k < _attrCount[s]; k++, at++)
+        {
+            AttrRec r = AttrRecAt(_attrStart[s] + k);
+            if (r.Ns == AttributeNamespace.Other)
+            {
+                return false;
+            }
+
+            a.AName[at] = r.Name;
+            a.AFlags[at] = SnapshotAttrFlags(r.Ns);
+            a.AValOff[at] = r.Off;
+            a.AValLen[at] = r.Len;
+        }
+
+        return true;
+    }
+
+    // Copies the entries that stay from the first count of src into dst, leaving room for the new ones at each seam.
+    private static void Splice<T>(T[] src, T[] dst, int count, List<Seam> seams)
+    {
+        int from = 0, to = 0;
+        foreach (Seam seam in seams)
+        {
+            int length = seam.At - from;
+            Array.Copy(src, from, dst, to, length);
+            from = seam.At + seam.Removed;
+            to += length + seam.Count;
+        }
+
+        Array.Copy(src, from, dst, to, count - from);
     }
 
     private int[]? _minusOnes;

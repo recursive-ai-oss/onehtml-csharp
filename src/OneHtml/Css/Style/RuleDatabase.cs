@@ -3478,9 +3478,15 @@ internal sealed partial class RuleGatherer
 
     private bool IsStale(GatherSegment s) => s.Owner.Document is { } d && _stale?.Contains(d) == true;
 
-    // The rules of older documents stay reachable through their owner elements; beyond this many, the sheets of the documents with the
-    // fewest rules are flattened again, so a page that keeps changing does not keep every document it went through.
-    private const int MaxOwnerDocuments = 3;
+    // The rules of older documents stay reachable through their owner elements, and keep those documents alive. A page that adds sheets one
+    // at a time gathers each from another document, so some are let be: flattening a sheet again only to let go of a document costs as much
+    // as a new sheet. Once there are too many, or they are too large together, the sheets of all but the few with the most rules are
+    // flattened again, which leaves room for as many changes again. A page that keeps changing does not keep every document it went through.
+    private const int MaxOwnerDocuments = 32;
+    private const int MaxOwnerNodes = 1 << 18;
+
+    // How many stay, and may always stay however large they are.
+    private const int KeptOwnerDocuments = 3;
 
     // The documents whose sheets are flattened again in this gather, so that they can be collected.
     private HashSet<Document>? _stale;
@@ -3513,12 +3519,18 @@ internal sealed partial class RuleGatherer
         }
 
         HashSet<Document>? stale = null;
-        if (documents.Count > MaxOwnerDocuments)
+        long nodes = 0;
+        foreach (Document d in documents.Keys)
+        {
+            nodes += d.NodeCount;
+        }
+
+        if (documents.Count > KeptOwnerDocuments && (documents.Count > MaxOwnerDocuments || nodes > MaxOwnerNodes))
         {
             var byRules = new List<KeyValuePair<Document, int>>(documents);
             byRules.Sort((x, y) => y.Value.CompareTo(x.Value));
             stale = new HashSet<Document>(ReferenceEqualityComparer.Instance);
-            for (int i = MaxOwnerDocuments; i < byRules.Count; i++)
+            for (int i = KeptOwnerDocuments; i < byRules.Count; i++)
             {
                 stale.Add(byRules[i].Key);
             }

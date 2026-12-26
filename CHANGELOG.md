@@ -7,7 +7,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `ComputedStyle.CopySetPropertyIds` lists, without allocating, the ids of the properties that are not at their initial values: a property it
-  leaves out is initial, and an inherited one it leaves out is not declared on the element either. An engine that translates styles reads some 15 properties of an element instead of all of them.
+  leaves out is initial, and an inherited one it leaves out is not declared on the element either.
+  An engine that translates styles reads some 15 properties of an element instead of all of them.
 - `MutableDocument.IsCopying` tells mutation hooks that the attribute change or cloning steps they get are for a copy (`cloneNode`,
   `importNode`, `selectedcontent`), not for a new write.
 
@@ -21,6 +22,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   they require of an ancestor. On a page of 5,000 such rules and 5,000 rows the
   first cascade takes about a tenth of the instructions.
 - A restyle after a changed style sheet copies less of the index of the page's rules.
+- A page that adds style sheets one at a time no longer has the earlier ones filed again every few changes.
+- An element whose `data-*`, `aria-*`, `title` or `tabindex` attributes changed, or whose children came or went, is cascaded again only where a
+  selector or an `attr()` reads the change.
+- Snapshots after several insertions and removals in one commit, also with attribute and text changes, and after a few commits without a
+  snapshot, are made from the last one instead of being built anew. `ChangesSince` and commits that take nodes out of long lists cost less.
 - A style sheet that changes the order of `@layer`s, or that removes or changes `@property` rules, restyles in place too.
   `FullRecomputeReason.LayerOrderChanged` and `RegisteredPropertiesChanged` are no longer reported.
 - An element that only inherits something new, custom properties for example, gets its new style without its declarations being resolved again,
@@ -62,6 +68,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `DomException` (`StaleNode`).
 - The incremental parser no longer makes a node its own ancestor when a script moved the place it inserts at inside that node.
 - Markup that exceeds a limit of the document no longer leaves some of its nodes behind.
+- A shadow host no longer matches `:focus-visible` when an element inside its shadow tree has the focus, as in Chrome: a second focus ring was
+  drawn around it. It still matches `:focus`.
+- An attribute removed and set again kept its old place in the next snapshot.
 - The index of a page's rules no longer keeps the names of rules that are gone, which grew without end on pages that keep replacing rules.
 - A snapshot taken after an attribute with a namespace was replaced by one that differs only in namespace or prefix shows the new one.
 - A MathML `annotation-xml` element with an HTML `encoding` that `innerHTML` or a script made parses its own `innerHTML` as HTML.

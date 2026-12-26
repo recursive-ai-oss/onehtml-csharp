@@ -1807,7 +1807,9 @@ internal static class SelectorMatcher
             case PseudoKind.Focus:
                 return c.State is not null && (InChain(ref c, c.State.Focus, el, true) || DelegatedFocus(ref c, c.State!.Focus, el));
             case PseudoKind.FocusVisible:
-                return c.State is { FocusVisible: true } && (InChain(ref c, c.State.Focus, el, true) || DelegatedFocus(ref c, c.State!.Focus, el));
+                // Only the focused element itself. Selectors 4 leaves the choice to the user agent, and browsers do not give a shadow host the
+                // state its tree's focused element has here, though it matches :focus: the host would get a second focus ring.
+                return c.State is { FocusVisible: true } && InChain(ref c, c.State.Focus, el, true);
             case PseudoKind.FocusWithin:
                 return c.State is not null && InChain(ref c, c.State.Focus, el, false);
             case PseudoKind.Target:

@@ -175,8 +175,8 @@ public class SheetSpliceTests
             GC.WaitForPendingFinalizers();
         }
 
-        // The rules keep the documents of their owner elements: a few, not one for every change.
-        Assert.InRange(documents.Count(r => r.IsAlive), 1, 8);
+        // The rules keep the documents of their owner elements: a bounded number, not one for every change.
+        Assert.InRange(documents.Count(r => r.IsAlive), 1, 40);
         Assert.InRange(styles.Database.NextRuleId, styles.RuleCount, (3 * styles.RuleCount) + 4096);
         Assert.InRange(styles.Database.NextSlot, 1, (5 * styles.Database.Segments.Count) + 1024);
         GC.KeepAlive(styles);

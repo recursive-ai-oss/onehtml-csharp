@@ -111,7 +111,7 @@ public class RestyleWorkTests
             (int Compared, int Cascaded) few = Work(css, 20, edit), many = Work(css, 2000, edit);
             Assert.Equal(few, many);
             Assert.InRange(many.Compared, 0, 8);
-            Assert.InRange(many.Cascaded, 1, 16);
+            Assert.InRange(many.Cascaded, 0, 16);
         }
     }
 

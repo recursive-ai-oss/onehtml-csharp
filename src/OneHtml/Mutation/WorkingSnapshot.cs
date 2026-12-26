@@ -439,12 +439,15 @@ public sealed partial class MutableDocument
         }
 
         // A commit that changed only character data and attribute values makes its snapshot from the one before it, at the cost of what changed.
-        if (_patchBasis is { } basis && _patchChanges is { } changes && !TouchedTemplateContent(basis) && (PatchSnapshot(basis, changes) ?? SpliceSnapshot(basis, changes)) is { } patched)
+        if (_patchBasis is { } basis && !TouchedTemplateContent(basis))
         {
-            _patchBasis = null;
-            _patchChanges = null;
-            _patchTouched = null;
-            return patched;
+            DocumentChanges changes = _patchChanges ?? ChangesSince(basis);
+            if ((PatchSnapshot(basis, changes) ?? SpliceSnapshot(basis, changes)) is { } patched)
+            {
+                _patchBasis = null;
+                _patchChanges = null;
+                return patched;
+            }
         }
 
         SnapshotsBuilt++;
@@ -453,44 +456,55 @@ public sealed partial class MutableDocument
         _latest = new WorkingSnapshot(this, _version, d, indexOfSlot, keys, _poolEpoch);
         _patchBasis = null;
         _patchChanges = null;
-        _patchTouched = null;
         return _latest;
     }
 
     // How snapshots were made, for the tests that check the cheap ways are taken.
     internal int SnapshotsPatched, SnapshotsSpliced, SnapshotsBuilt;
 
-    // The snapshot before the latest commit (when it had been built) and what the commit changed: what PatchSnapshot starts from.
+    // The last snapshot built, while commits have left it behind, and what the latest commit changed when that commit is the only one since:
+    // what PatchSnapshot and SpliceSnapshot start from.
     private WorkingSnapshot? _patchBasis;
     private DocumentChanges? _patchChanges;
-    private ulong[]? _patchTouched;
+
+    // More commits than this after the last snapshot and it is let go.
+    private const int MostCommitsSinceBasis = 8;
 
     // Template contents are part of a snapshot but not of the document tree, so no change set lists what happens in them: a commit that touched
     // a node in the contents the earlier snapshot holds is built whole.
     private bool TouchedTemplateContent(WorkingSnapshot previous)
     {
-        if (previous.SlotMap is not { } map || previous.Keys is not { } keys || _patchTouched is not { } touched)
+        if (previous.SlotMap is not { } map || previous.Keys is not { } keys)
         {
             return false;
         }
 
-        foreach (ulong key in touched)
+        // What the commits since that snapshot touched. A journal that no longer reaches back gives no change set to build from either.
+        foreach ((long version, _, ulong[] touched, _) in _journal)
         {
-            if (!Alive(key))
+            if (version <= previous.Version)
             {
                 continue;
             }
 
-            // Up to the root of the tree, through shadow roots to their hosts.
-            int root = (int)(uint)key;
-            while (_parent[root] >= 0 || (_kind[root] == (byte)NodeKind.ShadowRoot && _owner[root] >= 0))
+            foreach (ulong key in touched)
             {
-                root = _parent[root] >= 0 ? _parent[root] : _owner[root];
-            }
+                if (!Alive(key))
+                {
+                    continue;
+                }
 
-            if (root != 0 && _kind[root] == (byte)NodeKind.DocumentFragment && IdxOf(map, keys, root, previous.Document.NodeCount) >= 0)
-            {
-                return true;
+                // Up to the root of the tree, through shadow roots to their hosts.
+                int root = (int)(uint)key;
+                while (_parent[root] >= 0 || (_kind[root] == (byte)NodeKind.ShadowRoot && _owner[root] >= 0))
+                {
+                    root = _parent[root] >= 0 ? _parent[root] : _owner[root];
+                }
+
+                if (root != 0 && _kind[root] == (byte)NodeKind.DocumentFragment && IdxOf(map, keys, root, previous.Document.NodeCount) >= 0)
+                {
+                    return true;
+                }
             }
         }
 
@@ -505,7 +519,7 @@ public sealed partial class MutableDocument
     /// </summary>
     internal WorkingSnapshot? PatchSnapshot(WorkingSnapshot previous, DocumentChanges ch)
     {
-        if (_latest is not null || _dirty || previous.SlotMap is not { } map || previous.Keys is not { } keys || previous.Version + 1 != _version || ch.ToVersion != _version
+        if (_latest is not null || _dirty || previous.SlotMap is not { } map || previous.Keys is not { } keys || ch.ToVersion != _version
             || ch.FromVersion != previous.Version || previous.PoolEpoch != _poolEpoch || !ReferenceEquals(previous.Source, this))
         {
             return null;
@@ -529,7 +543,8 @@ public sealed partial class MutableDocument
 
         int count = old.Count;
         List<(int Index, int Slot)>? replaced = null;
-        if (ch.Inserted.Count != 0 || ch.Removed.Count != 0 || ch.ChildListChanged.Count != 0)
+        // A child list with nothing listed as come, gone or moved ended up as it began.
+        if (ch.Inserted.Count != 0 || ch.Removed.Count != 0)
         {
             replaced = ReplacedText(old, map, keys, ch);
             if (replaced is null)
@@ -612,6 +627,8 @@ public sealed partial class MutableDocument
                 return null;
             }
         }
+
+        changed.AddRange(LaidOutAnew(old, map, keys, previous.Version));
 
         Arena a = old.ShareColumns();
         a.DataOff = dataOff ?? a.DataOff;
@@ -715,6 +732,45 @@ public sealed partial class MutableDocument
         return replaced;
     }
 
+    // The elements of the earlier snapshot whose attributes now have other names or another order, by index in it. A change set compares
+    // attributes by name, so it says nothing of one removed and set again, which moves to the end.
+    private List<int> LaidOutAnew(Arena old, int[] map, ulong[] keys, long since)
+    {
+        var list = new List<int>();
+        foreach ((long version, _, ulong[] touched, _) in _journal)
+        {
+            if (version <= since)
+            {
+                continue;
+            }
+
+            foreach (ulong key in touched)
+            {
+                int i = IndexIn(map, keys, key, old.Count);
+                if (i < 0 || old.Kind[i] != (byte)NodeKind.Element || !Alive(key))
+                {
+                    continue;
+                }
+
+                int s = (int)(uint)key;
+                bool same = _attrCount[s] == old.AttrCount[i];
+                for (int k = 0; same && k < _attrCount[s]; k++)
+                {
+                    AttrRec r = AttrRecAt(_attrStart[s] + k);
+                    int at = old.AttrStart[i] + k;
+                    same = old.AName[at] == r.Name && old.AFlags[at] == SnapshotAttrFlags(r.Ns);
+                }
+
+                if (!same)
+                {
+                    list.Add(i);
+                }
+            }
+        }
+
+        return list;
+    }
+
     private static int IndexIn(int[] map, ulong[] keys, ulong key, int count)
     {
         if (key == 0)
@@ -766,17 +822,7 @@ public sealed partial class MutableDocument
     // copied. Otherwise the attribute columns are laid out again, the rows between the changed elements copied in runs.
     private bool PatchAttributes(Arena a, Arena old, ulong[] keys, List<int> changed)
     {
-        changed.Sort();
-        int unique = 1;
-        for (int k = 1; k < changed.Count; k++)
-        {
-            if (changed[k] != changed[unique - 1])
-            {
-                changed[unique++] = changed[k];
-            }
-        }
-
-        changed.RemoveRange(unique, changed.Count - unique);
+        Unique(changed);
         int appended = 0, left = 0;
         bool sameRows = true;
         foreach (int i in changed)
@@ -847,6 +893,26 @@ public sealed partial class MutableDocument
         }
 
         return true;
+    }
+
+    private static void Unique(List<int> indices)
+    {
+        if (indices.Count < 2)
+        {
+            return;
+        }
+
+        indices.Sort();
+        int unique = 1;
+        for (int k = 1; k < indices.Count; k++)
+        {
+            if (indices[k] != indices[unique - 1])
+            {
+                indices[unique++] = indices[k];
+            }
+        }
+
+        indices.RemoveRange(unique, indices.Count - unique);
     }
 
     // The capacity an attribute column of a snapshot is made with: the rows, and some for those later snapshots add.
@@ -1347,9 +1413,22 @@ public sealed partial class MutableDocument
         }
 
         WorkingSnapshot? previous = _latest;
-        _patchBasis = previous;
-        _patchChanges = changes;
-        _patchTouched = keys;
+        // With no snapshot since the commit before, the last one built stays the basis for a few commits: what changed since it is worked out
+        // when the next is built. It is one snapshot, as is held between any two flushes.
+        if (previous is not null)
+        {
+            _patchBasis = previous;
+            _patchChanges = changes;
+        }
+        else
+        {
+            _patchChanges = null;
+            if (_patchBasis is { } older && _version + 1 - older.Version > MostCommitsSinceBasis)
+            {
+                _patchBasis = null;
+            }
+        }
+
         _version++;
         IReadOnlyList<MutableNode> adopted = TakeAdoptedTxn(_version);
         if (adopted.Count > 0)
@@ -1578,7 +1657,7 @@ public sealed partial class MutableDocument
             return new DocumentChanges(earlier.Version, _version, [], [], [], [], [], [], [], [], all, true);
         }
 
-        DocumentChanges classified = Classify(new SnapshotBaseline(earlier), candidates, earlier.Version, _version);
+        DocumentChanges classified = Classify(new SnapshotBaseline(earlier, candidates), candidates, earlier.Version, _version);
         DocumentChanges result = flatUnion.Count + slotUnion.Count + rootUnion.Count == 0 ? classified : classified.WithShadow(flatUnion, slotUnion, rootUnion);
         if (customUnion.Count > 0)
         {

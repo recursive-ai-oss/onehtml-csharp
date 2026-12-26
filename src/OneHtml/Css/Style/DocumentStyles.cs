@@ -190,10 +190,16 @@ public enum FullRecomputeReason
     /// <summary>The document went into or out of quirks mode, which changes how selectors and values are read everywhere.</summary>
     QuirksModeChanged,
 
-    /// <summary>The <c>@layer</c> order of the document's sheets, or of a shadow tree that is still there, changed (CSS Cascade 5 section 6.4).</summary>
+    /// <summary>
+    /// The <c>@layer</c> order of the document's sheets, or of a shadow tree that is still there, changed (CSS Cascade 5 section 6.4). No longer
+    /// reported: such a change restyles in place and lists the elements that differ.
+    /// </summary>
     LayerOrderChanged,
 
-    /// <summary>A custom property registration (<c>@property</c>) was added, removed or changed (CSS Properties and Values API 1), which changes how every <c>var()</c> of it computes.</summary>
+    /// <summary>
+    /// A custom property registration (<c>@property</c>) was added, removed or changed (CSS Properties and Values API 1). No longer reported:
+    /// such a change restyles in place and lists every element.
+    /// </summary>
     RegisteredPropertiesChanged,
 
     /// <summary>The old or the new styles passed <see cref="StyleSourceOptions.MaxMatchSteps"/>, so none are kept.</summary>
@@ -1779,6 +1785,8 @@ public sealed partial class DocumentStyles
         StyleEngine engine = _engine;
         RuleDatabase? newDb = null;
         bool registered = false;
+        bool everyElement = false;
+        bool layersMoved = false;
         bool roots = _doc.Shadow.HasRoots || newDocument.Shadow.HasRoots;
 
         // The rules of a document with shadow roots name their trees by node index. While the sheets and the trees stay the same, the database is
@@ -1807,13 +1815,17 @@ public sealed partial class DocumentStyles
             gathered = gatherer.Changes;
             engine = new StyleEngine(newDocument, newContext, newDb, options, _engine);
             FullRecomputeReason reason = FullReason(_engine.Db, newDb);
-            // Added registrations alone change which values elements have and how those are typed, and nothing else that is kept from the view
-            // before: every element is computed and compared, so that a renderer learns where only custom properties changed.
-            registered = reason == FullRecomputeReason.RegisteredPropertiesChanged && KeepsRegistrations(_engine.Db.PropertyRules, newDb.PropertyRules);
-            if (reason != FullRecomputeReason.None && !registered)
+            if (reason == FullRecomputeReason.QuirksModeChanged)
             {
                 return new RestyleResult(new DocumentStyles(newDocument, newContext, options, engine, null), [], true) { Reason = reason };
             }
+
+            // Another layer order or other registrations can change any element, and nothing else that is kept from the view before: every
+            // element is computed and compared, so that a renderer learns which ones differ, and where only custom properties do. Under
+            // other registrations the same declarations still win where no changed rule reaches, so only those elements are matched again.
+            everyElement = reason != FullRecomputeReason.None;
+            layersMoved = reason == FullRecomputeReason.LayerOrderChanged;
+            registered = everyElement && !SameRegistrations(_engine.Db, newDb);
         }
 
         RuleChanges? ruleChanges = newDb is null ? null : gathered ?? RuleChanges.Between(_engine.Db.Rules, newDb.Rules);
@@ -1821,17 +1833,9 @@ public sealed partial class DocumentStyles
         DocumentStyles fallback = this;
         if (oldToNew is not null)
         {
-            newToOld = new int[newDocument.NodeCount];
-            Array.Fill(newToOld, -1);
-            for (int o = 0; o < oldToNew.Length; o++)
-            {
-                if (oldToNew[o] >= 0)
-                {
-                    newToOld[oldToNew[o]] = o;
-                }
-            }
+            newToOld = Inverse(oldToNew, newDocument.NodeCount);
 
-            fallback = Remapped(newDocument, newContext, engine, newToOld);
+            fallback = Remapped(newDocument, newContext, engine, newToOld, oldToNew);
         }
 
         // The old rules are also matched against the new document. A tree has one number in both rule sets, so the view's map of numbers to
@@ -1957,7 +1961,7 @@ public sealed partial class DocumentStyles
             }
 
             AddSelectorReach(view, change, newToOld, pseudoAffected, cancellationToken, pseudo: true);
-            if (newDb is not null)
+            if (newDb is not null && !layersMoved)
             {
                 AddRuleReach(view, newDb, ruleChanges!, newToOld, pseudoAffected, cancellationToken, pseudo: true);
             }
@@ -1976,7 +1980,7 @@ public sealed partial class DocumentStyles
             AddStateReach(view, newToOld, affected, pseudoAffected, cancellationToken);
         }
 
-        if (newDb is not null)
+        if (newDb is not null && !layersMoved)
         {
             AddRuleReach(view, newDb, ruleChanges!, newToOld, affected, cancellationToken);
         }
@@ -2034,21 +2038,33 @@ public sealed partial class DocumentStyles
         }
 
         // After a gather, too, an element that is not listed only inherits something new: no changed rule reaches it, or what it reaches says what
-        // its style holds already. Trees of shadow roots and container queries read more than the rules, and are matched again.
-        bool reinherit = !engine.Db.HasContainerRules && !_engine.Db.HasContainerRules && !engine.Db.HasScopedKeyframes;
+        // its style holds already. A scoped @keyframes name is resolved by more than that, and a container query that reads custom properties
+        // by the ancestors' (one that only reads sizes is followed by the worklist).
+        bool reinherit = !layersMoved && !engine.Db.HasContainerCustomReaders && !_engine.Db.HasContainerCustomReaders && !engine.Db.HasScopedKeyframes;
         // A kept style would answer for the registry it was built under, so with a new one every style is replaced.
         HashSet<int>? replace = null;
-        if (registered)
+        HashSet<int>? inherit = null, every = null;
+        if (everyElement)
         {
+            every = NodeSetPool.Rent();
             foreach (Node e in AllElements(newDocument))
             {
-                affected.Add(e.Index);
+                every.Add(e.Index);
+                pseudoAffected?.Add(e.Index);
             }
 
-            replace = [.. affected];
+            replace = registered ? every : null;
+            if (layersMoved || (registered && !SameDeclarationsSurvive(_engine, engine, newDocument)))
+            {
+                affected.UnionWith(every);
+            }
+            else
+            {
+                inherit = every;
+            }
         }
 
-        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, replace, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit, classify: true);
+        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, replace, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit, classify: true, visit: inherit);
         if (pseudoAffected is not null)
         {
             view.NameControls(pseudoAffected, ref customOnly);
@@ -2082,6 +2098,7 @@ public sealed partial class DocumentStyles
         NodeSetPool.Return(affected);
         NodeSetPool.Return(beside);
         NodeSetPool.Return(positional);
+        NodeSetPool.Return(every);
         NodeSetPool.Return(pseudoAffected);
         return new RestyleResult(view, changed, false, pseudoList) { CustomPropertiesOnly = Marked(changed, customOnly) };
     }
@@ -2202,15 +2219,103 @@ public sealed partial class DocumentStyles
             }
         }
 
-        return old.PropertyRules.Count == now.PropertyRules.Count && KeepsRegistrations(old.PropertyRules, now.PropertyRules)
+        return SameRegistrations(old, now)
             ? FullRecomputeReason.None
             : FullRecomputeReason.RegisteredPropertiesChanged;
     }
 
-    // Every registration of a is in b, unchanged.
-    private static bool KeepsRegistrations(Dictionary<string, RegisteredProperty> a, Dictionary<string, RegisteredProperty> b)
+    // A declaration whose value does not match the registered syntax is dropped before the cascade ranks, so other registrations can make
+    // another declaration win without any rule having changed. Only declarations of the names whose syntax changed are parsed for this: a
+    // large sheet holds mostly rules that no element ever had parsed.
+    private static bool SameDeclarationsSurvive(StyleEngine was, StyleEngine now, Document doc)
     {
-        if (a.Count > b.Count)
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        AddOtherSyntax(was.Db.PropertyRules, now.Db.PropertyRules);
+        AddOtherSyntax(now.Db.PropertyRules, was.Db.PropertyRules);
+        if (names.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (StyleRule rule in now.Db.Rules)
+        {
+            foreach (CssNode d in rule.DeclNodes)
+            {
+                // Two hyphens, or an escape that may spell them.
+                ReadOnlySpan<char> raw = d.Raw;
+                if ((raw.StartsWith("--", StringComparison.Ordinal) || raw.Contains('\\')) && names.Contains(d.Name))
+                {
+                    if (!Alike(rule))
+                    {
+                        return false;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        foreach (Node e in AllElements(doc))
+        {
+            if (e.FindAttr(N.Style) is int at && at >= 0 && MayDeclare(e.AttrValue(at)) && now.OwnRules(e).Style is { } inline && !Alike(inline))
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        // The registrations of a that drop values and are not in b with the same syntax.
+        void AddOtherSyntax(Dictionary<string, RegisteredProperty> a, Dictionary<string, RegisteredProperty> b)
+        {
+            foreach ((string name, RegisteredProperty p) in a)
+            {
+                if (!p.IsUniversal && (!b.TryGetValue(name, out RegisteredProperty? q) || q.Syntax != p.Syntax))
+                {
+                    names.Add(name);
+                }
+            }
+        }
+
+        bool MayDeclare(ReadOnlySpan<char> style)
+        {
+            if (style.Contains('\\'))
+            {
+                return true;
+            }
+
+            foreach (string name in names)
+            {
+                if (style.Contains(name, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        bool Alike(StyleRule rule)
+        {
+            foreach (ParsedDeclaration d in rule.Parsed)
+            {
+                foreach (StyleValue v in d.Values)
+                {
+                    if (v.CustomName is { } name && names.Contains(name) && (was.Registry?.Survives(v, name) ?? true) != (now.Registry?.Survives(v, name) ?? true))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+    }
+
+    private static bool SameRegistrations(RuleDatabase old, RuleDatabase now)
+    {
+        Dictionary<string, RegisteredProperty> a = old.PropertyRules, b = now.PropertyRules;
+        if (a.Count != b.Count)
         {
             return false;
         }
@@ -2265,28 +2370,104 @@ public sealed partial class DocumentStyles
 
         if (_overlay!.Count > (_doc.NodeCount / 8) + 64 && _fallback is { _overlay: null } dense)
         {
-            NodeSlots<ComputedStyle?> styles = Copied(_doc, dense._styles!, i => _overlay.TryGetValue(i, out ComputedStyle? mine) ? mine : i < dense._styles!.Length ? dense._styles[i] : null);
+            NodeSlots<ComputedStyle?> styles = Carried(_doc, null, null);
             _styles = styles;
             _overlay = null;
             _fallback = null;
         }
     }
 
-    // A table of styles for a document, sharing the pieces of an earlier one where they hold the same styles. A piece is shared only when it
-    // lacks the style of no element: styles computed later are written into a table in place, which must not be seen by another document.
-    private static NodeSlots<ComputedStyle?> Copied(Document doc, NodeSlots<ComputedStyle?>? prior, Func<int, ComputedStyle?> style)
+    // The styles of a document as a table for its nodes, or for those of the next document where newToOld says which node each was
+    // (-1 for a new one). For the next document, a style not computed yet is computed here, from the document it belongs to. A piece of the table whose nodes are all where they were
+    // is taken over unlooked at, and nodes that moved together are copied together, so the cost follows what changed and not the document.
+    private NodeSlots<ComputedStyle?> Carried(Document doc, int[]? newToOld, int[]? oldToNew)
     {
+        // The dense table at the bottom, and what the views above it have in its place, the upper ones last.
+        DocumentStyles bottom = this;
+        var above = new List<Dictionary<int, ComputedStyle>>(2);
+        while (bottom._styles is null)
+        {
+            above.Add(bottom._overlay!);
+            bottom = bottom._fallback!;
+        }
+
+        NodeSlots<ComputedStyle?> prior = bottom._styles;
+        var own = new List<(int Index, int Depth, ComputedStyle Style)>();
+        for (int depth = 0; depth < above.Count; depth++)
+        {
+            foreach ((int index, ComputedStyle style) in above[depth])
+            {
+                int now = oldToNew is null ? index : index < oldToNew.Length ? oldToNew[index] : -1;
+                if (now >= 0 && now < doc.NodeCount && (newToOld is null || newToOld[now] == index))
+                {
+                    own.Add((now, depth, style));
+                }
+            }
+        }
+
+        // By node, and of one node's the upper view's last.
+        own.Sort(static (x, y) => x.Index != y.Index ? x.Index.CompareTo(y.Index) : y.Depth.CompareTo(x.Depth));
+
         var styles = new NodeSlots<ComputedStyle?>(doc.NodeCount);
-        var values = new ComputedStyle?[NodeSlots<ComputedStyle?>.PieceSize];
+        ComputedStyle?[]? values = null;
+        ReadOnlySpan<byte> kinds = doc.Arena.Kind.AsSpan(0, doc.NodeCount), was = _doc.Arena.Kind.AsSpan(0, _doc.NodeCount);
+        int nextOwn = 0, size = NodeSlots<ComputedStyle?>.PieceSize;
         for (int piece = 0; piece < styles.PieceCount; piece++)
         {
-            Array.Clear(values);
-            bool complete = true;
-            int first = piece * values.Length;
-            for (int i = first; i < styles.Length && i < first + values.Length; i++)
+            int first = piece * size, length = Math.Min(size, styles.Length - first);
+            bool patched = nextOwn < own.Count && own[nextOwn].Index < first + length;
+            if (!patched && first + length <= was.Length && (newToOld is null || IndexRuns.Length(newToOld.AsSpan(first, length), first) == length)
+                && kinds.Slice(first, length).SequenceEqual(was.Slice(first, length)) && styles.TryTake(piece, prior))
             {
-                values[i - first] = style(i);
-                complete &= values[i - first] is not null || doc.Arena.Kind[i] != (byte)NodeKind.Element;
+                continue;
+            }
+
+            RestyleWork.Carried += length;
+            values ??= new ComputedStyle?[size];
+            Array.Clear(values);
+            for (int i = 0; i < length;)
+            {
+                int old = newToOld is null ? first + i : newToOld[first + i];
+                int run = 1;
+                if (old >= 0)
+                {
+                    while (i + run < length && (newToOld is null ? first + i + run : newToOld[first + i + run]) == old + run)
+                    {
+                        run++;
+                    }
+
+                    run = Math.Max(1, Math.Min(run, prior.Length - old));
+                    if (old < prior.Length)
+                    {
+                        prior.CopyTo(old, values.AsSpan(i, run));
+                    }
+                }
+
+                i += run;
+            }
+
+            for (; nextOwn < own.Count && own[nextOwn].Index < first + length; nextOwn++)
+            {
+                values[own[nextOwn].Index - first] = own[nextOwn].Style;
+            }
+
+            // In document order, so that a parent's style is there for its children.
+            for (int i = 0; i < length; i++)
+            {
+                if (kinds[first + i] != (byte)NodeKind.Element)
+                {
+                    values[i] = null;
+                }
+                else if (values[i] is null && newToOld is not null && newToOld[first + i] is >= 0 and int old)
+                {
+                    values[i] = StyleOf(old);
+                }
+            }
+
+            bool complete = true;
+            for (int i = 0; complete && i < length; i++)
+            {
+                complete = values[i] is not null || kinds[first + i] != (byte)NodeKind.Element;
             }
 
             styles.Fill(piece, values, prior, complete);
@@ -2295,42 +2476,37 @@ public sealed partial class DocumentStyles
         return styles;
     }
 
-    private static bool IsMap(int[] map, int newCount)
+    private static bool IsMap(int[] map, int newCount) => !map.AsSpan().ContainsAnyExceptInRange(-1, newCount - 1);
+
+    private static bool IsIdentity(int[] map, int newCount) => map.Length == newCount && IndexRuns.Length(map, 0) == newCount;
+
+    // The inverse of a map: for each new node the old one it was, or -1.
+    private static int[] Inverse(int[] oldToNew, int newCount)
     {
-        foreach (int to in map)
+        var newToOld = new int[newCount];
+        Array.Fill(newToOld, -1);
+        for (int o = 0; o < oldToNew.Length;)
         {
-            if (to < -1 || to >= newCount)
+            int to = oldToNew[o];
+            if (to < 0)
             {
-                return false;
+                o++;
+                continue;
             }
+
+            int run = IndexRuns.Length(oldToNew.AsSpan(o, Math.Min(oldToNew.Length - o, newCount - to)), to);
+            IndexRuns.Fill(newToOld.AsSpan(to, run), o);
+            o += run;
         }
 
-        return true;
-    }
-
-    private static bool IsIdentity(int[] map, int newCount)
-    {
-        if (map.Length != newCount)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < map.Length; i++)
-        {
-            if (map[i] != i)
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return newToOld;
     }
 
     /// <summary>The old styles carried over to the new document's node indices; elements without an old counterpart compute when read.</summary>
-    private DocumentStyles Remapped(Document newDocument, StyleContext context, StyleEngine engine, int[] newToOld)
+    private DocumentStyles Remapped(Document newDocument, StyleContext context, StyleEngine engine, int[] newToOld, int[] oldToNew)
     {
         var mid = new DocumentStyles(newDocument, context, _options, engine, null);
-        mid._styles = Copied(newDocument, _styles ?? _fallback?._styles, n => n < newToOld.Length && newToOld[n] >= 0 && newDocument.Arena.Kind[n] == (byte)NodeKind.Element ? StyleOf(newToOld[n]) : null);
+        mid._styles = Carried(newDocument, newToOld, oldToNew);
         return mid;
     }
 
@@ -3150,12 +3326,15 @@ public sealed partial class DocumentStyles
             }
         }
 
-        for (int o = 0; o < oldToNew.Length; o++)
+        for (int o = 0, gone; (gone = oldToNew.AsSpan(o).IndexOf(-1)) >= 0;)
         {
-            if (oldToNew[o] < 0 && _doc.Arena.Kind[o] == (byte)NodeKind.Element)
+            o += gone;
+            if (_doc.Arena.Kind[o] == (byte)NodeKind.Element)
             {
                 names.Changed.Add(_doc.GetNode(o));
             }
+
+            o++;
         }
 
         void Take(ElementNames into, int i)
@@ -3722,9 +3901,10 @@ public sealed partial class DocumentStyles
     // With classify it returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none
     // was found.
     // An element is looked at when its custom properties or its parent's style object are new, so a restyle that replaces no parent pays nothing.
-    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false, bool classify = false)
+    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false, bool classify = false, HashSet<int>? visit = null)
     {
-        if (affected.Count == 0)
+        // `visit` names elements to look at besides the affected ones; with reinherit they are not matched again.
+        if (affected.Count == 0 && visit is null)
         {
             return null;
         }
@@ -3734,7 +3914,12 @@ public sealed partial class DocumentStyles
         var queue = new PriorityQueue<int, int>();
         HashSet<int> queued = NodeSetPool.Rent();
         queued.UnionWith(affected);
-        foreach (int e in affected)
+        if (visit is not null)
+        {
+            queued.UnionWith(visit);
+        }
+
+        foreach (int e in queued)
         {
             queue.Enqueue(e, flat ? FlatDepth(e) : Depth(a, e));
         }
@@ -3743,7 +3928,7 @@ public sealed partial class DocumentStyles
         // reads their standard values, so it answers as before below elements where only custom properties changed.
         RuleDatabase db = _engine.Db;
         bool inheritOnly = inheritOnlyFrom is not null && !db.HasContainerCustomReaders;
-        HashSet<int>? restyled = inheritOnly && db.HasContainerRules ? [] : null;
+        HashSet<int>? restyled = (inheritOnly || reinherit) && db.HasContainerRules ? [] : null;
 
         // HTML 15.3.1: a link takes its colour from an attribute of the body element, which is not one of its own.
         bool linkHints = (inheritOnly && (PresentationalHints.BodyColorsLinks(_doc) || PresentationalHints.BodyColorsLinks(inheritOnlyFrom!)))

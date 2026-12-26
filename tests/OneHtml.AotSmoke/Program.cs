@@ -976,6 +976,8 @@ var inhStyle = RecursiveAI.OneHtml.Css.DocumentStyles.Create(inhDoc).GetStyle(in
 bool inhOk = inhStyle.GetComputedValue("outline-width") == "10px" && inhStyle.GetValue("outline-width")!.IsInherited && inhStyle.OutlineOffsetIsInset && inhStyle.OutlineOffsetPx == -10 && inhStyle.OutlineColorIsAuto
     && inhStyle.GetComputedValue(PropertyTable.IdOf("outline-width")) == "10px" && inhStyle.GetPropertyValue(PropertyTable.IdOf("outline-width")) == inhStyle.GetPropertyValue("outline-width")
     && inhStyle.IsDeclared(PropertyTable.IdOf("outline-width")) == inhStyle.IsDeclared("outline-width") && inhStyle.IsExplicitInherit(PropertyTable.IdOf("outline-width")) && inhStyle.GetSource(PropertyTable.IdOf("outline-width")) == inhStyle.GetSource("outline-width");
+int[] setIds = new int[PropertyTable.Count];
+inhOk &= setIds.AsSpan(0, inhStyle.CopySetPropertyIds(setIds)).Contains(PropertyTable.IdOf("outline-width"));
 Console.WriteLine($"inherit: {inhOk}");
 
 // Highlight pseudo-element styles by name, and the legacy -webkit-box display.

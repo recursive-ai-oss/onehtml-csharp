@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `ComputedStyle.CopySetPropertyIds` lists, without allocating, the ids of the properties that are not at their initial values: a property it
+  leaves out is initial. An engine that translates styles reads some 15 properties of an element instead of all of them.
 - `MutableDocument.IsCopying` tells mutation hooks that the attribute change or cloning steps they get are for a copy (`cloneNode`,
   `importNode`, `selectedcontent`), not for a new write.
 
@@ -19,6 +21,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   they require of an ancestor. On a page of 5,000 such rules and 5,000 rows the
   first cascade takes about a tenth of the instructions.
 - A restyle after a changed style sheet copies less of the index of the page's rules.
+- A style sheet that changes the order of `@layer`s, or that removes or changes `@property` rules, restyles in place too.
+  `FullRecomputeReason.LayerOrderChanged` and `RegisteredPropertiesChanged` are no longer reported.
+- An element that only inherits something new, custom properties for example, gets its new style without its declarations being resolved again,
+  and on pages with container queries it is no longer matched again either.
+- Replacing the text of an element, one of the most frequent changes on live pages, updates the snapshot in place instead of building it anew.
+- After a small change on a large page, a snapshot and a restyle copy only what differs, and maps between two versions cost far less.
 - A restyle after a style sheet is added no longer hashes the text of unchanged `style` elements or walks every rule of the page.
 - A style sheet that only adds `@property` rules restyles in place: the restyle lists what changed instead of recomputing the whole page.
 - Parsing HTML takes about 4% fewer instructions.
@@ -54,6 +62,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   `DomException` (`StaleNode`).
 - The incremental parser no longer makes a node its own ancestor when a script moved the place it inserts at inside that node.
 - Markup that exceeds a limit of the document no longer leaves some of its nodes behind.
+- The index of a page's rules no longer keeps the names of rules that are gone, which grew without end on pages that keep replacing rules.
+- A snapshot taken after an attribute with a namespace was replaced by one that differs only in namespace or prefix shows the new one.
 - A MathML `annotation-xml` element with an HTML `encoding` that `innerHTML` or a script made parses its own `innerHTML` as HTML.
 
 ## [1.15.0] - 2026-12-26

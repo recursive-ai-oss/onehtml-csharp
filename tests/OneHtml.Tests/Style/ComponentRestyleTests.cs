@@ -267,17 +267,33 @@ public class ComponentRestyleTests
     }
 
     [Theory]
-    [InlineData("@layer a, b;", "@layer b, a;", FullRecomputeReason.LayerOrderChanged)]
-    [InlineData("@property --w { syntax: '<length>'; inherits: false; initial-value: 1px }", "p { color: red }", FullRecomputeReason.RegisteredPropertiesChanged)]
-    [InlineData("@property --w { syntax: '<length>'; inherits: false; initial-value: 1px }", "@property --w { syntax: '<length>'; inherits: false; initial-value: 2px }", FullRecomputeReason.RegisteredPropertiesChanged)]
-    public void A_sheet_change_that_every_style_depends_on_recomputes_and_says_why(string before, string after, FullRecomputeReason reason)
+    [InlineData("@layer a, b; @layer a { p { color: red } } @layer b { p { color: green } }", "@layer b, a; @layer a { p { color: red } } @layer b { p { color: green } }")]
+    [InlineData("@property --w { syntax: '<length>'; inherits: false; initial-value: 1px }", "")]
+    [InlineData("@property --w { syntax: '<length>'; inherits: false; initial-value: 1px }", "@property --w { syntax: '<length>'; inherits: false; initial-value: 2px }")]
+    public void A_sheet_change_that_any_style_can_depend_on_is_compared_in_place(string before, string after)
     {
-        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><style>" + before + " p { margin: var(--w, 0) }</style><p>x</p>");
+        const string Rules = " p { margin-top: var(--w, 7px) } p::before { content: 'a'; width: var(--w, 3px) } i { color: blue }";
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><style>" + before + Rules + "</style><div><p>x</p></div><i>y</i>");
         DocumentStyles styles = DocumentStyles.Create(doc.Snapshot().Document);
-        doc.DocumentElement.FirstChild.FirstChild.SetTextContent(after + " p { margin: var(--w, 0) }");
-        RestyleResult r = styles.Restyle(doc.Commit());
-        Assert.True(r.FullRecompute);
-        Assert.Equal(reason, r.Reason);
+        styles.ComputeAll();
+        doc.DocumentElement.FirstChild.FirstChild.SetTextContent(after + Rules);
+        DocumentCommit commit = doc.Commit();
+        RestyleResult r = styles.Restyle(commit);
+
+        Assert.False(r.FullRecompute, r.Reason.ToString());
+        DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document);
+        var listed = new HashSet<int>(r.RestyledElements);
+        foreach (Node e in DocumentStyles.AllElements(commit.Snapshot.Document))
+        {
+            ComputedStyle old = styles.GetStyle(styles.Document.GetNode(e.Index)), now = fresh.GetStyle(e);
+            Assert.Null(r.Styles.GetStyle(e).FirstComputedDifference(now));
+            Assert.True(listed.Contains(e.Index) || old.FirstComputedDifference(now) is null, e.LocalName);
+            if (e.LocalName == "p")
+            {
+                Assert.Contains(e.Index, listed);
+                Assert.Equal(fresh.GetPseudoStyle(e, PseudoElementKind.Before)!.GetPropertyValue("width"), r.Styles.GetPseudoStyle(e, PseudoElementKind.Before)!.GetPropertyValue("width"));
+            }
+        }
     }
 
     [Theory]
@@ -318,12 +334,18 @@ public class ComponentRestyleTests
     }
 
     [Fact]
-    public void A_layer_order_change_inside_a_shadow_tree_recomputes()
+    public void A_layer_order_change_inside_a_shadow_tree_is_compared_in_place()
     {
         var s = new Session();
         s.Host("one").ShadowRoot.FirstChild.SetTextContent("@layer theme, base; @layer theme { p { color: green } } @layer base { p { color: red } }");
-        RestyleResult r = s.Styles.Restyle(s.Doc.Commit());
-        Assert.Equal(FullRecomputeReason.LayerOrderChanged, r.Reason);
+        DocumentCommit commit = s.Doc.Commit();
+        RestyleResult r = s.Styles.Restyle(commit);
+        Assert.False(r.FullRecompute, r.Reason.ToString());
+        DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document, null, s.Doc.CreateStyleSourceOptions(commit.Snapshot));
+        foreach (Node e in DocumentStyles.AllElements(commit.Snapshot.Document))
+        {
+            Assert.Null(r.Styles.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
+        }
     }
 
     [Fact]
@@ -349,7 +371,6 @@ public class ComponentRestyleTests
         doc.DocumentElement.FirstChild.FirstChild.SetTextContent("@layer b, a; .x { color: red }");
         DocumentCommit commit = doc.Commit();
         RestyleResult r = styles.Restyle(commit);
-        Assert.True(r.FullRecompute);
         r.Styles.ComputeAll();
 
         LiveDocumentStyles live = LiveDocumentStyles.Create(r.Styles);

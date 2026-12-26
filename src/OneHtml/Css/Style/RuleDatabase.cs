@@ -61,8 +61,20 @@ internal sealed class IndexEdit(HashSet<StyleRule> leaving, RuleDatabase databas
             Merge(bucket, held);
         }
 
+        // A key whose last selector left is dropped, so that a page that keeps replacing its rules does not keep every name it had.
+        bool emptied = false;
+        foreach (List<RuleSel> bucket in _purged)
+        {
+            emptied |= bucket.Count == 0;
+        }
+
         foreach (RuleIndex index in Indexes)
         {
+            if (emptied)
+            {
+                index.DropEmptyKeys(CopiedMaps);
+            }
+
             index.Seal();
         }
     }
@@ -179,6 +191,29 @@ internal sealed partial class RuleIndex
     }
 
     internal void Seal() => _edit = null;
+
+    /// <summary>The number of names the index files selectors under.</summary>
+    internal int KeyCount => _byId.Count + _byClass.Count + _byTag.Count + _byAttribute.Count;
+
+    // Only a map that was copied for the edit can have lost a selector.
+    internal void DropEmptyKeys(HashSet<Dictionary<string, List<RuleSel>>> copied)
+    {
+        foreach (Dictionary<string, List<RuleSel>> map in (ReadOnlySpan<Dictionary<string, List<RuleSel>>>)[_byId, _byClass, _byTag, _byAttribute])
+        {
+            if (!copied.Contains(map))
+            {
+                continue;
+            }
+
+            foreach ((string key, List<RuleSel> bucket) in map)
+            {
+                if (bucket.Count == 0)
+                {
+                    map.Remove(key);
+                }
+            }
+        }
+    }
 
     private int Step => _edit is { Removing: true } ? -1 : 1;
 
@@ -584,13 +619,15 @@ internal sealed partial class RuleIndex
         where TSink : struct, ISink
     {
         _base?.Visit(element, ref into);
-        if (_byId.Count > 0 && element.TryGetAttributeValue("id", out ReadOnlySpan<char> id) && id.Length > 0 && TryBucket(_byId, id, out List<RuleSel>? l))
+        // By the atoms of the names: comparing each attribute's name as text costs more than the lookup, on pages with many attributes.
+        if (_byId.Count > 0 && element.FindAttr(N.Id) is int at && at >= 0 && element.AttrValue(at) is { Length: > 0 } id && TryBucket(_byId, id, out List<RuleSel>? l))
         {
             into.Take(l);
         }
 
-        if (_byClass.Count > 0 && element.TryGetAttributeValue("class", out ReadOnlySpan<char> cls))
+        if (_byClass.Count > 0 && element.FindAttr(N.Class) is int classAt && classAt >= 0)
         {
+            ReadOnlySpan<char> cls = element.AttrValue(classAt);
             // A class written twice must not offer its rules twice: each time costs as much as the first. A short value is
             // looked back through, a long one remembers the buckets it has given.
             HashSet<List<RuleSel>>? given = cls.Length > MaxClassLookBack ? [] : null;

@@ -207,15 +207,7 @@ internal sealed class ShadowData
     public static ShadowData Build(Document doc)
     {
         Arena a = doc.Arena;
-        for (int i = 0; i < a.Count; i++)
-        {
-            if (a.Kind[i] == (byte)NodeKind.ShadowRoot)
-            {
-                return new ShadowData(doc, doc.ManualSlotAssignments);
-            }
-        }
-
-        return None;
+        return a.Kind.AsSpan(0, a.Count).Contains((byte)NodeKind.ShadowRoot) ? new ShadowData(doc, doc.ManualSlotAssignments) : None;
     }
 
     // ---- Slotting ----

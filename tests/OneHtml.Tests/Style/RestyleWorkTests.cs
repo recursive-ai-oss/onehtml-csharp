@@ -1,5 +1,6 @@
 using System;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Dom;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
@@ -29,6 +30,58 @@ public class RestyleWorkTests
         RestyleResult result = styles.Restyle(commit);
         Assert.False(result.FullRecompute);
         return (RestyleWork.Compared, RestyleWork.Cascaded);
+    }
+
+    [Fact]
+    public void Styles_of_nodes_that_kept_their_places_are_taken_over_without_being_looked_at()
+    {
+        MutableDocument document = MutableDocument.Parse("<!DOCTYPE html><style>p{color:red}</style><body></body>");
+        MutableNode body = document.Root.QuerySelector("body");
+        for (int i = 0; i < 5000; i++)
+        {
+            MutableNode p = document.CreateElement("p");
+            p.SetTextContent("item");
+            body.AppendChild(p);
+        }
+
+        document.Commit();
+        WorkingSnapshot before = document.Snapshot();
+        DocumentStyles styles = DocumentStyles.Create(before.Document);
+        styles.ComputeAll();
+        for (int step = 0; step < 4; step++)
+        {
+            // A text in the middle, then an element at the end, then one in the middle.
+            if (step < 2)
+            {
+                body.FirstChild.SetTextContent("step " + step);
+            }
+            else
+            {
+                body.InsertBefore(document.CreateElement("p"), step == 2 ? default : body.LastChild);
+            }
+
+            document.Commit();
+            WorkingSnapshot after = document.Snapshot();
+            RestyleWork.Carried = 0;
+            styles = styles.Restyle(document.ChangesSince(before), before, after).Styles;
+            before = after;
+
+            // The first change fills a table anew; after it only the pieces the change is in are filled.
+            if (step > 0)
+            {
+                Assert.InRange(RestyleWork.Carried, 1, 2 * 256);
+            }
+
+            DocumentStyles fresh = DocumentStyles.Create(after.Document);
+            for (int i = 0; i < after.Document.NodeCount; i++)
+            {
+                Node node = after.Document.GetNode(i);
+                if (node.Kind == NodeKind.Element)
+                {
+                    Assert.Equal(fresh.GetStyle(node).GetComputedValue("color"), styles.GetStyle(node).GetComputedValue("color"));
+                }
+            }
+        }
     }
 
     private static MutableNode Item(MutableDocument document)

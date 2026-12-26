@@ -223,13 +223,10 @@ public sealed partial class MutableDocument
         int OldToNew(int x) => x < 0 ? -1 : x < p ? x : x >= tail ? x + shift : -1;
 
         // The slot map: each slot's index after the change.
-        int slots = Math.Max(map.Length, _count);
-        var idx = new int[slots];
-        for (int s = 0; s < idx.Length; s++)
-        {
-            int v = s < map.Length ? map[s] : -1;
-            idx[s] = v >= 0 && v < oldCount && (int)(uint)keys[v] == s ? OldToNew(v) : -1;
-        }
+        var idx = new int[Math.Max(map.Length, _count)];
+        map.AsSpan().CopyTo(idx);
+        idx.AsSpan(map.Length).Fill(-1);
+        IndexRuns.Move(idx.AsSpan(0, map.Length), p, tail, shift);
 
         if (order is not null)
         {
@@ -277,22 +274,15 @@ public sealed partial class MutableDocument
         };
 
         // Links that point at old indices are moved to the new numbering. The elements that stay keep their attribute rows where they are.
-        for (int i = 0; i < newCount; i++)
+        // The entries of the inserted nodes are moved with the rest and written afterwards.
+        IndexRuns.Move(a2.Parent.AsSpan(0, newCount), p, tail, shift);
+        IndexRuns.Move(a2.First.AsSpan(0, newCount), p, tail, shift);
+        IndexRuns.Move(a2.Last.AsSpan(0, newCount), p, tail, shift);
+        IndexRuns.Move(a2.Next.AsSpan(0, newCount), p, tail, shift);
+        IndexRuns.Move(a2.Prev.AsSpan(0, newCount), p, tail, shift);
+        if (!noAux)
         {
-            if (i >= p && i < p + ki)
-            {
-                continue;
-            }
-
-            a2.Parent[i] = OldToNew(a2.Parent[i]);
-            a2.First[i] = OldToNew(a2.First[i]);
-            a2.Last[i] = OldToNew(a2.Last[i]);
-            a2.Next[i] = OldToNew(a2.Next[i]);
-            a2.Prev[i] = OldToNew(a2.Prev[i]);
-            if (!noAux)
-            {
-                a2.Aux[i] = OldToNew(a2.Aux[i]);
-            }
+            IndexRuns.Move(a2.Aux.AsSpan(0, newCount), p, tail, shift);
         }
 
         // The nodes beside the change point at each other now.

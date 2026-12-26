@@ -1017,6 +1017,10 @@ Console.WriteLine($"scripting={scriptingOk}");
 var positionParser = new RecursiveAI.OneHtml.Parsing.IncrementalParser();
 RecursiveAI.OneHtml.Parsing.ParserResult positioned = positionParser.Feed("<body>\r\n  <script>x</script>".AsSpan());
 bool scriptPositionOk = positioned.Script.ScriptTextPosition == new RecursiveAI.OneHtml.Mutation.SourcePosition(2, 11);
+// Text input decides no encoding; bytes with a byte order mark decide it at once.
+var encodingParser = new RecursiveAI.OneHtml.Parsing.IncrementalParser();
+encodingParser.Feed([0xEF, 0xBB, 0xBF, (byte)'x']);
+scriptPositionOk &= positionParser.Encoding is null && encodingParser.Encoding == RecursiveAI.OneHtml.Encodings.WhatwgEncoding.Utf8;
 Console.WriteLine($"scriptPosition={scriptPositionOk}");
 // In the body: a noscript element at the start of a document goes into head, which is not rendered.
 var unscripted = RecursiveAI.OneHtml.Document.Parse("<!doctype html><body><noscript id=n>x</noscript>");

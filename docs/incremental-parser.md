@@ -24,6 +24,7 @@ parser.Document.Commit();                              // the host commits; the 
 | `End()` | The input has ended. |
 | `Resume()` | Go on after `Yielded`, or after the script of the last `ScriptReady` has run. |
 | `Write(text)`, `Writeln(text)` | `document.write` / `writeln` for a waiting script. |
+| `Encoding` | The encoding the bytes are decoded with, or null (see 4). |
 | `ScriptNestingLevel` | Scripts waiting for `Resume` (HTML 13.2.6.4.8). |
 | `PendingParsingBlockingScript` | Set by the host while a prepared script is the document's pending parsing-blocking script. |
 | `Document` | The `MutableDocument` being built. |
@@ -71,6 +72,8 @@ Cost: a token that is still incomplete is read again when more input arrives. An
 `Feed(bytes)` chooses the encoding at once when it is certain (a byte order mark, `OverrideEncoding` or a transport `Content-Type` charset); otherwise it waits for `PrescanLimit` bytes (default 1024) or `End()`, as the `<meta>` prescan needs them, and nothing is in the tree until then. It then sniffs (HTML 13.2.3.2): a byte order mark (certain), `OverrideEncoding` (certain, a byte order mark still wins), the transport `Content-Type` charset (certain), the `<meta>` prescan (tentative), `DefaultEncoding` (windows-1252, tentative). The bytes are then decoded as they come: every character whose bytes are all there is decoded at once, and only the bytes of a character cut off by the end of a piece are kept for the next. ISO-2022-JP keeps its decoder state across pieces; `replacement` gives its one U+FFFD for the first byte. A CR at the end of a decoded piece is an LF at once, and an LF that starts the next piece belongs to it and is dropped. Newlines are normalized by the decoder as in `Document.Parse`.
 
 "Change the encoding" (HTML 13.2.3.5), when a `<meta>` names an encoding while the encoding is tentative: UTF-16 labels become UTF-8 and x-user-defined becomes windows-1252; the same encoding only makes the confidence certain. If every byte decoded so far was ASCII and both encodings are ASCII-compatible the decoder switches at once (no restart; the standard lets the user agent do this). Otherwise the parser stops and returns `EncodingChange(encoding)`; the host starts a new parse of the same bytes with that encoding as `OverrideEncoding`. Character input has no encoding.
+
+`IncrementalParser.Encoding` is the encoding in use, for the document's "character set" (DOM 4.5) and what inherits it. It is null until the encoding is chosen as above. A `<meta>` that switches the decoder changes it. After `EncodingChange` it stays the encoding the bytes were decoded with (the new one is in the result). It stays null for a parser that was given no bytes: input fed as characters or written by `document.write` alone, the parser `document.open` makes, and `End()` with no `Feed` of bytes before it. There the parser has decided nothing (the confidence of HTML 13.2.3 is irrelevant), so the document keeps the encoding it has: UTF-8 when nothing set it (DOM 4.5), and after `document.open` the one it had before.
 
 ## 5. The tree
 

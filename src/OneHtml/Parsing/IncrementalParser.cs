@@ -159,6 +159,21 @@ public sealed class IncrementalParser
     /// <summary>The document being built. It is the same object for the whole parse and is usable (and editable) between calls.</summary>
     public MutableDocument Document => _doc;
 
+    /// <summary>
+    /// The encoding the bytes are decoded with (the document's "character set", DOM 4.5), or <see langword="null"/> while there is none.
+    /// It is <see langword="null"/> until it is decided: at the first bytes when a byte order mark,
+    /// <see cref="IncrementalParserOptions.OverrideEncoding"/> or <see cref="IncrementalParserOptions.ContentType"/> decides, else after
+    /// <see cref="IncrementalParserOptions.PrescanLimit"/> bytes or at <see cref="End"/>. A <c>&lt;meta&gt;</c> may change a tentative one while
+    /// parsing goes on. After <see cref="ParserStatus.EncodingChange"/> it stays the one the bytes were decoded with; the new one is in
+    /// <see cref="ParserResult.Encoding"/>.
+    /// </summary>
+    /// <remarks>
+    /// A parser that was given no bytes (one fed with text, one <see cref="DocumentInput.Open"/> made, or one ended without any
+    /// <see cref="Feed(ReadOnlySpan{byte}, CancellationToken)"/>) decides no encoding and stays <see langword="null"/>: the document keeps the one
+    /// it has, which is UTF-8 when nothing set it (DOM 4.5).
+    /// </remarks>
+    public WhatwgEncoding? Encoding => _decoder is { Sniffed: true } decoder ? decoder.Encoding : null;
+
     /// <summary>How many scripts are waiting for <see cref="Resume"/>: the script nesting level of HTML 13.2.6.4.8.</summary>
     public int ScriptNestingLevel => _level;
 

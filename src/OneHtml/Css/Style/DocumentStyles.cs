@@ -2043,10 +2043,10 @@ public sealed partial class DocumentStyles
         bool reinherit = !layersMoved && !engine.Db.HasContainerCustomReaders && !_engine.Db.HasContainerCustomReaders && !engine.Db.HasScopedKeyframes;
         // A kept style would answer for the registry it was built under, so with a new one every style is replaced.
         HashSet<int>? replace = null;
-        HashSet<int>? inherit = null;
+        HashSet<int>? inherit = null, every = null;
         if (everyElement)
         {
-            HashSet<int> every = NodeSetPool.Rent();
+            every = NodeSetPool.Rent();
             foreach (Node e in AllElements(newDocument))
             {
                 every.Add(e.Index);
@@ -2098,6 +2098,7 @@ public sealed partial class DocumentStyles
         NodeSetPool.Return(affected);
         NodeSetPool.Return(beside);
         NodeSetPool.Return(positional);
+        NodeSetPool.Return(every);
         NodeSetPool.Return(pseudoAffected);
         return new RestyleResult(view, changed, false, pseudoList) { CustomPropertiesOnly = Marked(changed, customOnly) };
     }
@@ -2224,20 +2225,39 @@ public sealed partial class DocumentStyles
     }
 
     // A declaration whose value does not match the registered syntax is dropped before the cascade ranks, so other registrations can make
-    // another declaration win without any rule having changed.
+    // another declaration win without any rule having changed. Only declarations of the names whose syntax changed are parsed for this: a
+    // large sheet holds mostly rules that no element ever had parsed.
     private static bool SameDeclarationsSurvive(StyleEngine was, StyleEngine now, Document doc)
     {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        AddOtherSyntax(was.Db.PropertyRules, now.Db.PropertyRules);
+        AddOtherSyntax(now.Db.PropertyRules, was.Db.PropertyRules);
+        if (names.Count == 0)
+        {
+            return true;
+        }
+
         foreach (StyleRule rule in now.Db.Rules)
         {
-            if (!Alike(rule))
+            foreach (CssNode d in rule.DeclNodes)
             {
-                return false;
+                // Two hyphens, or an escape that may spell them.
+                ReadOnlySpan<char> raw = d.Raw;
+                if ((raw.StartsWith("--", StringComparison.Ordinal) || raw.Contains('\\')) && names.Contains(d.Name))
+                {
+                    if (!Alike(rule))
+                    {
+                        return false;
+                    }
+
+                    break;
+                }
             }
         }
 
         foreach (Node e in AllElements(doc))
         {
-            if (e.HasAttribute("style") && now.OwnRules(e).Style is { } inline && !Alike(inline))
+            if (e.FindAttr(N.Style) is int at && at >= 0 && MayDeclare(e.AttrValue(at)) && now.OwnRules(e).Style is { } inline && !Alike(inline))
             {
                 return false;
             }
@@ -2245,13 +2265,43 @@ public sealed partial class DocumentStyles
 
         return true;
 
+        // The registrations of a that drop values and are not in b with the same syntax.
+        void AddOtherSyntax(Dictionary<string, RegisteredProperty> a, Dictionary<string, RegisteredProperty> b)
+        {
+            foreach ((string name, RegisteredProperty p) in a)
+            {
+                if (!p.IsUniversal && (!b.TryGetValue(name, out RegisteredProperty? q) || q.Syntax != p.Syntax))
+                {
+                    names.Add(name);
+                }
+            }
+        }
+
+        bool MayDeclare(ReadOnlySpan<char> style)
+        {
+            if (style.Contains('\\'))
+            {
+                return true;
+            }
+
+            foreach (string name in names)
+            {
+                if (style.Contains(name, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         bool Alike(StyleRule rule)
         {
             foreach (ParsedDeclaration d in rule.Parsed)
             {
                 foreach (StyleValue v in d.Values)
                 {
-                    if (v.CustomName is { } name && (was.Registry?.Survives(v, name) ?? true) != (now.Registry?.Survives(v, name) ?? true))
+                    if (v.CustomName is { } name && names.Contains(name) && (was.Registry?.Survives(v, name) ?? true) != (now.Registry?.Survives(v, name) ?? true))
                     {
                         return false;
                     }

@@ -32,8 +32,9 @@ id of its standard property, so a read by id gives what that property gives. By 
 `-webkit-border-radius`, `-webkit-columns` and `-webkit-mask` differ: they are not written back from longhands.
 
 Most properties of an element are at their initial values. `CopySetPropertyIds` writes the ids of the others, ascending, without allocating.
-A property that is not listed is initial, with no exception: for every id it leaves out, `GetValue` gives an initial value with no source. A
-flow-relative (logical) property is listed when the physical property it reads through is. A shorthand reads as initial unless listed, also
+A property that is not listed is initial, with no exception: for every id it leaves out, `GetValue` gives an initial value with no source. An
+inherited property the element declares is listed too, even when it reads as initial (`color: initial`), so an unlisted one is not
+declared either. A flow-relative (logical) property is listed when the physical property it reads through is. A shorthand reads as initial unless listed, also
 where `GetPropertyValue` writes its text from longhands. Custom properties have no id and are not part of the list. The promise is about
 `GetValue`; what an initial value computes to can still depend on other properties. `PropertyTable.Count` elements always suffice; a shorter
 destination gets the first ids that fit, and the return value is the number there are.

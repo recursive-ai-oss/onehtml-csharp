@@ -14,8 +14,10 @@ public sealed partial class ComputedStyle
     /// and each once, so that a caller can read those and skip the rest. <b>A property that is not listed is initial, with no exception:</b> for
     /// every id of the table that is left out, <see cref="GetValue(int)"/> returns a value with <see cref="StyleValue.IsInitial"/> true and no
     /// <see cref="StyleValue.Source"/>. Listed are the declarations that won on the element, also one that says what the initial value is
-    /// (<c>margin-top: 0</c>), and the values inherited from the parent that are not initial. A property a CSS-wide keyword brought back to its
-    /// initial value (<c>initial</c>, for instance) has no source and is not listed; ask <see cref="IsDeclared(int)"/> about declarations.
+    /// (<c>margin-top: 0</c>), and the values inherited from the parent that are not initial. Also listed is every inherited property the element
+    /// declares (<see cref="IsDeclared(int)"/>), even when a CSS-wide keyword brought it to its initial value (<c>color: initial</c>): an
+    /// inherited property that is not listed is initial and not declared here. A property that does not inherit and that a CSS-wide keyword
+    /// brought back to its initial value has no source and is not listed.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -52,6 +54,20 @@ public sealed partial class ComputedStyle
             if (value is not null && (!value.IsInitial || value.Declaration is not null))
             {
                 Mark(set, partners, inheritedIds[slot]);
+            }
+        }
+
+        // A declared inherited property is listed although it reads as initial: unlike an undeclared one it does not follow the parent, which a
+        // caller handing values down has to know. A declaration of either half of border-spacing is one of the shorthand, as IsDeclared has it.
+        foreach (int id in _keyIds)
+        {
+            if (PropertyIds.InheritedSlot[id] >= 0)
+            {
+                Mark(set, partners, id);
+                if (id == PropertyIds.BorderHorizontalSpacing || id == PropertyIds.BorderVerticalSpacing)
+                {
+                    Mark(set, partners, PropertyIds.BorderSpacing);
+                }
             }
         }
 

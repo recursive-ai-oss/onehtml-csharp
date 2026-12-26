@@ -506,6 +506,9 @@ public sealed class StyleValue
     /// <summary>True when the value has an <c>attr()</c>, which reads an attribute of the element the style is for.</summary>
     internal bool NeedsAttrs { get; init; }
 
+    /// <summary>True for the keyword an <c>attr()</c> substituted to.</summary>
+    internal bool FromAttr { get; init; }
+
     /// <summary>The element whose attributes an <c>attr()</c> in this value reads, once the value is made for it; the null node before that.</summary>
     internal Node AttrElement { get; init; }
 
@@ -551,7 +554,7 @@ public sealed class StyleValue
         : new StyleValue(PropertyId, CustomName, Tokens, Keyword, Declaration, Pending, _text) { NeedsAttrs = NeedsAttrs, AttrElement = AttrElement, RolledBackFrom = from };
 
     /// <summary>This value with another keyword, for an <c>attr()</c> that substituted to a CSS-wide keyword.</summary>
-    internal StyleValue WithKeyword(CssWideKeyword keyword) => new(PropertyId, CustomName, Tokens, keyword, Declaration, false, _text) { NeedsAttrs = false };
+    internal StyleValue WithKeyword(CssWideKeyword keyword) => new(PropertyId, CustomName, Tokens, keyword, Declaration, false, _text) { NeedsAttrs = false, FromAttr = true };
 
     /// <summary>The value as component values. Empty for an initial value the property table has no CSS text for.</summary>
     public ComponentValueList Tokens { get; }

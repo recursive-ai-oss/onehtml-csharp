@@ -842,6 +842,10 @@ public sealed partial class DocumentStyles
         return n;
     }
 
+    // The style of an element where one was computed, else null.
+    private ComputedStyle? Held(int index) =>
+        _overlay is not null ? (_overlay.TryGetValue(index, out ComputedStyle? s) ? s : _fallback!.Held(index)) : _styles![index];
+
     internal ComputedStyle StyleOf(int index)
     {
         if (_overlay is not null)
@@ -1916,9 +1920,18 @@ public sealed partial class DocumentStyles
         HashSet<int>? pseudoAffected = anyPseudo ? NodeSetPool.Rent() : null;
         pseudoAffected?.UnionWith(affected);
 
+        // While the rules and the trees stay, an element that was there and was edited only in ways its own cascade does not read is left
+        // to the comparisons below: they look at the selectors that read what changed, and cascade it only where one answers otherwise.
+        bool compareEdited = newDb is null && !roots;
+        if (compareEdited && newToOld is not null && change.Seed is { Gaps: not null } edit)
+        {
+            LeaveEditedParents(newDocument, change.Elements, edit, newToOld, affected);
+        }
+
         foreach (ElementChange ch in change.Elements)
         {
-            if (ch.NodeIndex >= 0 && ch.NodeIndex < newDocument.NodeCount && newDocument.Arena.Kind[ch.NodeIndex] == (byte)NodeKind.Element)
+            if (ch.NodeIndex >= 0 && ch.NodeIndex < newDocument.NodeCount && newDocument.Arena.Kind[ch.NodeIndex] == (byte)NodeKind.Element
+                && !(compareEdited && CascadesAsBefore(ch, newToOld)))
             {
                 affected.Add(ch.NodeIndex);
             }
@@ -3638,6 +3651,61 @@ public sealed partial class DocumentStyles
                         break;
                     }
                 }
+            }
+        }
+    }
+
+    // Whether the cascade of an edited element reads nothing the edit changed, apart from what selectors read: a change of its children or
+    // text (an empty list of names), or of attributes that no presentational hint, style attribute, slot or part comes from.
+    private bool CascadesAsBefore(ElementChange change, int[]? newToOld)
+    {
+        if (change.AttributeNames is not { } names)
+        {
+            return false;
+        }
+
+        foreach (string name in names)
+        {
+            if (!(name.StartsWith("data-", StringComparison.OrdinalIgnoreCase) || name.StartsWith("aria-", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("tabindex", StringComparison.OrdinalIgnoreCase) || name.Equals("title", StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+        }
+
+        // attr() reads any attribute. An element with no style yet computes one from the new document when it is asked for.
+        int old = OldIndex(newToOld, change.NodeIndex);
+        return old >= 0 && Held(old) is not { ReadsAttributes: true };
+    }
+
+    // The parents of what came and went are listed with their edits; those that were there are on the list for that alone, and their edit
+    // is taken up with the others. What a :has() reads below them is looked for from the seeds, which are taken before this.
+    private static void LeaveEditedParents(Document newDoc, IReadOnlyList<ElementChange> changes, ShapeSeed seed, int[] newToOld, HashSet<int> affected)
+    {
+        var edited = new HashSet<int>();
+        foreach (ElementChange ch in changes)
+        {
+            edited.Add(ch.NodeIndex);
+        }
+
+        var placed = new HashSet<int>(seed.Inserted);
+        placed.UnionWith(seed.Moved);
+        foreach (int p in seed.Parents)
+        {
+            if (p >= newToOld.Length || newToOld[p] < 0 || !edited.Contains(p))
+            {
+                continue;
+            }
+
+            int above = p;
+            while (above >= 0 && !placed.Contains(above))
+            {
+                above = newDoc.Arena.Parent[above];
+            }
+
+            if (above < 0)
+            {
+                affected.Remove(p);
             }
         }
     }

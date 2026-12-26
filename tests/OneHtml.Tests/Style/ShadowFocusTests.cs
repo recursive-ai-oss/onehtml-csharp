@@ -46,6 +46,41 @@ public class ShadowFocusTests
         return sb.ToString();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(" shadowrootdelegatesfocus")]
+    public void A_host_of_the_focused_element_matches_focus_and_not_focus_visible(string delegates)
+    {
+        // Each tree has its own sheet: the outer host is in the document, the inner one in its tree, the editor in the innermost.
+        const string Rules = "div:focus{color:red} div:focus-visible{width:1px}";
+        Document doc = Document.Parse(
+            "<!doctype html><style>" + Rules + "</style><body><div id=o><template shadowrootmode=open><style>" + Rules
+            + "</style><div id=h><template shadowrootmode=open" + delegates + "><style>" + Rules
+            + " p{color:blue} :host(:focus-visible) p{color:red}</style><div id=e contenteditable>x</div><p>p</p></template></div></template></div>");
+        Node outer = doc.GetElementById("o");
+        Node inner = outer.ShadowRoot.QuerySelector("#h");
+        Node editor = inner.ShadowRoot.QuerySelector("#e");
+        DocumentStyles before = DocumentStyles.Create(doc);
+        before.ComputeAll();
+
+        var context = StyleContext.Default with { Focus = editor };
+        DocumentStyles styles = before.WithContext(context);
+        DocumentStyles fresh = DocumentStyles.Create(doc, context);
+
+        foreach (DocumentStyles s in new[] { styles, fresh })
+        {
+            Assert.Equal("1px", s.GetStyle(editor).GetComputedValue("width"));
+            foreach (Node host in new[] { outer, inner })
+            {
+                Assert.Equal("rgb(255, 0, 0)", s.GetStyle(host).GetComputedValue("color"));
+                Assert.Equal("auto", s.GetStyle(host).GetComputedValue("width"));
+                Assert.Equal("none", s.GetStyle(host).GetComputedValue("outline-style"));
+            }
+
+            Assert.Equal("rgb(0, 0, 255)", s.GetStyle(inner.ShadowRoot.QuerySelector("p")).GetComputedValue("color"));
+        }
+    }
+
     private static List<Node> Focusables(Document doc)
     {
         var list = new List<Node>();

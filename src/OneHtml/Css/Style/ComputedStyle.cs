@@ -411,6 +411,36 @@ public sealed partial class ComputedStyle
 
     internal CustomProps Custom => _custom;
 
+    // Whether a value of this style, or of a custom property it has, came from an attr().
+    internal bool ReadsAttributes
+    {
+        get
+        {
+            if (_custom.Tainted is not null)
+            {
+                return true;
+            }
+
+            foreach (StyleValue v in _keyVals)
+            {
+                if (v.NeedsAttrs || v.FromAttr)
+                {
+                    return true;
+                }
+            }
+
+            foreach (StyleValue v in _keyCVals)
+            {
+                if (v.NeedsAttrs || v.FromAttr)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>
     /// The value of a property: the winning declaration's tokens after the cascade, or the initial value (inherited
     /// properties without a declaration take the parent's). Logical properties read through their physical partner

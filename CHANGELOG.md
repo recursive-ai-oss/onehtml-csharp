@@ -72,6 +72,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `DocumentStyles.WithContext` with a context that differs only in registered properties (`CSS.registerProperty`) restyles in place: selectors are
   matched again only when a declaration is dropped or restored or a container query names a changed property. About a quarter of the
   instructions on a large page.
+- `IncrementalParser` allocates about a tenth less on a document given as a whole, and lets go of its input buffers at the end of the parse.
+  The text of a long text node in a live document is the same string for as long as the caller holds it and the text has not changed.
 
 ### Fixed
 
@@ -92,6 +94,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The index of a page's rules no longer keeps the names of rules that are gone, which grew without end on pages that keep replacing rules.
 - A snapshot taken after an attribute with a namespace was replaced by one that differs only in namespace or prefix shows the new one.
 - A MathML `annotation-xml` element with an HTML `encoding` that `innerHTML` or a script made parses its own `innerHTML` as HTML.
+- A document whose styles a thread computed last, and a snapshot that a live page's styles read last, are no longer kept in memory by the
+  style caches.
 
 ## [1.15.0] - 2026-12-26
 

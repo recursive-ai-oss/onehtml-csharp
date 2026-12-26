@@ -191,6 +191,87 @@ public class HasWalkWorkTests
         Random_edits_equal_fresh_styles(first + " { color: red } " + second + " { color: blue }", 5);
     }
 
+    // Turned at the sibling or ancestor first: nothing below or beside it is compared while its compound answers as it did.
+    [Theory]
+    [InlineData(".box .x:first-of-type > :first-child:empty { color: red } li ~ li b { top: 0 }", "insert")]
+    [InlineData(".box .x ~ .x .x:first-of-type > [data-y] > :first-child:empty { color: red } li ~ li b { top: 0 }", "insert")]
+    [InlineData("li:nth-child(-n+3) b { color: red } li:last-child b { top: 0 } li:first-child + li b { left: 0 }", "insert")]
+    [InlineData("body:has(div > li) b { color: red }", "insert")]
+    [InlineData(".a.none li b { color: red } .a.none ~ p b { top: 0 }", "class")]
+    public void Nothing_is_compared_below_a_compound_that_answers_as_before(string css, string edit)
+    {
+        var html = new StringBuilder("<!doctype html><style>" + css + "</style><div id=d><ul class=box id=u>");
+        for (int i = 0; i < Items; i++)
+        {
+            html.Append("<li class=x><b></b><b></b><b></b></li>");
+        }
+
+        MutableDocument m = MutableDocument.Parse(html.Append("</ul></div>").ToString());
+        WorkingSnapshot first = m.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(first.Document, null, m.CreateStyleSourceOptions(first));
+        styles.ComputeAll();
+        if (edit == "class")
+        {
+            m.GetElementById("d").SetAttribute("class", "a");
+        }
+        else
+        {
+            MutableNode list = m.GetElementById("u");
+            list.InsertBefore(m.CreateElement("li"), list.FirstChild);
+        }
+
+        RestyleWork.Compared = 0;
+        styles.Restyle(m.Commit());
+
+        // A few probes for each sibling that moved, never the three elements inside each.
+        Assert.InRange(RestyleWork.Compared, 0, 2 * Items + 20);
+    }
+
+    [Theory]
+    [InlineData(":disabled + li b { color: red }")]
+    [InlineData(":popover-open b { color: red }")]
+    public void A_new_id_is_no_change_of_state_without_a_form_attribute(string css)
+    {
+        var html = new StringBuilder("<!doctype html><style>" + css + "</style><ul id=u>");
+        for (int i = 0; i < Items; i++)
+        {
+            html.Append("<li><b></b></li>");
+        }
+
+        MutableDocument m = MutableDocument.Parse(html.Append("</ul>").ToString());
+        WorkingSnapshot first = m.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(first.Document, null, m.CreateStyleSourceOptions(first));
+        styles.ComputeAll();
+        m.GetElementById("u").SetAttribute("id", "v");
+        RestyleWork.Compared = 0;
+        styles.Restyle(m.Commit());
+
+        Assert.InRange(RestyleWork.Compared, 0, 10);
+    }
+
+    [Theory]
+    [InlineData(".a:first-of-type > :first-child:empty", ".a ~ .b .c:first-child")]
+    [InlineData(":nth-child(2 of .a) i", ".s:nth-last-child(1 of .b) > div")]
+    [InlineData("div:is(.a ~ .b) > i", ".t:not(:first-child) .a")]
+    public void Selectors_turned_at_a_sibling_equal_fresh_styles(string first, string second)
+    {
+        Random_edits_equal_fresh_styles(first + " { color: red } " + second + " { color: blue }", 13);
+    }
+
+    [Theory]
+    [InlineData(".a.b i", ".a + .b .c")]
+    [InlineData(".a + .b + .c > i", ".a ~ .b > .c")]
+    [InlineData(":is(.a + .b) i", ".s:nth-child(1 of .a) ~ .b i")]
+    [InlineData(".a:has(.b) + .c i", ".a:has(+ .b) .c")]
+    [InlineData(".s:has(.a):first-child i", ".b:has(.c) ~ div .t")]
+    [InlineData(".a br:has(+ .b)", ".s:has(> :only-child > .a):first-child i")]
+    [InlineData(".b:has(~ .a:first-child) .c", ".s:has(.a:last-child) > .t:nth-child(2)")]
+    [InlineData(":is(.a:first-child, :has(> :only-child)) i", ".t:not(:has(+ .b)):last-child .c")]
+    public void Selectors_turned_by_an_attribute_or_a_child_equal_fresh_styles(string first, string second)
+    {
+        Random_edits_equal_fresh_styles(first + " { color: red } " + second + " { color: blue }", 17);
+    }
+
     [Theory]
     [InlineData(".s:has(:is(.a .b))")]
     [InlineData(".s:has(> :is(.a ~ .b))")]

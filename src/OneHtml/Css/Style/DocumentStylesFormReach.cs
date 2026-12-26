@@ -442,7 +442,7 @@ public sealed partial class DocumentStyles
         }
 
         reach.Finish();
-        CompareMatches(view, plan, null, affected, pseudo: false, cancellationToken);
+        CompareMatches(view, plan, null, affected, TurnCause.Feature, pseudo: false, cancellationToken);
         return true;
     }
 }

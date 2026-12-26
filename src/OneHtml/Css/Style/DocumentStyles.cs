@@ -2813,7 +2813,7 @@ public sealed partial class DocumentStyles
             AddContentStateReach(view, change, newToOld, plan, state, pseudo);
         }
 
-        CompareMatches(view, plan, newToOld, affected, pseudo, ct);
+        CompareMatches(view, plan, newToOld, affected, TurnCause.Feature, pseudo, ct);
     }
 
     // Form-state and :dir() pseudo-classes also read what an element holds: a form is invalid for the controls in it, a textarea's value and an
@@ -2983,7 +2983,8 @@ public sealed partial class DocumentStyles
                 {
                     everywhere = true; // The pragma-set language is that of every element without one of its own (HTML 3.2.6.2).
                 }
-                else if (ReadByStatePseudoClass(name))
+                // A state pseudo-class reads an id only as what a form attribute names (HTML 4.10.18.3): with no such attribute there is nothing to follow.
+                else if (ReadByStatePseudoClass(name) && (name != "id" || HasFormAttributes(view, change)))
                 {
                     reads = true;
                     (names ??= []).Add(name);
@@ -3038,6 +3039,13 @@ public sealed partial class DocumentStyles
     private static bool ReachesNearOnly(string lowerName) =>
         lowerName is "checked" or "disabled" or "required" or "readonly" or "value" or "min" or "max" or "step" or "pattern" or "maxlength" or "minlength"
             or "placeholder" or "open" or "lang" or "dir" or "contenteditable" or "hidden" or "xml:lang" or "aria-disabled";
+
+    private bool HasFormAttributes(DocumentStyles view, StyleChange change)
+    {
+        bool before = FormAttributed().Count > 0;
+        CarryFormAttributed(view, change);
+        return before || view.FormAttributed().Count > 0;
+    }
 
     // The elements the state pseudo-class rules can match differently after edits of the named attributes of the changed elements, or null when
     // they cannot be named.
@@ -3238,7 +3246,7 @@ public sealed partial class DocumentStyles
             plan.AddFromAll(set, set.Reach.Outside ? seeds.All : seeds.Near);
         }
 
-        CompareMatches(view, plan, newToOld, affected, pseudo, ct);
+        CompareMatches(view, plan, newToOld, affected, TurnCause.Has, pseudo, ct);
     }
 
     // CSS Scoping 1: a shadow tree's rules can read where its host stands (:host(:first-child) p), so the trees of the hosts an edit came near
@@ -3294,38 +3302,87 @@ public sealed partial class DocumentStyles
             return;
         }
 
-        var cand = new List<List<RuleSel>>();
-        var oldM = new List<RuleSel>();
-        var newM = new List<RuleSel>();
+        Arena a = view._doc.Arena;
+        var matches = new Matches();
         int count = 0;
         foreach (Invalidation set in sets)
         {
+            // Where the edit says which siblings moved, a selector is followed below them only from those it answers otherwise at.
+            TurnProbes? probes = siblings is null || !set.Reach.Outside ? null : set.Probes(TurnCause.Position);
+            if (probes is not null)
+            {
+                foreach (int s in siblings!)
+                {
+                    int was = newToOld[s];
+                    if (was < 0)
+                    {
+                        continue;
+                    }
+
+                    if ((++count & 255) == 0)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                    }
+
+                    bool[]? turned = null;
+                    Node at = view._doc.GetNode(s);
+                    for (int spread = 0; spread < probes.Probes.Length; spread++)
+                    {
+                        Probe(view, was, at, probes, spread, pseudo, matches, ref turned, set.Selectors.Count);
+                    }
+
+                    if (turned is null || probes.Marked(turned) is not { } part)
+                    {
+                        continue;
+                    }
+
+                    Compare(s, part.Index);
+                    for (int i = Node.NextPreorder(a, s, s); i >= 0; i = Node.NextPreorder(a, i, s))
+                    {
+                        if (a.Kind[i] == (byte)NodeKind.Element)
+                        {
+                            Compare(i, part.Index);
+                        }
+                    }
+                }
+            }
+
+            if ((probes is null ? set : probes.Opaque) is not { } blind)
+            {
+                continue;
+            }
+
             // A selector that reads the positions of its subjects alone says nothing new about what is inside the siblings that moved.
-            RuleIndex index = set.Index;
+            RuleIndex index = blind.Index;
             IEnumerable<int> elements = siblings is null ? beside
                 : !set.Reach.Outside ? siblings
-                : set.Pivots is { } pivots ? WithInside(view._doc, siblings, newToOld, pivots)
+                : blind.Pivots is { } pivots ? WithInside(view._doc, siblings, newToOld, pivots)
                 : beside;
             foreach (int e in elements)
             {
-                if ((++count & 255) == 0)
-                {
-                    ct.ThrowIfCancellationRequested();
-                }
+                Compare(e, index);
+            }
+        }
 
-                int oi = newToOld[e];
-                if (oi < 0 || affected.Contains(e))
-                {
-                    continue;
-                }
+        void Compare(int e, RuleIndex index)
+        {
+            if ((++count & 255) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
 
-                RestyleWork.Compared++;
-                StyleEngine.MatchSet(_doc.GetNode(oi), index, _match, cand, oldM, pseudo);
-                StyleEngine.MatchSet(view._doc.GetNode(e), index, view._match, cand, newM, pseudo);
-                if (!SameMatches(oldM, newM))
-                {
-                    affected.Add(e);
-                }
+            int oi = newToOld[e];
+            if (oi < 0 || affected.Contains(e))
+            {
+                return;
+            }
+
+            RestyleWork.Compared++;
+            StyleEngine.MatchSet(_doc.GetNode(oi), index, _match, matches.Candidates, matches.Old, pseudo);
+            StyleEngine.MatchSet(view._doc.GetNode(e), index, view._match, matches.Candidates, matches.New, pseudo);
+            if (!SameMatches(matches.Old, matches.New))
+            {
+                affected.Add(e);
             }
         }
     }
@@ -3356,7 +3413,7 @@ public sealed partial class DocumentStyles
 
     // Adds the elements the plan reaches that match some of its selectors differently in the old and the new document. Elements
     // without an old counterpart are new and are in the affected set already.
-    private void CompareMatches(DocumentStyles view, InvalidationPlan plan, int[]? newToOld, HashSet<int> affected, bool pseudo, CancellationToken ct)
+    private void CompareMatches(DocumentStyles view, InvalidationPlan plan, int[]? newToOld, HashSet<int> affected, TurnCause cause, bool pseudo, CancellationToken ct)
     {
         if (plan.IsEmpty)
         {
@@ -3369,7 +3426,7 @@ public sealed partial class DocumentStyles
         var newM = new List<RuleSel>();
         bool shadow = view._doc.Shadow.HasRoots || _doc.Shadow.HasRoots;
         int count = 0;
-        foreach ((IEnumerable<Node> elements, List<Invalidation> sets) in plan.Resolve(view._doc, shadow, ct))
+        foreach ((IEnumerable<Node> elements, List<Invalidation> sets) in plan.Resolve(view._doc, shadow, (reach, pivots, sets) => Narrow(view, newToOld, cause, reach, pivots, sets, pseudo, ct), ct))
         {
             foreach (Node e in elements)
             {
@@ -3495,10 +3552,20 @@ public sealed partial class DocumentStyles
             }
 
             Node was = _doc.GetNode(oi);
-            StyleEngine.MatchSet(was, oldIndex, _match, cand, m, pseudo);
+            m.Clear();
+            if (oldIndex.Count > 0)
+            {
+                StyleEngine.MatchSet(was, oldIndex, _match, cand, m, pseudo);
+            }
+
             if (m.Count > 0 && (neutral is null || !neutral.Removed(m, was, _match)))
             {
                 affected.Add(e.Index);
+                continue;
+            }
+
+            if (newIndex.Count == 0)
+            {
                 continue;
             }
 
@@ -3537,7 +3604,8 @@ public sealed partial class DocumentStyles
                 {
                     if (r.Selectors.HasPseudoElement(s) == pseudo && (missing is null || !missing.Overlaps(r.Selectors.Items[s].AncestorNames)))
                     {
-                        index.Add(new RuleSel(r, s, r.Selectors.GetSpecificity(s)), r.Selectors.GetKey(s));
+                        // Filed as the cascade files it, so that :root or [attr] is not asked of every element.
+                        index.AddSelector(new RuleSel(r, s, r.Selectors.GetSpecificity(s)), r.Selectors.GetKey(s));
                     }
                 }
             }
@@ -4188,7 +4256,7 @@ public sealed partial class DocumentStyles
         {
             var plan = new InvalidationPlan();
             plan.AddEverywhere([slotted]);
-            CompareMatches(view, plan, newToOld, affected, false, ct);
+            CompareMatches(view, plan, newToOld, affected, TurnCause.Feature, false, ct);
         }
     }
 

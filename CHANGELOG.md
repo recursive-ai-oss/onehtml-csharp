@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `IncrementalParser.Encoding` gives the encoding the parser settled on, for `document.characterSet`. It is null until the encoding is decided
+  and for input that is text.
 - `ComputedStyle.CopySetPropertyIds` lists, without allocating, the ids of the properties that are not at their initial values: a property it
   leaves out is initial, and an inherited one it leaves out is not declared on the element either.
   An engine that translates styles reads some 15 properties of an element instead of all of them.

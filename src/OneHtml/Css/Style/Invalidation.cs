@@ -127,6 +127,18 @@ internal sealed class Invalidation(Reach reach, bool quirks)
         }
     }
 
+    private TurnProbes?[]? _probes;
+
+    /// <summary>See <see cref="TurnProbes"/>; made on first use.</summary>
+    public TurnProbes Probes(TurnCause cause)
+    {
+        lock (Selectors)
+        {
+            _probes ??= new TurnProbes?[3];
+            return _probes[(int)cause] ??= new TurnProbes(this, cause, quirks);
+        }
+    }
+
     /// <summary>The set of these selectors, which are some of this one's in this one's order: the same object for the same selectors.</summary>
     public Invalidation Part(ReadOnlySpan<RuleSel> wanted)
     {
@@ -769,6 +781,9 @@ internal sealed class InvalidationPart
     };
 }
 
+/// <summary>See <see cref="InvalidationPlan.Resolve"/>.</summary>
+internal delegate IEnumerable<(List<int> Pivots, List<Invalidation> Sets)> Narrowing(Reach reach, List<int> pivots, List<Invalidation> sets);
+
 /// <summary>
 /// What one restyle has to compare: for each <see cref="Reach"/>, the changed elements it is followed from and the invalidation
 /// sets to match where it leads. Sets that share a reach share one walk of the tree.
@@ -836,7 +851,13 @@ internal sealed class InvalidationPlan
     /// changed elements anyway (but the elements a state change was traced to are compared). Combinators stay inside a node tree, so
     /// the walks hold with shadow roots too; the selectors that cross into another tree have <see cref="Reach.Host"/>.
     /// </summary>
-    public IEnumerable<(IEnumerable<Node> Elements, List<Invalidation> Sets)> Resolve(Document doc, bool shadow, CancellationToken ct)
+    /// <param name="doc">The new document.</param>
+    /// <param name="shadow">Whether either document has shadow roots.</param>
+    /// <param name="turned">
+    /// Narrows the sets and the elements they are followed from to what the change can have turned, for a reach that leads away from those.
+    /// </param>
+    /// <param name="ct">Stops the walk.</param>
+    public IEnumerable<(IEnumerable<Node> Elements, List<Invalidation> Sets)> Resolve(Document doc, bool shadow, Narrowing? turned, CancellationToken ct)
     {
         // Many groups start from the same elements and differ only in their anchor, so the walk up is made once for them.
         var climbed = new Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)>();
@@ -856,12 +877,24 @@ internal sealed class InvalidationPlan
             }
             else
             {
-                yield return (Nodes(doc, Walk(doc, reach, origins, climbed, marks)), sets);
+                List<int> from = Pivots(doc, reach, origins, climbed, marks);
+                if (turned is not null && !reach.Cross && (reach.Side != 0 || reach.Down != 0))
+                {
+                    foreach ((List<int> pivots, List<Invalidation> narrowed) in turned(reach, from, sets))
+                    {
+                        yield return (Nodes(doc, Spread(doc, reach, pivots, marks)), narrowed);
+                    }
+                }
+                else
+                {
+                    yield return (Nodes(doc, Spread(doc, reach, from, marks)), sets);
+                }
             }
         }
     }
 
-    private static List<int> Walk(Document doc, Reach reach, List<int> origins, Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)> climbed, (NodeMarks First, NodeMarks Second) marks)
+    // The elements the reach's feature can have been read on: the origins, or the elements above them that hold a :has().
+    private static List<int> Pivots(Document doc, Reach reach, List<int> origins, Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)> climbed, (NodeMarks First, NodeMarks Second) marks)
     {
         Arena a = doc.Arena;
         List<int> from;
@@ -901,6 +934,13 @@ internal sealed class InvalidationPlan
             }
         }
 
+        return from;
+    }
+
+    // Where the reach leads from those.
+    private static List<int> Spread(Document doc, Reach reach, List<int> from, (NodeMarks First, NodeMarks Second) marks)
+    {
+        Arena a = doc.Arena;
         if (reach.Side != 0)
         {
             from = Siblings(a, from, reach.Side, marks);

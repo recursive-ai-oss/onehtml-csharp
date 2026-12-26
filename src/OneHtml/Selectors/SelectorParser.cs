@@ -672,28 +672,7 @@ internal static class SelectorParser
         cs.Deps = deps;
         cs.SubjectMentionsHost = Array.Exists(cs.Compounds[^1].Parts, x => x.MentionsHost);
 
-        // The bucket key of the rightmost compound: id, else class, else type.
-        Compound last = cs.Compounds[^1];
-        SelectorKey key = default;
-        foreach (Simple p in last.Parts)
-        {
-            if (p.Kind == SimpleKind.Id)
-            {
-                key = new SelectorKey(SelectorKeyKind.Id, p.Name);
-                break;
-            }
-
-            if (p.Kind == SimpleKind.Class && key.Kind != SelectorKeyKind.Class)
-            {
-                key = new SelectorKey(SelectorKeyKind.Class, p.Name);
-            }
-            else if (p.Kind == SimpleKind.Type && !p.IsUniversal && key.Kind == SelectorKeyKind.None)
-            {
-                key = new SelectorKey(SelectorKeyKind.Tag, p.LowerName);
-            }
-        }
-
-        cs.Key = key;
+        cs.Key = SelectorKey.Of(cs.Compounds[^1]);
     }
 
     // ---- compound selectors ----

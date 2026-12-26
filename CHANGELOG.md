@@ -13,9 +13,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A text change, or a change away from the focused, hovered or active element, no longer makes a `:has()` with such a state inside compare
   everything below its anchor.
+- A restyle after a changed attribute or state, or after nodes are added, moved or removed, compares far fewer elements: those below and beside
+  an element are compared only where a part of a selector answers otherwise there.
 - Pages with thousands of rules that end in the same element type cascade much faster: a large group of them is split by the class or id
   they require of an ancestor. On a page of 5,000 such rules and 5,000 rows the
   first cascade takes about a tenth of the instructions.
+- A restyle after a changed style sheet copies less of the index of the page's rules.
 - A restyle after a style sheet is added no longer hashes the text of unchanged `style` elements or walks every rule of the page.
 - A style sheet that only adds `@property` rules restyles in place: the restyle lists what changed instead of recomputing the whole page.
 - Parsing HTML takes about 4% fewer instructions.

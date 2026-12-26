@@ -88,7 +88,32 @@ public enum SelectorKeyKind : byte
 /// <summary>The bucket key of one complex selector's rightmost compound.</summary>
 /// <param name="Kind">What the key is.</param>
 /// <param name="Name">The id, class or lower-cased tag name; empty for <see cref="SelectorKeyKind.None"/>.</param>
-public readonly record struct SelectorKey(SelectorKeyKind Kind, string Name);
+public readonly record struct SelectorKey(SelectorKeyKind Kind, string Name)
+{
+    // The bucket key of a rightmost compound: id, else class, else type.
+    internal static SelectorKey Of(Compound last)
+    {
+        SelectorKey key = default;
+        foreach (Simple p in last.Parts)
+        {
+            if (p.Kind == SimpleKind.Id)
+            {
+                return new SelectorKey(SelectorKeyKind.Id, p.Name);
+            }
+
+            if (p.Kind == SimpleKind.Class && key.Kind != SelectorKeyKind.Class)
+            {
+                key = new SelectorKey(SelectorKeyKind.Class, p.Name);
+            }
+            else if (p.Kind == SimpleKind.Type && !p.IsUniversal && key.Kind == SelectorKeyKind.None)
+            {
+                key = new SelectorKey(SelectorKeyKind.Tag, p.LowerName);
+            }
+        }
+
+        return key;
+    }
+}
 
 /// <summary>
 /// What a selector's result depends on besides the element's own name, id, classes and attributes. A restyle or

@@ -403,6 +403,7 @@ public sealed partial class MutableDocument
                 // A node of a template's content, or one taken out of it, moves to this document now (DOM 4.5 "adopt").
                 if (_ceData is not null && (_flags[s] & FLive) != 0 && CeGet(s) is { TemplateDocument: true })
                 {
+                    CeAdoptRegistries(s);
                     LeaveTemplateDocument(s);
                 }
 

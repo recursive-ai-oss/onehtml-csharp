@@ -27,6 +27,7 @@ internal readonly record struct FocusAnchor(ComplexSelector Selector, Compound C
 internal sealed class IndexEdit(HashSet<StyleRule> leaving, RuleDatabase database)
 {
     public readonly HashSet<List<RuleSel>> Copied = [];
+    public readonly HashSet<Dictionary<string, List<RuleSel>>> CopiedMaps = [];
     public readonly List<RuleIndex> Indexes = [];
 
     // The buckets that lost the leaving rules, and, for those that gained selectors, how many they held before (those are in order).
@@ -124,12 +125,12 @@ internal sealed class Replacements
 /// <summary>Rules bucketed by the id, class or type of their rightmost compound (the usual right-to-left cascade index).</summary>
 internal sealed partial class RuleIndex
 {
-    private readonly Dictionary<string, List<RuleSel>> _byId;
-    private readonly Dictionary<string, List<RuleSel>> _byClass;
-    private readonly Dictionary<string, List<RuleSel>> _byTag;
-    private readonly Dictionary<string, List<RuleSel>> _byAttribute;
-    private readonly List<RuleSel> _generic = [];
-    private readonly List<RuleSel> _documentElement = [];
+    private Dictionary<string, List<RuleSel>> _byId;
+    private Dictionary<string, List<RuleSel>> _byClass;
+    private Dictionary<string, List<RuleSel>> _byTag;
+    private Dictionary<string, List<RuleSel>> _byAttribute;
+    private List<RuleSel> _generic;
+    private List<RuleSel> _documentElement;
     private readonly bool _quirks;
 
     // Rules shared by every document (the user-agent sheet's), consulted first so candidates stay in rule order.
@@ -144,23 +145,24 @@ internal sealed partial class RuleIndex
         _byClass = new(like?._byClass.Count ?? 0, StringComparer.Ordinal);
         _byTag = new(like?._byTag.Count ?? 0, StringComparer.Ordinal);
         _byAttribute = new(like?._byAttribute.Count ?? 0, StringComparer.Ordinal);
+        _generic = [];
+        _documentElement = [];
     }
 
-    // An index derived from another: its dictionaries are copies, and a bucket is copied the first time it changes.
+    // An index derived from another shares its dictionaries, their buckets and its two lists, and copies each the first time it
+    // changes: an edit of one rule must not cost what the page's thousands of rules do.
     private RuleIndex(RuleIndex from, IndexEdit edit)
     {
         _quirks = from._quirks;
         _base = from._base;
-        _byId = new(from._byId, StringComparer.Ordinal);
-        _byClass = new(from._byClass, StringComparer.Ordinal);
-        _byTag = new(from._byTag, StringComparer.Ordinal);
-        _byAttribute = new(from._byAttribute, StringComparer.Ordinal);
-        _generic.AddRange(from._generic);
-        _documentElement.AddRange(from._documentElement);
+        _byId = from._byId;
+        _byClass = from._byClass;
+        _byTag = from._byTag;
+        _byAttribute = from._byAttribute;
+        _generic = from._generic;
+        _documentElement = from._documentElement;
         OwnCount = from.OwnCount;
         _edit = edit;
-        edit.Copied.Add(_generic);
-        edit.Copied.Add(_documentElement);
     }
 
     private IndexEdit? _edit;
@@ -208,16 +210,16 @@ internal sealed partial class RuleIndex
         switch (key.Kind)
         {
             case SelectorKeyKind.Id:
-                Put(Bucket(_byId, _quirks ? Lower(key.Name) : key.Name), rs);
+                Put(Bucket(ref _byId, _quirks ? Lower(key.Name) : key.Name), rs);
                 break;
             case SelectorKeyKind.Class:
-                Put(Bucket(_byClass, _quirks ? Lower(key.Name) : key.Name), rs);
+                Put(Bucket(ref _byClass, _quirks ? Lower(key.Name) : key.Name), rs);
                 break;
             case SelectorKeyKind.Tag:
-                Put(Bucket(_byTag, key.Name), rs);
+                Put(Bucket(ref _byTag, key.Name), rs);
                 break;
             default:
-                Put(_generic, rs);
+                Put(Owned(ref _generic), rs);
                 break;
         }
     }
@@ -264,7 +266,7 @@ internal sealed partial class RuleIndex
                 if (p.Kind == SimpleKind.Attribute)
                 {
                     OwnCount += Step;
-                    Put(Bucket(_byAttribute, p.LowerName), rs);
+                    Put(Bucket(ref _byAttribute, p.LowerName), rs);
                     return;
                 }
             }
@@ -316,11 +318,11 @@ internal sealed partial class RuleIndex
         {
             List<RuleSel> bucket = under switch
             {
-                FileUnder.Id => Bucket(_byId, _quirks ? Lower(name) : name),
-                FileUnder.Class => Bucket(_byClass, _quirks ? Lower(name) : name),
-                FileUnder.Tag => Bucket(_byTag, name),
-                FileUnder.Attribute => Bucket(_byAttribute, name),
-                _ => _documentElement,
+                FileUnder.Id => Bucket(ref _byId, _quirks ? Lower(name) : name),
+                FileUnder.Class => Bucket(ref _byClass, _quirks ? Lower(name) : name),
+                FileUnder.Tag => Bucket(ref _byTag, name),
+                FileUnder.Attribute => Bucket(ref _byAttribute, name),
+                _ => Owned(ref _documentElement),
             };
             Put(bucket, rs);
         }
@@ -435,62 +437,110 @@ internal sealed partial class RuleIndex
         return true;
     }
 
-    private List<RuleSel> Bucket(Dictionary<string, List<RuleSel>> d, string k)
+    private List<RuleSel> Bucket(ref Dictionary<string, List<RuleSel>> d, string k)
     {
-        if (!d.TryGetValue(k, out List<RuleSel>? l))
+        bool found = d.TryGetValue(k, out List<RuleSel>? l);
+        if (_edit is { } edit)
+        {
+            if (found && edit.Copied.Contains(l!))
+            {
+                return l!;
+            }
+
+            if (!edit.CopiedMaps.Contains(d))
+            {
+                d = new Dictionary<string, List<RuleSel>>(d, StringComparer.Ordinal);
+                edit.CopiedMaps.Add(d);
+            }
+
+            d[k] = l = found ? CopyOf(l!) : new List<RuleSel>(1);
+            edit.Copied.Add(l);
+        }
+        else if (!found)
         {
             // Most keys (the class names of a utility or component sheet) hold one selector.
             d[k] = l = new List<RuleSel>(1);
-            _edit?.Copied.Add(l);
-        }
-        else if (_edit is { } edit && !edit.Copied.Contains(l))
-        {
-            // Room for what a few more sheets add, so that the first addition does not double a large bucket.
-            var copy = new List<RuleSel>(l.Count + (l.Count >> 4) + 2);
-            copy.AddRange(l);
-            d[k] = l = copy;
-            edit.Copied.Add(l);
         }
 
-        return l;
+        return l!;
+    }
+
+    // The list to change: in an index derived for an edit, its own copy.
+    private List<RuleSel> Owned(ref List<RuleSel> list)
+    {
+        if (_edit is { } edit && !edit.Copied.Contains(list))
+        {
+            list = CopyOf(list);
+            edit.Copied.Add(list);
+        }
+
+        return list;
+    }
+
+    // Room for what a few more sheets add, so that the first addition does not double a large bucket.
+    private static List<RuleSel> CopyOf(List<RuleSel> list)
+    {
+        var copy = new List<RuleSel>(list.Count + (list.Count >> 4) + 2);
+        copy.AddRange(list);
+        return copy;
     }
 
     /// <summary>Puts each replaced rule's successor where the rule is filed; for an index derived for an edit.</summary>
     public void Substitute(Replacements replaced)
     {
         var keys = new List<string>();
-        foreach (Dictionary<string, List<RuleSel>> buckets in (ReadOnlySpan<Dictionary<string, List<RuleSel>>>)[_byId, _byClass, _byTag, _byAttribute])
+        Substitute(ref _byId, replaced, keys);
+        Substitute(ref _byClass, replaced, keys);
+        Substitute(ref _byTag, replaced, keys);
+        Substitute(ref _byAttribute, replaced, keys);
+        if (Holds(_generic, replaced))
         {
-            keys.Clear();
-            foreach ((string key, List<RuleSel> bucket) in buckets)
-            {
-                foreach (RuleSel rs in bucket)
-                {
-                    if (replaced.Of(rs.Rule) is not null)
-                    {
-                        keys.Add(key);
-                        break;
-                    }
-                }
-            }
+            Replace(Owned(ref _generic), replaced);
+        }
 
-            foreach (string key in keys)
+        if (Holds(_documentElement, replaced))
+        {
+            Replace(Owned(ref _documentElement), replaced);
+        }
+    }
+
+    private void Substitute(ref Dictionary<string, List<RuleSel>> buckets, Replacements replaced, List<string> keys)
+    {
+        keys.Clear();
+        foreach ((string key, List<RuleSel> bucket) in buckets)
+        {
+            if (Holds(bucket, replaced))
             {
-                Replace(Bucket(buckets, key));
+                keys.Add(key);
             }
         }
 
-        Replace(_generic);
-        Replace(_documentElement);
-
-        void Replace(List<RuleSel> bucket)
+        foreach (string key in keys)
         {
-            for (int i = 0; i < bucket.Count; i++)
+            Replace(Bucket(ref buckets, key), replaced);
+        }
+    }
+
+    private static bool Holds(List<RuleSel> bucket, Replacements replaced)
+    {
+        foreach (RuleSel rs in bucket)
+        {
+            if (replaced.Of(rs.Rule) is not null)
             {
-                if (replaced.Of(bucket[i].Rule) is { } now)
-                {
-                    bucket[i] = bucket[i] with { Rule = now };
-                }
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void Replace(List<RuleSel> bucket, Replacements replaced)
+    {
+        for (int i = 0; i < bucket.Count; i++)
+        {
+            if (replaced.Of(bucket[i].Rule) is { } now)
+            {
+                bucket[i] = bucket[i] with { Rule = now };
             }
         }
     }
@@ -1524,9 +1574,12 @@ internal sealed partial class RuleGatherer
     private string? ResolveBase()
     {
         string? documentUrl = _opts.BaseUrl;
-        foreach (Node e in _doc.Root.DescendantElements)
+        // Every gather looks for these few elements in the whole document, so the walk reads name atoms and nothing else.
+        Arena a = _doc.Arena;
+        int root = _doc.Root.Index;
+        for (int i = Node.NextPreorder(a, root, root); i >= 0; i = Node.NextPreorder(a, i, root))
         {
-            if (e.Namespace == ElementNamespace.Html && e.LocalName == "base" && e.GetAttribute("href") is { } href)
+            if (a.Kind[i] == (byte)NodeKind.Element && a.Name[i] == N.Base && new Node(_doc, i) is var e && e.Namespace == ElementNamespace.Html && e.GetAttribute("href") is { } href)
             {
                 return ResolveUrl(documentUrl, href) ?? documentUrl;
             }
@@ -1706,10 +1759,20 @@ internal sealed partial class RuleGatherer
     {
         if (!_doc.Shadow.HasRoots)
         {
-            foreach (Node e in _doc.Root.DescendantElements)
+            Arena arena = _doc.Arena;
+            int root = _doc.Root.Index;
+            int walked = 0;
+            for (int i = Node.NextPreorder(arena, root, root); i >= 0; i = Node.NextPreorder(arena, i, root))
             {
-                _ct.ThrowIfCancellationRequested();
-                GatherSource(frames, e);
+                if ((++walked & 1023) == 0)
+                {
+                    _ct.ThrowIfCancellationRequested();
+                }
+
+                if (arena.Kind[i] == (byte)NodeKind.Element && arena.Name[i] is N.Style or N.Link)
+                {
+                    GatherSource(frames, new Node(_doc, i));
+                }
             }
 
             GatherAdopted(frames);
@@ -1749,7 +1812,10 @@ internal sealed partial class RuleGatherer
             }
 
             _scopeRoot = root == docRoot ? -1 : root;
-            GatherSource(frames, new Node(_doc, i));
+            if (a.Name[i] is N.Style or N.Link)
+            {
+                GatherSource(frames, new Node(_doc, i));
+            }
             int shadow = a.Aux[i];
             if (shadow >= 0 && a.Kind[shadow] == (byte)NodeKind.ShadowRoot)
             {

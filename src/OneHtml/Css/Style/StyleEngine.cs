@@ -2690,7 +2690,9 @@ internal sealed partial class StyleEngine
             return shared;
         }
 
-        ComputedStyle built = BuildWithEnvironment(options, parent, ids, vals, cNames, cVals, HashOfCustom(cVals), old.Mode);
+        // Where no declaration has to be resolved again, only the custom properties are made anew: a page that gains custom properties on its
+        // root gives every element a new style, and resolving their declarations again for that is most of the work.
+        ComputedStyle built = BuildWithEnvironment(options, parent, ids, vals, cNames, cVals, HashOfCustom(cVals), old.Mode, old.ResolvesAlikeBelowAnyParent ? old : null);
         built.AnimationScope = old.AnimationScope;
         if (built.UsesContainerUnits)
         {
@@ -2751,14 +2753,16 @@ internal sealed partial class StyleEngine
     private bool _environmentUsed;
 
     // Builds with the context's environment values in reach of env(), and marks the style when a substitution read one.
-    private ComputedStyle BuildWithEnvironment(SelectorMatchOptions? options, ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int customHash, int mode)
+    private ComputedStyle BuildWithEnvironment(SelectorMatchOptions? options, ComputedStyle? parent, int[] ids, StyleValue[] vals, string[] cNames, StyleValue[] cVals, int customHash, int mode, ComputedStyle? alike = null)
     {
         EnvironmentValues? previous = EnvironmentVariables.Enter(options?.Environment);
         int reads = EnvironmentVariables.Reads;
         ComputedStyle built;
         try
         {
-            built = Build(parent, ids, vals, cNames, cVals, customHash, mode);
+            built = alike is null
+                ? Build(parent, ids, vals, cNames, cVals, customHash, mode)
+                : alike.Below(this, parent!, CustomFor(parent, ids, vals, cNames, cVals, customHash));
         }
         finally
         {

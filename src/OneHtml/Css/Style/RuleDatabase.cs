@@ -619,13 +619,15 @@ internal sealed partial class RuleIndex
         where TSink : struct, ISink
     {
         _base?.Visit(element, ref into);
-        if (_byId.Count > 0 && element.TryGetAttributeValue("id", out ReadOnlySpan<char> id) && id.Length > 0 && TryBucket(_byId, id, out List<RuleSel>? l))
+        // By the atoms of the names: comparing each attribute's name as text costs more than the lookup, on pages with many attributes.
+        if (_byId.Count > 0 && element.FindAttr(N.Id) is int at && at >= 0 && element.AttrValue(at) is { Length: > 0 } id && TryBucket(_byId, id, out List<RuleSel>? l))
         {
             into.Take(l);
         }
 
-        if (_byClass.Count > 0 && element.TryGetAttributeValue("class", out ReadOnlySpan<char> cls))
+        if (_byClass.Count > 0 && element.FindAttr(N.Class) is int classAt && classAt >= 0)
         {
+            ReadOnlySpan<char> cls = element.AttrValue(classAt);
             // A class written twice must not offer its rules twice: each time costs as much as the first. A short value is
             // looked back through, a long one remembers the buckets it has given.
             HashSet<List<RuleSel>>? given = cls.Length > MaxClassLookBack ? [] : null;

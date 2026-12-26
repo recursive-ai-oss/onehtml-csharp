@@ -902,11 +902,14 @@ Only these recompute fully (`FullRecompute`), each with its `FullRecomputeReason
 
 - `NoNodeMap`: a tree of another shape without `OldToNew`.
 - `QuirksModeChanged`: the document went into or out of quirks mode.
-- `LayerOrderChanged`: the `@layer` names or their order changed in the document's sheets, or in a shadow tree present before and
-  after. A shadow tree that comes or goes orders no other tree's layers (CSS Cascade 5 section 6.1).
-- `RegisteredPropertiesChanged`: an `@property` rule was removed or changed, or added in a `WithContext`. A `Restyle` whose sheet
-  change only adds `@property` rules does not recompute fully: it computes every element against the new registrations and lists
-  all of them, naming in `CustomPropertiesOnly` those where nothing but custom properties differs.
+- `MatchLimit`: the old or the new styles ran out of match steps.
+
+A sheet change that moves the `@layer` order (in the document's sheets, or in a shadow tree present before and after; a shadow
+tree that comes or goes orders no other tree's layers, CSS Cascade 5 section 6.1) or that adds, removes or changes an `@property`
+rule does not recompute fully: it computes every element and compares it with the style before. After an `@property` change all
+elements are listed; after a layer order change those that differ are. After an `@property` change selectors are matched again only
+where changed rules reach (or everywhere, when the new registration drops or restores a declaration). `CustomPropertiesOnly` names those where nothing but custom
+properties differs.
 
 Shadow trees: inserting or removing a node renumbers the arena, shadow roots included. While no sheet changed, every shadow root
 is still there, each host is in the same tree and the trees keep their order, the gathered rules are kept and only the new places of the

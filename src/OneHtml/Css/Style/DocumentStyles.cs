@@ -190,10 +190,16 @@ public enum FullRecomputeReason
     /// <summary>The document went into or out of quirks mode, which changes how selectors and values are read everywhere.</summary>
     QuirksModeChanged,
 
-    /// <summary>The <c>@layer</c> order of the document's sheets, or of a shadow tree that is still there, changed (CSS Cascade 5 section 6.4).</summary>
+    /// <summary>
+    /// The <c>@layer</c> order of the document's sheets, or of a shadow tree that is still there, changed (CSS Cascade 5 section 6.4). No longer
+    /// reported: such a change restyles in place and lists the elements that differ.
+    /// </summary>
     LayerOrderChanged,
 
-    /// <summary>A custom property registration (<c>@property</c>) was added, removed or changed (CSS Properties and Values API 1), which changes how every <c>var()</c> of it computes.</summary>
+    /// <summary>
+    /// A custom property registration (<c>@property</c>) was added, removed or changed (CSS Properties and Values API 1). No longer reported:
+    /// such a change restyles in place and lists every element.
+    /// </summary>
     RegisteredPropertiesChanged,
 
     /// <summary>The old or the new styles passed <see cref="StyleSourceOptions.MaxMatchSteps"/>, so none are kept.</summary>
@@ -1779,6 +1785,8 @@ public sealed partial class DocumentStyles
         StyleEngine engine = _engine;
         RuleDatabase? newDb = null;
         bool registered = false;
+        bool everyElement = false;
+        bool layersMoved = false;
         bool roots = _doc.Shadow.HasRoots || newDocument.Shadow.HasRoots;
 
         // The rules of a document with shadow roots name their trees by node index. While the sheets and the trees stay the same, the database is
@@ -1807,13 +1815,17 @@ public sealed partial class DocumentStyles
             gathered = gatherer.Changes;
             engine = new StyleEngine(newDocument, newContext, newDb, options, _engine);
             FullRecomputeReason reason = FullReason(_engine.Db, newDb);
-            // Added registrations alone change which values elements have and how those are typed, and nothing else that is kept from the view
-            // before: every element is computed and compared, so that a renderer learns where only custom properties changed.
-            registered = reason == FullRecomputeReason.RegisteredPropertiesChanged && KeepsRegistrations(_engine.Db.PropertyRules, newDb.PropertyRules);
-            if (reason != FullRecomputeReason.None && !registered)
+            if (reason == FullRecomputeReason.QuirksModeChanged)
             {
                 return new RestyleResult(new DocumentStyles(newDocument, newContext, options, engine, null), [], true) { Reason = reason };
             }
+
+            // Another layer order or other registrations can change any element, and nothing else that is kept from the view before: every
+            // element is computed and compared, so that a renderer learns which ones differ, and where only custom properties do. Under
+            // other registrations the same declarations still win where no changed rule reaches, so only those elements are matched again.
+            everyElement = reason != FullRecomputeReason.None;
+            layersMoved = reason == FullRecomputeReason.LayerOrderChanged;
+            registered = everyElement && !SameRegistrations(_engine.Db, newDb);
         }
 
         RuleChanges? ruleChanges = newDb is null ? null : gathered ?? RuleChanges.Between(_engine.Db.Rules, newDb.Rules);
@@ -1949,7 +1961,7 @@ public sealed partial class DocumentStyles
             }
 
             AddSelectorReach(view, change, newToOld, pseudoAffected, cancellationToken, pseudo: true);
-            if (newDb is not null)
+            if (newDb is not null && !layersMoved)
             {
                 AddRuleReach(view, newDb, ruleChanges!, newToOld, pseudoAffected, cancellationToken, pseudo: true);
             }
@@ -1968,7 +1980,7 @@ public sealed partial class DocumentStyles
             AddStateReach(view, newToOld, affected, pseudoAffected, cancellationToken);
         }
 
-        if (newDb is not null)
+        if (newDb is not null && !layersMoved)
         {
             AddRuleReach(view, newDb, ruleChanges!, newToOld, affected, cancellationToken);
         }
@@ -2026,21 +2038,33 @@ public sealed partial class DocumentStyles
         }
 
         // After a gather, too, an element that is not listed only inherits something new: no changed rule reaches it, or what it reaches says what
-        // its style holds already. Trees of shadow roots and container queries read more than the rules, and are matched again.
-        bool reinherit = !engine.Db.HasContainerRules && !_engine.Db.HasContainerRules && !engine.Db.HasScopedKeyframes;
+        // its style holds already. A scoped @keyframes name is resolved by more than that, and a container query that reads custom properties
+        // by the ancestors' (one that only reads sizes is followed by the worklist).
+        bool reinherit = !layersMoved && !engine.Db.HasContainerCustomReaders && !_engine.Db.HasContainerCustomReaders && !engine.Db.HasScopedKeyframes;
         // A kept style would answer for the registry it was built under, so with a new one every style is replaced.
         HashSet<int>? replace = null;
-        if (registered)
+        HashSet<int>? inherit = null;
+        if (everyElement)
         {
+            HashSet<int> every = NodeSetPool.Rent();
             foreach (Node e in AllElements(newDocument))
             {
-                affected.Add(e.Index);
+                every.Add(e.Index);
+                pseudoAffected?.Add(e.Index);
             }
 
-            replace = [.. affected];
+            replace = registered ? every : null;
+            if (layersMoved || (registered && !SameDeclarationsSurvive(_engine, engine, newDocument)))
+            {
+                affected.UnionWith(every);
+            }
+            else
+            {
+                inherit = every;
+            }
         }
 
-        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, replace, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit, classify: true);
+        ulong[]? customOnly = view.RunWorklist(affected, !ReferenceEquals(engine, _engine), cancellationToken, replace, inheritOnlyFrom: ReferenceEquals(engine, _engine) ? _doc : null, newToOld: newToOld, reinherit: reinherit, classify: true, visit: inherit);
         if (pseudoAffected is not null)
         {
             view.NameControls(pseudoAffected, ref customOnly);
@@ -2194,15 +2218,54 @@ public sealed partial class DocumentStyles
             }
         }
 
-        return old.PropertyRules.Count == now.PropertyRules.Count && KeepsRegistrations(old.PropertyRules, now.PropertyRules)
+        return SameRegistrations(old, now)
             ? FullRecomputeReason.None
             : FullRecomputeReason.RegisteredPropertiesChanged;
     }
 
-    // Every registration of a is in b, unchanged.
-    private static bool KeepsRegistrations(Dictionary<string, RegisteredProperty> a, Dictionary<string, RegisteredProperty> b)
+    // A declaration whose value does not match the registered syntax is dropped before the cascade ranks, so other registrations can make
+    // another declaration win without any rule having changed.
+    private static bool SameDeclarationsSurvive(StyleEngine was, StyleEngine now, Document doc)
     {
-        if (a.Count > b.Count)
+        foreach (StyleRule rule in now.Db.Rules)
+        {
+            if (!Alike(rule))
+            {
+                return false;
+            }
+        }
+
+        foreach (Node e in AllElements(doc))
+        {
+            if (e.HasAttribute("style") && now.OwnRules(e).Style is { } inline && !Alike(inline))
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        bool Alike(StyleRule rule)
+        {
+            foreach (ParsedDeclaration d in rule.Parsed)
+            {
+                foreach (StyleValue v in d.Values)
+                {
+                    if (v.CustomName is { } name && (was.Registry?.Survives(v, name) ?? true) != (now.Registry?.Survives(v, name) ?? true))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+    }
+
+    private static bool SameRegistrations(RuleDatabase old, RuleDatabase now)
+    {
+        Dictionary<string, RegisteredProperty> a = old.PropertyRules, b = now.PropertyRules;
+        if (a.Count != b.Count)
         {
             return false;
         }
@@ -3788,9 +3851,10 @@ public sealed partial class DocumentStyles
     // With classify it returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none
     // was found.
     // An element is looked at when its custom properties or its parent's style object are new, so a restyle that replaces no parent pays nothing.
-    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false, bool classify = false)
+    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false, bool classify = false, HashSet<int>? visit = null)
     {
-        if (affected.Count == 0)
+        // `visit` names elements to look at besides the affected ones; with reinherit they are not matched again.
+        if (affected.Count == 0 && visit is null)
         {
             return null;
         }
@@ -3800,7 +3864,12 @@ public sealed partial class DocumentStyles
         var queue = new PriorityQueue<int, int>();
         HashSet<int> queued = NodeSetPool.Rent();
         queued.UnionWith(affected);
-        foreach (int e in affected)
+        if (visit is not null)
+        {
+            queued.UnionWith(visit);
+        }
+
+        foreach (int e in queued)
         {
             queue.Enqueue(e, flat ? FlatDepth(e) : Depth(a, e));
         }
@@ -3809,7 +3878,7 @@ public sealed partial class DocumentStyles
         // reads their standard values, so it answers as before below elements where only custom properties changed.
         RuleDatabase db = _engine.Db;
         bool inheritOnly = inheritOnlyFrom is not null && !db.HasContainerCustomReaders;
-        HashSet<int>? restyled = inheritOnly && db.HasContainerRules ? [] : null;
+        HashSet<int>? restyled = (inheritOnly || reinherit) && db.HasContainerRules ? [] : null;
 
         // HTML 15.3.1: a link takes its colour from an attribute of the body element, which is not one of its own.
         bool linkHints = (inheritOnly && (PresentationalHints.BodyColorsLinks(_doc) || PresentationalHints.BodyColorsLinks(inheritOnlyFrom!)))

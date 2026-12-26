@@ -62,6 +62,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A registered custom property may have `currentcolor`, or a color function that holds it, as its initial value; the registration was dropped
+  before.
 - The first query with `:first-child`, `:last-child`, `:nth-child()` or an `-of-type` selector after a change cost by every node the
   document had ever made; it costs by the siblings it asks about.
 - An element the incremental parser is still filling can be adopted into another document; parsing goes on into it. It threw a

@@ -1148,7 +1148,7 @@ public sealed partial class DocumentStyles
         var replace = new HashSet<int>();
         if (!sameRules)
         {
-            AddRuleReach(view, db, RuleChanges.Between(old.Rules, db.Rules), null, affected, cancellationToken);
+            AddRuleReach(view, db, RuleChanges.Between(old.Rules, db.Rules), null, affected, null, cancellationToken);
             if (_doc.Shadow.HasRoots)
             {
                 AddScopedDifferences(view, null, affected, dynamicOnly: false, cancellationToken);
@@ -1974,10 +1974,6 @@ public sealed partial class DocumentStyles
             }
 
             AddSelectorReach(view, change, newToOld, pseudoAffected, cancellationToken, pseudo: true);
-            if (newDb is not null && !layersMoved)
-            {
-                AddRuleReach(view, newDb, ruleChanges!, newToOld, pseudoAffected, cancellationToken, pseudo: true);
-            }
         }
 
         if (hasSeeds is not null)
@@ -1995,7 +1991,7 @@ public sealed partial class DocumentStyles
 
         if (newDb is not null && !layersMoved)
         {
-            AddRuleReach(view, newDb, ruleChanges!, newToOld, affected, cancellationToken);
+            AddRuleReach(view, newDb, ruleChanges!, newToOld, affected, pseudoAffected, cancellationToken);
         }
 
         if (roots)
@@ -3766,13 +3762,18 @@ public sealed partial class DocumentStyles
 
     private static int OldIndex(int[]? newToOld, int newIndex) => newToOld is null ? newIndex : newIndex >= 0 && newIndex < newToOld.Length ? newToOld[newIndex] : -1;
 
-    /// <summary>Elements matched by a rule that was removed, added or moved between the old and new rule sets (<see cref="RuleChanges"/>).</summary>
-    private void AddRuleReach(DocumentStyles view, RuleDatabase newDb, RuleChanges changes, int[]? newToOld, HashSet<int> affected, CancellationToken ct, bool pseudo = false)
+    /// <summary>
+    /// Elements matched by a rule that was removed, added or moved between the old and new rule sets (<see cref="RuleChanges"/>), and, with
+    /// <paramref name="pseudoAffected"/>, the elements whose pseudo-elements such a rule reaches. Both are found in one walk, which reads
+    /// each element's names once however many rules changed.
+    /// </summary>
+    private void AddRuleReach(DocumentStyles view, RuleDatabase newDb, RuleChanges changes, int[]? newToOld, HashSet<int> affected, HashSet<int>? pseudoAffected, CancellationToken ct)
     {
         var oldIndex = new RuleIndex(_engine.Db.Quirks);
         var newIndex = new RuleIndex(newDb.Quirks);
-        AddRules(oldIndex, changes.Removed, pseudo, _doc);
-        AddRules(newIndex, changes.Added, pseudo, view._doc);
+        bool pseudos = pseudoAffected is not null;
+        AddRules(oldIndex, changes.Removed, pseudos, _doc);
+        AddRules(newIndex, changes.Added, pseudos, view._doc);
         if (oldIndex.Count == 0 && newIndex.Count == 0)
         {
             return;
@@ -3780,9 +3781,10 @@ public sealed partial class DocumentStyles
 
         // An element that a changed rule matches is left alone when its style would come out as it is (see NeutralRules). Generated boxes
         // have no key to compare with: they are reported whenever a changed rule reaches them.
-        NeutralRules? neutral = pseudo ? null : new NeutralRules(_engine.Db, newDb, changes.Removed, _doc.Shadow.HasRoots || view._doc.Shadow.HasRoots);
+        var neutral = new NeutralRules(_engine.Db, newDb, changes.Removed, _doc.Shadow.HasRoots || view._doc.Shadow.HasRoots);
         var cand = new List<List<RuleSel>>();
         var m = new List<RuleSel>();
+        var mp = new List<RuleSel>();
         int count = 0;
         foreach (Node e in ElementsInReach(view, changes, newToOld))
         {
@@ -3793,39 +3795,54 @@ public sealed partial class DocumentStyles
             }
 
             int oi = OldIndex(newToOld, e.Index);
-            if (oi < 0 || affected.Contains(e.Index))
+            if (oi < 0)
             {
                 continue;
             }
 
-            Node was = _doc.GetNode(oi);
-            m.Clear();
+            bool own = !affected.Contains(e.Index), generated = pseudos && !pseudoAffected!.Contains(e.Index);
+            if (!own && !generated)
+            {
+                continue;
+            }
+
             if (oldIndex.Count > 0)
             {
-                StyleEngine.MatchSet(was, oldIndex, _match, cand, m, pseudo);
+                Node was = _doc.GetNode(oi);
+                StyleEngine.MatchBoth(was, oldIndex, _match, cand, own ? m : null, generated ? mp : null);
+                if (own && m.Count > 0 && !neutral.Removed(m, was, _match))
+                {
+                    affected.Add(e.Index);
+                    own = false;
+                }
+
+                if (generated && mp.Count > 0)
+                {
+                    pseudoAffected!.Add(e.Index);
+                    generated = false;
+                }
             }
 
-            if (m.Count > 0 && (neutral is null || !neutral.Removed(m, was, _match)))
+            if (newIndex.Count == 0 || (!own && !generated))
             {
-                affected.Add(e.Index);
                 continue;
             }
 
-            if (newIndex.Count == 0)
-            {
-                continue;
-            }
-
-            StyleEngine.MatchSet(e, newIndex, view._match, cand, m, pseudo);
-            if (m.Count > 0 && (neutral is null || !neutral.Added(m, StyleOf(oi), e, InTopLayer(view._match, e.Index))))
+            StyleEngine.MatchBoth(e, newIndex, view._match, cand, own ? m : null, generated ? mp : null);
+            if (own && m.Count > 0 && !neutral.Added(m, StyleOf(oi), e, InTopLayer(view._match, e.Index)))
             {
                 affected.Add(e.Index);
+            }
+
+            if (generated && mp.Count > 0)
+            {
+                pseudoAffected!.Add(e.Index);
             }
         }
 
         // A selector that needs a name on an ancestor, when no element of the document has that name, can match nothing here: it is left out,
         // so that a large sheet for parts the page does not show is not tried on every element.
-        static void AddRules(RuleIndex index, List<StyleRule> rules, bool pseudo, Document doc)
+        static void AddRules(RuleIndex index, List<StyleRule> rules, bool pseudos, Document doc)
         {
             HashSet<uint>? missing = null;
             if (rules.Count >= NameFilterRules && !doc.IsLive && HasDocumentTreeRule(rules))
@@ -3835,7 +3852,7 @@ public sealed partial class DocumentStyles
                 {
                     for (int s = 0; s < r.Selectors!.Count; s++)
                     {
-                        if (r.Selectors.HasPseudoElement(s) == pseudo)
+                        if (pseudos || !r.Selectors.HasPseudoElement(s))
                         {
                             required.UnionWith(r.Selectors.Items[s].AncestorNames);
                         }
@@ -3849,7 +3866,7 @@ public sealed partial class DocumentStyles
             {
                 for (int s = 0; s < r.Selectors!.Count; s++)
                 {
-                    if (r.Selectors.HasPseudoElement(s) == pseudo && (missing is null || !missing.Overlaps(r.Selectors.Items[s].AncestorNames)))
+                    if ((pseudos || !r.Selectors.HasPseudoElement(s)) && (missing is null || !missing.Overlaps(r.Selectors.Items[s].AncestorNames)))
                     {
                         // Filed as the cascade files it, so that :root or [attr] is not asked of every element.
                         index.AddSelector(new RuleSel(r, s, r.Selectors.GetSpecificity(s)), r.Selectors.GetKey(s));

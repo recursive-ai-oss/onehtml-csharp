@@ -15,9 +15,14 @@ namespace RecursiveAI.OneHtml.Css;
 internal sealed class PseudoStyleCache
 {
     private const int KindCount = 64;
-    private readonly ConcurrentDictionary<long, ComputedStyle> _present = new();
+    private readonly ConcurrentDictionary<long, ComputedStyle> _present;
     private readonly long[]?[] _absent = new long[]?[KindCount];
     private readonly long[]?[] _boxless = new long[]?[KindCount];
+
+    public PseudoStyleCache() => _present = new();
+
+    // Made at its size: growing a concurrent dictionary takes all its locks and files every entry again.
+    private PseudoStyleCache(int styles) => _present = new(-1, styles);
 
     /// <summary>Whether the key was recorded as generating no box, its style not computed.</summary>
     public bool IsBoxless(long key) => IsSet(_boxless, key);
@@ -64,7 +69,7 @@ internal sealed class PseudoStyleCache
     /// <param name="keep">A further test of a new index, or null.</param>
     public PseudoStyleCache Carry(int[]? oldToNew, IEnumerable<int> distrust, Func<int, bool>? keep)
     {
-        var carried = new PseudoStyleCache();
+        var carried = new PseudoStyleCache(_present.Count);
         long[] dropped = [];
         foreach (int element in distrust)
         {

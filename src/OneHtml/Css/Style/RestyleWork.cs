@@ -40,4 +40,8 @@ internal static class RestyleWork
     // Nodes whose place in a carried style table was filled one by one, not taken over with its piece.
     [ThreadStatic]
     public static int Carried;
+
+    // Elements above a change that were asked which anchor of a :has() they can be.
+    [ThreadStatic]
+    public static int AnchorsAsked;
 }

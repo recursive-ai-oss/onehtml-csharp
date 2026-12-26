@@ -31,28 +31,36 @@ internal static class IndexRuns
     }
 
     /// <summary>
-    /// Moves indices to the numbering after a change at <paramref name="from"/>: those of what was removed, from there up to
-    /// <paramref name="to"/>, become -1, and those from <paramref name="to"/> on move by <paramref name="shift"/>.
+    /// Moves indices to the numbering after changes: each index from a cut on moves by that cut's delta, the deltas of all cuts it reaches
+    /// added up. The cuts are ascending and not negative, so -1 stays. An index of what was removed comes out as any value.
     /// </summary>
-    public static void Move(Span<int> indices, int from, int to, int shift)
+    public static void Shift(Span<int> indices, ReadOnlySpan<int> cuts, ReadOnlySpan<int> deltas)
     {
         int i = 0;
         if (Vector.IsHardwareAccelerated && indices.Length >= Vector<int>.Count)
         {
-            Vector<int> low = new(from), high = new(to), by = new(shift), none = new(-1);
             for (; i <= indices.Length - Vector<int>.Count; i += Vector<int>.Count)
             {
                 var v = new Vector<int>(indices[i..]);
-                Vector<int> after = Vector.GreaterThanOrEqual(v, high);
-                Vector<int> removed = Vector.AndNot(Vector.GreaterThanOrEqual(v, low), after);
-                Vector.ConditionalSelect(removed, none, v + (after & by)).CopyTo(indices[i..]);
+                Vector<int> moved = v;
+                for (int k = 0; k < cuts.Length; k++)
+                {
+                    moved += Vector.GreaterThanOrEqual(v, new Vector<int>(cuts[k])) & new Vector<int>(deltas[k]);
+                }
+
+                moved.CopyTo(indices[i..]);
             }
         }
 
         for (; i < indices.Length; i++)
         {
-            int v = indices[i];
-            indices[i] = v >= to ? v + shift : v >= from ? -1 : v;
+            int v = indices[i], moved = v;
+            for (int k = 0; k < cuts.Length && v >= cuts[k]; k++)
+            {
+                moved += deltas[k];
+            }
+
+            indices[i] = moved;
         }
     }
 

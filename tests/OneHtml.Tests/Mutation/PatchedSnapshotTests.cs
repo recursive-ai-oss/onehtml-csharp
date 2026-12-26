@@ -41,7 +41,7 @@ public class PatchedSnapshotTests
                     rows.Add(c);
                 }
 
-                // One row added or removed alone, the way a list changes most often, takes the splice; the mixed batches take the whole build.
+                // One row added or removed alone, the way a list changes most often, and batches that mix both with value edits take the splice.
                 if (r.Next(5) < 2 && rows.Count > 4)
                 {
                     MutableNode at = rows[r.Next(rows.Count)];
@@ -149,8 +149,8 @@ public class PatchedSnapshotTests
         }
 
         Assert.True(patched > 200, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
-        Assert.True(spliced > 30, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
-        Assert.True(whole > 20, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
+        Assert.True(spliced > 300, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
+        Assert.True(whole == 40, "patched " + patched + ", spliced " + spliced + ", whole " + whole);
     }
 
     [Fact]
@@ -468,9 +468,11 @@ public class PatchedSnapshotTests
         Arena before = doc.Commit().Snapshot.Document.Arena;
         for (int step = 0; step < 4; step++)
         {
-            // One element out and one like it in: the numbering is as it was, the text beside it is not.
-            MutableNode row = doc.GetElementById(step % 2 == 0 ? "a" : "b");
-            row.ReplaceChild(doc.CreateElement("b"), row.LastChild);
+            // Two like elements change places: the numbering is as it was, the text beside one is not.
+            MutableNode row = doc.GetElementById(step % 2 == 0 ? "a" : "b"), other = doc.GetElementById(step % 2 == 0 ? "b" : "a");
+            MutableNode gone = row.LastChild;
+            row.ReplaceChild(other.LastChild, gone);
+            other.AppendChild(gone);
             row.FirstChild.SetData("text " + step);
             int built = doc.SnapshotsBuilt;
             WorkingSnapshot got = doc.Commit().Snapshot;
@@ -728,6 +730,278 @@ public class PatchedSnapshotTests
 
         WorkingSnapshot got = doc.Commit().Snapshot;
         AssertEqual(doc.BuildWholeSnapshot(), got);
+    }
+
+    [Fact]
+    public void Many_subtrees_inserted_and_removed_at_once_are_spliced_into_the_snapshot_before()
+    {
+        int spliced = 0, commits = 0;
+        for (int seed = 0; seed < 300; seed++)
+        {
+            var r = new Random(seed);
+            MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head></head><body><div id=a><p>one<b>two</b></p><p></p><ul><li>x</li><li>y<!--c--></li></ul></div><div>z</div></body></html>");
+            MutableNode body = doc.GetElementById("a").Parent;
+            WorkingSnapshot prev = doc.Snapshot();
+            var detached = new List<MutableNode>();
+            for (int step = 0; step < 25; step++)
+            {
+                var elements = new List<MutableNode>();
+                var texts = new List<MutableNode>();
+                var nodes = new List<MutableNode>();
+                var walk = new Stack<MutableNode>();
+                walk.Push(body);
+                while (walk.Count > 0)
+                {
+                    MutableNode n = walk.Pop();
+                    if (n.Kind == NodeKind.Element)
+                    {
+                        elements.Add(n);
+                    }
+                    else if (n.Kind == NodeKind.Text)
+                    {
+                        texts.Add(n);
+                    }
+
+                    for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+                    {
+                        nodes.Add(c);
+                        walk.Push(c);
+                    }
+                }
+
+                var gone = new HashSet<MutableNode>();
+                int edits = 1 + r.Next(6);
+                for (int e = 0; e < edits; e++)
+                {
+                    // A node taken out, or inside one that was, is left alone: putting it back would be a move.
+                    bool Attached(MutableNode n)
+                    {
+                        for (; !n.IsNull; n = n.Parent)
+                        {
+                            if (gone.Contains(n))
+                            {
+                                return false;
+                            }
+                        }
+
+                        return true;
+                    }
+
+                    MutableNode at = elements[r.Next(elements.Count)];
+                    if (!Attached(at))
+                    {
+                        continue;
+                    }
+
+                    switch (r.Next(10))
+                    {
+                        case 0:
+                            at.AppendChild(NewRow(doc, step));
+                            break;
+                        case 1:
+                            at.InsertBefore(r.Next(2) == 0 ? doc.CreateTextNode("t" + step) : NewRow(doc, step), at.FirstChild);
+                            break;
+                        case 2:
+                        case 3:
+                            if (nodes.Count > 0 && nodes[r.Next(nodes.Count)] is var old && Attached(old) && old.LocalName is not ("body" or "head"))
+                            {
+                                MutableNode parent = old.Parent;
+                                if (r.Next(3) == 0)
+                                {
+                                    parent.InsertBefore(r.Next(2) == 0 ? doc.CreateTextNode("r" + step) : NewRow(doc, step), old);
+                                }
+
+                                old.Remove();
+                                gone.Add(old);
+                                detached.Add(old);
+                            }
+
+                            break;
+                        case 4:
+                            at.SetAttribute("data-" + r.Next(3), "v" + step);
+                            break;
+                        case 5:
+                            at.ToggleClass("on");
+                            break;
+                        case 6:
+                            if (texts.Count > 0 && texts[r.Next(texts.Count)] is var text && Attached(text))
+                            {
+                                text.SetData("d" + step);
+                            }
+
+                            break;
+                        case 7:
+                            // Put back what an earlier commit took out, at times changed while it was out.
+                            if (detached.Count > 0 && detached[r.Next(detached.Count)] is var back && back.Parent.IsNull && !gone.Contains(back))
+                            {
+                                if (back.Kind == NodeKind.Element)
+                                {
+                                    back.SetAttribute("data-back", "b" + step);
+                                    if (r.Next(2) == 0 && !back.FirstChild.IsNull)
+                                    {
+                                        back.AppendChild(back.FirstChild);
+                                    }
+                                }
+
+                                at.AppendChild(back);
+                            }
+
+                            break;
+                        default:
+                            MutableNode after = at.NextSibling;
+                            if (at.LocalName is not ("body" or "head" or "html"))
+                            {
+                                at.Parent.InsertBefore(NewRow(doc, step), after);
+                                at.Parent.InsertBefore(doc.CreateTextNode("s"), after);
+                            }
+
+                            break;
+                    }
+                }
+
+                DocumentCommit commit = doc.Commit();
+                // Now and then a snapshot is left unbuilt: the next is made from the one before it, over two commits or more.
+                if (commit.IsEmpty || r.Next(3) == 0)
+                {
+                    continue;
+                }
+
+                int before = doc.SnapshotsSpliced;
+                WorkingSnapshot got = commit.Snapshot;
+                AssertEqual(doc.BuildWholeSnapshot(), got);
+                int[] map = prev.MapTo(got);
+                for (int i = 0; i < map.Length; i++)
+                {
+                    Assert.Equal(got.IndexOf(prev.KeyAt(i)), map[i]);
+                }
+
+                commits++;
+                spliced += doc.SnapshotsSpliced - before;
+                prev = got;
+            }
+        }
+
+        Assert.True(spliced > commits / 2, spliced + " of " + commits);
+    }
+
+    [Fact]
+    public void An_attribute_removed_and_set_again_takes_its_new_place()
+    {
+        foreach (int commits in new[] { 1, 2 })
+        {
+            MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><p>one</p>");
+            MutableNode p = doc.GetElementById("none");
+            doc.DocumentElement.LastChild.FirstChild.SetAttribute("class", "a");
+            p = doc.DocumentElement.LastChild.FirstChild;
+            p.SetAttribute("title", "t");
+            _ = doc.Commit().Snapshot;
+            p.RemoveAttribute("class");
+            if (commits == 2)
+            {
+                doc.Commit();
+            }
+
+            p.SetAttribute("class", "a");
+            DocumentCommit commit = doc.Commit();
+            AssertEqual(doc.BuildWholeSnapshot(), commit.IsEmpty ? doc.Snapshot() : commit.Snapshot);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Changes_name_every_child_that_changed_place(bool oneCommit)
+    {
+        int moved = 0;
+        for (int seed = 0; seed < 2000; seed++)
+        {
+            var r = new Random(seed);
+            MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul></ul><ol></ol>");
+            MutableNode body = doc.DocumentElement.LastChild, ul = body.FirstChild, ol = body.LastChild;
+            var nodes = new List<MutableNode>();
+            for (int i = 0; i < 8; i++)
+            {
+                MutableNode li = doc.CreateElement("li");
+                (i < 6 ? ul : ol).AppendChild(li);
+                nodes.Add(li);
+            }
+
+            doc.Commit();
+            WorkingSnapshot earlier = doc.Snapshot();
+            for (int commit = oneCommit ? 1 : 1 + r.Next(4); commit > 0; commit--)
+            {
+                for (int e = 1 + r.Next(oneCommit ? 6 : 3); e > 0; e--)
+                {
+                    MutableNode n = nodes[r.Next(nodes.Count)], parent = r.Next(4) == 0 ? ol : ul;
+                    MutableNode reference = nodes[r.Next(nodes.Count)];
+                    switch (r.Next(oneCommit ? 2 : 0, 6))
+                    {
+                        case 0:
+                        case 2 when oneCommit && r.Next(3) == 0:
+                            n.Remove();
+                            break;
+                        case 1:
+                            // The list is taken out, changed while it is out, and put back.
+                            ul.Remove();
+                            doc.Commit();
+                            if (!ul.FirstChild.IsNull)
+                            {
+                                ul.AppendChild(ul.FirstChild);
+                            }
+
+                            doc.Commit();
+                            body.InsertBefore(ul, ol);
+                            break;
+                        case 2:
+                            MutableNode added = doc.CreateElement("li");
+                            parent.InsertBefore(added, parent.FirstChild);
+                            nodes.Add(added);
+                            break;
+                        default:
+                            if (reference != n && reference.Parent == parent)
+                            {
+                                parent.InsertBefore(n, reference);
+                            }
+                            else
+                            {
+                                parent.AppendChild(n);
+                            }
+
+                            break;
+                    }
+                }
+
+                if (!oneCommit)
+                {
+                    doc.Commit();
+                }
+            }
+
+            // One commit's own change set is made from what the transaction recorded, not from the earlier snapshot.
+            DocumentChanges changes = oneCommit ? doc.Commit().Changes : doc.ChangesSince(earlier);
+            var listed = new HashSet<MutableNode>();
+            foreach (MovedNode m in changes.Moved)
+            {
+                listed.Add(m.Node);
+            }
+
+            moved += listed.Count;
+            foreach (MutableNode parent in new[] { ul, ol })
+            {
+                int was = earlier.IndexOf(parent.Key), last = -1;
+                for (MutableNode c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
+                {
+                    int i = earlier.IndexOf(c.Key);
+                    if (i >= 0 && earlier.Document.Arena.Parent[i] == was && !listed.Contains(c))
+                    {
+                        Assert.True(i > last, "seed " + seed);
+                        last = i;
+                    }
+                }
+            }
+        }
+
+        Assert.True(moved > 1000, "moved " + moved);
     }
 
     private static MutableNode NewRow(MutableDocument doc, int step)

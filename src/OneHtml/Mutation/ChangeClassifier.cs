@@ -28,7 +28,7 @@ internal interface IBaseline
     bool ChildOrder(ulong parent, out ReadOnlySpan<ulong> order);
 
     // Whether children that stayed under the parent may have changed place among themselves. False spares asking for the order.
-    bool MayHaveReordered(ulong parent);
+    bool MayHaveReordered(ulong parent, ulong child);
 
     bool IsBaselineChild(ulong child, ulong parent);
 
@@ -83,7 +83,9 @@ public sealed partial class MutableDocument
             return false;
         }
 
-        public bool MayHaveReordered(ulong parent) => d._orderSnap.ContainsKey((int)(uint)parent);
+        // Nodes never taken out keep their order among themselves, so only one that left this parent and is back can have changed place. The
+        // recorded order of a long list is then not looked at when a commit only takes from it and adds to it.
+        public bool MayHaveReordered(ulong parent, ulong child) => R(child) is { HasStruct: true } && d._orderSnap.ContainsKey((int)(uint)parent);
 
         public bool IsBaselineChild(ulong child, ulong parent)
         {
@@ -117,7 +119,7 @@ public sealed partial class MutableDocument
         }
     }
 
-    private sealed class SnapshotBaseline(WorkingSnapshot e) : IBaseline
+    private sealed class SnapshotBaseline(WorkingSnapshot e, List<ulong> touched) : IBaseline
     {
         private readonly Arena _a = e.Document.Arena;
 
@@ -220,32 +222,52 @@ public sealed partial class MutableDocument
 
         public bool IsBaselineChild(ulong child, ulong parent) => true;
 
-        private Dictionary<ulong, bool>? _reordered;
+        private HashSet<ulong>? _reordered;
 
-        // A snapshot numbers its nodes in document order, so the children that stayed are in the old order exactly when their indices there
-        // still rise. Finding that out takes no memory, where the order itself and what compares it take as much as the list is long.
-        public bool MayHaveReordered(ulong parent)
+        // A snapshot numbers its nodes in document order, so the children that stayed are in the old order when the index of each there is
+        // below that of the next one. A child no commit touched has the neighbors it had then, so only the pairs that start at a touched one
+        // need looking at, and the cost follows what changed and not how many children a parent has.
+        public bool MayHaveReordered(ulong parent, ulong child) => (_reordered ??= Reordered()).Contains(parent);
+
+        private HashSet<ulong> Reordered()
         {
-            _reordered ??= [];
-            if (!_reordered.TryGetValue(parent, out bool reordered))
+            var reordered = new HashSet<ulong>();
+            MutableDocument d = e.Source;
+            foreach (ulong key in touched)
             {
-                int i = e.IndexOf(parent);
-                if (i >= 0)
+                int was = e.IndexOf(key);
+                if (was < 0 || !d.Alive(key))
                 {
-                    var d = e.Source;
-                    int last = -1;
-                    for (int c = d._first[(int)(uint)parent]; c >= 0 && !reordered; c = d._next[c])
-                    {
-                        int was = e.IndexOf(d.KeyOf(c));
-                        if (was >= 0 && _a.Parent[was] == i)
-                        {
-                            reordered = was < last;
-                            last = was;
-                        }
-                    }
+                    continue;
                 }
 
-                _reordered[parent] = reordered;
+                int slot = (int)(uint)key, under = d._parent[slot];
+                if (under < 0)
+                {
+                    continue;
+                }
+
+                ulong parent = d.KeyOf(under);
+                int i = e.IndexOf(parent);
+                if (i < 0 || _a.Parent[was] != i)
+                {
+                    continue;
+                }
+
+                // Past nodes that are new here or came from another parent, to the next one that stayed.
+                for (int c = d._next[slot]; c >= 0; c = d._next[c])
+                {
+                    int next = e.IndexOf(d.KeyOf(c));
+                    if (next >= 0 && _a.Parent[next] == i)
+                    {
+                        if (next < was)
+                        {
+                            reordered.Add(parent);
+                        }
+
+                        break;
+                    }
+                }
             }
 
             return reordered;
@@ -572,7 +594,7 @@ public sealed partial class MutableDocument
                         impact |= StyleImpact.StyleSheets;
                     }
                 }
-                else if (bp != 0 && Alive(np) && p.MayHaveReordered(np))
+                else if (bp != 0 && Alive(np) && p.MayHaveReordered(np, key))
                 {
                     // Only under a parent whose children may have been reordered can a survivor have changed place among its siblings.
                     groups ??= [];

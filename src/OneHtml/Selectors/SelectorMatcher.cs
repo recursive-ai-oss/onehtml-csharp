@@ -566,7 +566,8 @@ internal static class SelectorMatcher
     }
 
     /// <summary>As the flat overload, over the rule index's buckets as they are, so no candidate is copied.</summary>
-    internal static void FilterMatchingPseudo(Node element, List<List<Css.RuleSel>> buckets, SelectorMatchOptions? options, List<Css.RuleSel> matched, int buttonKind = -1, MatchMeter? meter = null)
+    // pseudoOnly is for buckets that also hold selectors with no pseudo-element, which are not asked here.
+    internal static void FilterMatchingPseudo(Node element, List<List<Css.RuleSel>> buckets, SelectorMatchOptions? options, List<Css.RuleSel> matched, int buttonKind = -1, MatchMeter? meter = null, bool pseudoOnly = false)
     {
         MatchCtx c = CreateForPseudo(element, options, buttonKind);
         c.Meter = meter;
@@ -574,7 +575,7 @@ internal static class SelectorMatcher
         foreach (List<Css.RuleSel> bucket in buckets)
         {
             List<Css.RuleSel> narrowed = Narrowed(ref c, element.Index, bucket);
-            FilterPseudo(ref c, element.Index, narrowed, matched, ref ancestors);
+            FilterPseudo(ref c, element.Index, narrowed, matched, ref ancestors, pseudoOnly);
             Release(narrowed, bucket);
         }
 
@@ -590,7 +591,7 @@ internal static class SelectorMatcher
         return c;
     }
 
-    private static void FilterPseudo(ref MatchCtx c, int el, List<Css.RuleSel> candidates, List<Css.RuleSel> matched, ref AncestorFilter? ancestors)
+    private static void FilterPseudo(ref MatchCtx c, int el, List<Css.RuleSel> candidates, List<Css.RuleSel> matched, ref AncestorFilter? ancestors, bool pseudoOnly = false)
     {
         bool roots = c.Doc.Shadow.HasRoots;
         foreach (Css.RuleSel rs in candidates)
@@ -602,6 +603,11 @@ internal static class SelectorMatcher
 
             c.Steps++;
             ComplexSelector sel = rs.Rule.Selectors!.Items[rs.Sel];
+            if (pseudoOnly && !sel.HasPseudoElement)
+            {
+                continue;
+            }
+
             if (LacksAncestor(ref c, sel, el, ref ancestors))
             {
                 continue;

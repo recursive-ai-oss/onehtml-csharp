@@ -860,7 +860,8 @@ internal sealed class InvalidationPlan
     public IEnumerable<(IEnumerable<Node> Elements, List<Invalidation> Sets)> Resolve(Document doc, bool shadow, Narrowing? turned, CancellationToken ct)
     {
         // Many groups start from the same elements and differ only in their anchor, so the walk up is made once for them.
-        var climbed = new Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)>();
+        var climbed = new Dictionary<(bool Sideways, byte Depth, bool Outside), Climb>();
+        AnchorNames? anchorNames = null;
         // The walks mark what they took here, so that none of them makes a set of its own for every group.
         var marks = (First: new NodeMarks(doc.NodeCount), Second: new NodeMarks(doc.NodeCount));
         foreach ((Reach reach, (List<int> origins, List<Invalidation> sets)) in _groups)
@@ -877,7 +878,12 @@ internal sealed class InvalidationPlan
             }
             else
             {
-                List<int> from = Pivots(doc, reach, origins, climbed, marks);
+                if (reach.Up != 0 && reach.Anchor is not null)
+                {
+                    anchorNames ??= new AnchorNames(_groups.Keys);
+                }
+
+                List<int> from = Pivots(doc, reach, origins, climbed, anchorNames, marks);
                 if (turned is not null && !reach.Cross && (reach.Side != 0 || reach.Down != 0))
                 {
                     foreach ((List<int> pivots, List<Invalidation> narrowed) in turned(reach, from, sets))
@@ -894,7 +900,7 @@ internal sealed class InvalidationPlan
     }
 
     // The elements the reach's feature can have been read on: the origins, or the elements above them that hold a :has().
-    private static List<int> Pivots(Document doc, Reach reach, List<int> origins, Dictionary<(bool Sideways, byte Depth, bool Outside), (List<int> Origins, List<int> Anchors)> climbed, (NodeMarks First, NodeMarks Second) marks)
+    private static List<int> Pivots(Document doc, Reach reach, List<int> origins, Dictionary<(bool Sideways, byte Depth, bool Outside), Climb> climbed, AnchorNames? anchorNames, (NodeMarks First, NodeMarks Second) marks)
     {
         Arena a = doc.Arena;
         List<int> from;
@@ -905,33 +911,12 @@ internal sealed class InvalidationPlan
         else
         {
             (bool, byte, bool) up = (reach.Up == 2, reach.Depth, reach.Outside);
-            List<int> anchors;
-            if (climbed.TryGetValue(up, out (List<int> Origins, List<int> Anchors) known) && SameOrigins(known.Origins, origins))
+            if (!climbed.TryGetValue(up, out Climb? climb) || !SameOrigins(climb.Origins, origins))
             {
-                anchors = known.Anchors;
-            }
-            else
-            {
-                anchors = Anchors(a, Elements(doc, origins, marks.First), reach.Up == 2, reach.Depth, marks);
-                climbed[up] = (origins, anchors);
+                climbed[up] = climb = new Climb(origins, Anchors(a, Elements(doc, origins, marks.First), reach.Up == 2, reach.Depth, marks));
             }
 
-            if (reach.Anchor is { } anchor)
-            {
-                string name = anchor[0] is '#' or '.' ? anchor[1..] : anchor;
-                from = [];
-                foreach (int i in anchors)
-                {
-                    if (CanBeAnchor(new Node(doc, i), anchor[0], name))
-                    {
-                        from.Add(i);
-                    }
-                }
-            }
-            else
-            {
-                from = anchors;
-            }
+            from = reach.Anchor is { } anchor ? (climb.Named ??= anchorNames!.Split(doc, climb.Anchors))[anchor] : climb.Anchors;
         }
 
         return from;
@@ -1038,29 +1023,83 @@ internal sealed class InvalidationPlan
         return result;
     }
 
-    // Ids and classes without regard to case covers quirks mode, where they match so.
-    // Whether the element has the anchor's id ('#'), class ('.') or type name. Read in place: this runs for every group and candidate.
-    private static bool CanBeAnchor(Node e, char kind, string name)
+    // The elements one walk up found, told apart by anchor name once for all the groups that start from them.
+    private sealed class Climb(List<int> origins, List<int> anchors)
     {
-        if (kind == '#')
-        {
-            return e.FindAttr(N.Id) is int id && id >= 0 && e.AttrValue(id).Equals(name, StringComparison.OrdinalIgnoreCase);
-        }
+        public readonly List<int> Origins = origins;
+        public readonly List<int> Anchors = anchors;
+        public Dictionary<string, List<int>>? Named;
+    }
 
-        if (kind != '.')
-        {
-            return e.LocalName.Equals(name, StringComparison.OrdinalIgnoreCase);
-        }
+    // The names the groups ask their anchors to have: "#id", ".class" or an element name, matched without ASCII case (quirks mode), which
+    // only ever takes an anchor too many.
+    private sealed class AnchorNames
+    {
+        private readonly Dictionary<string, string> _ids = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _classes = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _elements = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _all = new(StringComparer.Ordinal);
 
-        foreach (ReadOnlySpan<char> own in e.ClassList)
+        public AnchorNames(IEnumerable<Reach> reaches)
         {
-            if (own.Equals(name, StringComparison.OrdinalIgnoreCase))
+            foreach (Reach reach in reaches)
             {
-                return true;
+                if (reach.Anchor is { } anchor && _all.Add(anchor))
+                {
+                    Dictionary<string, string> kind = anchor[0] switch { '#' => _ids, '.' => _classes, _ => _elements };
+                    kind.TryAdd(anchor[0] is '#' or '.' ? anchor[1..] : anchor, anchor);
+                }
             }
         }
 
-        return false;
+        // For each anchor name, those of the elements that have it, in the order given.
+        public Dictionary<string, List<int>> Split(Document doc, List<int> elements)
+        {
+            var named = new Dictionary<string, List<int>>(_all.Count, StringComparer.Ordinal);
+            foreach (string anchor in _all)
+            {
+                // Names that differ in case alone share one list.
+                Dictionary<string, string> kind = anchor[0] switch { '#' => _ids, '.' => _classes, _ => _elements };
+                string first = kind[anchor[0] is '#' or '.' ? anchor[1..] : anchor];
+                if (!named.TryGetValue(first, out List<int>? list))
+                {
+                    named[first] = list = [];
+                }
+
+                named[anchor] = list;
+            }
+
+            var ids = _ids.GetAlternateLookup<ReadOnlySpan<char>>();
+            var classes = _classes.GetAlternateLookup<ReadOnlySpan<char>>();
+            var names = _elements.GetAlternateLookup<ReadOnlySpan<char>>();
+            foreach (int i in elements)
+            {
+                RestyleWork.AnchorsAsked++;
+                var e = new Node(doc, i);
+                if (_ids.Count > 0 && e.FindAttr(N.Id) is int id && id >= 0 && ids.TryGetValue(e.AttrValue(id), out string? byId))
+                {
+                    named[byId].Add(i);
+                }
+
+                if (_elements.Count > 0 && names.TryGetValue(e.LocalName, out string? byName))
+                {
+                    named[byName].Add(i);
+                }
+
+                if (_classes.Count > 0)
+                {
+                    foreach (ReadOnlySpan<char> own in e.ClassList)
+                    {
+                        if (classes.TryGetValue(own, out string? byClass) && named[byClass] is var list && (list.Count == 0 || list[^1] != i))
+                        {
+                            list.Add(i);
+                        }
+                    }
+                }
+            }
+
+            return named;
+        }
     }
 
     // Each element and its ancestors, with their earlier siblings when asked; with a depth, the one ancestor that many levels up.

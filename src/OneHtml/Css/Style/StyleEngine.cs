@@ -1013,6 +1013,33 @@ internal sealed partial class StyleEngine
         Filter(el, candidates, lease.Options, matched, pseudo, meter);
     }
 
+    /// <summary>
+    /// <see cref="MatchSet"/> for an index that files selectors with and without a pseudo-element: the element's candidates are collected once
+    /// and each kind that has a list is matched into it. A null list leaves that kind unasked.
+    /// </summary>
+    public static void MatchBoth(Node el, RuleIndex index, SelectorMatchOptions? options, List<List<RuleSel>> candidates, List<RuleSel>? elements, List<RuleSel>? pseudos)
+    {
+        candidates.Clear();
+        elements?.Clear();
+        pseudos?.Clear();
+        index.Collect(el, candidates);
+        if (candidates.Count == 0)
+        {
+            return;
+        }
+
+        using var lease = new MatchLease(options);
+        if (elements is not null)
+        {
+            SelectorMatcher.FilterMatching(el, candidates, lease.Options, elements);
+        }
+
+        if (pseudos is not null)
+        {
+            SelectorMatcher.FilterMatchingPseudo(el, candidates, lease.Options, pseudos, pseudoOnly: true);
+        }
+    }
+
     // A pseudo-element selector matches when everything before the pseudo-element matches the originating element.
     private static void Filter(Node el, List<List<RuleSel>> candidates, SelectorMatchOptions? options, List<RuleSel> matched, bool pseudo, MatchMeter? meter)
     {

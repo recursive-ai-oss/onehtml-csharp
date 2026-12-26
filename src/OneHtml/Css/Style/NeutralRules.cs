@@ -27,6 +27,7 @@ internal sealed class NeutralRules
     private readonly bool _removals;
 
     private Dictionary<string, List<StyleRule>>? _twins;
+    private HashSet<StyleRule>? _gone;
     private Dictionary<Specificity, List<StyleRule>>? _bySpecificity;
     private Dictionary<StyleRule, Cover?>? _covers;
     private List<Css.RuleSel>? _blockerSels;
@@ -206,7 +207,7 @@ internal sealed class NeutralRules
             return null;
         }
 
-        BuildLists();
+        BuildTwins();
         if (!_twins!.TryGetValue(Written(rule).ToString(), out List<StyleRule>? candidates))
         {
             return null;
@@ -240,6 +241,8 @@ internal sealed class NeutralRules
             return null;
         }
 
+        // Listed only when there is something that could stand between the two: it takes every rule of the page to list them.
+        BuildSpecificityLists();
         var blockers = new List<StyleRule>();
         SelectorList list = rule.Selectors!;
         for (int s = 0; s < list.Count; s++)
@@ -310,39 +313,55 @@ internal sealed class NeutralRules
     // StyleRule.SaysTheSame then tells whether two written alike say the same.
     private static ReadOnlySpan<char> Written(StyleRule rule) => rule.RuleNode.Prelude.Trimmed().Raw;
 
-    // The kept rules that share a selector text with a removed one, and those with a specificity a removed one has, both in cascade order.
-    private void BuildLists()
+    // The kept rules that share a selector text with a removed one.
+    private void BuildTwins()
     {
         if (_twins is not null)
         {
             return;
         }
 
-        var gone = new HashSet<StyleRule>(_removed, ReferenceEqualityComparer.Instance);
+        _gone = new HashSet<StyleRule>(_removed, ReferenceEqualityComparer.Instance);
         _twins = new(StringComparer.Ordinal);
-        _bySpecificity = [];
         var texts = new HashSet<string>(StringComparer.Ordinal);
-        var specificities = new HashSet<Specificity>();
         foreach (StyleRule r in _removed)
         {
             texts.Add(Written(r).ToString());
+        }
+
+        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> written = texts.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (StyleRule r in _old.Rules)
+        {
+            if (!_gone.Contains(r) && written.TryGetValue(Written(r), out string? text))
+            {
+                Append(_twins, text, r);
+            }
+        }
+    }
+
+    // The kept rules with a specificity a removed one has, in cascade order.
+    private void BuildSpecificityLists()
+    {
+        if (_bySpecificity is not null)
+        {
+            return;
+        }
+
+        _bySpecificity = [];
+        var specificities = new HashSet<Specificity>();
+        foreach (StyleRule r in _removed)
+        {
             for (int s = 0; s < r.Selectors!.Count; s++)
             {
                 specificities.Add(r.Selectors.GetSpecificity(s));
             }
         }
 
-        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> written = texts.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach (StyleRule r in _old.Rules)
         {
-            if (gone.Contains(r))
+            if (_gone!.Contains(r))
             {
                 continue;
-            }
-
-            if (written.TryGetValue(Written(r), out string? text))
-            {
-                Append(_twins, text, r);
             }
 
             SelectorList list = r.Selectors!;
@@ -359,17 +378,17 @@ internal sealed class NeutralRules
         {
             rules.Sort((a, b) => _old.OrderOf(a).CompareTo(_old.OrderOf(b)));
         }
+    }
 
-        static void Append<TKey>(Dictionary<TKey, List<StyleRule>> map, TKey key, StyleRule rule)
-            where TKey : notnull
+    private static void Append<TKey>(Dictionary<TKey, List<StyleRule>> map, TKey key, StyleRule rule)
+        where TKey : notnull
+    {
+        if (!map.TryGetValue(key, out List<StyleRule>? list))
         {
-            if (!map.TryGetValue(key, out List<StyleRule>? list))
-            {
-                map[key] = list = [];
-            }
-
-            list.Add(rule);
+            map[key] = list = [];
         }
+
+        list.Add(rule);
     }
 
     // Whether the other rule declares a property of the rule, at the same importance, with another value.

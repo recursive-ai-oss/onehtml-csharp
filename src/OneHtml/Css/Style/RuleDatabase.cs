@@ -2234,14 +2234,15 @@ internal sealed partial class RuleGatherer
         return false;
     }
 
-    // The text of a style element with one text child, which is nearly every one, is looked up where it lies: a gather that finds the sheet
-    // parsed already copies nothing.
+    // The sheet of a style element is its child text content: its text children, not what elements a script put inside it hold (HTML,
+    // "update a style block"). With one text child, which is nearly every one, the text is looked up where it lies: a gather that finds the
+    // sheet parsed already copies nothing.
     private Stylesheet ParseText(Node style)
     {
         Node child = style.FirstChild;
         ReadOnlySpan<char> text = child.IsNull ? default
             : child.Kind == NodeKind.Text && child.NextSibling.IsNull ? child.Data
-            : style.TextContent ?? string.Empty;
+            : ChildText(style);
         if (_db.ParsedSheets.TryGet(text, _before?.ParsedSheets, out Stylesheet? sheet))
         {
             return sheet;
@@ -2251,6 +2252,20 @@ internal sealed partial class RuleGatherer
         sheet = Stylesheet.Parse(copy, null, _parse, _ct);
         _db.ParsedSheets.Add(copy, sheet);
         return sheet;
+    }
+
+    private static string ChildText(Node element)
+    {
+        var text = new StringBuilder();
+        for (Node child = element.FirstChild; !child.IsNull; child = child.NextSibling)
+        {
+            if (child.Kind == NodeKind.Text)
+            {
+                text.Append(child.Data);
+            }
+        }
+
+        return text.ToString();
     }
 
     private Stylesheet ParseResource(StylesheetResource res, string? url, string? charsetHint)
@@ -3825,8 +3840,9 @@ internal sealed partial class RuleGatherer
 
         // Sheets are taken over in the order they were in, so one that moved forward takes the ones it passed with it: with a page that
         // links one sheet twice, thousands of rules leave and come back for one small sheet between them. Comparing the whole lists finds
-        // the fewest rules that moved.
-        if (removed.Count > 0 && added.Count > 0)
+        // the fewest rules that moved. Where no rule that came says what one that left did, none moved, and reading every rule of the
+        // page for that would cost more than the change.
+        if (RuleChanges.ShareARule(removed, added))
         {
             RuleChanges whole = RuleChanges.Between(_before!.Rules, _db.Rules);
             if (whole.Removed.Count + whole.Added.Count < removed.Count + added.Count)

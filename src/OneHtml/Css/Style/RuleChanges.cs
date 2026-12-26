@@ -20,6 +20,27 @@ internal sealed class RuleChanges
 
     public List<StyleRule> Added { get; }
 
+    /// <summary>Whether some rule of one list says what a rule of the other says.</summary>
+    public static bool ShareARule(List<StyleRule> a, List<StyleRule> b)
+    {
+        if (a.Count == 0 || b.Count == 0)
+        {
+            return false;
+        }
+
+        (List<StyleRule> few, List<StyleRule> many) = a.Count <= b.Count ? (a, b) : (b, a);
+        var seen = new HashSet<StyleRule>(few, SameRule.Instance);
+        foreach (StyleRule rule in many)
+        {
+            if (seen.Contains(rule))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Takes O(n log n) time whatever the lists hold.</summary>
     public static RuleChanges Between(List<StyleRule> a, List<StyleRule> b)
     {

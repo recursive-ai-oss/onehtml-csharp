@@ -1133,7 +1133,8 @@ public sealed partial class DocumentStyles
     private DocumentStyles WithRegistrations(StyleContext context, CancellationToken cancellationToken)
     {
         var engine = new StyleEngine(_doc, context, _engine.Db, _options, _engine);
-        if (SameRegistry(_engine.Registry, engine.Registry))
+        HashSet<string> names = ChangedRegistrations(_engine.Registry, engine.Registry);
+        if (names.Count == 0)
         {
             var alike = new DocumentStyles(_doc, context, _options, _engine, this) { _pseudo = _pseudo };
             alike._scopedCandidates = Volatile.Read(ref _scopedCandidates);
@@ -1165,7 +1166,11 @@ public sealed partial class DocumentStyles
             affected.UnionWith(every);
         }
 
-        ulong[]? customOnly = view.RunWorklist(affected, true, cancellationToken, replace: every, reinherit: MayReinherit(engine), classify: true, visit: matchAgain ? null : every);
+        // Container queries that read custom properties answer as before for an element whose ancestors hold what they held in the properties the
+        // queries name. That does not help where one of the names is registered anew: its value may be compared otherwise, though written the same.
+        string[]? queried = _engine.Db.HasContainerCustomReaders ? NamesQueried(_engine.Db) : null;
+        bool reinherit = !_engine.Db.HasScopedKeyframes && (!_engine.Db.HasContainerCustomReaders || (queried is not null && !names.Overlaps(queried)));
+        ulong[]? customOnly = view.RunWorklist(affected, true, cancellationToken, replace: every, reinherit: reinherit, classify: true, visit: matchAgain ? null : every, queried: queried);
         var changed = new List<int>(view._overlay?.Keys ?? Enumerable.Empty<int>());
         changed.Sort();
         view.Flatten(changed);
@@ -1180,24 +1185,79 @@ public sealed partial class DocumentStyles
     private bool MayReinherit(StyleEngine engine) =>
         !engine.Db.HasContainerCustomReaders && !_engine.Db.HasContainerCustomReaders && !engine.Db.HasScopedKeyframes;
 
-    private static bool SameRegistry(PropertyRegistry? a, PropertyRegistry? b)
+    // The names whose registration was added, removed or changed.
+    private static HashSet<string> ChangedRegistrations(PropertyRegistry? a, PropertyRegistry? b)
     {
-        ReadOnlySpan<RegisteredProperty> x = a?.All, y = b?.All;
-        if (x.Length != y.Length)
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (RegisteredProperty p in a?.All ?? [])
         {
-            return false;
-        }
-
-        // Both are ordered by name.
-        for (int i = 0; i < x.Length; i++)
-        {
-            if (x[i].Name != y[i].Name || x[i].Syntax != y[i].Syntax || x[i].Inherits != y[i].Inherits || x[i].InitialValue != y[i].InitialValue)
+            if (b is null || !b.TryGet(p.Name, out RegisteredProperty? q) || q!.Syntax != p.Syntax || q.Inherits != p.Inherits || q.InitialValue != p.InitialValue)
             {
-                return false;
+                names.Add(p.Name);
             }
         }
 
-        return true;
+        foreach (RegisteredProperty p in b?.All ?? [])
+        {
+            if (a is null || !a.TryGet(p.Name, out _))
+            {
+                names.Add(p.Name);
+            }
+        }
+
+        return names;
+    }
+
+    // The custom properties the @container conditions name. Null when the text does not tell: an escape may spell a name, and the body of a custom
+    // function may read any.
+    private static string[]? NamesQueried(RuleDatabase db)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<ContainerCondition>();
+        foreach (StyleRule rule in db.Rules)
+        {
+            for (ContainerCondition? c = rule.Container; c is not null && seen.Add(c); c = c.Outer)
+            {
+                string text = c.Text;
+                if (text.Contains('\\'))
+                {
+                    return null;
+                }
+
+                for (int i = text.IndexOf("--", StringComparison.Ordinal); i >= 0; i = text.IndexOf("--", i, StringComparison.Ordinal))
+                {
+                    int end = i + 2;
+                    while (end < text.Length && (char.IsAsciiLetterOrDigit(text[end]) || text[end] is '-' or '_' || text[end] >= 0x80))
+                    {
+                        end++;
+                    }
+
+                    if (end < text.Length && text[end] == '(')
+                    {
+                        return null;
+                    }
+
+                    names.Add(text[i..end]);
+                    i = end;
+                }
+            }
+        }
+
+        return [.. names];
+    }
+
+    private static bool Differ(ComputedStyle a, ComputedStyle b, string[] names)
+    {
+        foreach (string name in names)
+        {
+            bool had = a.TryGetCustomProperty(name, out string was);
+            if (b.TryGetCustomProperty(name, out string now) != had || (had && was != now))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Other media features, registered properties or default font. The sheets are not parsed again, and while every media query answers as before
@@ -4082,9 +4142,10 @@ public sealed partial class DocumentStyles
     // With classify it returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none
     // was found.
     // An element is looked at when its custom properties or its parent's style object are new, so a restyle that replaces no parent pays nothing.
-    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false, bool classify = false, HashSet<int>? visit = null)
+    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false, bool classify = false, HashSet<int>? visit = null, string[]? queried = null)
     {
-        // `visit` names elements to look at besides the affected ones; with reinherit they are not matched again.
+        // `visit` names elements to look at besides the affected ones; with reinherit they are not matched again. `queried` are the custom properties
+        // container queries read, given when those queries allow for reinheriting.
         if (affected.Count == 0 && visit is null)
         {
             return null;
@@ -4220,7 +4281,9 @@ public sealed partial class DocumentStyles
             }
 
             // Marked: queries below can answer differently, because of this element or one above.
-            if (restyled is not null && (restyled.Contains(p) || MovesContainerQueries(old, fresh, p < 0 || a.Kind[p] != (byte)NodeKind.Element)))
+            if (restyled is not null && (restyled.Contains(p) || MovesContainerQueries(old, fresh, p < 0 || a.Kind[p] != (byte)NodeKind.Element)
+                // A style() query needs no container type, and its values resolve against the container's standard values too.
+                || (queried is not null && (!fresh.StandardValuesEqual(old) || Differ(old, fresh, queried)))))
             {
                 restyled.Add(idx);
             }

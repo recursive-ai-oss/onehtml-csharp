@@ -209,6 +209,36 @@ public class RegisteredContextRestyleTests
         Assert.Equal(count - 200, view.CustomPropertiesOnly.Count);
     }
 
+    // Queries name other properties than the one registered: elements are not matched again, unless what a query reads changed with it.
+    [Theory]
+    [InlineData("@container style(--level: 1){span{color:green}}", 1)]
+    [InlineData("@container style(--level: 2){span{color:green}}#top{--level:2}", 1)]
+    [InlineData("@container style(--level: 5px){span{color:green}}#top{--level:var(--x,9px)}", 0)]
+    [InlineData("@container style(--level: 2em){span{color:green}}#top{--level:20px;font-size:var(--x,3px)}", 0)]
+    [InlineData("#top{container-type:inline-size;font-size:var(--x,3px)}@container (min-width: var(--none, 5em)){span{color:green}}", 0)]
+    public void Container_queries_that_read_other_properties(string rules, int fromNothing)
+    {
+        var body = new StringBuilder("<!doctype html><style>" + rules + "</style><body><div id=top>");
+        for (int i = 0; i < 50; i++)
+        {
+            body.Append("<div><span>x</span></div>");
+        }
+
+        foreach (bool inherits in new[] { false, true })
+        {
+            DocumentStyles styles = Start(StyleContext.Default.WithMedia(StyleContext.Default.Media), body.ToString());
+            RestyleWork.FromNothing = 0;
+            DocumentStyles view = styles.WithContext(With(("--x", "<length>", inherits, "5px")));
+            int matched = RestyleWork.FromNothing;
+            Check(styles, view.Context);
+            Check(view, StyleContext.Default);
+            if (fromNothing != 0)
+            {
+                Assert.Equal(fromNothing, matched);
+            }
+        }
+    }
+
     [Fact]
     public void The_same_registrations_again_keep_every_style()
     {

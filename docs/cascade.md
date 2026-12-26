@@ -941,8 +941,10 @@ restyled are those the change reaches, as in any document.
 properties differs, by the rules of `RestyleResult.CustomPropertiesOnly`. Any pseudo-element style may differ.
 An element takes the declarations that won before below its new parent, without matching selectors. Selectors are matched
 again for every element only when a declaration's value matches the old syntax of its name and not the new one, or the other
-way round (PVAPI 1 section 2.2: such a declaration is dropped, so another may win), when a `@container` query reads custom
-properties, or when a `@keyframes` rule is scoped to a shadow tree. The registrations compared are those in force: the
+way round (PVAPI 1 section 2.2: such a declaration is dropped, so another may win), when a `@container` condition names one of
+the properties registered anew (or its names cannot be read from its text: an escape or a custom function), or when a
+`@keyframes` rule is scoped to a shadow tree. Where queries read other custom properties, the elements below one whose value of
+a named property or whose standard values changed are matched again. The registrations compared are those in force: the
 context's, then the sheets' `@property` rules for other names. When these are the same as before (name, syntax, inheritance
 and initial value of each), every style object is kept and nothing is listed. A context that also differs in anything else
 is computed afresh.

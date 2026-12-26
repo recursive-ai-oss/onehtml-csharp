@@ -1821,17 +1821,9 @@ public sealed partial class DocumentStyles
         DocumentStyles fallback = this;
         if (oldToNew is not null)
         {
-            newToOld = new int[newDocument.NodeCount];
-            Array.Fill(newToOld, -1);
-            for (int o = 0; o < oldToNew.Length; o++)
-            {
-                if (oldToNew[o] >= 0)
-                {
-                    newToOld[oldToNew[o]] = o;
-                }
-            }
+            newToOld = Inverse(oldToNew, newDocument.NodeCount);
 
-            fallback = Remapped(newDocument, newContext, engine, newToOld);
+            fallback = Remapped(newDocument, newContext, engine, newToOld, oldToNew);
         }
 
         // The old rules are also matched against the new document. A tree has one number in both rule sets, so the view's map of numbers to
@@ -2265,28 +2257,104 @@ public sealed partial class DocumentStyles
 
         if (_overlay!.Count > (_doc.NodeCount / 8) + 64 && _fallback is { _overlay: null } dense)
         {
-            NodeSlots<ComputedStyle?> styles = Copied(_doc, dense._styles!, i => _overlay.TryGetValue(i, out ComputedStyle? mine) ? mine : i < dense._styles!.Length ? dense._styles[i] : null);
+            NodeSlots<ComputedStyle?> styles = Carried(_doc, null, null);
             _styles = styles;
             _overlay = null;
             _fallback = null;
         }
     }
 
-    // A table of styles for a document, sharing the pieces of an earlier one where they hold the same styles. A piece is shared only when it
-    // lacks the style of no element: styles computed later are written into a table in place, which must not be seen by another document.
-    private static NodeSlots<ComputedStyle?> Copied(Document doc, NodeSlots<ComputedStyle?>? prior, Func<int, ComputedStyle?> style)
+    // The styles of a document as a table for its nodes, or for those of the next document where newToOld says which node each was
+    // (-1 for a new one). For the next document, a style not computed yet is computed here, from the document it belongs to. A piece of the table whose nodes are all where they were
+    // is taken over unlooked at, and nodes that moved together are copied together, so the cost follows what changed and not the document.
+    private NodeSlots<ComputedStyle?> Carried(Document doc, int[]? newToOld, int[]? oldToNew)
     {
+        // The dense table at the bottom, and what the views above it have in its place, the upper ones last.
+        DocumentStyles bottom = this;
+        var above = new List<Dictionary<int, ComputedStyle>>(2);
+        while (bottom._styles is null)
+        {
+            above.Add(bottom._overlay!);
+            bottom = bottom._fallback!;
+        }
+
+        NodeSlots<ComputedStyle?> prior = bottom._styles;
+        var own = new List<(int Index, int Depth, ComputedStyle Style)>();
+        for (int depth = 0; depth < above.Count; depth++)
+        {
+            foreach ((int index, ComputedStyle style) in above[depth])
+            {
+                int now = oldToNew is null ? index : index < oldToNew.Length ? oldToNew[index] : -1;
+                if (now >= 0 && now < doc.NodeCount && (newToOld is null || newToOld[now] == index))
+                {
+                    own.Add((now, depth, style));
+                }
+            }
+        }
+
+        // By node, and of one node's the upper view's last.
+        own.Sort(static (x, y) => x.Index != y.Index ? x.Index.CompareTo(y.Index) : y.Depth.CompareTo(x.Depth));
+
         var styles = new NodeSlots<ComputedStyle?>(doc.NodeCount);
-        var values = new ComputedStyle?[NodeSlots<ComputedStyle?>.PieceSize];
+        ComputedStyle?[]? values = null;
+        ReadOnlySpan<byte> kinds = doc.Arena.Kind.AsSpan(0, doc.NodeCount), was = _doc.Arena.Kind.AsSpan(0, _doc.NodeCount);
+        int nextOwn = 0, size = NodeSlots<ComputedStyle?>.PieceSize;
         for (int piece = 0; piece < styles.PieceCount; piece++)
         {
-            Array.Clear(values);
-            bool complete = true;
-            int first = piece * values.Length;
-            for (int i = first; i < styles.Length && i < first + values.Length; i++)
+            int first = piece * size, length = Math.Min(size, styles.Length - first);
+            bool patched = nextOwn < own.Count && own[nextOwn].Index < first + length;
+            if (!patched && first + length <= was.Length && (newToOld is null || IndexRuns.Length(newToOld.AsSpan(first, length), first) == length)
+                && kinds.Slice(first, length).SequenceEqual(was.Slice(first, length)) && styles.TryTake(piece, prior))
             {
-                values[i - first] = style(i);
-                complete &= values[i - first] is not null || doc.Arena.Kind[i] != (byte)NodeKind.Element;
+                continue;
+            }
+
+            RestyleWork.Carried += length;
+            values ??= new ComputedStyle?[size];
+            Array.Clear(values);
+            for (int i = 0; i < length;)
+            {
+                int old = newToOld is null ? first + i : newToOld[first + i];
+                int run = 1;
+                if (old >= 0)
+                {
+                    while (i + run < length && (newToOld is null ? first + i + run : newToOld[first + i + run]) == old + run)
+                    {
+                        run++;
+                    }
+
+                    run = Math.Max(1, Math.Min(run, prior.Length - old));
+                    if (old < prior.Length)
+                    {
+                        prior.CopyTo(old, values.AsSpan(i, run));
+                    }
+                }
+
+                i += run;
+            }
+
+            for (; nextOwn < own.Count && own[nextOwn].Index < first + length; nextOwn++)
+            {
+                values[own[nextOwn].Index - first] = own[nextOwn].Style;
+            }
+
+            // In document order, so that a parent's style is there for its children.
+            for (int i = 0; i < length; i++)
+            {
+                if (kinds[first + i] != (byte)NodeKind.Element)
+                {
+                    values[i] = null;
+                }
+                else if (values[i] is null && newToOld is not null && newToOld[first + i] is >= 0 and int old)
+                {
+                    values[i] = StyleOf(old);
+                }
+            }
+
+            bool complete = true;
+            for (int i = 0; complete && i < length; i++)
+            {
+                complete = values[i] is not null || kinds[first + i] != (byte)NodeKind.Element;
             }
 
             styles.Fill(piece, values, prior, complete);
@@ -2295,42 +2363,37 @@ public sealed partial class DocumentStyles
         return styles;
     }
 
-    private static bool IsMap(int[] map, int newCount)
+    private static bool IsMap(int[] map, int newCount) => !map.AsSpan().ContainsAnyExceptInRange(-1, newCount - 1);
+
+    private static bool IsIdentity(int[] map, int newCount) => map.Length == newCount && IndexRuns.Length(map, 0) == newCount;
+
+    // The inverse of a map: for each new node the old one it was, or -1.
+    private static int[] Inverse(int[] oldToNew, int newCount)
     {
-        foreach (int to in map)
+        var newToOld = new int[newCount];
+        Array.Fill(newToOld, -1);
+        for (int o = 0; o < oldToNew.Length;)
         {
-            if (to < -1 || to >= newCount)
+            int to = oldToNew[o];
+            if (to < 0)
             {
-                return false;
+                o++;
+                continue;
             }
+
+            int run = IndexRuns.Length(oldToNew.AsSpan(o, Math.Min(oldToNew.Length - o, newCount - to)), to);
+            IndexRuns.Fill(newToOld.AsSpan(to, run), o);
+            o += run;
         }
 
-        return true;
-    }
-
-    private static bool IsIdentity(int[] map, int newCount)
-    {
-        if (map.Length != newCount)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < map.Length; i++)
-        {
-            if (map[i] != i)
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return newToOld;
     }
 
     /// <summary>The old styles carried over to the new document's node indices; elements without an old counterpart compute when read.</summary>
-    private DocumentStyles Remapped(Document newDocument, StyleContext context, StyleEngine engine, int[] newToOld)
+    private DocumentStyles Remapped(Document newDocument, StyleContext context, StyleEngine engine, int[] newToOld, int[] oldToNew)
     {
         var mid = new DocumentStyles(newDocument, context, _options, engine, null);
-        mid._styles = Copied(newDocument, _styles ?? _fallback?._styles, n => n < newToOld.Length && newToOld[n] >= 0 && newDocument.Arena.Kind[n] == (byte)NodeKind.Element ? StyleOf(newToOld[n]) : null);
+        mid._styles = Carried(newDocument, newToOld, oldToNew);
         return mid;
     }
 
@@ -3150,12 +3213,15 @@ public sealed partial class DocumentStyles
             }
         }
 
-        for (int o = 0; o < oldToNew.Length; o++)
+        for (int o = 0, gone; (gone = oldToNew.AsSpan(o).IndexOf(-1)) >= 0;)
         {
-            if (oldToNew[o] < 0 && _doc.Arena.Kind[o] == (byte)NodeKind.Element)
+            o += gone;
+            if (_doc.Arena.Kind[o] == (byte)NodeKind.Element)
             {
                 names.Changed.Add(_doc.GetNode(o));
             }
+
+            o++;
         }
 
         void Take(ElementNames into, int i)

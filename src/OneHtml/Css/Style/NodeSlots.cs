@@ -20,6 +20,9 @@ internal sealed class NodeSlots<T>
     // Bit per piece: another table may hold it, so it is copied before a write. Made with the first piece that is shared.
     private long[]? _shared;
 
+    // Bit per piece: it lacks the value of no node that has one, so it can be taken over without being looked at.
+    private long[]? _complete;
+
     public NodeSlots(int length)
     {
         Length = length;
@@ -48,6 +51,11 @@ internal sealed class NodeSlots<T>
             }
 
             T[] piece = Piece(p);
+            if (_complete is { } complete && EqualityComparer<T>.Default.Equals(value, default))
+            {
+                complete[p >> 6] &= ~(1L << p);
+            }
+
             if (_shared is { } shared && (shared[p >> 6] & (1L << p)) != 0)
             {
                 piece = (T[])piece.Clone();
@@ -75,6 +83,11 @@ internal sealed class NodeSlots<T>
     public void Fill(int p, T[] values, NodeSlots<T>? prior, bool mayShare)
     {
         int length = PieceLength(p);
+        if (mayShare)
+        {
+            MarkComplete(p);
+        }
+
         if (mayShare && prior is not null && p < prior._pieces.Length && prior._pieces[p] is { } theirs && theirs.Length == length && Same(theirs, values))
         {
             _pieces[p] = theirs;
@@ -93,11 +106,60 @@ internal sealed class NodeSlots<T>
         }
     }
 
+    /// <summary>
+    /// Takes piece <paramref name="p"/> of <paramref name="prior"/> for a new table, unlooked at, where it was filled as lacking no value. For a
+    /// node range whose nodes have the same places and kinds in both.
+    /// </summary>
+    public bool TryTake(int p, NodeSlots<T> prior)
+    {
+        if (p >= prior._pieces.Length || prior.PieceLength(p) != PieceLength(p) || prior._complete is not { } complete || (Volatile.Read(ref complete[p >> 6]) & (1L << p)) == 0)
+        {
+            return false;
+        }
+
+        if (prior._pieces[p] is { } theirs)
+        {
+            _pieces[p] = theirs;
+            MarkShared(p);
+            prior.MarkShared(p);
+        }
+
+        MarkComplete(p);
+        return true;
+    }
+
+    /// <summary>Copies values that lie together into <paramref name="into"/>, from node <paramref name="first"/> on.</summary>
+    public void CopyTo(int first, Span<T> into)
+    {
+        while (!into.IsEmpty)
+        {
+            int at = first & Mask, n = Math.Min(into.Length, PieceSize - at);
+            if (_pieces[first >> Shift] is { } piece)
+            {
+                piece.AsSpan(at, n).CopyTo(into);
+            }
+            else
+            {
+                into[..n].Clear();
+            }
+
+            first += n;
+            into = into[n..];
+        }
+    }
+
     /// <summary>Sets every value to the default.</summary>
     public void Clear()
     {
         Array.Clear(_pieces);
         _shared = null;
+        _complete = null;
+    }
+
+    private void MarkComplete(int p)
+    {
+        long[] complete = _complete ?? Interlocked.CompareExchange(ref _complete, new long[(_pieces.Length + 63) >> 6], null) ?? _complete;
+        Interlocked.Or(ref complete[p >> 6], 1L << p);
     }
 
     private static bool Same(T[] a, T[] b)

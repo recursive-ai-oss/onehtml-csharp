@@ -36,4 +36,8 @@ internal static class RestyleWork
     // Elements tried as a match of one compound while the matches of a :has() argument are marked.
     [ThreadStatic]
     public static int MarkTried;
+
+    // Nodes whose place in a carried style table was filled one by one, not taken over with its piece.
+    [ThreadStatic]
+    public static int Carried;
 }

@@ -178,9 +178,20 @@ public sealed class WorkingSnapshot
             throw new ArgumentException("The buffer is shorter than the node count.", nameof(oldToNew));
         }
 
-        for (int i = 0; i < n; i++)
+        // Nodes that stayed together are found once and compared as a block.
+        ulong[]? mine = _keys, theirs = newer._keys;
+        for (int i = 0; i < n;)
         {
-            oldToNew[i] = newer.IndexOf(KeyAt(i));
+            int at = newer.IndexOf(KeyAt(i));
+            if (at < 0 || mine is null || theirs is null)
+            {
+                oldToNew[i++] = at;
+                continue;
+            }
+
+            int run = mine.AsSpan(i, n - i).CommonPrefixLength(theirs.AsSpan(at, newer.Document.NodeCount - at));
+            IndexRuns.Fill(oldToNew.Slice(i, run), at);
+            i += run;
         }
     }
 }
@@ -488,9 +499,9 @@ public sealed partial class MutableDocument
 
     /// <summary>
     /// The snapshot of the latest version made from the one before it when the commit changed only character data, attributes and custom element
-    /// state, and no node came, went or moved: the node numbering, the links and the names are the earlier snapshot's. Changed text and values
-    /// copy the value columns; attributes added or removed lay the attribute columns out again. Null when the commit changed anything else, so
-    /// the caller builds the snapshot whole.
+    /// state, or put a text node in another's place: the node numbering, the links and the names are the earlier snapshot's. Changed text and
+    /// values copy the value columns; attributes added or removed lay the attribute columns out again. Null when the commit changed anything
+    /// else, so the caller builds the snapshot whole.
     /// </summary>
     internal WorkingSnapshot? PatchSnapshot(WorkingSnapshot previous, DocumentChanges ch)
     {
@@ -500,8 +511,7 @@ public sealed partial class MutableDocument
             return null;
         }
 
-        if (ch.IsApproximate || ch.Inserted.Count != 0 || ch.Removed.Count != 0 || ch.Moved.Count != 0 || ch.ChildListChanged.Count != 0
-            || ch.ShadowRootsAttached.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0 || ch.StyleAttributeIgnoredChanged.Count != 0
+        if (ch.IsApproximate || ch.Moved.Count != 0 || ch.ShadowRootsAttached.Count != 0 || ch.AdoptedStyleSheetsChanged.Count != 0 || ch.StyleAttributeIgnoredChanged.Count != 0
             || (_manualLists is not null && _manualLists.Count != 0))
         {
             return null;
@@ -509,7 +519,25 @@ public sealed partial class MutableDocument
 
         Document before = previous.Document;
         Arena old = before.Arena;
+
+        // An attribute of a namespace of its own can be replaced by one that differs only in namespace or prefix, which the change set does not
+        // list or a value patch would not see. The whole build reads both again.
+        if (old.AttrUri is not null)
+        {
+            return null;
+        }
+
         int count = old.Count;
+        List<(int Index, int Slot)>? replaced = null;
+        if (ch.Inserted.Count != 0 || ch.Removed.Count != 0 || ch.ChildListChanged.Count != 0)
+        {
+            replaced = ReplacedText(old, map, keys, ch);
+            if (replaced is null)
+            {
+                return null;
+            }
+        }
+
         int[]? dataOff = null, dataLen = null;
         foreach (TextChange t in ch.Text)
         {
@@ -520,10 +548,31 @@ public sealed partial class MutableDocument
                 return null;
             }
 
-            dataOff ??= (int[])old.DataOff.Clone();
-            dataLen ??= (int[])old.DataLen.Clone();
-            dataOff[i] = _dataOff[s];
-            dataLen[i] = _dataLen[s];
+            Write(ref dataOff, old.DataOff, i, _dataOff[s]);
+            Write(ref dataLen, old.DataLen, i, _dataLen[s]);
+        }
+
+        ulong[] newKeys = keys;
+        int[] newMap = map;
+        if (replaced is not null)
+        {
+            // Each new node takes the index of the one it replaces, so only the maps between nodes and indices change.
+            newKeys = (ulong[])keys.Clone();
+            newMap = new int[Math.Max(map.Length, _count)];
+            Array.Copy(map, newMap, map.Length);
+            newMap.AsSpan(map.Length).Fill(-1);
+            foreach ((int i, _) in replaced)
+            {
+                newMap[(int)(uint)keys[i]] = -1;
+            }
+
+            foreach ((int i, int s) in replaced)
+            {
+                newMap[s] = i;
+                newKeys[i] = Pack(s, _gen[s]);
+                Write(ref dataOff, old.DataOff, i, _dataOff[s]);
+                Write(ref dataLen, old.DataLen, i, _dataLen[s]);
+            }
         }
 
         // The elements whose attribute rows are to be written again, by index.
@@ -565,11 +614,8 @@ public sealed partial class MutableDocument
         }
 
         Arena a = old.ShareColumns();
-        if (dataOff is not null)
-        {
-            a.DataOff = dataOff;
-            a.DataLen = dataLen!;
-        }
+        a.DataOff = dataOff ?? a.DataOff;
+        a.DataLen = dataLen ?? a.DataLen;
 
         if (changed.Count != 0 && !PatchAttributes(a, old, keys, changed))
         {
@@ -577,10 +623,10 @@ public sealed partial class MutableDocument
         }
 
         // A reference target changes with no node or attribute changed, so what roots hold beside the columns is read again.
-        CopyRootTables(a, map, keys);
+        CopyRootTables(a, newMap, newKeys);
 
         // What the snapshot knows of custom elements is read from the working tree again: it can differ with no node or attribute changed.
-        CustomElementFacts? facts = LiveSerializable() ? null : CustomFactsOf(keys, count);
+        CustomElementFacts? facts = LiveSerializable() ? null : CustomFactsOf(newKeys, count);
 
         a.Side = _pool;
         a.SideLen = _poolLen;
@@ -592,14 +638,81 @@ public sealed partial class MutableDocument
             CustomFacts = facts,
         };
         doc.InheritStructure(before);
-        if (DocumentCommit.KeepsIds(ch))
+        if (DocumentCommit.KeepsIds(ch, textReplaced: replaced is not null))
         {
             doc.InheritIds(before);
         }
 
-        _latest = new WorkingSnapshot(this, _version, doc, map, keys, _poolEpoch);
+        _latest = new WorkingSnapshot(this, _version, doc, newMap, newKeys, _poolEpoch);
         SnapshotsPatched++;
         return _latest;
+    }
+
+    // A column is copied only for a value that differs: a text is often replaced by one of the same length.
+    private static void Write(ref int[]? copy, int[] column, int i, int value)
+    {
+        if ((copy ?? column)[i] != value)
+        {
+            copy ??= (int[])column.Clone();
+            copy[i] = value;
+        }
+    }
+
+    // More text nodes than this replaced in one commit are built whole: matching them is not worth it.
+    private const int MostTextReplaced = 64;
+
+    // The text nodes a commit put in the place of others, each with the index it takes, when that is all it did to the tree: the same parent
+    // and the same neighbours, which were there before. Null otherwise.
+    private List<(int Index, int Slot)>? ReplacedText(Arena old, int[] map, ulong[] keys, DocumentChanges ch)
+    {
+        int n = ch.Inserted.Count, count = old.Count;
+        if (n == 0 || n != ch.Removed.Count || n > MostTextReplaced)
+        {
+            return null;
+        }
+
+        var gone = new HashSet<int>(n);
+        foreach (RemovedNode r in ch.Removed)
+        {
+            int i = r.Node.IsNull ? -1 : IndexIn(map, keys, r.Node.Key, count);
+            if (i < 0 || old.Kind[i] != (byte)NodeKind.Text || !gone.Add(i))
+            {
+                return null;
+            }
+        }
+
+        var replaced = new List<(int, int)>(n);
+        foreach (InsertedNode ins in ch.Inserted)
+        {
+            int s = ins.Node.IsNull ? -1 : ins.Node.Slot;
+            if (s < 0 || _kind[s] != (byte)NodeKind.Text || _parent[s] < 0)
+            {
+                return null;
+            }
+
+            int parent = IndexIn(map, keys, Pack(_parent[s], _gen[_parent[s]]), count);
+            if (parent < 0 || old.Kind[parent] != (byte)NodeKind.Element)
+            {
+                return null;
+            }
+
+            int prev = _prev[s] < 0 ? -1 : IndexIn(map, keys, Pack(_prev[s], _gen[_prev[s]]), count);
+            int next = _next[s] < 0 ? -1 : IndexIn(map, keys, Pack(_next[s], _gen[_next[s]]), count);
+            if ((_prev[s] >= 0 && prev < 0) || (_next[s] >= 0 && next < 0))
+            {
+                return null;
+            }
+
+            int at = prev < 0 ? old.First[parent] : old.Next[prev];
+            if (at < 0 || old.Parent[at] != parent || old.Next[at] != next || old.Ns[at] != _ns[s] || !gone.Remove(at))
+            {
+                return null;
+            }
+
+            replaced.Add((at, s));
+        }
+
+        return replaced;
     }
 
     private static int IndexIn(int[] map, ulong[] keys, ulong key, int count)
@@ -699,7 +812,7 @@ public sealed partial class MutableDocument
         }
 
         // Attributes of other namespaces have columns of their own, which only the whole build lays out.
-        if (old.Uris is not null || old.AttrUri is not null || old.AttrPrefix is not null)
+        if (old.Uris is not null || old.AttrPrefix is not null)
         {
             return false;
         }

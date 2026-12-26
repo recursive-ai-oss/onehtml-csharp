@@ -130,6 +130,13 @@ public class PatchedSnapshotTests
                 WorkingSnapshot want = doc.BuildWholeSnapshot();
                 AssertEqual(want, got);
 
+                // The map between the two versions, made by runs, says what asking for one node after another says.
+                int[] map = prev.MapTo(got);
+                for (int i = 0; i < map.Length; i++)
+                {
+                    Assert.Equal(got.IndexOf(prev.KeyAt(i)), map[i]);
+                }
+
                 patched += doc.SnapshotsPatched - p0;
                 spliced += doc.SnapshotsSpliced - s0;
                 whole += doc.SnapshotsBuilt - b0;
@@ -456,13 +463,15 @@ public class PatchedSnapshotTests
     [Fact]
     public void A_build_that_keeps_the_numbering_takes_the_equal_columns_from_the_snapshot_before()
     {
-        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul id=l><li id=a>one</li><li id=b>two</li></ul>");
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul id=l><li id=a>one<b></b></li><li id=b>two<b></b></li></ul>");
         doc.GetElementById("l").SetAttribute("data-start", "0");
         Arena before = doc.Commit().Snapshot.Document.Arena;
         for (int step = 0; step < 4; step++)
         {
-            // One text node out and one in: the numbering is as it was, the text is not.
-            doc.GetElementById(step % 2 == 0 ? "a" : "b").SetTextContent("text " + step);
+            // One element out and one like it in: the numbering is as it was, the text beside it is not.
+            MutableNode row = doc.GetElementById(step % 2 == 0 ? "a" : "b");
+            row.ReplaceChild(doc.CreateElement("b"), row.LastChild);
+            row.FirstChild.SetData("text " + step);
             int built = doc.SnapshotsBuilt;
             WorkingSnapshot got = doc.Commit().Snapshot;
             Assert.Equal(built + 1, doc.SnapshotsBuilt);
@@ -616,6 +625,109 @@ public class PatchedSnapshotTests
             doc.GetElementById("a").SetAttribute(name, "1");
             return doc.Commit().Snapshot;
         }
+    }
+
+    [Theory]
+    [InlineData("urn:b", "p:x", "1")]
+    [InlineData("urn:b", "p:x", "2")]
+    [InlineData("urn:a", "q:x", "1")]
+    [InlineData("urn:a", "q:x", "2")]
+    public void An_attribute_replaced_by_one_of_the_same_local_name_takes_its_namespace_and_prefix(string uri, string name, string value)
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul id=l></ul>");
+        MutableNode ul = doc.GetElementById("l");
+        ul.SetAttributeNS("urn:a", "p:x", "1");
+        doc.Commit();
+        _ = doc.Snapshot();
+        ul.RemoveAttributeNS("urn:a", "x");
+        ul.SetAttributeNS(uri, name, value);
+        WorkingSnapshot got = doc.Commit().Snapshot;
+
+        var seen = new List<string>();
+        foreach (var a in got.Document.GetElementById("l").Attributes)
+        {
+            seen.Add($"{a.NamespaceUri} {a.Prefix} {a.LocalName}={a.Value}");
+        }
+
+        Assert.Contains($"{uri} {name[..1]} x={value}", seen);
+    }
+
+    [Fact]
+    public void A_text_node_put_in_anothers_place_is_patched_into_the_snapshot_before()
+    {
+        var html = new StringBuilder("<!DOCTYPE html><body><ul id=l>");
+        for (int i = 0; i < 2000; i++)
+        {
+            html.Append("<li id=i").Append(i).Append("><b>x</b>tail<i>y</i></li>");
+        }
+
+        MutableDocument doc = MutableDocument.Parse(html.Append("</ul>").ToString());
+        doc.GetElementById("l").SetAttribute("class", "a");
+        doc.Commit();
+        _ = doc.Snapshot();
+        for (int round = 0; round < 6; round++)
+        {
+            // Only children, a first and a last child, and a text node between two elements, several in one commit.
+            doc.GetElementById("i" + round).FirstChild.SetTextContent("a" + round);
+            doc.GetElementById("i1000").LastChild.SetTextContent("b" + round);
+            MutableNode row = doc.GetElementById("i1999");
+            row.ReplaceChild(doc.CreateTextNode("c" + round), row.FirstChild.NextSibling);
+            row.SetAttribute("title", "t" + round);
+            int built = doc.SnapshotsBuilt, patched = doc.SnapshotsPatched;
+            WorkingSnapshot got = doc.Commit().Snapshot;
+            Assert.Equal(built, doc.SnapshotsBuilt);
+            Assert.Equal(patched + 1, doc.SnapshotsPatched);
+            AssertEqual(doc.BuildWholeSnapshot(), got);
+        }
+
+        doc.GetElementById("i7").FirstChild.SetTextContent("z");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        WorkingSnapshot next = doc.Commit().Snapshot;
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // A data column or two, the keys and the slot map: under 24 bytes a node. A whole build takes much more here.
+        Assert.True(bytes < 24 * next.Document.NodeCount, bytes + " bytes for " + next.Document.NodeCount + " nodes");
+    }
+
+    [Theory]
+    [InlineData("two beside each other")]
+    [InlineData("an element for the text")]
+    [InlineData("text for an element")]
+    [InlineData("elsewhere")]
+    [InlineData("a comment")]
+    public void Other_children_put_in_anothers_place_give_the_whole_builds_snapshot(string change)
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body><ul id=l><li>one<!--c-->two</li><li><b>x</b></li><li></li></ul>");
+        MutableNode l = doc.GetElementById("l");
+        l.SetAttribute("class", "a");
+        doc.Commit();
+        _ = doc.Snapshot();
+        MutableNode first = l.FirstChild, second = first.NextSibling;
+        switch (change)
+        {
+            case "two beside each other":
+                first.LastChild.Remove();
+                first.LastChild.Remove();
+                first.AppendChild(doc.CreateTextNode("3"));
+                first.AppendChild(doc.CreateTextNode("4"));
+                break;
+            case "an element for the text":
+                first.ReplaceChild(doc.CreateElement("em"), first.FirstChild);
+                break;
+            case "text for an element":
+                second.SetTextContent("t");
+                break;
+            case "elsewhere":
+                first.FirstChild.Remove();
+                second.AppendChild(doc.CreateTextNode("moved"));
+                break;
+            default:
+                first.ReplaceChild(doc.CreateComment("d"), first.FirstChild);
+                break;
+        }
+
+        WorkingSnapshot got = doc.Commit().Snapshot;
+        AssertEqual(doc.BuildWholeSnapshot(), got);
     }
 
     private static MutableNode NewRow(MutableDocument doc, int step)

@@ -766,6 +766,9 @@ bool cssomSupportOk = !RecursiveAI.OneHtml.Css.DeclarationSupport.IsSupported("w
 RecursiveAI.OneHtml.Css.StyleContext cssomContext = RecursiveAI.OneHtml.Css.StyleContext.Default.WithRegisteredProperties([("--x", "<length>", false, "4px")]);
 RecursiveAI.OneHtml.Document cssomPage = RecursiveAI.OneHtml.Document.Parse("<div style='--x:9px'><span id=c></span></div>");
 bool cssomRegisteredOk = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomPage, cssomContext).GetStyle(cssomPage.GetElementById("c")).GetPropertyValue("--x") == "4px";
+var cssomPlain = RecursiveAI.OneHtml.Css.DocumentStyles.Create(cssomPage);
+var cssomLater = cssomPlain.WithContext(cssomPlain.Context.WithRegisteredProperties([("--x", "<length>", false, "4px")]));
+cssomRegisteredOk &= cssomLater.GetStyle(cssomPage.GetElementById("c")).GetPropertyValue("--x") == "4px" && cssomLater.CustomPropertiesOnly.Contains(cssomPage.GetElementById("c").Index);
 bool cssomOk = cssomSheetOk && cssomSelectorOk && cssomSupportOk && cssomRegisteredOk;
 Console.WriteLine($"cssom={cssomOk} sheet={cssomSheetOk} selector={cssomSelectorOk} support={cssomSupportOk} registered={cssomRegisteredOk}");
 

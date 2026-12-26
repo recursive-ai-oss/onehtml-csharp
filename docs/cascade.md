@@ -773,7 +773,7 @@ from a listed element's standard properties. It still has to:
 A value substituted by `var()` that comes out written the same counts as unchanged, also when another custom property or a
 fallback now supplies it; one written another way counts as changed, even when it computes alike (`#000` and `#000000`).
 Registered custom properties are custom properties: a change of their values does not keep an element off the list unless an
-ordinary property reads it, and a changed registration recomputes everything.
+ordinary property reads it.
 
 The list is never wrong but may be incomplete. It is made also when the sheets were gathered again; what a sheet says beside
 styles (`@font-face`, `@keyframes`, `@counter-style` and the like) may then have changed, whether an element is listed or not.
@@ -931,6 +931,23 @@ is still there, each host is in the same tree and the trees keep their order, th
 roots are noted. Otherwise the sheets are gathered again: each shadow tree keeps a number of its own across restyles (styles remember
 it for tree-scoped `@keyframes`, CSS Scoping 1 section 3.5) and equal `style` texts are not parsed again. Either way the elements
 restyled are those the change reaches, as in any document.
+
+### A change of registered properties from the context
+
+`styles.WithContext(context)` where only `StyleContext.RegisteredProperties` differ (`CSS.registerProperty`) equals
+`DocumentStyles.Create` under that context. No sheet is read again and no rule is gathered again. It restyles as a changed
+`@property` rule does: a style answers for the registrations it was computed under, so every element gets a new style object,
+`ChangedElements` lists every element, and `DocumentStyles.CustomPropertiesOnly` names those where nothing but custom
+properties differs, by the rules of `RestyleResult.CustomPropertiesOnly`. Any pseudo-element style may differ.
+An element takes the declarations that won before below its new parent, without matching selectors. Selectors are matched
+again for every element only when a declaration's value matches the old syntax of its name and not the new one, or the other
+way round (PVAPI 1 section 2.2: such a declaration is dropped, so another may win), when a `@container` condition names one of
+the properties registered anew (or its names cannot be read from its text: an escape or a custom function), or when a
+`@keyframes` rule is scoped to a shadow tree. Where queries read other custom properties, the elements below one whose value of
+a named property or whose standard values changed are matched again. The registrations compared are those in force: the
+context's, then the sheets' `@property` rules for other names. When these are the same as before (name, syntax, inheritance
+and initial value of each), every style object is kept and nothing is listed. A context that also differs in anything else
+is computed afresh.
 
 ### A change of media features
 

@@ -189,7 +189,9 @@ CSS Properties and Values API 1, sections 2 to 5.
   computed-value time, so a `var()` naming it without a fallback is invalid too, and one with a fallback uses the fallback.
 - **Deviations.** A `font-size` written with `var()` of a registered property resolves registered lengths against the parent's font size. Animation of
   registered properties and the `CSSStyleDeclaration` side (`getPropertyValue`, `setProperty`) belong to the host.
-- `WithContext` with other registrations (or another `DefaultFontFamily`) builds new styles; interaction overlays are unchanged.
+- `WithContext` with other registrations and no other difference restyles in place (`cascade.md`, "A change of registered properties from
+  the context"). Other registrations together with another change, or another `DefaultFontFamily`, build new styles. Interaction overlays are
+  unchanged.
 
 ## 7. Web-platform-tests ledger
 

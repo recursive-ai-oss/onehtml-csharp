@@ -271,6 +271,9 @@ public sealed partial class DocumentStyles
 
     // ChangedElements of a view whose overlay has been merged with the ones below it.
     private int[]? _changed;
+
+    // See CustomPropertiesOnly.
+    private int[]? _customOnly;
     // Pseudo-element styles that a derived view can start with (see CarryPseudoStyles), and those only this view can use.
     private PseudoStyleCache _pseudo = new();
     private PseudoStyleCache? _pseudoLocal;
@@ -476,6 +479,16 @@ public sealed partial class DocumentStyles
             return l;
         }
     }
+
+    /// <summary>
+    /// For a view made by <see cref="WithContext"/> with a context that differs only in <see cref="StyleContext.RegisteredProperties"/>: the indices,
+    /// ascending, of the elements in <see cref="ChangedElements"/> whose old and new styles differ at most in custom properties, by the rules of
+    /// <see cref="RestyleResult.CustomPropertiesOnly"/>: every other property computes to the same value and is specified the same way. A renderer
+    /// takes the new style object for each, and looks again at whatever it reads from custom properties itself (<c>var()</c> in keyframes among it) and
+    /// at the pseudo-element styles, any of which may differ. The list may be incomplete: an element of <see cref="ChangedElements"/> that is not
+    /// listed may differ in anything. Empty for every other view.
+    /// </summary>
+    public IReadOnlyList<int> CustomPropertiesOnly => _customOnly is null ? [] : (int[])_customOnly.Clone();
 
     /// <summary>Gathers the style sources of a document and prepares the cascade. No element style is computed yet.</summary>
     /// <param name="document">The document.</param>
@@ -941,9 +954,15 @@ public sealed partial class DocumentStyles
     /// <c>:has()</c>) matches differently, plus their descendants wherever inheritance changes a value. When the media features differ, no sheet
     /// is parsed again, and while every media query answers as before the rules are not gathered again either (the resolver is then not asked).
     /// The elements recomputed are those matched by rules the queries added or removed, those that read the viewport's size or the preferred
-    /// color scheme when that changed, and their descendants. Everything is recomputed when the change is one this does not narrow: registered
-    /// properties, the default font, layer order, a media change together with an interaction or form state change, or a changed size or scheme
-    /// that keyframes, registered initial values or shadow-tree host, slot or part rules read.
+    /// color scheme when that changed, and their descendants.
+    /// When only <see cref="StyleContext.RegisteredProperties"/> differ, no sheet is read again and no rules are gathered. Every element gets a new style
+    /// object, since a style answers for the registrations it was computed under, and <see cref="ChangedElements"/> lists them all;
+    /// <see cref="CustomPropertiesOnly"/> says which of them differ in nothing else. Selectors are matched again only when the new registrations drop or
+    /// restore a declaration, or a <c>@container</c> query reads custom properties. When the registrations in force are the same as before (the same
+    /// name, syntax, inheritance and initial value for each), every style object is kept.
+    /// Everything is recomputed when the change is one this does not narrow: registered properties together with anything else, the default font,
+    /// layer order, a media change together with an interaction or form state change, or a changed size or scheme that keyframes, registered initial
+    /// values or shadow-tree host, slot or part rules read.
     /// </summary>
     /// <param name="context">The new context; node handles in it must belong to <see cref="Document"/>.</param>
     /// <param name="cancellationToken">Cancels the work.</param>
@@ -979,6 +998,11 @@ public sealed partial class DocumentStyles
             && ContainerSizes.Same(last._context.ContainerSizes, context.ContainerSizes))
         {
             return last;
+        }
+
+        if (!ReferenceEquals(context.RegisteredProperties, _context.RegisteredProperties) && context.Equals(_context with { RegisteredProperties = context.RegisteredProperties }))
+        {
+            return WithRegistrations(context, cancellationToken);
         }
 
         if (!context.Media.Equals(_context.Media) || !ReferenceEquals(context.RegisteredProperties, _context.RegisteredProperties) || !string.Equals(context.DefaultFontFamily, _context.DefaultFontFamily, StringComparison.Ordinal))
@@ -1102,6 +1126,138 @@ public sealed partial class DocumentStyles
 
         view._changed = changed is null ? [] : [.. changed];
         return view;
+    }
+
+    // Only the registered properties differ. The rules are the same, so the styles are made anew from the declarations that won before, as after a
+    // changed @property rule.
+    private DocumentStyles WithRegistrations(StyleContext context, CancellationToken cancellationToken)
+    {
+        var engine = new StyleEngine(_doc, context, _engine.Db, _options, _engine);
+        HashSet<string> names = ChangedRegistrations(_engine.Registry, engine.Registry);
+        if (names.Count == 0)
+        {
+            var alike = new DocumentStyles(_doc, context, _options, _engine, this) { _pseudo = _pseudo };
+            alike._scopedCandidates = Volatile.Read(ref _scopedCandidates);
+            return alike;
+        }
+
+        if (_engine.FrameOf(_doc) is { } frame)
+        {
+            engine.SetFrame(_doc, frame);
+        }
+
+        var view = new DocumentStyles(_doc, context, _options, engine, this);
+        view._scopedCandidates = Volatile.Read(ref _scopedCandidates);
+        if (view._match.BulkCache is { } bulk)
+        {
+            bulk.HasWalked = [];
+        }
+
+        HashSet<int> every = NodeSetPool.Rent();
+        foreach (Node e in AllElements(_doc))
+        {
+            every.Add(e.Index);
+        }
+
+        HashSet<int> affected = NodeSetPool.Rent();
+        bool matchAgain = !SameDeclarationsSurvive(_engine, engine, _doc);
+        if (matchAgain)
+        {
+            affected.UnionWith(every);
+        }
+
+        // Container queries that read custom properties answer as before for an element whose ancestors hold what they held in the properties the
+        // queries name. That does not help where one of the names is registered anew: its value may be compared otherwise, though written the same.
+        string[]? queried = _engine.Db.HasContainerCustomReaders ? NamesQueried(_engine.Db) : null;
+        bool reinherit = !_engine.Db.HasScopedKeyframes && (!_engine.Db.HasContainerCustomReaders || (queried is not null && !names.Overlaps(queried)));
+        ulong[]? customOnly = view.RunWorklist(affected, true, cancellationToken, replace: every, reinherit: reinherit, classify: true, visit: matchAgain ? null : every, queried: queried);
+        var changed = new List<int>(view._overlay?.Keys ?? Enumerable.Empty<int>());
+        changed.Sort();
+        view.Flatten(changed);
+        view._customOnly = Marked(changed, customOnly);
+        NodeSetPool.Return(affected);
+        NodeSetPool.Return(every);
+        return view;
+    }
+
+    // Whether an element no changed rule reaches can take the declarations it had under new parents. A container query that reads custom properties,
+    // and a scoped @keyframes name, are resolved by more than that.
+    private bool MayReinherit(StyleEngine engine) =>
+        !engine.Db.HasContainerCustomReaders && !_engine.Db.HasContainerCustomReaders && !engine.Db.HasScopedKeyframes;
+
+    // The names whose registration was added, removed or changed.
+    private static HashSet<string> ChangedRegistrations(PropertyRegistry? a, PropertyRegistry? b)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (RegisteredProperty p in a?.All ?? [])
+        {
+            if (b is null || !b.TryGet(p.Name, out RegisteredProperty? q) || q!.Syntax != p.Syntax || q.Inherits != p.Inherits || q.InitialValue != p.InitialValue)
+            {
+                names.Add(p.Name);
+            }
+        }
+
+        foreach (RegisteredProperty p in b?.All ?? [])
+        {
+            if (a is null || !a.TryGet(p.Name, out _))
+            {
+                names.Add(p.Name);
+            }
+        }
+
+        return names;
+    }
+
+    // The custom properties the @container conditions name. Null when the text does not tell: an escape may spell a name, and the body of a custom
+    // function may read any.
+    private static string[]? NamesQueried(RuleDatabase db)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<ContainerCondition>();
+        foreach (StyleRule rule in db.Rules)
+        {
+            for (ContainerCondition? c = rule.Container; c is not null && seen.Add(c); c = c.Outer)
+            {
+                string text = c.Text;
+                if (text.Contains('\\'))
+                {
+                    return null;
+                }
+
+                for (int i = text.IndexOf("--", StringComparison.Ordinal); i >= 0; i = text.IndexOf("--", i, StringComparison.Ordinal))
+                {
+                    int end = i + 2;
+                    while (end < text.Length && (char.IsAsciiLetterOrDigit(text[end]) || text[end] is '-' or '_' || text[end] >= 0x80))
+                    {
+                        end++;
+                    }
+
+                    if (end < text.Length && text[end] == '(')
+                    {
+                        return null;
+                    }
+
+                    names.Add(text[i..end]);
+                    i = end;
+                }
+            }
+        }
+
+        return [.. names];
+    }
+
+    private static bool Differ(ComputedStyle a, ComputedStyle b, string[] names)
+    {
+        foreach (string name in names)
+        {
+            bool had = a.TryGetCustomProperty(name, out string was);
+            if (b.TryGetCustomProperty(name, out string now) != had || (had && was != now))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Other media features, registered properties or default font. The sheets are not parsed again, and while every media query answers as before
@@ -2049,7 +2205,7 @@ public sealed partial class DocumentStyles
         // After a gather, too, an element that is not listed only inherits something new: no changed rule reaches it, or what it reaches says what
         // its style holds already. A scoped @keyframes name is resolved by more than that, and a container query that reads custom properties
         // by the ancestors' (one that only reads sizes is followed by the worklist).
-        bool reinherit = !layersMoved && !engine.Db.HasContainerCustomReaders && !_engine.Db.HasContainerCustomReaders && !engine.Db.HasScopedKeyframes;
+        bool reinherit = !layersMoved && MayReinherit(engine);
         // A kept style would answer for the registry it was built under, so with a new one every style is replaced.
         HashSet<int>? replace = null;
         HashSet<int>? inherit = null, every = null;
@@ -2239,8 +2395,8 @@ public sealed partial class DocumentStyles
     private static bool SameDeclarationsSurvive(StyleEngine was, StyleEngine now, Document doc)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        AddOtherSyntax(was.Db.PropertyRules, now.Db.PropertyRules);
-        AddOtherSyntax(now.Db.PropertyRules, was.Db.PropertyRules);
+        AddOtherSyntax(was.Registry, now.Registry);
+        AddOtherSyntax(now.Registry, was.Registry);
         if (names.Count == 0)
         {
             return true;
@@ -2275,13 +2431,13 @@ public sealed partial class DocumentStyles
         return true;
 
         // The registrations of a that drop values and are not in b with the same syntax.
-        void AddOtherSyntax(Dictionary<string, RegisteredProperty> a, Dictionary<string, RegisteredProperty> b)
+        void AddOtherSyntax(PropertyRegistry? a, PropertyRegistry? b)
         {
-            foreach ((string name, RegisteredProperty p) in a)
+            foreach (RegisteredProperty p in a?.All ?? [])
             {
-                if (!p.IsUniversal && (!b.TryGetValue(name, out RegisteredProperty? q) || q.Syntax != p.Syntax))
+                if (!p.IsUniversal && (b is null || !b.TryGet(p.Name, out RegisteredProperty? q) || q!.Syntax != p.Syntax))
                 {
-                    names.Add(name);
+                    names.Add(p.Name);
                 }
             }
         }
@@ -3986,9 +4142,10 @@ public sealed partial class DocumentStyles
     // With classify it returns a bit for each element whose style was replaced by one that differs at most in custom properties, or null when none
     // was found.
     // An element is looked at when its custom properties or its parent's style object are new, so a restyle that replaces no parent pays nothing.
-    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false, bool classify = false, HashSet<int>? visit = null)
+    private ulong[]? RunWorklist(HashSet<int> affected, bool compareByValue, CancellationToken ct, HashSet<int>? replace = null, Document? inheritOnlyFrom = null, int[]? newToOld = null, bool reinherit = false, bool classify = false, HashSet<int>? visit = null, string[]? queried = null)
     {
-        // `visit` names elements to look at besides the affected ones; with reinherit they are not matched again.
+        // `visit` names elements to look at besides the affected ones; with reinherit they are not matched again. `queried` are the custom properties
+        // container queries read, given when those queries allow for reinheriting.
         if (affected.Count == 0 && visit is null)
         {
             return null;
@@ -4124,7 +4281,9 @@ public sealed partial class DocumentStyles
             }
 
             // Marked: queries below can answer differently, because of this element or one above.
-            if (restyled is not null && (restyled.Contains(p) || MovesContainerQueries(old, fresh, p < 0 || a.Kind[p] != (byte)NodeKind.Element)))
+            if (restyled is not null && (restyled.Contains(p) || MovesContainerQueries(old, fresh, p < 0 || a.Kind[p] != (byte)NodeKind.Element)
+                // A style() query needs no container type, and its values resolve against the container's standard values too.
+                || (queried is not null && (!fresh.StandardValuesEqual(old) || Differ(old, fresh, queried)))))
             {
                 restyled.Add(idx);
             }

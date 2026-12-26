@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `DocumentStyles.CustomPropertiesOnly` names the changed elements of a view with other registered properties that differ in custom properties
+  only.
 - `IncrementalParser.Encoding` gives the encoding the parser settled on, for `document.characterSet`. It is null until the encoding is decided
   and for input that is text.
 - `ComputedStyle.CopySetPropertyIds` lists, without allocating, the ids of the properties that are not at their initial values: a property it
@@ -67,6 +69,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   work on a large page.
 - Reading a computed value that is a keyword or an initial value, of a property whose value is written as it was cascaded, is much cheaper and
   allocates nothing.
+- `DocumentStyles.WithContext` with a context that differs only in registered properties (`CSS.registerProperty`) restyles in place: selectors are
+  matched again only when a declaration is dropped or restored or a container query names a changed property. About a quarter of the
+  instructions on a large page.
 
 ### Fixed
 

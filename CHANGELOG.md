@@ -59,9 +59,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   which about halves what decoding a large script or style sheet costs in memory.
 - Since 1.15.0 a program that writes several check reports in a row can peak higher in memory on pages with tens of thousands of findings,
   although the reports allocate less: the collector runs less often. What stays in memory is no more than before.
+- Adding or removing style sheets finds the elements their rules match in one pass, for elements and pseudo-elements together: about a fifth
+  less work for that step on large pages.
 
 ### Fixed
 
+- Text inside an element that a script put into a `style` element is no longer read as part of the style sheet.
 - A registered custom property may have `currentcolor`, or a color function that holds it, as its initial value; the registration was dropped
   before.
 - The first query with `:first-child`, `:last-child`, `:nth-child()` or an `-of-type` selector after a change cost by every node the

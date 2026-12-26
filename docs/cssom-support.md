@@ -168,7 +168,8 @@ CSS Properties and Values API 1, sections 2 to 5.
   case-sensitively; never a CSS-wide keyword or `default`). Whitespace around alternatives is ignored. All 236 literal calls of the WPT file
   `register-property-syntax-parsing.html` pass.
 - **Initial value.** Required unless the syntax is `*`; it must match and be computationally independent: no `var()`, no font-relative or container
-  units, no `currentcolor`, no CSS-wide keyword. Viewport units are allowed and follow the viewport of the context the styles are made for.
+  units, no CSS-wide keyword. Viewport units are allowed and follow the viewport of the context the styles are made for. `currentcolor` is
+  allowed, alone or inside a color function: it computes to itself, and each element that reads it resolves it against its own `color`.
 - **Computed value** (typed by the syntax): a length is `Npx` (font-relative units resolve against the element's own font size, read from its cascaded
   `font-size` when that is a plain value, else the parent's), a percentage stays `N%`, a calc() with a percentage stays `calc(...)`, `<angle>` is `deg`,
   `<time>` is `s`, `<resolution>` is `dppx`, a color is sRGB (`rgb(...)`; `currentcolor` stays), a list is joined with a space or `, `, other types keep their text.

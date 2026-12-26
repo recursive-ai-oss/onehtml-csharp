@@ -55,7 +55,7 @@ public sealed class RegisteredProperty
     /// <param name="name">A name starting with <c>--</c>.</param>
     /// <param name="syntax">The syntax string.</param>
     /// <param name="inherits">Whether the property inherits.</param>
-    /// <param name="initialValue">The initial value text; required unless the syntax is <c>*</c>, and then it must be computationally independent: no <c>var()</c>, no relative units (<c>em</c>, <c>vw</c>, ...), no <c>currentcolor</c>.</param>
+    /// <param name="initialValue">The initial value text; required unless the syntax is <c>*</c>, and then it must be computationally independent: no <c>var()</c>, no font-relative or container units (<c>em</c>, <c>cqw</c>, ...). <c>currentcolor</c>, also inside a color function, and viewport units are allowed.</param>
     /// <exception cref="ArgumentException">The name, syntax or initial value is invalid.</exception>
     /// <exception cref="ArgumentNullException">The name or syntax is null.</exception>
     public static RegisteredProperty Create(string name, string syntax, bool inherits, string? initialValue)
@@ -596,9 +596,10 @@ public sealed class RegisteredProperty
                     return null;
                 }
 
+                // currentcolor, alone or inside a color function, computes to itself, so it is computationally independent too.
                 if (c.DependsOnCurrentColor)
                 {
-                    return independentOnly ? null : c.ToCss();
+                    return c.ToCss();
                 }
 
                 return ComputedStyle.Concrete(c).ToCss();

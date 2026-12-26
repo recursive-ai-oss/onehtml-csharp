@@ -483,6 +483,11 @@ public sealed partial class ComputedStyle
     // The id is -1 for a custom property and for an unknown name.
     private string ComputedText(int id, string property, bool concreteColors)
     {
+        if (id >= 0 && Unchanged(id, concreteColors) is { } unchanged)
+        {
+            return unchanged;
+        }
+
         if (_keepsLongValues && Basis.LongValues.TryGet((this, property, concreteColors), out string kept))
         {
             return kept;
@@ -498,8 +503,9 @@ public sealed partial class ComputedStyle
         return value;
     }
 
-    private string WriteComputedValue(int pid, string property, bool concreteColors)
+    internal string WriteComputedValue(int pid, string property, bool concreteColors)
     {
+        RestyleWork.ValuesWritten++;
         if (pid < 0)
         {
             return property.StartsWith("--", StringComparison.Ordinal) && TryGetCustomProperty(property, out string cv) ? cv : string.Empty;
@@ -570,7 +576,7 @@ public sealed partial class ComputedStyle
                 // inline-axis and block-axis are the same orientations as horizontal and vertical (Compatibility Standard section 5.2).
                 return Get(id).Text.Trim() switch { "inline-axis" => "horizontal", "block-axis" => "vertical", var t => t.Length == 0 ? "horizontal" : t };
             case "visibility":
-                return Visibility.ToString().AsciiLower();
+                return Visibility switch { VisibilityValue.Visible => "visible", VisibilityValue.Hidden => "hidden", _ => "collapse" };
             case "opacity":
                 return CssUnits.FormatNumber(Opacity);
             case "zoom":
@@ -706,14 +712,10 @@ public sealed partial class ComputedStyle
     // resolved here; a property that also takes a number keeps its text, since a unitless value there is not a length.
     private string? RelativeLengthText(StyleValue v, string? syntax)
     {
-        if (!IsLengthOnly(syntax))
-        {
-            return null;
-        }
-
+        // The syntax is searched last: few values are a lone length.
         TokenRange r = TokenRange.Of(v.Tokens).Trim();
         if (r.IsEmpty || r.Next(r.From) != r.To || r.Kind(r.From) != CssTokenKind.Dimension || !r.TryUnit(r.From, out CssUnit unit)
-            || CssUnits.GetDimension(unit) != CssDimension.Length || unit == CssUnit.Px)
+            || CssUnits.GetDimension(unit) != CssDimension.Length || unit == CssUnit.Px || !IsLengthOnly(syntax))
         {
             return null;
         }

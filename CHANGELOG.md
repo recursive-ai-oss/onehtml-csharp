@@ -61,6 +61,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   although the reports allocate less: the collector runs less often. What stays in memory is no more than before.
 - Adding or removing style sheets finds the elements their rules match in one pass, for elements and pseudo-elements together: about a fifth
   less work for that step on large pages.
+- A restyle under `:has()` rules reads apart only the class attributes that may hold the class name of an anchor: about a third less of that
+  work on a large page.
 
 ### Fixed
 

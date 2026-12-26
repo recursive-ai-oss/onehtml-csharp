@@ -44,4 +44,8 @@ internal static class RestyleWork
     // Elements above a change that were asked which anchor of a :has() they can be.
     [ThreadStatic]
     public static int AnchorsAsked;
+
+    // Of those, the ones whose class attribute was read apart into names.
+    [ThreadStatic]
+    public static int AnchorClassesRead;
 }

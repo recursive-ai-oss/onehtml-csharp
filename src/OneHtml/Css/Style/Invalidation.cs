@@ -1050,6 +1050,88 @@ internal sealed class InvalidationPlan
                     kind.TryAdd(anchor[0] is '#' or '.' ? anchor[1..] : anchor, anchor);
                 }
             }
+
+            // From every class anchor, not from the keys above: those also take for one names that differ in the case of letters outside
+            // ASCII, which the hash keeps apart.
+            foreach (string anchor in _all)
+            {
+                if (anchor[0] != '.')
+                {
+                    continue;
+                }
+
+                uint hash = 0;
+                foreach (char c in anchor.AsSpan(1))
+                {
+                    hash = Mix(hash, c);
+                }
+
+                _classFilter[(int)(hash >> 24)] = true;
+            }
+        }
+
+        // Most elements asked have none of the class names, and telling so by reading the attribute apart and looking up each token is
+        // most of the work. A token whose hash no name has is no name. Folding by one bit keeps names alike that differ in ASCII case.
+        private readonly bool[] _classFilter = new bool[256];
+
+        private static uint Mix(uint hash, char c) => (hash + (uint)(c | 0x20)) * 0x9E3779B1;
+
+        private bool MayHaveAClass(ReadOnlySpan<char> value)
+        {
+            uint hash = 0;
+            bool inToken = false;
+            foreach (char c in value)
+            {
+                if (c <= ' ' && c is ' ' or '\t' or '\n' or '\f' or '\r')
+                {
+                    if (inToken && _classFilter[(int)(hash >> 24)])
+                    {
+                        return true;
+                    }
+
+                    hash = 0;
+                    inToken = false;
+                }
+                else
+                {
+                    hash = Mix(hash, c);
+                    inToken = true;
+                }
+            }
+
+            return inToken && _classFilter[(int)(hash >> 24)];
+        }
+
+        // Element names already looked up, by name atom and namespace: a few slots serve the names a run of elements has.
+        private const int NameSlots = 64;
+        private long[]? _slotKeys;
+        private string?[]? _slotNames;
+
+        private string? Named(Node e) => _elements.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(e.LocalName, out string? anchor) ? anchor : null;
+
+        private string? ElementAnchor(Document doc, Node e)
+        {
+            Arena a = doc.Arena;
+            string? anchor;
+            if (a.NodePrefix is not null)
+            {
+                return Named(e);
+            }
+
+            // One more than the atom and namespace, so that an empty slot matches none.
+            long key = (((long)a.Name[e.Index] << 8) | a.Ns[e.Index]) + 1;
+            int slot = (a.Name[e.Index] + a.Ns[e.Index]) & (NameSlots - 1);
+            _slotKeys ??= new long[NameSlots];
+            _slotNames ??= new string?[NameSlots];
+            if (_slotKeys[slot] == key)
+            {
+                return _slotNames[slot];
+            }
+
+            anchor = Named(e);
+            _slotKeys[slot] = key;
+            _slotNames[slot] = anchor;
+            return anchor;
         }
 
         // For each anchor name, those of the elements that have it, in the order given.
@@ -1071,7 +1153,8 @@ internal sealed class InvalidationPlan
 
             var ids = _ids.GetAlternateLookup<ReadOnlySpan<char>>();
             var classes = _classes.GetAlternateLookup<ReadOnlySpan<char>>();
-            var names = _elements.GetAlternateLookup<ReadOnlySpan<char>>();
+            // The slots are of one document's atoms.
+            _slotKeys?.AsSpan().Clear();
             foreach (int i in elements)
             {
                 RestyleWork.AnchorsAsked++;
@@ -1081,14 +1164,21 @@ internal sealed class InvalidationPlan
                     named[byId].Add(i);
                 }
 
-                if (_elements.Count > 0 && names.TryGetValue(e.LocalName, out string? byName))
+                if (_elements.Count > 0 && ElementAnchor(doc, e) is { } byName)
                 {
                     named[byName].Add(i);
                 }
 
-                if (_classes.Count > 0)
+                if (_classes.Count > 0 && e.FindAttr(N.Class) is int at && at >= 0)
                 {
-                    foreach (ReadOnlySpan<char> own in e.ClassList)
+                    ReadOnlySpan<char> value = e.AttrValue(at);
+                    if (!MayHaveAClass(value))
+                    {
+                        continue;
+                    }
+
+                    RestyleWork.AnchorClassesRead++;
+                    foreach (ReadOnlySpan<char> own in new ClassList(value))
                     {
                         if (classes.TryGetValue(own, out string? byClass) && named[byClass] is var list && (list.Count == 0 || list[^1] != i))
                         {

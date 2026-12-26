@@ -31,6 +31,52 @@ public class HasAnchorWorkTests
     }
 
     [Theory]
+    [InlineData("<!doctype html>")]
+    [InlineData("")]
+    public void Only_class_attributes_that_hold_an_anchor_name_are_read_apart(string doctype)
+    {
+        const string Css = ".anchor:has(.x) p { color: red } section:has(.x) p { top: 1px } svg:has(.x) title { left: 1px } .Missing:has(.x) i { width: 1px }";
+        string rows = string.Concat(Enumerable.Range(0, Depth).Select(i => i % 10 == 0 ? "<div class='row anchor'>" : "<div class='row plain other-ish'>"));
+        MutableDocument m = MutableDocument.Parse(doctype + "<style>" + Css + "</style><section><svg><title>t</title><foreignObject><div class=ANCHOR>" + rows + "<b id=b>t</b><p>p</p><i>i</i>");
+        WorkingSnapshot first = m.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(first.Document, null, m.CreateStyleSourceOptions(first));
+        styles.ComputeAll();
+        m.GetElementById("b").SetAttribute("class", "x");
+        DocumentCommit commit = m.Commit();
+        RestyleWork.AnchorClassesRead = 0;
+        DocumentStyles after = styles.Restyle(commit).Styles;
+
+        // The rows named anchor and the wrapper that differs in case; not the other rows.
+        Assert.InRange(RestyleWork.AnchorClassesRead, Depth / 10, (Depth / 10) + 2);
+        DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document, null, m.CreateStyleSourceOptions(commit.Snapshot));
+        foreach (Node e in DocumentStyles.AllElements(commit.Snapshot.Document))
+        {
+            Assert.Null(after.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
+        }
+    }
+
+    [Theory]
+    [InlineData("Раздел")]
+    [InlineData("раздел")]
+    public void Anchors_that_differ_in_the_case_of_letters_outside_ascii_are_each_found(string name)
+    {
+        const string Css = ".Раздел:has(.x) { color: red } .раздел:has(.x) { top: 1px }";
+        MutableDocument m = MutableDocument.Parse("<!doctype html><style>" + Css + "</style><div id=a class='" + name + "'><p id=p>t</p></div>");
+        WorkingSnapshot first = m.Commit().Snapshot;
+        DocumentStyles styles = DocumentStyles.Create(first.Document, null, m.CreateStyleSourceOptions(first));
+        styles.ComputeAll();
+        m.GetElementById("p").SetAttribute("class", "x");
+        DocumentCommit commit = m.Commit();
+        DocumentStyles after = styles.Restyle(commit).Styles;
+
+        DocumentStyles fresh = DocumentStyles.Create(commit.Snapshot.Document, null, m.CreateStyleSourceOptions(commit.Snapshot));
+        foreach (Node e in DocumentStyles.AllElements(commit.Snapshot.Document))
+        {
+            Assert.Null(after.GetStyle(e).FirstComputedDifference(fresh.GetStyle(e)));
+        }
+    }
+
+    [Theory]
     [InlineData("<!doctype html>", 1)]
     [InlineData("<!doctype html>", 2)]
     [InlineData("", 3)]

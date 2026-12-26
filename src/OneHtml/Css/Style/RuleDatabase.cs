@@ -61,8 +61,20 @@ internal sealed class IndexEdit(HashSet<StyleRule> leaving, RuleDatabase databas
             Merge(bucket, held);
         }
 
+        // A key whose last selector left is dropped, so that a page that keeps replacing its rules does not keep every name it had.
+        bool emptied = false;
+        foreach (List<RuleSel> bucket in _purged)
+        {
+            emptied |= bucket.Count == 0;
+        }
+
         foreach (RuleIndex index in Indexes)
         {
+            if (emptied)
+            {
+                index.DropEmptyKeys(CopiedMaps);
+            }
+
             index.Seal();
         }
     }
@@ -179,6 +191,29 @@ internal sealed partial class RuleIndex
     }
 
     internal void Seal() => _edit = null;
+
+    /// <summary>The number of names the index files selectors under.</summary>
+    internal int KeyCount => _byId.Count + _byClass.Count + _byTag.Count + _byAttribute.Count;
+
+    // Only a map that was copied for the edit can have lost a selector.
+    internal void DropEmptyKeys(HashSet<Dictionary<string, List<RuleSel>>> copied)
+    {
+        foreach (Dictionary<string, List<RuleSel>> map in (ReadOnlySpan<Dictionary<string, List<RuleSel>>>)[_byId, _byClass, _byTag, _byAttribute])
+        {
+            if (!copied.Contains(map))
+            {
+                continue;
+            }
+
+            foreach ((string key, List<RuleSel> bucket) in map)
+            {
+                if (bucket.Count == 0)
+                {
+                    map.Remove(key);
+                }
+            }
+        }
+    }
 
     private int Step => _edit is { Removing: true } ? -1 : 1;
 

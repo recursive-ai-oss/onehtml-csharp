@@ -1002,7 +1002,31 @@ public sealed partial class MutableDocument
         _treeVersion++;
     }
 
-    internal string DataOf(int slot) => new(_pool, _dataOff[slot], _dataLen[slot]);
+    internal string DataOf(int slot) =>
+        _dataLen[slot] < LongData ? new string(_pool, _dataOff[slot], _dataLen[slot]) : LongDataOf(slot);
+
+    // From here a string is worth looking for before it is made. A host that reads the text of its style elements after each change keeps
+    // what it read and compares: while it holds that string and the text is the same, it gets that string again. The strings are held
+    // weakly, so the document keeps none alive.
+    private const int LongData = 1024;
+    private WeakReference<string>?[]? _longData;
+
+    private string LongDataOf(int slot)
+    {
+        ReadOnlySpan<char> data = _pool.AsSpan(_dataOff[slot], _dataLen[slot]);
+        WeakReference<string>?[] table = _longData ??= new WeakReference<string>?[1024];
+        ref WeakReference<string>? entry = ref table[slot & (table.Length - 1)];
+        // Entries are replaced, never changed: threads that read a document side by side may take an entry from each other.
+        WeakReference<string>? held = entry;
+        if (held is not null && held.TryGetTarget(out string? known) && data.SequenceEqual(known))
+        {
+            return known;
+        }
+
+        string made = data.ToString();
+        entry = new WeakReference<string>(made);
+        return made;
+    }
 
     // For reading at once: the pool moves when the document changes.
     internal ReadOnlySpan<char> DataSpanOf(int slot) => _pool.AsSpan(_dataOff[slot], _dataLen[slot]);

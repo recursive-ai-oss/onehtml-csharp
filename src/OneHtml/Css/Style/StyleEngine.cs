@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Runtime;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -87,7 +88,6 @@ internal sealed class CascadeScratch
     /// <summary>Whether a matched rule counts for another context than the element's.</summary>
     public bool MixedRanks;
     public int RuleEpoch;
-    public StyleEngine? Owner;
 
     /// <summary>The custom properties of the element being cascaded when already known from the rules that declare them; <see cref="Custom"/> then stays empty.</summary>
     public CustomWinners? Winners;
@@ -347,7 +347,41 @@ internal sealed partial class StyleEngine
     private readonly BoundedCache<CustomKey, (CustomProps Result, LengthContext? Context)> _custom;
 
     [ThreadStatic]
-    private static CascadeScratch? _scratch;
+    private static ScratchSlot? t_scratch;
+
+    // A thread's working storage, with the engine that used it last. What is in it reaches that engine's rules and document, so the thread
+    // holds it only through the engine: it goes when the engine goes, and another engine takes it over while both are there.
+    private sealed class ScratchSlot
+    {
+        private DependentHandle _handle;
+
+        ~ScratchSlot() => _handle.Dispose();
+
+        public CascadeScratch For(StyleEngine engine)
+        {
+            (object? owner, object? held) = _handle.IsAllocated ? _handle.TargetAndDependent : default;
+            if (ReferenceEquals(owner, engine))
+            {
+                return (CascadeScratch)held!;
+            }
+
+            CascadeScratch s = held as CascadeScratch ?? new CascadeScratch();
+            s.Forget();
+            int rules = engine.Db.NextRuleId;
+            if (s.RuleStamp.Length < rules)
+            {
+                s.RuleStamp = new int[rules];
+                s.RankLo = new int[rules];
+                s.RankHi = new int[rules];
+                s.RuleSlot = new int[rules];
+                s.RuleEpoch = 0;
+            }
+
+            _handle.Dispose();
+            _handle = new DependentHandle(engine, s);
+            return s;
+        }
+    }
 
     private static readonly StyleValue?[] NoInherited = new StyleValue?[PropertyIds.InheritedIds.Length];
 
@@ -682,25 +716,7 @@ internal sealed partial class StyleEngine
     /// <summary>False for a style kept from before the sheets last changed.</summary>
     public bool Made(ComputedStyle style) => style.Id > _stylesBefore;
 
-    private CascadeScratch GetScratch()
-    {
-        CascadeScratch s = _scratch ??= new CascadeScratch();
-        if (!ReferenceEquals(s.Owner, this))
-        {
-            s.Forget();
-            s.Owner = this;
-            if (s.RuleStamp.Length < Db.NextRuleId)
-            {
-                s.RuleStamp = new int[Db.NextRuleId];
-                s.RankLo = new int[Db.NextRuleId];
-                s.RankHi = new int[Db.NextRuleId];
-                s.RuleSlot = new int[Db.NextRuleId];
-                s.RuleEpoch = 0;
-            }
-        }
-
-        return s;
-    }
+    private CascadeScratch GetScratch() => (t_scratch ??= new ScratchSlot()).For(this);
 
     // ---- matching ----
 
@@ -1172,9 +1188,10 @@ internal sealed partial class StyleEngine
 
     // The table of the document asked about last: an engine nearly always serves one document, and looking it up in the weak table
     // for every element (twice) was a visible part of a cold cascade.
+    // The document is held weakly: the engine of a live page outlives the snapshots it is asked about.
     private sealed class LastInline(Document doc, InlineRules rules)
     {
-        public readonly Document Doc = doc;
+        public readonly WeakReference<Document> Doc = new(doc);
         public readonly InlineRules Rules = rules;
     }
 
@@ -1183,7 +1200,7 @@ internal sealed partial class StyleEngine
     private InlineRules InlineFor(Document doc)
     {
         LastInline? last = Volatile.Read(ref _lastInline);
-        if (last is not null && ReferenceEquals(last.Doc, doc))
+        if (last is not null && last.Doc.TryGetTarget(out Document? known) && ReferenceEquals(known, doc))
         {
             return last.Rules;
         }
@@ -1366,6 +1383,7 @@ internal sealed partial class StyleEngine
             if (_known!.Find(hash, parent!, s.Sources, flags) is { } held)
             {
                 RestyleWork.Known++;
+                s.Options = null;
                 return held;
             }
         }
@@ -1425,6 +1443,7 @@ internal sealed partial class StyleEngine
                 Remember(hash, parent!, s, flags, again);
             }
 
+            s.Options = null;
             return again;
         }
 
@@ -1436,6 +1455,8 @@ internal sealed partial class StyleEngine
             Remember(hash, parent!, s, flags, style);
         }
 
+        // The options reach the document being styled; the thread's storage must not hold it until the next cascade.
+        s.Options = null;
         return style;
     }
 
@@ -1728,6 +1749,7 @@ internal sealed partial class StyleEngine
             FilterContainers(el, options, s, true);
             if (s.Sources.Count == 0 && !inherits)
             {
+                s.Options = null;
                 return null;
             }
         }
@@ -1787,6 +1809,7 @@ internal sealed partial class StyleEngine
 
         ComputedStyle built = Finish(el, s, elementStyle, mode);
         contextual |= built.UsesContainerUnits || built.UsesEnvironment;
+        s.Options = null;
         return built;
     }
 

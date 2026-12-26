@@ -110,6 +110,13 @@ public sealed partial class HtmlTokenizer
         _state = State.Eof;
     }
 
+    /// <summary>Lets go of the input buffer of a tokenizer that reads nothing more.</summary>
+    internal void ReleaseBuffer()
+    {
+        Discard();
+        _sbuf = [];
+    }
+
     /// <summary>Adds input after everything already buffered.</summary>
     internal void AppendInput(ReadOnlySpan<char> text)
     {
@@ -158,7 +165,9 @@ public sealed partial class HtmlTokenizer
         char[] target = buf;
         if (needed * 2 > buf.Length)
         {
-            target = new char[(int)Math.Min(Math.Max(needed * 2, 256), Array.MaxLength)];
+            // An append larger than the whole buffer (a host that has all of the document) gets little more than it needs, not twice as much.
+            long size = extra > buf.Length ? needed + (needed / 8) : needed * 2;
+            target = new char[(int)Math.Min(Math.Max(size, 256), Array.MaxLength)];
         }
 
         int shift = _pos;

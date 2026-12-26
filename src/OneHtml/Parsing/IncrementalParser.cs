@@ -342,6 +342,17 @@ public sealed class IncrementalParser
         PendingParsingBlockingScript = false;
         _tz.Discard();
         _tb.AbortLive();
+        ReleaseInput();
+    }
+
+    // The input is all in the tree and a host may keep the parser as long as the document: let go of the buffers that held it.
+    private void ReleaseInput()
+    {
+        _tz.ReleaseBuffer();
+        if (_decoded.Length > 1024)
+        {
+            _decoded = new char[1024];
+        }
     }
 
     /// <summary>The explicit end of the input without running (document.close() with a pending parsing-blocking script).</summary>
@@ -475,6 +486,22 @@ public sealed class IncrementalParser
 
     private void AppendNormalized(ReadOnlySpan<char> text)
     {
+        // Text without a carriage return, the usual case, goes to the tokenizer as it is: a copy of a whole document would be a large one.
+        if (!_afterCarriageReturn && !text.Contains('\r'))
+        {
+            try
+            {
+                _tz.AppendInput(text);
+            }
+            catch
+            {
+                _faulted = true;
+                throw;
+            }
+
+            return;
+        }
+
         char[] copy = ArrayPool<char>.Shared.Rent(text.Length + 1);
         try
         {
@@ -599,6 +626,7 @@ public sealed class IncrementalParser
                 return Result(ParserStatus.Yielded);
             case LiveStatus.EndOfDocument:
                 _finished = true;
+                ReleaseInput();
                 return Result(ParserStatus.EndOfDocument);
             default:
                 return Result(ParserStatus.NeedMoreInput);
